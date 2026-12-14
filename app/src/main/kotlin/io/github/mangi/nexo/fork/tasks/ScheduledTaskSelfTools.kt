@@ -26,7 +26,7 @@ internal object ScheduledTaskRunReportRegistry {
 
     fun record(runId: String, outcome: ScheduledTaskReportOutcome, summary: String) {
         if (runId.isBlank()) return
-        if (reports.size >= MAX_PENDING && runId !in reports) {
+        if (reports.size >= MAX_PENDING && !reports.containsKey(runId)) {
             reports.keys.firstOrNull()?.let(reports::remove)
         }
         reports[runId] = ScheduledTaskRunReport(outcome, summary.trim().take(ScheduledTaskContext.MAX_REPORT_SUMMARY_CHARS))

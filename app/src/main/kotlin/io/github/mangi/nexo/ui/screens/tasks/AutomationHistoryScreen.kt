@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.mangi.nexo.fork.tasks.AutomationDeliveryState
 import android.content.Context
 import android.os.FileObserver
 import androidx.compose.foundation.layout.Arrangement
