@@ -980,11 +980,21 @@ class AgentBrowserSession(
         override fun onHideCustomView() { interactionHost?.hideCustomView() }
 
         override fun onReceivedTitle(view: WebView, title: String?) { tabForCallback(view)?.let { it.title = title.orEmpty(); publishSnapshotOnMain() } }
+        override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
+            if (icon == null || icon.isRecycled) return
+            val tab = tabForCallback(view ?: owner)
+            val pageUrl = tab?.url?.ifBlank { view?.url.orEmpty() } ?: view?.url.orEmpty()
+            val host = BrowserCookieIsolation.extractHost(pageUrl)
+            if (host.isNotBlank()) {
+                runCatching { onFaviconReceived?.invoke(pageUrl, host, icon) }
+            }
+        }
         override fun onProgressChanged(view: WebView, newProgress: Int) { tabForCallback(view)?.let { it.progress = newProgress.coerceIn(0, 100); publishSnapshotOnMain() } }
     }
 
     companion object {
         @Volatile var onBeforeWebViewCreated: (() -> Unit)? = null
+        @Volatile var onFaviconReceived: ((url: String, host: String, icon: android.graphics.Bitmap) -> Unit)? = null
         const val MAX_TABS = BrowserTabManager.MAX_TABS
         const val FIRST_TAB_ID = BrowserTabManager.FIRST_TAB_ID
         private const val NAVIGATION_TIMEOUT_MS = 25_000L

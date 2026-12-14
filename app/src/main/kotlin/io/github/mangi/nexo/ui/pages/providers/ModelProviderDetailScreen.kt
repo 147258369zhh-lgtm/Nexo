@@ -48,6 +48,8 @@ import io.github.mangi.nexo.data.model.AnthropicProviderSetting
 import io.github.mangi.nexo.data.model.CustomProviderSetting
 import io.github.mangi.nexo.data.model.OpenAiEndpointMode
 import io.github.mangi.nexo.data.model.ProviderSetting
+import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
+import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.model.withId
 import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.model.isChatModel
@@ -133,6 +135,7 @@ internal fun ModelProviderDetailScreen(
                 name = "本地模型服务",
                 baseUrl = "http://127.0.0.1:11434/v1",
                 endpointMode = OpenAiEndpointMode.CHAT_COMPLETIONS,
+                allowInsecureHttp = true,
             )
             NewProviderType.Anthropic -> AnthropicProviderSetting(
                 id = "",
@@ -601,6 +604,9 @@ private fun ProviderConfigTab(
                                 .padding(16.dp),
                         )
                     }
+                    if (!isNew && !provider.usesMagpieGateway && !provider.usesEmbeddedMagpie) {
+                        ProviderBalanceConfigSection(provider = provider)
+                    }
                 }
             }
 
@@ -666,21 +672,24 @@ private fun ProviderConfigTab(
                         },
                     )
                     if (!isNew && activeTab == 2) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        if (provider.isBuiltIn) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            TextButton(
+                                text = context.getString(R.string.page_reset_built_in_configuration_35b6ec),
+                                enabled = !isWorking && !loginState.isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showResetDialog = true },
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         TextButton(
-                            text = if (provider.isBuiltIn) {
-                                context.getString(R.string.page_reset_built_in_configuration_35b6ec)
-                            } else {
-                                context.getString(R.string.page_remove_provider_9f848f)
-                            },
+                            text = context.getString(R.string.page_remove_provider_9f848f),
                             enabled = !isWorking && !loginState.isBusy,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColors(
                                 textColor = MiuixTheme.colorScheme.error,
                             ),
-                            onClick = {
-                                if (provider.isBuiltIn) showResetDialog = true else showDeleteDialog = true
-                            },
+                            onClick = { showDeleteDialog = true },
                         )
                     }
                     status?.let { message ->
@@ -719,6 +728,7 @@ private fun ProviderConfigTab(
                         isWorking = true
                         try {
                             NexoModelCatalog.deleteProvider(provider.id)
+                            ProviderConnectionHealthStore.clear(context, provider.id)
                             showDeleteDialog = false
                             onDeleted()
                         } catch (cancelled: CancellationException) {
@@ -793,4 +803,165 @@ private suspend fun testConnection(
                 connectionHealthFailure(throwable),
             )
         }
+}
+
+@Composable
+private fun ProviderBalanceConfigSection(provider: ProviderSetting) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snapshots by io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
+    val snap = snapshots[provider.id]
+    val saved = remember(provider.id) {
+        io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.get(context, provider.id)
+    }
+    var customUrl by remember(provider.id) { mutableStateOf(saved?.url.orEmpty()) }
+    var customPath by remember(provider.id) { mutableStateOf(saved?.jsonPath.orEmpty()) }
+    var customToken by remember(provider.id) { mutableStateOf(saved?.token.orEmpty()) }
+    var customUnit by remember(provider.id) { mutableStateOf(saved?.unit.orEmpty()) }
+    var expanded by remember(provider.id) { mutableStateOf(saved?.isConfigured == true) }
+    var querying by remember(provider.id) { mutableStateOf(false) }
+
+    ProviderSection(title = "账户余额与自定义查询接口") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = snap?.primaryLabel ?: "未查询余额",
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (snap?.hasData == true) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    )
+                    val note = snap?.secondaryLabel ?: snap?.error ?: "支持官方/中转站余额接口，也可配置自定义 JSONPath"
+                    Text(
+                        text = note,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                    )
+                }
+                NexoCompactAction(
+                    text = if (querying) "查询中…" else "查余额",
+                    enabled = !querying && provider.isEnabled,
+                    onClick = {
+                        querying = true
+                        scope.launch {
+                            try {
+                                io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.refreshProvider(
+                                    context = context,
+                                    provider = provider,
+                                    force = true,
+                                )
+                            } finally {
+                                querying = false
+                            }
+                        }
+                    },
+                )
+            }
+            NexoCompactAction(
+                text = if (expanded) "收起自定义余额接口" else "配置自定义余额接口（可选）",
+                onClick = { expanded = !expanded },
+            )
+            if (expanded) {
+                TextField(
+                    value = customUrl,
+                    onValueChange = { customUrl = it },
+                    label = "余额接口 URL（如 https://relay.example.com/api/balance）",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextField(
+                    value = customPath,
+                    onValueChange = { customPath = it },
+                    label = "JSON 路径（如 data.available_balance 或 balance_infos[0].total_balance）",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextField(
+                        value = customUnit,
+                        onValueChange = { customUnit = it },
+                        label = "单位（如 CNY / USD / 积分）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextField(
+                        value = customToken,
+                        onValueChange = { customToken = it },
+                        label = "专用 Token（留空用 API Key）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    NexoCompactAction(
+                        text = "保存并测试",
+                        enabled = !querying && customUrl.isNotBlank() && customPath.isNotBlank(),
+                        onClick = {
+                            val cfg = io.github.mangi.nexo.agent.runtime.CustomBalanceConfig(
+                                url = customUrl.trim(),
+                                jsonPath = customPath.trim(),
+                                token = customToken.trim(),
+                                unit = customUnit.trim(),
+                            )
+                            if (!io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.isAllowedUrl(cfg.url, provider.allowInsecureHttp)) {
+                                Toast.makeText(context, "余额接口需使用 HTTPS（或开启局域网 HTTP）", Toast.LENGTH_LONG).show()
+                                return@NexoCompactAction
+                            }
+                            io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.save(context, provider.id, cfg)
+                            querying = true
+                            scope.launch {
+                                try {
+                                    val result = io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.refreshProvider(
+                                        context = context,
+                                        provider = provider,
+                                        force = true,
+                                    )
+                                    val msg = result?.primaryLabel?.let { "自定义余额：$it" }
+                                        ?: result?.error
+                                        ?: "未获取到余额"
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    querying = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexoCompactAction(
+                        text = "清除自定义",
+                        enabled = !querying && (customUrl.isNotBlank() || customPath.isNotBlank()),
+                        onClick = {
+                            io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.clear(context, provider.id)
+                            customUrl = ""
+                            customPath = ""
+                            customToken = ""
+                            customUnit = ""
+                            Toast.makeText(context, "已恢复默认余额适配", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
 }

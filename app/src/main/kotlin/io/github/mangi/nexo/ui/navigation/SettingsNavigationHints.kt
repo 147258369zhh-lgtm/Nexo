@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal object SettingsNavigationHints {
     const val PERMISSIONS_TAB_SYSTEM = 0
     const val PERMISSIONS_TAB_APPROVAL = 1
+    const val PERMISSIONS_TAB_TOOLS = 2
 
     const val APPEARANCE_TAB_COLOR_MATERIAL = 0
     const val APPEARANCE_TAB_LIST_ICONS = 1
@@ -19,7 +20,7 @@ internal object SettingsNavigationHints {
     private val pendingAppearanceTab = AtomicReference<Int?>(null)
 
     fun requestPermissionsTab(tab: Int) {
-        pendingPermissionsTab.set(tab.coerceIn(PERMISSIONS_TAB_SYSTEM, PERMISSIONS_TAB_APPROVAL))
+        pendingPermissionsTab.set(tab.coerceIn(PERMISSIONS_TAB_SYSTEM, PERMISSIONS_TAB_TOOLS))
     }
 
     fun consumePermissionsTab(): Int? = pendingPermissionsTab.getAndSet(null)

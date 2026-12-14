@@ -38,7 +38,7 @@ class RunModelRoundTest {
         assertEquals(listOf("prepare:first", "request:7", "discard reasoning", "compact", "prepare:compacted", "request:8", "discard observation"), trace)
     }
 
-    @Test fun onlyOneOverflowRecoveryIsAllowedAcrossTheWholeRun() {
+    @Test fun atMostTwoOverflowRecoveriesAreAllowedAcrossTheWholeRun() {
         val owner = RunModelRound()
         var attempts = 0
         var compactions = 0
@@ -47,7 +47,12 @@ class RunModelRoundTest {
             allowsContextRecovery = true,
             prepare = { Unit },
             attempt = { _, _, _ ->
-                if (++attempts == 2) "first turn" else throw overflow
+                attempts++
+                when (attempts) {
+                    2 -> "first turn"
+                    4 -> "second turn"
+                    else -> throw overflow
+                }
             },
             isContextOverflow = { it === overflow },
             discardAttemptReasoning = {},
@@ -55,9 +60,10 @@ class RunModelRoundTest {
             discardTransientObservation = {},
         )
         assertEquals("first turn", complete().response)
+        assertEquals("second turn", complete().response)
         assertSame(overflow, assertThrows(IllegalStateException::class.java) { complete() })
-        assertEquals(1, compactions)
-        assertEquals(3, attempts)
+        assertEquals(2, compactions)
+        assertEquals(5, attempts)
     }
 
     @Test fun emittedOutputHostedToolsAndDisallowedPurposePreventRecovery() {

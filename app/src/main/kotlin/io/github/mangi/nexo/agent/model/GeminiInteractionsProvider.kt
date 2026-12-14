@@ -29,7 +29,7 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
             budgetCeiling = request.budgetOutputTokenCeiling,
             contextCeiling = request.providerContextOutputCeiling,
             clientForEndpoint = { endpoint ->
-                ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), endpoint)
+                ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), endpoint, config.allowInsecureHttp)
             },
             registerCancellation = { cancel -> AutoCloseable(runController.register(cancel)::close) },
             checkActive = runController::throwIfCancelled,

@@ -282,7 +282,7 @@ func TestDaemonHandshakeAndControlAPI(t *testing.T) {
 	}
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 3 * time.Second}
 	defer client.CloseIdleConnections()
-	for _, path := range []string{"/nexo-magpie/health", "/nexo-magpie/accounts", "/v1/models"} {
+	for _, path := range []string{"/nexo-magpie/health", "/nexo-magpie/accounts", "/nexo-magpie/routing", "/nexo-magpie/quotas", "/nexo-magpie/checkin/status", "/v1/models"} {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+parts[2]+path, nil)
 		req.Header.Set("Authorization", "Bearer "+cfg.Capability)
 		resp, err := client.Do(req)
@@ -411,5 +411,80 @@ func TestDaemonPresetsAndChineseProviders(t *testing.T) {
 	code, raw = doReq(http.MethodGet, "/nexo-magpie/providers", "")
 	if code != http.StatusOK || strings.Contains(string(raw), addResp.ID) {
 		t.Fatalf("provider still present after remove: %s", raw)
+	}
+}
+
+func TestExpandEnrichedModelsAndAccountScopedRewrite(t *testing.T) {
+	items := []any{
+		map[string]any{
+			"id":       "workbuddy/glm-5.3",
+			"owned_by": "workbuddy",
+		},
+		map[string]any{
+			"id":       "trae-cn/deepseek-v4",
+			"owned_by": "trae-cn",
+		},
+	}
+	acctIndex := map[string][]daemonAccountSummary{
+		"workbuddy": {
+			{User: "13800001111", UID: "u1", Alias: "主号", Pin: "workbuddy/u1"},
+			{User: "13900002222", UID: "u2", Alias: "小号2", Pin: "workbuddy/u2"},
+		},
+		"trae-cn": {
+			{User: "solo", UID: "t1", Pin: "trae-cn/t1"},
+		},
+	}
+	expanded := expandEnrichedModelItems(items, acctIndex)
+	if len(expanded) != 4 {
+		t.Fatalf("expected 4 expanded items (1 auto + 2 per-account + 1 single-account), got %d", len(expanded))
+	}
+	m0 := expanded[0].(map[string]any)
+	m1 := expanded[1].(map[string]any)
+	m2 := expanded[2].(map[string]any)
+	m3 := expanded[3].(map[string]any)
+
+	if m0["id"] != "workbuddy/glm-5.3" || m0["x_nexo_upstream_display_name"] != "WorkBuddy 国内 · 自动并行" || m0["x_nexo_upstream_account_count"] != 2 {
+		t.Fatalf("unexpected base multi-account item: %#v", m0)
+	}
+	if m1["id"] != "workbuddy@u1/glm-5.3" || m1["x_nexo_upstream_display_name"] != "WorkBuddy 国内 · 主号" || m1["x_nexo_upstream_account_pin"] != "workbuddy/u1" {
+		t.Fatalf("unexpected first pinned item: %#v", m1)
+	}
+	if m2["id"] != "workbuddy@u2/glm-5.3" || m2["x_nexo_upstream_display_name"] != "WorkBuddy 国内 · 小号2" || m2["x_nexo_upstream_account_pin"] != "workbuddy/u2" {
+		t.Fatalf("unexpected second pinned item: %#v", m2)
+	}
+	if m3["id"] != "trae-cn/deepseek-v4" || m3["x_nexo_upstream_display_name"] != "TRAE CN" {
+		t.Fatalf("unexpected single-account item: %#v", m3)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9999/v1/chat/completions",
+		strings.NewReader(`{"model":"workbuddy@u2/glm-5.3","messages":[{"role":"user","content":"hi"}],"temperature":0.7}`))
+	pin := rewriteAccountScopedModelBody(req)
+	if pin != "workbuddy/u2" {
+		t.Fatalf("expected derived pin workbuddy/u2, got %q", pin)
+	}
+	bodyBytes, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(bodyBytes, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed["model"] != "workbuddy/glm-5.3" {
+		t.Fatalf("expected rewritten model workbuddy/glm-5.3, got %v", parsed["model"])
+	}
+
+	// OAuth email account pin with '@' inside the account identifier.
+	emailReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9999/v1/responses",
+		strings.NewReader(`{"model":"codex@alice@example.com/gpt-5","input":"hello"}`))
+	emailPin := rewriteAccountScopedModelBody(emailReq)
+	if emailPin != "codex/alice@example.com" {
+		t.Fatalf("expected derived email pin codex/alice@example.com, got %q", emailPin)
+	}
+	emailBody, _ := io.ReadAll(emailReq.Body)
+	var emailParsed map[string]any
+	_ = json.Unmarshal(emailBody, &emailParsed)
+	if emailParsed["model"] != "codex/gpt-5" {
+		t.Fatalf("expected rewritten model codex/gpt-5, got %v", emailParsed["model"])
 	}
 }

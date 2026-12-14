@@ -81,17 +81,26 @@ internal object UbuntuEnvironmentScripts {
         appendLine("export UV_PYTHON_BIN_DIR=/usr/local/bin")
         appendLine("export UV_PYTHON_INSTALL_BIN=1")
         appendLine("export UV_DEFAULT_INDEX=${shellQuote(DEFAULT_PYPI_INDEX)}")
+        val allMirrors = (pythonMirrors + listOf(
+            "https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone",
+            "https://gh-proxy.com/https://github.com/astral-sh/python-build-standalone/releases/download",
+        )).distinct()
         if (offlineOnly) {
             appendLine("UV_OFFLINE=1 uv python install --default || true")
         } else {
             appendLine("nexo_py_ready=0")
-            pythonMirrors.forEach { mirror ->
+            appendLine("if uv python find >/dev/null 2>&1; then nexo_py_ready=1; fi")
+            allMirrors.forEach { mirror ->
                 appendLine("if [ \"${'$'}nexo_py_ready\" = 0 ] && UV_PYTHON_INSTALL_MIRROR=${shellQuote(mirror)} uv python install --default; then nexo_py_ready=1; fi")
             }
-            appendLine("if [ \"${'$'}nexo_py_ready\" = 0 ]; then uv python install --default; fi")
+            appendLine("if [ \"${'$'}nexo_py_ready\" = 0 ] && uv python install --default; then nexo_py_ready=1; fi")
         }
         appendLine("mkdir -p /opt/nexo")
-        appendLine("uv venv --allow-existing --seed ${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}")
+        appendLine("if [ \"${'$'}{nexo_py_ready:-0}\" = 1 ] || uv python find >/dev/null 2>&1; then")
+        appendLine("  uv venv --allow-existing --seed ${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}")
+        appendLine("elif [ -x /usr/bin/python3 ]; then")
+        appendLine("  uv venv --allow-existing --seed --python /usr/bin/python3 ${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} || true")
+        appendLine("fi")
     }
 
     fun readInstalledVersion(rootfs: File): String? {
@@ -137,6 +146,7 @@ internal object UbuntuEnvironmentScripts {
         return """
             set -u
             export LANG=C.UTF-8 LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+            export JAVA_TOOL_OPTIONS="${'$'}{JAVA_TOOL_OPTIONS:--Xmx512m -Xms32m -XX:MaxMetaspaceSize=192m -XX:+UseSerialGC}"
             mkdir -p /etc/dpkg/dpkg.cfg.d /etc/apt/apt.conf.d 2>/dev/null || true
             if [ ! -f /etc/dpkg/dpkg.cfg.d/99nexo-rootless ]; then
               printf 'force-unsafe-io\n' > /etc/dpkg/dpkg.cfg.d/99nexo-rootless 2>/dev/null || true
@@ -149,6 +159,7 @@ internal object UbuntuEnvironmentScripts {
             nexo_apt() {
               apt-get \
                 -o APT::Sandbox::User=root \
+                -o APT::Cache-Start=100000000 \
                 -o Acquire::Retries=4 \
                 -o Acquire::http::Timeout=25 \
                 -o Acquire::https::Timeout=25 \
@@ -295,9 +306,16 @@ internal object UbuntuEnvironmentScripts {
         customUrls: List<String>,
     ): VerifiedArtifact {
         val officialUrl = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$fileName"
+        val versionedOfficialUrl = "https://cdimage.ubuntu.com/ubuntu-base/releases/$UBUNTU_VERSION/release/$fileName"
         val directMirrors = UbuntuMirrorProber.BUILTIN_MIRRORS
             .filterNot { it.id == "official" }
             .map { "${it.rootfsReleaseBaseUrl.trimEnd('/')}/$fileName" }
+        val versionedMirrors = UbuntuMirrorProber.BUILTIN_MIRRORS
+            .filterNot { it.id == "official" }
+            .mapNotNull { mirror ->
+                val base = mirror.rootfsReleaseBaseUrl.trimEnd('/')
+                if (base.contains("/24.04/")) "${base.replace("/24.04/", "/$UBUNTU_VERSION/")}/$fileName" else null
+            }
         val expandedCustom = customUrls.map {
             LinuxSourceSettings.expand(it, UBUNTU_VERSION, fileName, arch, officialUrl)
         }
@@ -309,6 +327,7 @@ internal object UbuntuEnvironmentScripts {
             sha256 = sha256,
             sizeBytes = sizeBytes,
             preferredUrls = (expandedCustom + directMirrors).distinct(),
+            fallbackUrls = (listOf(versionedOfficialUrl) + versionedMirrors).distinct(),
         )
     }
 }

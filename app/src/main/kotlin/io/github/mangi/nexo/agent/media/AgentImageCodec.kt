@@ -14,10 +14,11 @@ internal object AgentImageCodec {
     fun fromBytes(
         bytes: ByteArray,
         source: String,
-        mimeHint: String = "image/jpeg"
+        mimeHint: String = "image/jpeg",
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage {
         require(bytes.isNotEmpty()) { "图片内容为空" }
-        require(bytes.size <= MAX_AGENT_IMAGE_BYTES) { "图片数据过大：${bytes.size}" }
+        require(bytes.size <= maxBytes) { "图片数据过大：${bytes.size}" }
         // 已编码图片只读取尺寸和格式，正文保留原始字节。
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
@@ -82,6 +83,7 @@ internal object AgentImageCodec {
         value: String,
         source: String,
         preserveOriginal: Boolean = false,
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? {
         val trimmed = value.trim()
         if (trimmed.isBlank()) return null
@@ -101,24 +103,24 @@ internal object AgentImageCodec {
             val markerIndex = trimmed.indexOf("base64,", ignoreCase = true)
             if (markerIndex < 0) return null
             val encoded = trimmed.substring(markerIndex + "base64,".length)
-            if (encoded.isBlank() || encoded.length > MAX_AGENT_IMAGE_BYTES * 2) return null
+            if (encoded.isBlank() || encoded.length > maxBytes * 2) return null
             val raw = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull() ?: return null
-            if (raw.isEmpty() || raw.size > MAX_AGENT_IMAGE_BYTES) return null
+            if (raw.isEmpty() || raw.size > maxBytes) return null
             val mimeHint = trimmed.substring("data:".length).substringBefore(";")
-            return if (preserveOriginal) fromScreenBytes(raw, source, mimeHint)
-            else AgentModelImageEncoder.attachment(raw, source, mimeHint)
+            return if (preserveOriginal) fromBytes(raw, source, mimeHint, maxBytes).copy(preserveOriginal = true)
+            else AgentModelImageEncoder.attachment(raw, source, mimeHint, maxInputBytes = maxBytes)
         }
 
         if (context != null) {
             val uri = Uri.parse(trimmed)
             if (uri.scheme == "content") {
-                return readContentUri(context, uri, source)?.copy(preserveOriginal = preserveOriginal)
+                return readContentUri(context, uri, source, maxBytes)?.copy(preserveOriginal = preserveOriginal)
             }
             if (uri.scheme == "file") {
                 val file = uri.path?.let(::File)
                 return file?.takeIf(File::isFile)?.let { candidate ->
                     runCatching {
-                        fromBytes(candidate.readBytesLimited(), source).copy(preserveOriginal = preserveOriginal)
+                        fromBytes(candidate.readBytesLimited(maxBytes), source, maxBytes = maxBytes).copy(preserveOriginal = preserveOriginal)
                     }.getOrNull()
                 }
             }
@@ -126,15 +128,15 @@ internal object AgentImageCodec {
             runCatching {
                 val file = File(trimmed)
                 if (file.isFile) {
-                    return fromBytes(file.readBytesLimited(), source).copy(preserveOriginal = preserveOriginal)
+                    return fromBytes(file.readBytesLimited(maxBytes), source, maxBytes = maxBytes).copy(preserveOriginal = preserveOriginal)
                 }
             }
         }
 
         return runCatching {
-            if (!trimmed.looksLikeBase64()) return@runCatching null
+            if (!trimmed.looksLikeBase64(maxBytes)) return@runCatching null
             val decoded = Base64.decode(trimmed, Base64.DEFAULT)
-            if (decoded.hasSupportedImageMagic()) fromBytes(decoded, source).copy(preserveOriginal = preserveOriginal) else null
+            if (decoded.hasSupportedImageMagic()) fromBytes(decoded, source, maxBytes = maxBytes).copy(preserveOriginal = preserveOriginal) else null
         }.getOrNull()
     }
 
@@ -146,25 +148,26 @@ internal object AgentImageCodec {
         context: Context,
         uri: Uri,
         source: String,
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? {
         val resolver = context.contentResolver
         val bytes = runCatching {
-            resolver.openInputStream(uri)?.use { it.readBytesLimited() }
+            resolver.openInputStream(uri)?.use { it.readBytesLimited(maxBytes) }
         }.getOrNull()?.takeIf(ByteArray::isNotEmpty)
             ?: runCatching {
                 resolver.openTypedAssetFileDescriptor(uri, "image/*", null)?.use { descriptor ->
-                    descriptor.createInputStream().use { it.readBytesLimited() }
+                    descriptor.createInputStream().use { it.readBytesLimited(maxBytes) }
                 }
             }.getOrNull()?.takeIf(ByteArray::isNotEmpty)
             ?: runCatching {
                 resolver.openFileDescriptor(uri, "r")?.let { descriptor ->
-                    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytesLimited() }
+                    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytesLimited(maxBytes) }
                 }
             }.getOrNull()?.takeIf(ByteArray::isNotEmpty)
             ?: return null
         val mimeHint = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
         return runCatching {
-            fromBytes(bytes, source, mimeHint)
+            fromBytes(bytes, source, mimeHint, maxBytes)
         }.getOrNull()
     }
 
@@ -176,6 +179,7 @@ internal object AgentImageCodec {
         context: Context?,
         value: String,
         source: String,
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? {
         val trimmed = value.trim()
         if (trimmed.isBlank()) return null
@@ -184,21 +188,21 @@ internal object AgentImageCodec {
             trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("data:image/", ignoreCase = true)
         ) {
-            return fromReference(context, trimmed, source)
+            return fromReference(context, trimmed, source, maxBytes = maxBytes)
         }
-        if (context == null) return fromReference(null, trimmed, source)
+        if (context == null) return fromReference(null, trimmed, source, maxBytes = maxBytes)
 
         val uri = Uri.parse(trimmed)
         if (uri.scheme == "content") {
-            return inspectContentUri(context, uri, trimmed, source)
+            return inspectContentUri(context, uri, trimmed, source, maxBytes)
         }
         if (uri.scheme == "file") {
             val path = uri.path ?: return null
-            return inspectFile(File(path), trimmed, source)
+            return inspectFile(File(path), trimmed, source, maxBytes)
         }
         val file = File(trimmed)
-        if (file.isFile) return inspectFile(file, trimmed, source)
-        return fromReference(context, trimmed, source)
+        if (file.isFile) return inspectFile(file, trimmed, source, maxBytes)
+        return fromReference(context, trimmed, source, maxBytes = maxBytes)
     }
 
     private fun inspectContentUri(
@@ -206,11 +210,12 @@ internal object AgentImageCodec {
         uri: Uri,
         reference: String,
         source: String,
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? = runCatching {
         val length = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
             descriptor.length
         } ?: -1L
-        require(length <= MAX_AGENT_IMAGE_BYTES || length < 0L) { "图片文件过大：$length" }
+        require(length <= maxBytes || length < 0L) { "图片文件过大：$length" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { input ->
             BitmapFactory.decodeStream(input, null, options)
@@ -233,9 +238,10 @@ internal object AgentImageCodec {
         file: File,
         reference: String,
         source: String,
+        maxBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? = runCatching {
         val length = file.length()
-        require(file.isFile && length in 1..MAX_AGENT_IMAGE_BYTES.toLong()) { "图片文件不可读或过大" }
+        require(file.isFile && length in 1..maxBytes.toLong()) { "图片文件不可读或过大" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, options)
         if ((options.outWidth <= 0 || options.outHeight <= 0) &&
@@ -255,12 +261,12 @@ internal object AgentImageCodec {
         )
     }.getOrNull()
 
-    private fun File.readBytesLimited(): ByteArray {
-        require(length() <= MAX_AGENT_IMAGE_BYTES.toLong()) { "图片文件过大：${length()}" }
+    private fun File.readBytesLimited(maxBytes: Int = configuredAgentImageByteLimit()): ByteArray {
+        require(length() <= maxBytes.toLong()) { "图片文件过大：${length()}" }
         return readBytes()
     }
 
-    private fun java.io.InputStream.readBytesLimited(): ByteArray {
+    private fun java.io.InputStream.readBytesLimited(maxBytes: Int = configuredAgentImageByteLimit()): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
@@ -268,14 +274,14 @@ internal object AgentImageCodec {
             val read = read(buffer)
             if (read < 0) break
             total += read
-            require(total <= MAX_AGENT_IMAGE_BYTES) { "图片数据过大：$total" }
+            require(total <= maxBytes) { "图片数据过大：$total" }
             output.write(buffer, 0, read)
         }
         return output.toByteArray()
     }
 
-    private fun String.looksLikeBase64(): Boolean {
-        if (length < 64 || length > MAX_AGENT_IMAGE_BYTES * 2) return false
+    private fun String.looksLikeBase64(maxBytes: Int = configuredAgentImageByteLimit()): Boolean {
+        if (length < 64 || length > maxBytes * 2) return false
         return all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' || it == '\n' || it == '\r' }
     }
 }

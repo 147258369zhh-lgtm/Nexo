@@ -39,7 +39,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
             var responseOutputStarted = false
             val outcome = runCatching {
                 AuthorizedProviderHttp.execute(
-                    client = ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), httpRequest.url.toString()),
+                    client = ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), httpRequest.url.toString(), config.allowInsecureHttp),
                     providerId = config.providerId,
                     authMode = config.authMode,
                     request = httpRequest,

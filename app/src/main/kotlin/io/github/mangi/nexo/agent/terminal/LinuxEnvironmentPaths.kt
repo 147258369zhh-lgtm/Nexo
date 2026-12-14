@@ -65,8 +65,14 @@ internal object LinuxEnvironmentPaths {
     fun artifactDir(context: Context): File =
         File(context.cacheDir, "linux-installer/artifacts")
 
-    fun profileStagingDir(context: Context, profile: String): File =
-        File(context.cacheDir, "linux-installer/profiles/$profile.installing")
+    fun profileStagingDir(context: Context, profile: String): File {
+        val primary = File(context.filesDir, "linux-environment/staging/$profile.installing")
+        val parent = primary.parentFile
+        if (parent != null && (parent.isDirectory || parent.mkdirs()) && parent.canWrite()) {
+            return primary
+        }
+        return File(context.cacheDir, "linux-installer/profiles/$profile.installing")
+    }
 
     /**
      * 仅作为旧版分离路径的兜底推导；对于共享 Ubuntu rootfs，调用方应显式传入 [LinuxExecutionBackend]。

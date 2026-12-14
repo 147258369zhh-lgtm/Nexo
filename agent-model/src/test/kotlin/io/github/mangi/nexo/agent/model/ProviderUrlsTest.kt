@@ -5,6 +5,30 @@ import org.junit.Test
 
 class ProviderUrlsTest {
     @Test
+    fun acceptsAnAlreadySpecifiedOpenAiEndpointPath() {
+        assertEquals(
+            "http://114.28.145.65:23333/v1/chat/completions",
+            ProviderUrls.openAiChatCompletionsUrl("http://114.28.145.65:23333/v1/chat/completions"),
+        )
+        assertEquals(
+            "http://114.28.145.65:23333/v1/models",
+            ProviderUrls.openAiModelsUrl("http://114.28.145.65:23333/v1/models/"),
+        )
+        assertEquals(
+            "http://114.28.145.65:23333/v1/chat/completions",
+            ProviderUrls.openAiChatCompletionsUrl("http://114.28.145.65:23333/v1"),
+        )
+        assertEquals(
+            "http://114.28.145.65:23333/v1/models",
+            ProviderUrls.openAiModelsUrl("http://114.28.145.65:23333/v1"),
+        )
+        assertEquals(
+            "http://114.28.145.65:23333/v1/responses",
+            ProviderUrls.openAiResponsesUrl("http://114.28.145.65:23333/v1"),
+        )
+    }
+
+    @Test
     fun appendsProviderSpecificPathsToRootBaseUrl() {
         assertEquals(
             "https://api.openai.com/v1/chat/completions",

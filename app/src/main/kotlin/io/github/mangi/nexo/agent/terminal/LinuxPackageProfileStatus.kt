@@ -171,8 +171,8 @@ internal fun linuxFfmpegTranscodeProbe(): String = """
       nexo_ver=${'$'}(ffmpeg -version 2>&1 | head -n 1)
       nexo_av_dir=${'$'}(mktemp -d /tmp/nexo-ffmpeg.XXXXXX) || exit 74
       trap 'rm -rf "${'$'}nexo_av_dir"' EXIT
-      ffmpeg -y -v error -f lavfi -i testsrc=duration=0.4:size=64x64:rate=10 -f lavfi -i sine=frequency=440:duration=0.4 \
-        -c:v mpeg4 -c:a aac -shortest "${'$'}nexo_av_dir/out.mp4" >/dev/null 2>&1
+      ffmpeg -y -hide_banner -threads 1 -v error -f lavfi -i testsrc=duration=0.4:size=64x64:rate=10 -f lavfi -i sine=frequency=440:duration=0.4 \
+        -threads 1 -c:v mpeg4 -c:a aac -shortest "${'$'}nexo_av_dir/out.mp4" >/dev/null 2>&1
       [ -s "${'$'}nexo_av_dir/out.mp4" ]
       ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "${'$'}nexo_av_dir/out.mp4" | grep -Fq 'video'
       printf '%s\n' "${'$'}nexo_ver"

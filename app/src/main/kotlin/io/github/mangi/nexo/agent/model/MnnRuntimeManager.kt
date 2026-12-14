@@ -101,6 +101,7 @@ internal object MnnRuntimeManager {
         outputTokenCeiling: Int? = null,
         onDelta: (String) -> Unit,
     ): LocalRuntimeCompletion {
+        LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.loaded && it.session.alive }?.recordId, recordId)
         val request = MnnIpcRequest(
             runId = runId,
             recordId = recordId,
@@ -116,6 +117,7 @@ internal object MnnRuntimeManager {
             busy = true
             try {
             checkResources(recordId)
+            LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.loaded && it.session.alive }?.recordId, recordId)
             val runtime = acquire(recordId, forceReload = false, launchKind = NativeLaunchKind.USER)
             val parsedTurns = parseTurns(messages, systemPrompt)
             require(parsedTurns.any { it.role == "user" }) { "MNN 本地模型请求中没有用户消息" }

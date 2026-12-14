@@ -370,6 +370,11 @@
             tools:ignore="ExportedService" />
 
         <service
+            android:name="io.github.mangi.nexo.agent.runtime.SilentAudioExperimentService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
             android:name="io.github.mangi.nexo.agent.runtime.AgentExecutionService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

@@ -148,9 +148,12 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 internal fun AgentChatBody(
     messages: List<AgentChatMessageUi>,
     modelPickerState: AgentModelPickerUiState,
+    conversationContextWindowOverride: Int? = null,
     isCompacting: Boolean,
     input: String,
     isStreaming: Boolean,
+    isRunPaused: Boolean = false,
+    onToggleRunPause: () -> Unit = {},
     reasoningEffort: ReasoningEffort,
     workflowMode: WorkflowMode = WorkflowMode.CHAT,
     selectedSkillIds: List<String> = emptyList(),
@@ -230,10 +233,16 @@ internal fun AgentChatBody(
     val streamedTail = overlay?.tail
     val stablePrefix = overlay?.prefix?.takeIf { streamedTail is AgentMessageUi || streamedTail is ThinkingMessageUi }
     val selectedModel = modelPickerState.selectedModel
+    val effectiveContextWindow = io.github.mangi.nexo.agent.model.ConversationContextWindowPolicy.effective(
+        selectedModel?.contextWindow,
+        conversationContextWindowOverride,
+    )
     val tailTokens = (streamedTail as? AgentMessageUi)?.usage?.contextTokens
     val usageMessages = stablePrefix ?: messages
-    val prefixUsage = remember(usageMessages, selectedModel) { latestContextUsage(usageMessages, selectedModel) }
-    val contextUsage = if (tailTokens == null) prefixUsage else AgentContextUsageUi(tailTokens, selectedModel?.contextWindow)
+    val prefixUsage = remember(usageMessages, effectiveContextWindow) {
+        io.github.mangi.nexo.ui.model.latestContextUsageForWindow(usageMessages, effectiveContextWindow)
+    }
+    val contextUsage = if (tailTokens == null) prefixUsage else AgentContextUsageUi(tailTokens, effectiveContextWindow)
 
     val editTarget = messageEdit?.takeUnless { it.preserveFollowingMessages }?.targetMessageId
     val visibleMessages = if (stablePrefix != null && streamedTail != null && editTarget == null) {
@@ -280,6 +289,8 @@ internal fun AgentChatBody(
             isCompacting = isCompacting,
             contextUsage = contextUsage,
             isStreaming = isStreaming,
+            isRunPaused = isRunPaused,
+            onToggleRunPause = onToggleRunPause,
             reasoningEffort = reasoningEffort,
             workflowMode = workflowMode,
             selectedSkillIds = selectedSkillIds,
@@ -378,6 +389,8 @@ private fun AgentChatScaffold(
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
     isStreaming: Boolean,
+    isRunPaused: Boolean,
+    onToggleRunPause: () -> Unit,
     reasoningEffort: ReasoningEffort,
     workflowMode: WorkflowMode,
     selectedSkillIds: List<String>,
@@ -460,6 +473,8 @@ private fun AgentChatScaffold(
                 contextUsage = contextUsage,
                 showContextUsage = hasMessages,
                 isStreaming = isStreaming,
+                isRunPaused = isRunPaused,
+                onToggleRunPause = onToggleRunPause,
                 reasoningEffort = reasoningEffort,
                 workflowMode = workflowMode,
                 selectedSkillIds = selectedSkillIds,
@@ -513,7 +528,9 @@ private fun AgentChatScaffold(
                 .then(if (frostEnabled && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier)
                 .then(if (glassSkin && !hasActiveWallpaper) Modifier.nexoPageAtmosphere() else Modifier),
         ) {
-            if (frostEnabled && hasActiveWallpaper) ChatWallpaperLayer(!hasMessages, Modifier.matchParentSize(), renderClock = false, appearanceOverride = appearance)
+            if (frostEnabled && LocalHomeWallpaperHostedInShell.current && hasActiveChatWallpaper(appearance)) {
+                ChatWallpaperLayer(!hasMessages, Modifier.matchParentSize(), renderClock = false, appearanceOverride = appearance)
+            }
             ChatWallpaperLayer(isConversationEmpty = !hasMessages, modifier = Modifier.matchParentSize())
             if (!hasMessages) {
                 EmptyChatState(active = !pauseEmptyStage, modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding))
@@ -868,6 +885,8 @@ private fun AgentChatBottomBar(
     contextUsage: AgentContextUsageUi,
     showContextUsage: Boolean,
     isStreaming: Boolean,
+    isRunPaused: Boolean,
+    onToggleRunPause: () -> Unit,
     reasoningEffort: ReasoningEffort,
     workflowMode: WorkflowMode,
     selectedSkillIds: List<String>,
@@ -930,10 +949,15 @@ private fun AgentChatBottomBar(
                         snapshot = snapshot,
                         selectedMode = workflowMode,
                         running = isStreaming,
+                        isPaused = isRunPaused,
+                        onTogglePause = onToggleRunPause,
                         onResumeGoal = { onSubmit("继续这个持久目标。以当前保存的目标和验收条件为准；如已有计划先用 plan_manage adopt 接管检查点，若没有关联计划先创建。先核对实际结果，不重复已完成的动作。") },
                         onResumeChecklist = { onSubmit("继续当前清单，按此计划执行。使用 plan_manage adopt 接管清单并保留已完成的步骤，先核对上次未结算的操作，再按步骤执行剩余步骤。") },
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                }
+                if (isStreaming && isRunPaused && workflowSnapshot == null) {
+                    NexoPausedRunBanner(onResume = onToggleRunPause, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     AgentChatInputBar(

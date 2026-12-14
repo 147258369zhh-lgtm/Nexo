@@ -118,12 +118,14 @@ class UnifiedModelPickerAndLocalPolicyTest {
         val registeredIds = mutableListOf<String>()
         val selectedPrimaryCalls = mutableListOf<Pair<String, Long>>()
         val loadedIds = mutableListOf<String>()
+        val loadKinds = mutableListOf<Boolean>()
         val service = LocalModelApplicationService(
             registerTextAction = { id -> registeredIds += id },
             selectBuiltInRuntimeAction = { id, rev -> selectedPrimaryCalls += id to rev },
             readSelectionRevision = { 42L },
-            loadTextAction = { record, _, beforeLoad ->
+            loadTextAction = { record, automatic, beforeLoad ->
                 beforeLoad()
+                loadKinds += automatic
                 loadedIds += record.id
                 LocalModelRuntimeSnapshot(recordId = record.id, state = LocalModelRuntimeState.READY)
             },
@@ -142,12 +144,11 @@ class UnifiedModelPickerAndLocalPolicyTest {
         )
 
         val manualResult = service.startText(record, automatic = false)
-        val autoResult = service.startText(record, automatic = true)
 
         assertEquals(LocalModelRuntimeState.READY, manualResult.state)
-        assertEquals(LocalModelRuntimeState.READY, autoResult.state)
-        assertEquals(listOf("local-qwen3", "local-qwen3"), registeredIds)
-        assertEquals(listOf("local-qwen3", "local-qwen3"), loadedIds)
+        assertEquals(listOf("local-qwen3"), registeredIds)
+        assertEquals(listOf("local-qwen3"), loadedIds)
+        assertEquals(listOf(false), loadKinds)
         assertTrue(
             "startText must NEVER overwrite primary model automatically",
             selectedPrimaryCalls.isEmpty(),

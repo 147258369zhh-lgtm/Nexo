@@ -49,12 +49,14 @@ internal fun AgentHomeScreen(
     onAction: (AgentHomeAction) -> Unit,
     onSubmitMessage: (String, Boolean) -> Boolean,
     onSubmitWithReceipt: (String, Boolean, (Boolean) -> Unit) -> Unit,
+    onToggleRunPause: () -> Unit = {},
     onNewConversation: () -> Unit,
     onOpenMcp: () -> Unit = {},
     onOpenTools: () -> Unit = {},
     onDirectMedia: ((String, Action) -> Boolean)? = null,
     onSaveWorkflowGoal: (suspend (String, io.github.mangi.nexo.agent.workflow.OwnerGoalEdit) -> Unit)? = null,
     isLoadingConversation: Boolean = false,
+    isRunPaused: Boolean = false,
     conversationLoadFailed: Boolean = false,
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     isDrawerOpen: Boolean = false,
@@ -111,6 +113,13 @@ internal fun AgentHomeScreen(
         val id = conversationKey?.takeIf { tracksWorkflow && it.isNotBlank() } ?: return@produceState
         GoalPlanNotepadStore.get(context).observeSnapshot(id).collect { value = it }
     }
+    val conversationContextWindowOverride by produceState<Int?>(null, conversationKey) {
+        value = null
+        val id = conversationKey?.takeIf { it.isNotBlank() } ?: return@produceState
+        io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository
+            .observeContextWindowOverride(context, id)
+            .collect { value = it }
+    }
     // LocalWorkflowGoalEditor 是 staticCompositionLocalOf；未记忆化的挂起 lambda 会在每次流式重组时强行失效整棵聊天子树。
     val saveGoal: (suspend (io.github.mangi.nexo.agent.workflow.OwnerGoalEdit) -> Unit)? =
         remember(conversationKey, onSaveWorkflowGoal) {
@@ -160,9 +169,12 @@ internal fun AgentHomeScreen(
                 AgentChatBody(
                     messages = state.messages,
                     modelPickerState = modelPickerState,
+                    conversationContextWindowOverride = conversationContextWindowOverride,
                     isCompacting = state.isCompacting,
                     input = state.input,
                     isStreaming = state.isStreaming,
+                    isRunPaused = isRunPaused,
+                    onToggleRunPause = onToggleRunPause,
                     reasoningEffort = state.reasoningEffort,
                     workflowMode = state.workflowMode,
                     selectedSkillIds = state.selectedSkillIds,

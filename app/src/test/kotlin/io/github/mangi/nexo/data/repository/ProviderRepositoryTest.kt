@@ -599,6 +599,27 @@ class ProviderRepositoryTest {
             }
         }
     }
+
+    @Test
+    fun deletedBuiltInProviderDoesNotResurrectAndCanBeRestored() = runBlocking {
+        ProviderRepository.ensureBuiltInsMerged()
+        val id = BuiltinProviders.DEEPSEEK_ID
+        org.junit.Assert.assertNotNull(ProviderRepository.providerById(id))
+
+        ProviderRepository.deleteProvider(id)
+        assertNull(ProviderRepository.providerById(id))
+        assertTrue(id in SettingsDataStore.deletedBuiltInProviderIds())
+
+        // Re-running built-in merge must never resurrect a user-deleted built-in provider.
+        ProviderRepository.ensureBuiltInsMerged()
+        assertNull(ProviderRepository.providerById(id))
+
+        // Restoring via resetBuiltIn or restoreAllDeletedBuiltIns brings it back cleanly.
+        val restoredCount = ProviderRepository.restoreAllDeletedBuiltIns()
+        assertTrue(restoredCount >= 1)
+        org.junit.Assert.assertNotNull(ProviderRepository.providerById(id))
+        assertFalse(id in SettingsDataStore.deletedBuiltInProviderIds())
+    }
 }
 
 private fun ProviderSetting.copyForTest(

@@ -8,7 +8,7 @@ internal object EmbeddedMagpieConnection {
     const val GATEWAY_MODE = "embedded_magpie_gateway"
     const val GATEWAY_PROVIDER_ID = "nexo_magpie_gateway"
     const val GATEWAY_DEFAULT_BASE_URL = "https://magpie.local/v1"
-    const val REVISION = "v0.1.5803"
+    const val REVISION = "v0.1.6224"
     const val MODEL_PREFIX = "nexo-upstream/"
 
     fun validEndpoint(value: String): Boolean {
@@ -49,5 +49,14 @@ internal val ProviderSetting.usesMagpieGateway: Boolean
         else -> false
     }
 
-internal fun ProviderSetting.isMagpieModelCompatible(model: Model): Boolean = !usesEmbeddedMagpie ||
-    EmbeddedMagpieConnection.validModel(model.modelId) && model.customHeaders.isEmpty() && model.customBody.isEmpty()
+internal fun ProviderSetting.isMagpieModelCompatible(model: Model): Boolean {
+    if (!usesEmbeddedMagpie && !usesMagpieGateway) return true
+    if (!EmbeddedMagpieConnection.validModel(model.modelId) || model.customBody.isNotEmpty()) return false
+    if (usesMagpieGateway) {
+        return model.customHeaders.all { header ->
+            header.name.equals("X-Nexo-Account", ignoreCase = true) ||
+                header.name.equals("X-Magpie-Account", ignoreCase = true)
+        }
+    }
+    return model.customHeaders.isEmpty()
+}

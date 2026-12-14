@@ -23,11 +23,94 @@ import org.json.JSONObject
 
 internal data class MagpieAccountEntry(
     val agent: String,
+    val providerName: String = "",
     val user: String,
+    val uid: String = "",
+    val alias: String = "",
+    val pin: String = "",
     val plan: String,
     val active: Boolean,
     val enabled: Boolean,
     val lapsed: String,
+    val inFlight: Int = 0,
+    val cooldownUntil: Long = 0L,
+    val supportsCheckin: Boolean = false,
+) {
+    val displayLabel: String
+        get() = alias.ifBlank { user }.ifBlank { providerName.ifBlank { agent } }
+}
+
+internal data class MagpieRoutingConfig(
+    val strategy: String = STRATEGY_LEAST_INFLIGHT,
+    val stickySession: Boolean = true,
+    val cooldownSec: Int = 45,
+) {
+    companion object {
+        const val STRATEGY_LEAST_INFLIGHT = "least-inflight"
+        const val STRATEGY_ROUND_ROBIN = "round-robin"
+        const val STRATEGY_FILL_FIRST = "fill-first"
+    }
+}
+
+internal data class MagpieQuotaWindow(
+    val name: String,
+    val used: Double,
+    val amount: Double,
+    val limit: Double,
+    val balance: Double?,
+    val unit: String,
+    val display: String,
+    val resetsAt: String,
+    val runsOut: Double,
+    val runsOutAt: String,
+    val unlimited: Boolean,
+    val free: Boolean,
+)
+
+internal data class MagpieQuotaCard(
+    val provider: String,
+    val name: String,
+    val user: String,
+    val uid: String,
+    val alias: String,
+    val pin: String,
+    val plan: String,
+    val balance: String,
+    val primaryLabel: String,
+    val secondaryLabel: String,
+    val windows: List<MagpieQuotaWindow>,
+    val error: String,
+    val lowWarning: Boolean,
+    val inFlight: Int,
+    val cooldownUntil: Long,
+    val fetchedAtMs: Long,
+) {
+    val accountDisplayName: String
+        get() = alias.ifBlank { user }.ifBlank { name.ifBlank { provider } }
+}
+
+internal data class MagpieCheckinRecord(
+    val agent: String,
+    val providerName: String,
+    val user: String,
+    val uid: String,
+    val alias: String,
+    val pin: String,
+    val day: String,
+    val outcome: String,
+    val credit: Double,
+    val streak: Int,
+    val message: String,
+    val updatedAtMs: Long,
+    val supported: Boolean,
+) {
+    val displayLabel: String
+        get() = alias.ifBlank { user }.ifBlank { providerName.ifBlank { agent } }
+}
+
+internal data class MagpieCheckinSnapshot(
+    val day: String,
+    val records: List<MagpieCheckinRecord>,
 )
 
 internal data class MagpieSignInSessionState(
@@ -197,11 +280,18 @@ internal object EmbeddedMagpieDaemon {
                 add(
                     MagpieAccountEntry(
                         agent = row.optString("agent"),
+                        providerName = row.optString("providerName"),
                         user = row.optString("user"),
+                        uid = row.optString("uid"),
+                        alias = row.optString("alias"),
+                        pin = row.optString("pin"),
                         plan = row.optString("plan"),
                         active = row.optBoolean("active", false),
                         enabled = row.optBoolean("on", true),
                         lapsed = row.optString("lapsed"),
+                        inFlight = row.optInt("inFlight", 0),
+                        cooldownUntil = row.optLong("cooldownUntil", 0L),
+                        supportsCheckin = row.optBoolean("supportsCheckin", false),
                     ),
                 )
             }
@@ -244,6 +334,76 @@ internal object EmbeddedMagpieDaemon {
             JSONObject().put("agent", agent).put("user", user),
         )
         Unit
+    }
+
+    suspend fun setAccountAlias(agent: String, uid: String, user: String, alias: String) = withContext(Dispatchers.IO) {
+        postJson(
+            "/nexo-magpie/accounts/alias",
+            JSONObject()
+                .put("agent", agent)
+                .put("uid", uid)
+                .put("user", user)
+                .put("alias", alias.trim()),
+        )
+        Unit
+    }
+
+    suspend fun getRoutingConfig(): MagpieRoutingConfig = withContext(Dispatchers.IO) {
+        parseRoutingConfig(getJson("/nexo-magpie/routing"))
+    }
+
+    suspend fun setRoutingConfig(config: MagpieRoutingConfig): MagpieRoutingConfig = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("strategy", config.strategy)
+            .put("stickySession", config.stickySession)
+            .put("cooldownSec", config.cooldownSec)
+        parseRoutingConfig(postJson("/nexo-magpie/routing", payload))
+    }
+
+    suspend fun fetchQuotas(refresh: Boolean = false): List<MagpieQuotaCard> = withContext(Dispatchers.IO) {
+        val path = if (refresh) "/nexo-magpie/quotas?refresh=1" else "/nexo-magpie/quotas"
+        parseQuotaCards(getJson(path).optJSONArray("quotas"))
+    }
+
+    suspend fun getCheckinStatus(): MagpieCheckinSnapshot = withContext(Dispatchers.IO) {
+        val json = getJson("/nexo-magpie/checkin/status")
+        MagpieCheckinSnapshot(
+            day = json.optString("day"),
+            records = parseCheckinRecords(json.optJSONArray("checkins")),
+        )
+    }
+
+    suspend fun runCheckins(
+        agent: String = "",
+        user: String = "",
+        force: Boolean = false,
+        includeGrowthTasks: Boolean = false,
+    ): MagpieCheckinSnapshot = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("agent", agent.trim())
+            .put("user", user.trim())
+            .put("force", force)
+            .put("includeGrowthTasks", includeGrowthTasks)
+        val json = postJson("/nexo-magpie/checkin/run", payload, readTimeoutSec = 65L)
+        MagpieCheckinSnapshot(
+            day = json.optString("day"),
+            records = parseCheckinRecords(json.optJSONArray("results")),
+        )
+    }
+
+    suspend fun runQuotaAction(
+        provider: String,
+        action: String = "checkin",
+        user: String = "",
+        includeGrowthTasks: Boolean = false,
+    ): List<MagpieCheckinRecord> = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("provider", provider.trim())
+            .put("action", action.trim())
+            .put("user", user.trim())
+            .put("includeGrowthTasks", includeGrowthTasks)
+        val json = postJson("/nexo-magpie/quota-action", payload, readTimeoutSec = 45L)
+        parseCheckinRecords(json.optJSONArray("results"))
     }
 
     suspend fun listPresets(): List<MagpiePresetEntry> = withContext(Dispatchers.IO) {
@@ -395,7 +555,7 @@ internal object EmbeddedMagpieDaemon {
         return executeControlJson(session, req)
     }
 
-    private fun postJson(path: String, payload: JSONObject): JSONObject {
+    private fun postJson(path: String, payload: JSONObject, readTimeoutSec: Long = 25L): JSONObject {
         val session = ensureRunning()
         val req = Request.Builder()
             .url("http://127.0.0.1:${session.port}$path")
@@ -403,11 +563,16 @@ internal object EmbeddedMagpieDaemon {
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody(jsonMedia))
             .build()
-        return executeControlJson(session, req)
+        return executeControlJson(session, req, readTimeoutSec)
     }
 
-    private fun executeControlJson(session: Session, request: Request): JSONObject {
-        controlClient(session).newCall(request).execute().use { response ->
+    private fun executeControlJson(session: Session, request: Request, readTimeoutSec: Long = 25L): JSONObject {
+        val client = if (readTimeoutSec == 25L) {
+            controlClient(session)
+        } else {
+            controlClient(session).newBuilder().readTimeout(readTimeoutSec, TimeUnit.SECONDS).build()
+        }
+        client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
@@ -416,6 +581,92 @@ internal object EmbeddedMagpieDaemon {
                 throw IllegalStateException(err)
             }
             return json ?: JSONObject()
+        }
+    }
+
+    private fun parseRoutingConfig(json: JSONObject): MagpieRoutingConfig = MagpieRoutingConfig(
+        strategy = json.optString("strategy").ifBlank { MagpieRoutingConfig.STRATEGY_LEAST_INFLIGHT },
+        stickySession = json.optBoolean("stickySession", true),
+        cooldownSec = json.optInt("cooldownSec", 45).coerceIn(5, 600),
+    )
+
+    private fun parseQuotaCards(array: JSONArray?): List<MagpieQuotaCard> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                val windowsArr = row.optJSONArray("windows")
+                val windows = buildList {
+                    if (windowsArr != null) {
+                        for (j in 0 until windowsArr.length()) {
+                            val w = windowsArr.optJSONObject(j) ?: continue
+                            val balanceVal = if (w.has("balance") && !w.isNull("balance")) w.optDouble("balance") else null
+                            add(
+                                MagpieQuotaWindow(
+                                    name = w.optString("name"),
+                                    used = w.optDouble("used", 0.0),
+                                    amount = w.optDouble("amount", 0.0),
+                                    limit = w.optDouble("limit", 0.0),
+                                    balance = balanceVal?.takeIf { !it.isNaN() },
+                                    unit = w.optString("unit"),
+                                    display = w.optString("display"),
+                                    resetsAt = w.optString("resetsAt"),
+                                    runsOut = w.optDouble("runsOut", 0.0),
+                                    runsOutAt = w.optString("runsOutAt"),
+                                    unlimited = w.optBoolean("unlimited", false),
+                                    free = w.optBoolean("free", false),
+                                ),
+                            )
+                        }
+                    }
+                }
+                add(
+                    MagpieQuotaCard(
+                        provider = row.optString("provider"),
+                        name = row.optString("name"),
+                        user = row.optString("user"),
+                        uid = row.optString("uid"),
+                        alias = row.optString("alias"),
+                        pin = row.optString("pin"),
+                        plan = row.optString("plan"),
+                        balance = row.optString("balance"),
+                        primaryLabel = row.optString("primaryLabel"),
+                        secondaryLabel = row.optString("secondaryLabel"),
+                        windows = windows,
+                        error = row.optString("error"),
+                        lowWarning = row.optBoolean("lowWarning", false),
+                        inFlight = row.optInt("inFlight", 0),
+                        cooldownUntil = row.optLong("cooldownUntil", 0L),
+                        fetchedAtMs = row.optLong("fetchedAtMs", 0L),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun parseCheckinRecords(array: JSONArray?): List<MagpieCheckinRecord> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                add(
+                    MagpieCheckinRecord(
+                        agent = row.optString("agent"),
+                        providerName = row.optString("providerName"),
+                        user = row.optString("user"),
+                        uid = row.optString("uid"),
+                        alias = row.optString("alias"),
+                        pin = row.optString("pin"),
+                        day = row.optString("day"),
+                        outcome = row.optString("outcome"),
+                        credit = row.optDouble("credit", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                        streak = row.optInt("streak", 0),
+                        message = row.optString("message"),
+                        updatedAtMs = row.optLong("updatedAtMs", 0L),
+                        supported = row.optBoolean("supported", false),
+                    ),
+                )
+            }
         }
     }
 

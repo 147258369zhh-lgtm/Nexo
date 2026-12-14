@@ -299,6 +299,8 @@ func qoderOpenAPICall(ctx context.Context, client *http.Client, spec nexoQoderSi
 		req.Header.Set("X-Request-Id", cnNewUUID())
 		req.Header.Set("X-QwenWork-Version", "1.2.1")
 		req.Header.Set("X-QwenWork-Channel", "stable")
+	} else {
+		req.Header.Set("Cosy-ClientType", "10")
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -782,9 +784,10 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 	spec := qoderSiteSpecFor(agent)
 	active := records[0]
 	return Provider{
-		ID:   spec.id,
-		Name: spec.name,
-		Chat: "https://nexo-cn.local/" + spec.id + "/v1",
+		ID:           spec.id,
+		Name:         spec.name,
+		Chat:         "https://nexo-cn.local/" + spec.id + "/v1",
+		ReplyHeaders: nexoCNReplyHeaders,
 		Account: &Account{
 			Agent: spec.id,
 			User:  active.User,
@@ -813,23 +816,40 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 				}
 				model, _ := openAIReq["model"].(string)
 				wantStream, _ := openAIReq["stream"].(bool)
-				plainJSON, _ := json.Marshal(qoderBuildChatBody(spec, openAIReq))
+				chatBody := qoderBuildChatBody(spec, openAIReq)
+				hint := nexoRequestHintFrom(req.Context())
+				if hint.SessionID != "" {
+					chatBody["session_id"] = cnUUIDFromSeed(spec.id + ":" + hint.SessionID)
+				}
+				plainJSON, _ := json.Marshal(chatBody)
 				wire := qoderEncodeBody(string(plainJSON))
 				chatURL := strings.TrimRight(spec.api, "/") + qoderChatPath
 				client := cnHTTPClient(180 * time.Second)
 
+				candidates, pinned := cnPoolSelectOrder(req.Context(), spec.id, listEnabledNexoCNRecords(spec.id))
+				if pinned && len(candidates) == 0 {
+					return cnErrorResponse(http.StatusBadRequest, spec.name+" pinned account not found: "+hint.AccountPin), nil
+				}
+
 				var lastRes *http.Response
 				var lastErr error
-				for _, rec := range listEnabledNexoCNRecords(spec.id) {
+				fallbackReason := ""
+				for idx, rec := range candidates {
 					var cred qoder.Credential
 					if json.Unmarshal(rec.Auth, &cred) != nil || cred.Token == "" {
 						continue
 					}
+					release, inFlightNow := cnPoolAcquire(rec)
 					cred, err := refreshNexoQoderIfNeeded(req.Context(), spec, cred, rec.User, false)
 					if err != nil {
+						release()
 						lastErr = err
+						if idx == 0 && fallbackReason == "" {
+							fallbackReason = "failover:auth_refresh"
+						}
 						continue
 					}
+					handled := false
 					for attempt := 0; attempt < 2; attempt++ {
 						hdr, err := qoderSignHeaders(spec, chatURL, cred, wire)
 						if err != nil {
@@ -843,6 +863,7 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 
 						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, chatURL, strings.NewReader(wire))
 						if err != nil {
+							release()
 							return nil, err
 						}
 						upReq.Header = hdr
@@ -863,6 +884,12 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 						if res.StatusCode >= 400 {
 							errBytes, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 							res.Body.Close()
+							if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
+								cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+								if idx == 0 && fallbackReason == "" {
+									fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
+								}
+							}
 							lastRes = &http.Response{
 								StatusCode: res.StatusCode,
 								Status:     res.Status,
@@ -871,11 +898,20 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 							}
 							break
 						}
+						if idx == 0 {
+							fallbackReason = ""
+						}
+						cnPoolRememberSticky(req.Context(), spec.id, rec)
+						handled = true
 						out := qoderTranslateSSEToOpenAI(res.Body, model)
 						if !wantStream {
-							return cnCollectOpenAISSEToJSON(out, model), nil
+							collected := cnCollectOpenAISSEToJSON(out, model)
+							return cnWrapResponseWithPool(collected, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
 						}
-						return out, nil
+						return cnWrapResponseWithPool(out, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
+					}
+					if !handled {
+						release()
 					}
 				}
 				if lastRes != nil {

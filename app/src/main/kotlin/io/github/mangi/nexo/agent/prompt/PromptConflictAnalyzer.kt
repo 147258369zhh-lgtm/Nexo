@@ -39,13 +39,24 @@ internal object PromptConflictAnalyzer {
             issues += PromptIssue(PromptIssueLevel.ERROR, "TEMPLATE_NAME_EMPTY", "模板名称不能为空", template.id)
         }
         val enabledBlocks = template.blocks.filter(PromptBlock::enabled)
-        if (enabledBlocks.none { it.content.isNotBlank() }) {
+        val hasEnabledRegex = template.module.regexRules.any { it.enabled && it.findRegex.isNotBlank() }
+        if (enabledBlocks.none(PromptBlock::hasEffectiveBody) && !hasEnabledRegex) {
             issues += PromptIssue(
                 PromptIssueLevel.ERROR,
                 "TEMPLATE_NO_CONTENT",
-                "至少需要一个已启用且包含正文的指令块",
+                "至少需要一个已启用且包含正文的指令块或正则规则",
                 template.id,
             )
+        }
+        template.module.regexRules.filter(PromptRegexRule::enabled).forEach { rule ->
+            if (!PromptTransformEngine.isValidRegex(rule.findRegex)) {
+                issues += PromptIssue(
+                    PromptIssueLevel.ERROR,
+                    "PROMPT_INVALID_REGEX",
+                    "正则规则“${rule.name.ifBlank { rule.findRegex.take(24) }}”语法无效",
+                    template.id,
+                )
+            }
         }
         val duplicateIds = template.blocks.groupingBy(PromptBlock::id).eachCount().filterValues { it > 1 }.keys
         if (duplicateIds.isNotEmpty()) {

@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
+import io.github.mangi.nexo.data.repository.ToolBoundaryPreferencesStore
 import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.components.StatusWarning
 import kotlinx.coroutines.Dispatchers
@@ -131,13 +132,13 @@ internal fun MarkdownContent(
             override fun openUri(uri: String) {
                 val trimmed = uri.trim()
                 if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                    runCatching {
+                    if (ToolBoundaryPreferencesStore.linkOpenMode(context) == ToolBoundaryPreferencesStore.LinkOpenMode.EXTERNAL) {
+                        fallbackUriHandler.openUri(trimmed)
+                    } else runCatching {
                         context.startActivity(
                             io.github.mangi.nexo.ui.screens.browser.AgentBrowserActivity.createIntent(context, trimmed),
                         )
-                    }.onFailure {
-                        fallbackUriHandler.openUri(trimmed)
-                    }
+                    }.onFailure { fallbackUriHandler.openUri(trimmed) }
                 } else {
                     fallbackUriHandler.openUri(trimmed)
                 }

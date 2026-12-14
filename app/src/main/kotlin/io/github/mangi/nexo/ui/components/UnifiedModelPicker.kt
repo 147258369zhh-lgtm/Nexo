@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,12 +57,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.data.model.CatalogCapability
+import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.catalogAcceptsChat
 import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.model.isMagpieModelCompatible
+import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
+import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.provider.ProviderSourceRegistry
 import io.github.mangi.nexo.data.repository.ModelHealthKey
 import io.github.mangi.nexo.data.repository.ModelHealthRecord
@@ -91,6 +96,9 @@ internal data class UnifiedModelPickerItem(
     val supportsVision: Boolean = false,
     val supportsReasoning: Boolean = false,
     val health: ModelHealthRecord? = null,
+    val upstreamProviderId: String? = null,
+    val upstreamProviderName: String? = null,
+    val upstreamAccountCount: Int? = null,
 )
 
 @Immutable
@@ -100,6 +108,7 @@ internal data class UnifiedModelPickerGroup(
     val providerSourceType: String,
     @DrawableRes val providerLogoRes: Int? = null,
     val models: List<UnifiedModelPickerItem>,
+    val balanceBadge: String? = null,
 )
 
 @Immutable
@@ -142,6 +151,12 @@ internal object UnifiedModelPickerCatalog {
                 .sortedBy(Model::sortOrder)
                 .distinctBy(Model::id)
                 .map { model ->
+                    val showUpstream = provider.usesMagpieGateway || provider.usesEmbeddedMagpie || !model.upstreamProviderName.isNullOrBlank()
+                    val resolvedUpstreamName = if (showUpstream) {
+                        model.upstreamDisplayLabel()
+                    } else {
+                        model.externalRelayUpstreamLabel(providerName)
+                    }
                     UnifiedModelPickerItem(
                         id = model.id, providerId = provider.id, providerName = providerName,
                         providerSourceType = sourceType, modelId = model.modelId,
@@ -150,6 +165,9 @@ internal object UnifiedModelPickerCatalog {
                         supportsTools = model.supportsTools, supportsVision = model.supportsVision,
                         supportsReasoning = model.supportsReasoning,
                         health = health[ModelHealthKey(provider.id, model.id)]?.takeIf { it.wireModelId == model.modelId },
+                        upstreamProviderId = if (resolvedUpstreamName != null) model.effectiveUpstreamProviderId else null,
+                        upstreamProviderName = resolvedUpstreamName,
+                        upstreamAccountCount = if (showUpstream) model.upstreamAccountCount else null,
                     )
                 }.toList()
             models.takeIf(List<*>::isNotEmpty)?.let {
@@ -166,7 +184,13 @@ internal object UnifiedModelPickerCatalog {
         if (search.isEmpty) return groups
         return groups.mapNotNull { group ->
             val matched = group.models.filter { item ->
-                search.matches(item.displayName, item.modelId, group.providerName)
+                search.matches(
+                    item.displayName,
+                    item.modelId,
+                    group.providerName,
+                    item.upstreamProviderName.orEmpty(),
+                    item.upstreamProviderId.orEmpty(),
+                )
             }
             matched.takeIf(List<*>::isNotEmpty)?.let { group.copy(models = it) }
         }
@@ -183,6 +207,9 @@ internal object UnifiedModelPickerCatalog {
                     supportsTools = CatalogCapability.TOOLS in opt.capabilities,
                     supportsVision = CatalogCapability.VISION in opt.capabilities,
                     supportsReasoning = opt.supportsReasoning, health = opt.health,
+                    upstreamProviderId = opt.upstreamProviderId,
+                    upstreamProviderName = opt.upstreamProviderName,
+                    upstreamAccountCount = opt.upstreamAccountCount,
                 )
             }
             usable.takeIf(List<*>::isNotEmpty)?.let {
@@ -203,11 +230,23 @@ internal object UnifiedModelPickerCatalog {
         .mapNotNull { items ->
             val first = items.firstOrNull() ?: return@mapNotNull null
             val providerName = normalizeGatewayDisplayName(first.providerId, first.providerSourceType, first.providerName)
+            val isGateway = first.providerId == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID
             UnifiedModelPickerGroup(
                 providerId = first.providerId, providerName = providerName,
                 providerSourceType = first.providerSourceType,
                 providerLogoRes = providerBrandLogoRes(first.providerSourceType),
                 models = items.map { opt ->
+                    val rawPrefix = if (opt.modelName.contains('/')) {
+                        opt.modelName.substringBefore('/').substringBefore('@').trim().lowercase().takeIf { it.isNotBlank() }
+                    } else null
+                    val formattedUpstream = Model.formatUpstreamProviderName(rawPrefix)
+                    val upstreamLabel = when {
+                        isGateway -> formattedUpstream
+                        formattedUpstream != null &&
+                            !formattedUpstream.equals(providerName, ignoreCase = true) &&
+                            !providerName.contains(formattedUpstream, ignoreCase = true) -> formattedUpstream
+                        else -> null
+                    }
                     UnifiedModelPickerItem(
                         id = opt.modelId, providerId = opt.providerId, providerName = providerName,
                         providerSourceType = opt.providerSourceType, modelId = opt.modelName,
@@ -215,6 +254,8 @@ internal object UnifiedModelPickerCatalog {
                         contextWindow = opt.contextWindow, supportsTools = opt.supportsTools,
                         supportsVision = opt.supportsVision, supportsReasoning = opt.supportsReasoning,
                         health = health[ModelHealthKey(opt.providerId, opt.modelId)]?.takeIf { it.wireModelId == opt.modelName },
+                        upstreamProviderId = if (upstreamLabel != null) rawPrefix else null,
+                        upstreamProviderName = upstreamLabel,
                     )
                 },
             )
@@ -240,6 +281,7 @@ internal fun UnifiedCollapsedModelPickerContent(
 ) {
     var query by remember { mutableStateOf("") }
     val expandedByProvider = remember { mutableStateMapOf<String, Boolean>() }
+    val selectedUpstreamByProvider = remember { mutableStateMapOf<String, String>() }
     val filteredGroups = remember(groups, query) { UnifiedModelPickerCatalog.filterByQuery(groups, query) }
     val containsSelectionByProvider = remember(filteredGroups, selectedProviderId, selectedModelId) {
         if (selectedModelId == null) {
@@ -317,10 +359,17 @@ internal fun UnifiedCollapsedModelPickerContent(
                 filteredGroups.forEach { group ->
                     val expanded = hasSearch || singleProvider || (expandedByProvider[group.providerId] == true)
                     val containsSelection = group.providerId in containsSelectionByProvider
+                    val upstreamFilters = group.models.mapNotNull { it.upstreamProviderName?.takeIf(String::isNotBlank) }.distinct()
+                    val activeUpstreamFilter = selectedUpstreamByProvider[group.providerId]?.takeIf { it in upstreamFilters }
+                    val visibleModels = if (activeUpstreamFilter != null) {
+                        group.models.filter { it.upstreamProviderName == activeUpstreamFilter }
+                    } else {
+                        group.models
+                    }
                     val flattenModels = expanded && group.models.size > 12
                     if (flattenModels) {
                         item(key = "provider:${group.providerId}", contentType = "provider_header") {
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(topCardShape)
@@ -336,14 +385,24 @@ internal fun UnifiedCollapsedModelPickerContent(
                                         }
                                     },
                                 )
+                                if (upstreamFilters.size >= 2) {
+                                    UnifiedUpstreamFilterStrip(
+                                        upstreams = upstreamFilters,
+                                        selected = activeUpstreamFilter,
+                                        onSelect = { chosen ->
+                                            if (chosen == null) selectedUpstreamByProvider.remove(group.providerId)
+                                            else selectedUpstreamByProvider[group.providerId] = chosen
+                                        },
+                                    )
+                                }
                             }
                         }
                         itemsIndexed(
-                            items = group.models,
+                            items = visibleModels,
                             key = { _, item -> "model:${item.providerId}:${item.id}" },
                             contentType = { _, _ -> "model_row" },
                         ) { index, item ->
-                            val isLast = index == group.models.lastIndex
+                            val isLast = index == visibleModels.lastIndex
                             val isSelected = selectedModelId == item.id &&
                                 (selectedProviderId == null || selectedProviderId == item.providerId)
                             Column(
@@ -365,6 +424,11 @@ internal fun UnifiedCollapsedModelPickerContent(
                                 containsSelection = containsSelection,
                                 selectedProviderId = selectedProviderId,
                                 selectedModelId = selectedModelId,
+                                selectedUpstreamFilter = activeUpstreamFilter,
+                                onSelectUpstreamFilter = { chosen ->
+                                    if (chosen == null) selectedUpstreamByProvider.remove(group.providerId)
+                                    else selectedUpstreamByProvider[group.providerId] = chosen
+                                },
                                 onToggleExpand = {
                                     if (!hasSearch && !singleProvider) {
                                         expandedByProvider[group.providerId] = !(expandedByProvider[group.providerId] == true)
@@ -496,6 +560,23 @@ private fun UnifiedModelProviderHeaderRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (!group.balanceBadge.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(countChipShape)
+                    .background(scheme.primary.copy(alpha = 0.10f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = group.balanceBadge,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (containsSelection) {
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.primary))
         }
@@ -534,7 +615,18 @@ internal fun UnifiedModelProviderAccordionCard(
     onToggleExpand: () -> Unit,
     onSelect: (UnifiedModelPickerItem) -> Unit,
     modifier: Modifier = Modifier,
+    selectedUpstreamFilter: String? = null,
+    onSelectUpstreamFilter: ((String?) -> Unit)? = null,
 ) {
+    val upstreamFilters = remember(group.models) {
+        group.models.mapNotNull { it.upstreamProviderName?.takeIf(String::isNotBlank) }.distinct()
+    }
+    var localUpstreamFilter by remember(group.providerId) { mutableStateOf<String?>(null) }
+    val activeFilter = (if (onSelectUpstreamFilter != null) selectedUpstreamFilter else localUpstreamFilter)
+        ?.takeIf { it in upstreamFilters }
+    val visibleModels = remember(group.models, activeFilter) {
+        if (activeFilter != null) group.models.filter { it.upstreamProviderName == activeFilter } else group.models
+    }
     SettingsCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
         Column(modifier = Modifier.fillMaxWidth()) {
             UnifiedModelProviderHeaderRow(
@@ -549,13 +641,64 @@ internal fun UnifiedModelProviderAccordionCard(
                 exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(animationSpec = tween(120)),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    group.models.forEachIndexed { index, item ->
+                    if (upstreamFilters.size >= 2) {
+                        UnifiedUpstreamFilterStrip(
+                            upstreams = upstreamFilters,
+                            selected = activeFilter,
+                            onSelect = { chosen ->
+                                if (onSelectUpstreamFilter != null) onSelectUpstreamFilter(chosen)
+                                else localUpstreamFilter = chosen
+                            },
+                        )
+                    }
+                    visibleModels.forEachIndexed { index, item ->
                         NexoHairlineDivider(startInset = if (index == 0) 14.dp else 20.dp, endInset = 14.dp)
                         val isSelected = selectedModelId == item.id &&
                             (selectedProviderId == null || selectedProviderId == item.providerId)
                         UnifiedSlimModelRow(item = item, selected = isSelected, onClick = { onSelect(item) })
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedUpstreamFilterStrip(
+    upstreams: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val chipShape = remember { smoothShape(10.dp) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val options: List<Pair<String, String?>> = buildList {
+            add("全部" to null)
+            upstreams.forEach { add(it to it) }
+        }
+        options.forEach { (label, value) ->
+            val active = selected == value
+            Box(
+                modifier = Modifier
+                    .clip(chipShape)
+                    .background(if (active) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh)
+                    .clickable { onSelect(value) }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) scheme.primary else scheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -569,7 +712,13 @@ private fun UnifiedSlimModelRow(
 ) {
     val scheme = MiuixTheme.colorScheme
     val interactionSource = rememberNexoInteractionSource()
-    val hasMeta = item.contextWindow != null || item.supportsTools || item.supportsVision || item.supportsReasoning
+    val upstreamBadge = remember(item.upstreamProviderName, item.upstreamAccountCount) {
+        val name = item.upstreamProviderName?.trim()?.takeIf { it.isNotBlank() } ?: return@remember null
+        val count = item.upstreamAccountCount ?: 0
+        if (count > 1 && !name.contains("并行")) "$name · ${count}号并行" else name
+    }
+    val hasMeta = upstreamBadge != null || item.contextWindow != null || item.supportsTools || item.supportsVision || item.supportsReasoning
+    val routePillShape = remember { smoothShape(6.dp) }
     NexoInteractiveRow(
         interactionSource = interactionSource,
         enabled = true,
@@ -598,6 +747,22 @@ private fun UnifiedSlimModelRow(
                     item.contextWindow?.takeIf { it > 0 }?.let(::formatCompactTokenCount)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (upstreamBadge != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(routePillShape)
+                                .background(scheme.primary.copy(alpha = 0.11f))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        ) {
+                            Text(
+                                text = upstreamBadge,
+                                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     if (contextWindowLabel != null) {
                         Text(
                             text = contextWindowLabel,

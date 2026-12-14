@@ -75,12 +75,43 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val LocalWorkflowGoalEditor = staticCompositionLocalOf<(suspend (OwnerGoalEdit) -> Unit)?> { null }
 
+@Composable
+internal fun NexoPausedRunBanner(onResume: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "任务已暂停，等待继续",
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "继续",
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .clickable(onClick = onResume)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
 /** Composer-aligned summary; the expanded area scrolls without moving the composer off screen. */
 @Composable
 internal fun NexoWorkflowStatusCard(
     snapshot: WorkflowSnapshot,
     selectedMode: WorkflowMode,
     running: Boolean,
+    isPaused: Boolean = false,
+    onTogglePause: (() -> Unit)? = null,
     onResumeGoal: () -> Unit,
     onResumeChecklist: () -> Unit,
     modifier: Modifier = Modifier,
@@ -108,6 +139,7 @@ internal fun NexoWorkflowStatusCard(
     val goalStatus = if (goal == null) null else if (!running && goal.state in activeGoalStates) "待继续"
         else stringResource(goalStateLabel(goal.state))
     val subtitle = when {
+        running && isPaused -> "已暂停 · 点击继续恢复执行"
         goal != null -> goal.objective
         plan?.reviewOnly == true -> "待确认 · 尚未执行"
         active != null -> (if (running) "正在执行 · " else "未完成 · ") + active.title
@@ -196,6 +228,25 @@ internal fun NexoWorkflowStatusCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (running && onTogglePause != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            (if (isPaused) colors.primary else colors.onSurface)
+                                .copy(alpha = if (isPaused) (if (dark) 0.24f else 0.14f) else (if (dark) 0.12f else 0.07f)),
+                        )
+                        .clickable(onClickLabel = if (isPaused) "继续任务" else "暂停任务", onClick = onTogglePause)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (isPaused) "继续" else "暂停",
+                        style = type.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isPaused) colors.primary else colors.onSurface,
+                        maxLines = 1,
+                    )
+                }
             }
             if (checklist || goalStatus != null) {
                 Box(

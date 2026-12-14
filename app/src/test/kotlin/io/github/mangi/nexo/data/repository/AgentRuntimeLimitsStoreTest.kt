@@ -63,6 +63,9 @@ class AgentRuntimeLimitsStoreTest {
         assertEquals(8, d.browserMaxTabs)
         assertEquals(25, d.browserNavTimeoutSeconds)
         assertEquals(32, d.browserDownloadMaxMb)
+        assertEquals(128, d.fileAttachmentMaxMb)
+        assertEquals(64, d.imageSingleMaxMb)
+        assertEquals(128, d.imageTotalMaxMb)
         assertEquals(64, d.quickJsMaxMemoryMb)
         assertEquals(30, d.pluginBackendTimeoutSeconds)
         assertEquals(3, d.automationMaxConcurrentRuns)
@@ -98,6 +101,9 @@ class AgentRuntimeLimitsStoreTest {
             browserMaxTabs = 50,
             browserNavTimeoutSeconds = 1,
             browserDownloadMaxMb = 1,
+            fileAttachmentMaxMb = 3_000,
+            imageSingleMaxMb = 600,
+            imageTotalMaxMb = 1,
             quickJsMaxMemoryMb = 1024,
             pluginBackendTimeoutSeconds = 999,
             automationMaxConcurrentRuns = 20,
@@ -129,6 +135,9 @@ class AgentRuntimeLimitsStoreTest {
         assertEquals(24, raw.browserMaxTabs)
         assertEquals(10, raw.browserNavTimeoutSeconds)
         assertEquals(8, raw.browserDownloadMaxMb)
+        assertEquals(AgentRuntimeLimits.MAX_FILE_ATTACHMENT_MB, raw.fileAttachmentMaxMb)
+        assertEquals(AgentRuntimeLimits.MAX_IMAGE_MB, raw.imageSingleMaxMb)
+        assertEquals(AgentRuntimeLimits.MAX_IMAGE_MB, raw.imageTotalMaxMb)
         assertEquals(256, raw.quickJsMaxMemoryMb)
         assertEquals(300, raw.pluginBackendTimeoutSeconds)
         assertEquals(8, raw.automationMaxConcurrentRuns)
@@ -141,7 +150,10 @@ class AgentRuntimeLimitsStoreTest {
     fun sharedPreferencesRoundTripAndResetToDefaults() {
         val context = RuntimeEnvironment.getApplication()
         val observed = mutableListOf<AgentRuntimeLimits>()
-        AgentRuntimeLimitsStore.registerSyncHook { observed += it }
+        AgentRuntimeLimitsStore.registerSyncHook { limits ->
+            observed += limits
+            io.github.mangi.nexo.agent.media.configureAgentImageByteLimit(limits.imageSingleMaxMb * 1024 * 1024)
+        }
 
         val saved = AgentRuntimeLimitsStore.update(context) {
             it.copy(
@@ -150,12 +162,16 @@ class AgentRuntimeLimitsStoreTest {
                 subagentGlobalMaxConcurrency = 14,
                 compactionThresholdPercent = 85,
                 fileReadMaxKb = 256,
+                fileAttachmentMaxMb = 256,
+                imageSingleMaxMb = 96,
+                imageTotalMaxMb = 192,
                 browserMaxTabs = 20,
                 meetingWorkflowMaxCalls = 180,
             )
         }
         assertEquals(14, saved.subagentGlobalMaxConcurrency)
         assertEquals(saved, AgentRuntimeLimitsStore.read(context))
+        assertEquals(96 * 1024 * 1024, io.github.mangi.nexo.agent.media.configuredAgentImageByteLimit())
         assertTrue(observed.any { it.subagentGlobalMaxConcurrency == 14 && it.browserMaxTabs == 20 })
 
         val reset = AgentRuntimeLimitsStore.resetToDefaults(context)

@@ -28,10 +28,10 @@ class LocalModelRuntimeSettingsTest {
     }
 
     @Test
-    fun `new models auto connect and auto start without user provisioning`() {
+    fun `new models auto connect but keep runtime manual`() {
         val value = LocalModelRuntimeSettings()
         assertTrue(value.autoConnect)
-        assertTrue(value.autoStart)
+        assertFalse(value.autoStart)
         assertFalse(value.imageInputEnabled)
         assertEquals(4_096, value.contextWindow)
     }

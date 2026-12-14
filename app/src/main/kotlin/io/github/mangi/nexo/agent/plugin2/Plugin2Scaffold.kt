@@ -644,13 +644,6 @@ internal object Plugin2Scaffold {
                     "slot": "chat.composer.bar",
                     "page": "pages/index.html",
                     "icon": "grid"
-                  },
-                  {
-                    "id": "settings_entry",
-                    "title": { "zh-CN": "$title" },
-                    "slot": "settings.general",
-                    "page": "pages/index.html",
-                    "icon": "box"
                   }
                 ]${if (includeAll) """,
                 "styleTokens": {

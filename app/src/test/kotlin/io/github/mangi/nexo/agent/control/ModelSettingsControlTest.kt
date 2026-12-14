@@ -90,4 +90,30 @@ class ModelSettingsControlTest {
         assertEquals(4096, current().contextWindowOverride)
         Unit
     }
+
+    @Test fun agentCanConfigureAndDeleteModelByWireModelId() = runBlocking {
+        val updated = plane.applyJson(
+            "settings.model.configure",
+            JSONObject()
+                .put("providerId", "fixture-provider")
+                .put("modelId", original.modelId)
+                .put("value", JSONObject().put("isEnabled", false)),
+            SettingsActorKind.LOCAL_AGENT,
+            sourceAgent = "model-operator",
+        )
+        assertFalse(current().isEnabled)
+        assertEquals(original.modelId, updated.getString("modelId"))
+
+        val deleted = plane.applyJson(
+            "settings.model.delete",
+            JSONObject()
+                .put("providerId", "fixture-provider")
+                .put("modelId", original.modelId),
+            SettingsActorKind.LOCAL_AGENT,
+            sourceAgent = "model-operator",
+        )
+        assertTrue(deleted.getBoolean("deleted"))
+        assertEquals(original.id, deleted.getString("deletedId"))
+        assertTrue(ProviderRepository.providerById("fixture-provider")!!.models.isEmpty())
+    }
 }

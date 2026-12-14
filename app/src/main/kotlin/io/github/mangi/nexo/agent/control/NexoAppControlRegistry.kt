@@ -633,16 +633,31 @@ internal object NexoAppControlRegistry {
                         parameters.optString("providerId").trim().takeIf(String::isNotEmpty)
                     }
                     ProviderRepository.ensureBuiltInsMerged()
-                    val provider = ProviderRepository.providerByModelId(modelId)
-                        ?.takeIf { it.isEnabled }
-                        ?: throw NexoControlException("MODEL_NOT_FOUND", "模型不存在、已停用或不属于任何已启用提供商")
+                    val allEnabledProviders = ProviderRepository.allProviders().filter { it.isEnabled }
+                    val matchedById = ProviderRepository.providerByModelId(modelId)?.takeIf { it.isEnabled }
+                        ?.let { provider -> provider.models.firstOrNull { it.id == modelId }?.let { provider to it } }
+                    val resolvedPair = matchedById ?: run {
+                        val scopeProviders = if (requestedProviderId != null) {
+                            allEnabledProviders.filter { it.id == requestedProviderId }
+                        } else {
+                            allEnabledProviders
+                        }
+                        val wireHits = scopeProviders.flatMap { p ->
+                            p.models.filter { it.modelId.equals(modelId, ignoreCase = true) }.map { p to it }
+                        }
+                        when {
+                            wireHits.size > 1 -> throw NexoControlException("AMBIGUOUS_MODEL_ID", "存在多个同名模型，请指定 providerId 或使用内部模型 ID")
+                            else -> wireHits.singleOrNull()
+                        }
+                    } ?: throw NexoControlException("MODEL_NOT_FOUND", "模型不存在、已停用或不属于任何已启用提供商")
+                    val (provider, resolvedModel) = resolvedPair
                     if (requestedProviderId != null && requestedProviderId != provider.id) {
                         throw NexoControlException("PROVIDER_MODEL_MISMATCH", "模型不属于指定提供商")
                     }
-                    require(listOf(provider).enabledModel(modelId, provider.id) != null) { "模型未启用、不支持对话或缺少可用连接" }
+                    require(listOf(provider).enabledModel(resolvedModel.id, provider.id) != null) { "模型未启用、不支持对话或缺少可用连接" }
                     val revision = currentCoroutineContext()[SettingsWarmupRevision]
                         ?.takeIf { it.settingId == "settings.current_model" }?.expected
-                    val selected = SettingsDataStore.promoteGlobalModel(provider.id, modelId, revision)
+                    val selected = SettingsDataStore.promoteGlobalModel(provider.id, resolvedModel.id, revision)
                     if (selected) currentModelJson().put("selected", true)
                     else JSONObject().put("selected", false).put("warmupSkipped", true)
                 },
@@ -904,9 +919,14 @@ internal object NexoAppControlRegistry {
                 read = {
                     val config = io.github.mangi.nexo.application.model.NexoModelCatalog.currentPrimaryRuntimeConfig()
                         ?: throw NexoControlException("MODEL_NOT_CONFIGURED", "尚未配置可用模型")
+                    val internalId = ProviderRepository.providerById(config.providerId)
+                        ?.models
+                        ?.firstOrNull { it.modelId == config.model }
+                        ?.id
                     JSONObject()
                         .put("providerId", config.providerId)
                         .put("providerName", config.providerName)
+                        .put("id", internalId ?: config.model)
                         .put("modelId", config.model)
                         .put("modelName", config.modelDisplayName.ifBlank { config.model })
                         .put("supportsTools", config.supportsTools)

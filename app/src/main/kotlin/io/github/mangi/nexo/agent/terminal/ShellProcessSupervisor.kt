@@ -161,6 +161,10 @@ internal class ShellProcessSupervisor(
      * ProcessBuilder.start() 必须在锁外执行；启动完成后再以短临界区完成接纳或拒绝。
      * 每个 Shell 优先进入独立 session，并把真实 Shell PID 写入仅本进程使用的临时文件。
      */
+    @Volatile
+    internal var lastStartFailureDetail: String? = null
+        private set
+
     fun startShellProcess(
         identity: String,
         command: String?,
@@ -266,10 +270,12 @@ internal class ShellProcessSupervisor(
                 }
             }
             processStarter(builder.redirectErrorStream(mergeStderr))
-        }.getOrElse {
+        }.getOrElse { err ->
+            lastStartFailureDetail = "${err.javaClass.simpleName}: ${err.message.orEmpty()}".take(240)
             ownershipFile.delete()
             return null
         }
+        lastStartFailureDetail = null
         onProcessStarted()
         val chrootWs = if (identity == "root" && environment.isLinux && resolvedBackend == LinuxExecutionBackend.CHROOT) {
             workspacePath ?: TerminalRuntime.userWorkspacePath
@@ -294,6 +300,19 @@ internal class ShellProcessSupervisor(
             processMetadata[process] === metadata && !isClosing && lifetime?.isRevoked != true
         }
         if (ownership == null || !stillAccepted) {
+            if (ownership == null) {
+                val diag = runCatching {
+                    val buf = ByteArray(1024)
+                    val avail = process.inputStream.available().coerceAtMost(buf.size)
+                    val outPart = if (avail > 0) String(buf, 0, process.inputStream.read(buf, 0, avail), Charsets.UTF_8).trim() else ""
+                    val errAvail = process.errorStream.available().coerceAtMost(buf.size)
+                    val errPart = if (errAvail > 0) String(buf, 0, process.errorStream.read(buf, 0, errAvail), Charsets.UTF_8).trim() else ""
+                    val exitInfo = if (!process.isAlive) "exit=${process.exitValue()}" else "handshake_timeout"
+                    listOf(exitInfo, errPart, outPart).filter(String::isNotBlank).joinToString(" | ").take(240)
+                }.getOrDefault("ownership_handshake_failed")
+                lastStartFailureDetail = diag
+                io.github.mangi.nexo.core.AndroidAgentLogger.warn("ShellProcessSupervisor start failed ($identity/$resolvedBackend): $diag")
+            }
             terminateAndReap(process, metadata)
             unregisterProcess(process)
             return null

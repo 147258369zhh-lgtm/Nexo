@@ -23,6 +23,13 @@ class ModelCapabilityInferenceTest {
         val unknownRelay = ModelCapabilityInference.infer("my-custom-chat-v2", catalogMedianContext = 200_000)
         assertEquals(200_000, unknownRelay.contextWindow)
         assertEquals(true, unknownRelay.supportsTools)
+
+        assertEquals(1_048_576, ModelCapabilityInference.infer("deepseek/deepseek-v4-pro").contextWindow)
+        assertEquals(1_000_000, ModelCapabilityInference.infer("qwen3.8-max").contextWindow)
+        assertEquals(1_048_576, ModelCapabilityInference.infer("kimi-k3").contextWindow)
+        assertEquals(1_000_000, ModelCapabilityInference.infer("MiniMax-M3").contextWindow)
+        assertEquals(1_000_000, ModelCapabilityInference.infer("mimo-v2.6-pro").contextWindow)
+        assertEquals(1_000_000, ModelCapabilityInference.infer("step-5-preview").contextWindow)
     }
 
     @Test

@@ -53,11 +53,88 @@ type nexoCNRecord struct {
 	Agent     string          `json:"agent"`
 	User      string          `json:"user"`
 	UID       string          `json:"uid,omitempty"`
+	Alias     string          `json:"alias,omitempty"`
 	Plan      string          `json:"plan,omitempty"`
 	On        bool            `json:"on"`
 	Lapsed    string          `json:"lapsed,omitempty"`
 	Auth      json.RawMessage `json:"auth"`
 	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// NexoCNRecordInfo enriches Login with stable UID, user alias, pin, and live pool stats.
+type NexoCNRecordInfo struct {
+	Agent         string `json:"agent"`
+	ProviderName  string `json:"providerName"`
+	User          string `json:"user"`
+	UID           string `json:"uid,omitempty"`
+	Alias         string `json:"alias,omitempty"`
+	Pin           string `json:"pin"`
+	Plan          string `json:"plan,omitempty"`
+	Active        bool   `json:"active"`
+	On            bool   `json:"on"`
+	Lapsed        string `json:"lapsed,omitempty"`
+	InFlight      int    `json:"inFlight,omitempty"`
+	CooldownUntil int64  `json:"cooldownUntil,omitempty"`
+}
+
+// nexoCNReplyHeaders are forwarded by Magpie's PassedReplyHeaders from CN transports back to Nexo.
+var nexoCNReplyHeaders = []string{
+	"X-Nexo-Upstream-Provider",
+	"X-Nexo-Upstream-Account",
+	"X-Nexo-Upstream-Uid",
+	"X-Nexo-Upstream-Model",
+	"X-Nexo-Route-Fallback",
+	"X-Nexo-Pool-Inflight",
+}
+
+func NexoCNDisplayName(agent string) string {
+	switch strings.ToLower(strings.TrimSpace(agent)) {
+	case NexoWorkBuddyID:
+		return "WorkBuddy 国内"
+	case NexoWorkBuddyAIID:
+		return "WorkBuddy 国际"
+	case NexoTraeCNID:
+		return "TRAE CN"
+	case NexoQoderCNID:
+		return "Qoder CN"
+	case NexoQoderID:
+		return "Qoder"
+	case NexoQwenWorkID:
+		return "QwenWork"
+	case NexoMiMoID:
+		return "小米 MiMo"
+	case NexoZCodeID:
+		return "ZCode · 智谱 GLM"
+	case "codex":
+		return "Codex"
+	case ChatGPTAPIID:
+		return "ChatGPT"
+	case "copilot":
+		return "GitHub Copilot"
+	case "gemini":
+		return "Gemini"
+	case "antigravity":
+		return "Antigravity"
+	case "claude":
+		return "Claude"
+	default:
+		if p, err := Find(agent); err == nil && strings.TrimSpace(p.Name) != "" {
+			return p.Name
+		}
+		return agent
+	}
+}
+
+func (r nexoCNRecord) displayLabel() string {
+	return firstNonEmpty(strings.TrimSpace(r.Alias), strings.TrimSpace(r.User), strings.TrimSpace(r.UID), r.Agent)
+}
+
+func (r nexoCNRecord) stableKey() string {
+	return r.Agent + "|" + firstNonEmpty(strings.TrimSpace(r.UID), strings.ToLower(strings.TrimSpace(r.User)))
+}
+
+func (r nexoCNRecord) pinID() string {
+	return r.Agent + "/" + firstNonEmpty(strings.TrimSpace(r.UID), strings.TrimSpace(r.User))
 }
 
 var nexoCNStoreMu sync.Mutex
@@ -142,6 +219,9 @@ func upsertNexoCNRecord(rec nexoCNRecord) error {
 		sameUID := rec.UID != "" && all[i].UID == rec.UID
 		sameUser := rec.UID == "" && strings.EqualFold(all[i].User, rec.User)
 		if sameUID || sameUser {
+			if strings.TrimSpace(rec.Alias) == "" {
+				rec.Alias = all[i].Alias
+			}
 			all[i] = rec
 			replaced = true
 			break
@@ -201,6 +281,62 @@ func NexoCNLogins() []Login {
 		})
 	}
 	return out
+}
+
+func NexoCNRecordsDetail() []NexoCNRecordInfo {
+	nexoCNStoreMu.Lock()
+	all := readNexoCNRecordsLocked()
+	nexoCNStoreMu.Unlock()
+
+	activeUsed := map[string]bool{}
+	out := make([]NexoCNRecordInfo, 0, len(all))
+	for _, r := range all {
+		active := false
+		if r.On && r.Lapsed == "" && !activeUsed[r.Agent] {
+			active = true
+			activeUsed[r.Agent] = true
+		}
+		inFlight, cooldownUntil := NexoCNAccountRuntimeStatus(r.Agent, r.UID, r.User)
+		out = append(out, NexoCNRecordInfo{
+			Agent:         r.Agent,
+			ProviderName:  NexoCNDisplayName(r.Agent),
+			User:          r.User,
+			UID:           r.UID,
+			Alias:         r.Alias,
+			Pin:           r.pinID(),
+			Plan:          r.Plan,
+			Active:        active,
+			On:            r.On,
+			Lapsed:        r.Lapsed,
+			InFlight:      inFlight,
+			CooldownUntil: cooldownUntil,
+		})
+	}
+	return out
+}
+
+func NexoCNSetAlias(agent, uid, user, alias string) error {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	uid = strings.TrimSpace(uid)
+	user = strings.TrimSpace(user)
+	alias = strings.TrimSpace(alias)
+	if len(alias) > 48 {
+		alias = alias[:48]
+	}
+	nexoCNStoreMu.Lock()
+	defer nexoCNStoreMu.Unlock()
+	all := readNexoCNRecordsLocked()
+	for i := range all {
+		if all[i].Agent != agent {
+			continue
+		}
+		if (uid != "" && all[i].UID == uid) || (user != "" && strings.EqualFold(all[i].User, user)) {
+			all[i].Alias = alias
+			all[i].UpdatedAt = time.Now().UTC()
+			return writeNexoCNRecordsLocked(all)
+		}
+	}
+	return fmt.Errorf("account not found: %s (%s)", agent, firstNonEmpty(user, uid))
 }
 
 func NexoCNSetOn(agent, user string, on bool) error {

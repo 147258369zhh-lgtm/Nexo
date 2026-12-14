@@ -22,6 +22,7 @@ internal class AgentContextSession(
     private val compactionConfig: AgentModelClient.ModelConfig = config,
     private val compactionProvider: AgentProviderClient = provider,
     private val currentSystemCount: () -> Int = { systemCount },
+    private val compactionHookText: String = "",
 ) {
     private val budget = ContextBudgetPolicy.forCompaction(config.knownContextWindow)
     private var inputTokens: Int? = null
@@ -103,12 +104,41 @@ internal class AgentContextSession(
             )
         // Embedded runtimes enforce a deterministic suffix fit on every request. Re-running the
         // same small model to summarize its window adds a slow prefill + generation round and can
-        // itself overflow on 4K devices.
-        if (shouldCompact && provider.id in EMBEDDED_LOCAL_PROVIDERS) return
+        // itself overflow on 4K devices. For manual compaction, run zero-cost L1 micro-compaction
+        // instead of silently returning with no user feedback.
+        if (shouldCompact && provider.id in EMBEDDED_LOCAL_PROVIDERS) {
+            if (!force) return
+            val operation = java.util.UUID.randomUUID().toString()
+            val reportedBefore = before ?: estimatedBefore
+            val micro = AgentContextMicroCompactor.microCompact(messages, currentSystemCount(), keepRecentToolRounds = 1)
+            if (micro.reduced) {
+                onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, reportedBefore))
+                commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, reportedBefore, "MICRO_COMPACTED")
+                return
+            }
+            val failure = AgentModelFailure(
+                "CONTEXT_NOT_COMPACTABLE",
+                false,
+                "端侧内置模型当前没有可折叠的超长旧工具输出，发送时会自动按本地窗口裁剪。",
+            )
+            onEvent(AgentEvent.ContextCompaction(operation, "failed", reportedBefore, reasonCode = failure.code))
+            if (!final) throw failure
+            committedSnapshot = createSnapshot(messages)
+            return
+        }
         // A first prompt (including automatic screen observations) has no completed
         // history to summarize. Let the provider validate that request rather than
         // reporting a failed compression operation that could never reduce it.
-        if (shouldCompact && !force && !hasCompactableHistory()) return
+        if (shouldCompact && !force && !hasCompactableHistory()) {
+            val micro = AgentContextMicroCompactor.microCompact(messages, currentSystemCount())
+            if (micro.reduced) {
+                val operation = java.util.UUID.randomUUID().toString()
+                val reportedBefore = before ?: estimatedBefore
+                onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, reportedBefore))
+                commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, reportedBefore, "MICRO_COMPACTED")
+            }
+            return
+        }
         if (!shouldCompact) {
             try {
                 publishSnapshot()
@@ -125,7 +155,16 @@ internal class AgentContextSession(
         val operation = java.util.UUID.randomUUID().toString()
         val reportedBefore = before ?: estimatedBefore
         onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, reportedBefore))
+        val systemCount = currentSystemCount()
         try {
+            // L1 零成本微压缩：自动压缩时先折叠旧工具超长输出，已回到安全阈值以下则免调摘要模型。
+            if (!force && selection == null && selections.isEmpty()) {
+                val micro = AgentContextMicroCompactor.microCompact(messages, systemCount)
+                if (micro.reduced && micro.tokensAfter + toolTokens < budget.triggerInputTokens) {
+                    commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, reportedBefore, "MICRO_COMPACTED")
+                    return
+                }
+            }
             val compactor = AgentContextCompactor(
                 config = config,
                 provider = provider,
@@ -135,49 +174,119 @@ internal class AgentContextSession(
                 summaryConfig = compactionConfig,
                 summaryProvider = compactionProvider,
                 operationId = operationId,
+                compactionHookText = compactionHookText,
             )
             // UI selections are relative to persisted conversation history; provider system
             // messages are prepended here and must never be user-selectable.
-            val systemCount = currentSystemCount()
-            val candidate = if (selections.isNotEmpty()) {
+            var candidate = if (selections.isNotEmpty()) {
                 val absoluteRanges = selections.map { (it.first + systemCount)..(it.last + systemCount) }
                 compactor.compactMultiple(messages, systemCount, sensitiveIds(), absoluteRanges)
             } else {
                 val absoluteSelection = selection?.let { (it.first + systemCount)..(it.last + systemCount) }
                 compactor.compact(messages, systemCount, sensitiveIds(), absoluteSelection)
             }
-            if (ContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate)) + toolTokens > budget.usableInputTokens) {
-                throw AgentModelFailure("CONTEXT_COMPACTION_INSUFFICIENT", false,
-                    "系统提示、工具目录和保留请求仍超出安全输入窗口，原始上下文已保留。")
+            var demotedCount = compactor.lastDemotedToolResults
+            var reasonCode = if (compactor.summaryFallbackUsed) "FALLBACK_TO_CHAT_MODEL" else ""
+            var candidateTokens = ContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate))
+            if (candidateTokens + toolTokens > budget.usableInputTokens) {
+                // 二次抢救：对摘要后残余的旧工具结果再做一次 L1 微压缩，避免因工具目录占比大白白丢弃有效摘要。
+                val pruned = AgentContextMicroCompactor.microCompact(candidate, systemCount, keepRecentToolRounds = 1)
+                if (pruned.reduced) {
+                    candidate = pruned.messages
+                    demotedCount += pruned.foldedToolResults
+                    candidateTokens = pruned.tokensAfter
+                }
             }
-            lastDemotedToolResults = compactor.lastDemotedToolResults
-            runController.throwIfCancelled()
-            val wasCompacted = compacted
-            compacted = true
-            try {
-                publishSnapshot(candidate)
-            } catch (failure: Exception) {
-                compacted = wasCompacted
-                throw failure
+            if (candidateTokens + toolTokens > budget.usableInputTokens) {
+                if (!final && selection == null && selections.isEmpty()) {
+                    val targetTokens = (budget.usableInputTokens - toolTokens).coerceAtLeast(1_024)
+                    val trimmed = AgentContextMicroCompactor.emergencyFallback(
+                        messages = candidate,
+                        systemCount = systemCount,
+                        sensitiveIds = sensitiveIds(),
+                        targetInputTokens = targetTokens,
+                        controller = runController,
+                        operationId = operationId,
+                    )
+                    if (trimmed.reduced) {
+                        candidate = trimmed.messages
+                        demotedCount += trimmed.foldedToolResults
+                        candidateTokens = trimmed.tokensAfter
+                        if (reasonCode.isBlank()) reasonCode = "DETERMINISTIC_FALLBACK"
+                    }
+                }
+                val stillOverBudget = candidateTokens + toolTokens > budget.usableInputTokens
+                val meaningfullyReduced = candidateTokens + toolTokens < localEstimate
+                if (stillOverBudget && !(force && meaningfullyReduced)) {
+                    throw AgentModelFailure("CONTEXT_COMPACTION_INSUFFICIENT", false,
+                        "系统提示、工具目录和保留请求仍超出安全输入窗口，原始上下文已保留。")
+                }
             }
-            while (messages.length() > 0) messages.remove(messages.length() - 1)
-            for (index in 0 until candidate.length()) messages.put(candidate.getJSONObject(index))
-            inputTokens = null
-            onEvent(AgentEvent.ContextCompaction(
-                operation,
-                AgentEvent.ContextCompaction.PHASE_COMPLETED,
-                reportedBefore,
-                reasonCode = if (compactor.summaryFallbackUsed) "FALLBACK_TO_CHAT_MODEL" else "",
-            ))
+            commitCompactedCandidate(candidate, demotedCount, operation, reportedBefore, reasonCode)
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
             runController.throwIfCancelled()
+            val failureCode = (failure as? AgentModelFailure)?.code
+            val canTryLocalRescue = failureCode != "ANTHROPIC_THINKING_CONTEXT_LOCKED" &&
+                failureCode != "PRIVATE_HISTORY_REQUIRES_LOCAL_MODEL" &&
+                selection == null && selections.isEmpty()
+            if (canTryLocalRescue && force && failureCode == "CONTEXT_NOT_COMPACTABLE") {
+                val micro = AgentContextMicroCompactor.microCompact(messages, systemCount, keepRecentToolRounds = 0)
+                if (micro.reduced) {
+                    commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, reportedBefore, "MICRO_COMPACTED")
+                    return
+                }
+            }
+            if (canTryLocalRescue && !force && !final) {
+                // L3 确定性兜底裁剪：自动压缩阶段若摘要模型故障，不让长对话死锁。
+                val targetTokens = (budget.usableInputTokens - toolTokens).coerceAtLeast(1_024)
+                val fallback = AgentContextMicroCompactor.emergencyFallback(
+                    messages = messages,
+                    systemCount = systemCount,
+                    sensitiveIds = sensitiveIds(),
+                    targetInputTokens = targetTokens,
+                    controller = runController,
+                    operationId = operationId,
+                )
+                if (fallback.reduced) {
+                    commitCompactedCandidate(fallback.messages, fallback.foldedToolResults, operation, reportedBefore, "DETERMINISTIC_FALLBACK")
+                    return
+                }
+            }
             onEvent(AgentEvent.ContextCompaction(operation, "failed", reportedBefore,
-                reasonCode = (failure as? AgentModelFailure)?.code ?: "CONTEXT_SUMMARY_FAILED"))
+                reasonCode = failureCode ?: "CONTEXT_SUMMARY_FAILED"))
             if (!final) throw failure
             // 已完成的回答仍成功交付；完整快照随终态 outbox 保存，不依赖先前检查点写入成功。
             committedSnapshot = createSnapshot(messages)
         }
+    }
+
+    private fun commitCompactedCandidate(
+        candidate: JSONArray,
+        demotedToolResults: Int,
+        operation: String,
+        reportedBefore: Int,
+        reasonCode: String,
+    ) {
+        lastDemotedToolResults = demotedToolResults
+        runController.throwIfCancelled()
+        val wasCompacted = compacted
+        compacted = true
+        try {
+            publishSnapshot(candidate)
+        } catch (failure: Exception) {
+            compacted = wasCompacted
+            throw failure
+        }
+        while (messages.length() > 0) messages.remove(messages.length() - 1)
+        for (index in 0 until candidate.length()) messages.put(candidate.getJSONObject(index))
+        inputTokens = null
+        onEvent(AgentEvent.ContextCompaction(
+            operation,
+            AgentEvent.ContextCompaction.PHASE_COMPLETED,
+            reportedBefore,
+            reasonCode = reasonCode,
+        ))
     }
 
     private fun hasCompactableHistory(): Boolean {

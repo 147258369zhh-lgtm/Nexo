@@ -122,16 +122,18 @@ internal class ConversationAttachmentDrafts(
     }
 
     private fun ownImage(reference: String): String {
+        val maxImageBytes = AgentRuntimeLimitsStore.current().imageSingleMaxMb.toLong().coerceAtLeast(1L) * 1024L * 1024L
+        val maxBase64Chars = (maxImageBytes * 4L / 3L + 4096L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val bytes = when {
             reference.startsWith("data:image/", true) -> {
                 val encoded = reference.substringAfter("base64,", "")
-                require(encoded.isNotEmpty() && encoded.length <= 48 * 1024 * 1024) { "Invalid attachment image" }
+                require(encoded.isNotEmpty() && encoded.length <= maxBase64Chars) { "Invalid attachment image" }
                 Base64.decode(encoded, Base64.DEFAULT)
             }
             reference.startsWith("file:") -> File(Uri.parse(reference).path ?: "").takeIf(File::isFile)?.readBytes()
             else -> null
         } ?: return reference
-        require(bytes.isNotEmpty() && bytes.size <= 32 * 1024 * 1024) { "Attachment image too large" }
+        require(bytes.isNotEmpty() && bytes.size.toLong() <= maxImageBytes) { "Attachment image too large" }
         check(blobs.isDirectory || blobs.mkdirs()) { "Cannot create attachment storage" }
         val target = AtomicFile(File(blobs, digestBytes(bytes) + ".image"))
         if (!target.baseFile.isFile) atomicWrite(target, bytes)

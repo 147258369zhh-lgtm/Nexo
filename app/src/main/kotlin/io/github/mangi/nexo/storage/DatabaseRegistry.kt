@@ -25,7 +25,7 @@ internal data class DatabaseTableStats(
 
 internal object DatabaseRegistry {
     const val CORE_DB_NAME: String = ProcessOwnership.CORE_DB_NAME
-    const val CORE_DB_VERSION: Int = 4
+    const val CORE_DB_VERSION: Int = 6
 
     const val RUN_DB_NAME: String = ProcessOwnership.RUN_DB_NAME
     const val RUN_DB_VERSION: Int = 1

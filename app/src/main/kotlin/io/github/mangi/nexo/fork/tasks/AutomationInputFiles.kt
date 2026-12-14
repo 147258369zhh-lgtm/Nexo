@@ -8,8 +8,13 @@ import java.io.File
 import org.json.JSONObject
 
 internal object AutomationInputFiles {
-    private const val LIMIT = 32L * 1024 * 1024
+    private fun limitMb(): Int =
+        io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().fileAttachmentMaxMb.coerceAtLeast(32)
     fun import(context: Context, runId: String, payload: JSONObject): JSONObject {
+        val maxMb = limitMb()
+        val limitBytes = maxMb.toLong() * 1024L * 1024L
+        val poolLimitMb = maxOf(256L, maxMb.toLong() * 4L)
+        val poolLimitBytes = poolLimitMb * 1024L * 1024L
         val raw = payload.optString("fileUri")
         if (raw.isBlank()) return payload
         val uri = Uri.parse(raw); require(uri.scheme == "content")
@@ -38,12 +43,12 @@ internal object AutomationInputFiles {
         ).use {
             require(it != null && it.moveToFirst()) { "触发文件不可读" }
             name = it.getString(0).orEmpty().replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(120).ifBlank { "input.bin" }
-            require(it.isNull(1) || it.getLong(1) <= LIMIT) { "触发文件超过 32 MiB" }
+            require(it.isNull(1) || it.getLong(1) <= limitBytes) { "触发文件超过 $maxMb MiB" }
         }
         root.listFiles().orEmpty().filter { it.isDirectory && it.canonicalFile.parentFile == root.canonicalFile &&
             !java.nio.file.Files.isSymbolicLink(it.toPath()) && System.currentTimeMillis() - it.lastModified() > 7L * 86400000 }
             .forEach { directory -> directory.listFiles().orEmpty().filter { it.isFile && it.canonicalFile.parentFile == directory.canonicalFile }.forEach { it.delete() }; directory.delete() }
-        require(root.walkTopDown().filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() } + LIMIT <= 256L * 1024 * 1024) { "自动任务输入副本已达到 256 MiB 上限，请清理旧副本" }
+        require(root.walkTopDown().filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() } + limitBytes <= poolLimitBytes) { "自动任务输入副本已达到 $poolLimitMb MiB 上限，请清理旧副本" }
         require(name !in setOf(".nexo-input-state.json", ".nexo-input-state.json.bak", ".nexo-input-state.json.new", ".input.part")) { "触发文件名称保留" }
         directory.mkdirs()
         require(directory.canonicalFile.parentFile == root.canonicalFile)
@@ -57,7 +62,7 @@ internal object AutomationInputFiles {
                     val buffer = ByteArray(32768); var total = 0L
                     while (true) {
                         val n = input.read(buffer); if (n < 0) break
-                        total += n; require(total <= LIMIT) { "触发文件超过 32 MiB" }; output.write(buffer, 0, n)
+                        total += n; require(total <= limitBytes) { "触发文件超过 $maxMb MiB" }; output.write(buffer, 0, n)
                     }
                 }
             }

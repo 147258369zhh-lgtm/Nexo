@@ -93,19 +93,30 @@ object ModelCapabilityInference {
     ): Int {
         return when {
             id.contains("gemini-2") || id.contains("gemini-3") || id.contains("gemini-4") -> 1_048_576
+            id.contains("grok-4-fast") || id.contains("grok-4.1-fast") -> 2_000_000
             id.contains("claude-5") || id.contains("claude-fable") || id.contains("claude-opus-4-8") ||
-                id.contains("claude-sonnet-5") || id.contains("claude-opus-5") -> 1_000_000
+                id.contains("claude-sonnet-5") || id.contains("claude-opus-5") ||
+                id.contains("claude-sonnet-4-6") || id.contains("claude-opus-4-6") -> 1_000_000
             id.contains("claude-3-5") || id.contains("claude-3.5") ||
                 id.contains("claude-3-7") || id.contains("claude-3.7") ||
                 id.contains("claude-4") || id.contains("claude-sonnet-4") ||
                 id.contains("claude-opus-4") || id.contains("claude-haiku-4") -> 200_000
             id.contains("gpt-4.1") || id.contains("gpt-5") || id.contains("gpt-6") -> 1_000_000
-            matchesToken(id, "o3") || matchesToken(id, "o4") -> 200_000
+            id.contains("deepseek-v4") || id.contains("deepseek-flash") || id.contains("deepseek-r2") -> 1_048_576
+            id.contains("kimi-k3") -> 1_048_576
+            id.contains("qwen3.7") || id.contains("qwen3.8") || id.contains("qwen3-7") || id.contains("qwen3-8") ||
+                id.contains("qwen-long") -> 1_000_000
+            id.contains("mimo-v2.5") || id.contains("mimo-v2.6") || id.contains("mimo-v2-5") || id.contains("mimo-v2-6") -> 1_000_000
+            id.contains("minimax-m3") || id.contains("minimax-m2") || id.contains("minimax-01") -> 1_000_000
+            id.contains("step-5") -> 1_000_000
+            id.contains("kimi-k2") || id.contains("step-3.7") || id.contains("step-3-7") ||
+                id.contains("grok-4") -> 256_000
+            matchesToken(id, "o3") || matchesToken(id, "o4") || id.contains("glm-5") -> 200_000
             matchesToken(id, "o1") || id.contains("gpt-4o") || id.contains("gpt-4-turbo") -> 128_000
             id.contains("qwen") || id.contains("qwq") || id.contains("deepseek") ||
-                id.contains("glm-4") || id.contains("glm-5") ||
+                id.contains("glm-4") ||
                 id.contains("kimi") || id.contains("moonshot") || owner == "moonshot" ||
-                id.contains("grok-2") || id.contains("grok-3") || id.contains("grok-4") ||
+                id.contains("grok-2") || id.contains("grok-3") ||
                 id.contains("mimo") || id.contains("step-") -> 131_072
             catalogMedianContext != null && catalogMedianContext >= 8_192 -> catalogMedianContext
             isLocal -> 32_768

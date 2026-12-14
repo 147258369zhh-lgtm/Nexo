@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -12,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
@@ -24,6 +26,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,12 +42,14 @@ import kotlinx.coroutines.withContext
  */
 class MagpieWebLoginActivity : ComponentActivity() {
     private var webView: WebView? = null
+    private var popupDialog: Dialog? = null
+    private var popupWebView: WebView? = null
     private var progressBar: ProgressBar? = null
     private var statusView: TextView? = null
     private var uaToggleBtn: TextView? = null
     private var finished = false
     private var loginSessionId = ""
-    private var useDesktopUa = true
+    private var useDesktopUa = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +60,8 @@ class MagpieWebLoginActivity : ComponentActivity() {
         loginSessionId = sessionId
         val initialUrl = intent.getStringExtra(EXTRA_URL).orEmpty().trim()
         val titleText = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "账号授权登录" }
-        useDesktopUa = intent.getBooleanExtra(EXTRA_USE_DESKTOP_UA, true)
+        useDesktopUa = intent.getBooleanExtra(EXTRA_USE_DESKTOP_UA, false)
+        val clearCookiesOnLaunch = intent.getBooleanExtra(EXTRA_CLEAR_COOKIES, false)
 
         if (sessionId.isBlank() || (!initialUrl.startsWith("https://") && !initialUrl.startsWith("http://"))) {
             finishWithError("登录链接无效")
@@ -119,6 +126,17 @@ class MagpieWebLoginActivity : ComponentActivity() {
             }
         }
 
+        val clearCookieBtn = TextView(this).apply {
+            text = "换号"
+            textSize = 13f
+            setPadding(16, 12, 16, 12)
+            setTextColor(0xFF34D399.toInt())
+            setOnClickListener {
+                clearSessionAndLoad(webView, initialUrl)
+                Toast.makeText(this@MagpieWebLoginActivity, "已清除登录态，请登录新账号", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val closeBtn = TextView(this).apply {
             text = "关闭"
             textSize = 13f
@@ -129,6 +147,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
 
         header.addView(titleCol)
         header.addView(uaBtn)
+        header.addView(clearCookieBtn)
         header.addView(extBtn)
         header.addView(closeBtn)
 
@@ -157,6 +176,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            hardenWebViewSettings(this)
             applyUserAgent(this)
 
             webChromeClient = object : WebChromeClient() {
@@ -172,22 +192,63 @@ class MagpieWebLoginActivity : ComponentActivity() {
                     resultMsg: Message?,
                 ): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    val temp = WebView(this@MagpieWebLoginActivity).apply {
+                    dismissPopupDialog()
+                    val dialog = Dialog(this@MagpieWebLoginActivity, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+                    val child = WebView(this@MagpieWebLoginActivity).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.setSupportMultipleWindows(true)
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        hardenWebViewSettings(this)
+                        applyUserAgent(this)
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onCloseWindow(window: WebView?) {
+                                dismissPopupDialog()
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                                super.onPageStarted(v, url, favicon)
+                                val target = url.orEmpty()
+                                if (isLoopbackCallback(target)) {
+                                    submitLoopbackCallback(sessionId, target)
+                                    dismissPopupDialog()
+                                }
+                            }
+
                             override fun shouldOverrideUrlLoading(
                                 v: WebView?,
                                 request: WebResourceRequest?,
                             ): Boolean {
                                 val target = request?.url?.toString().orEmpty()
-                                if (target.isNotBlank() && !handleCustomUrl(sessionId, target)) {
-                                    view?.loadUrl(target)
+                                if (target.isNotBlank() && handleCustomUrl(sessionId, target)) {
+                                    dismissPopupDialog()
+                                    return true
                                 }
-                                destroy()
-                                return true
+                                return false
                             }
                         }
                     }
-                    transport.webView = temp
+                    popupWebView = child
+                    popupDialog = dialog
+                    dialog.setContentView(child)
+                    dialog.setOnDismissListener {
+                        popupWebView?.destroy()
+                        popupWebView = null
+                        popupDialog = null
+                    }
+                    dialog.show()
+                    transport.webView = child
                     resultMsg.sendToTarget()
                     return true
                 }
@@ -263,12 +324,55 @@ class MagpieWebLoginActivity : ComponentActivity() {
             }
         }
 
-        wv.loadUrl(initialUrl)
+        if (clearCookiesOnLaunch) {
+            statusView?.text = "多账号无痕模式 · 已清理旧会话，请登录新账号…"
+            clearSessionAndLoad(wv, initialUrl)
+        } else {
+            wv.loadUrl(initialUrl)
+        }
+    }
+
+    private fun clearSessionAndLoad(wv: WebView?, url: String) {
+        val cm = CookieManager.getInstance()
+        runCatching { WebStorage.getInstance().deleteAllData() }
+        wv?.clearCache(true)
+        wv?.clearHistory()
+        wv?.clearFormData()
+        cm.removeAllCookies {
+            cm.flush()
+            if (!isFinishing && !isDestroyed) {
+                wv?.loadUrl(url)
+            }
+        }
+    }
+
+    private fun hardenWebViewSettings(wv: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            runCatching {
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+            }
+        }
+    }
+
+    private fun dismissPopupDialog() {
+        runCatching { popupDialog?.dismiss() }
+        runCatching { popupWebView?.destroy() }
+        popupWebView = null
+        popupDialog = null
     }
 
     private fun applyUserAgent(wv: WebView?) {
         val settings = wv?.settings ?: return
-        settings.userAgentString = if (useDesktopUa) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
+        if (useDesktopUa) {
+            settings.userAgentString = DESKTOP_CHROME_UA
+        } else {
+            val defaultUa = WebSettings.getDefaultUserAgent(this)
+            val cleaned = defaultUa
+                .replace("; wv", "")
+                .replace(Regex("""Version/\d+\.\d+\s+"""), "")
+                .trim()
+            settings.userAgentString = cleaned.ifBlank { MOBILE_CHROME_UA }
+        }
     }
 
     private fun handleCustomUrl(sessionId: String, target: String): Boolean {
@@ -347,6 +451,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        dismissPopupDialog()
         webView?.destroy()
         webView = null
         uaToggleBtn = null
@@ -360,6 +465,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
         const val EXTRA_USE_DESKTOP_UA = "use_desktop_ua"
+        const val EXTRA_CLEAR_COOKIES = "clear_cookies"
         const val EXTRA_RESULT_SESSION_ID = "result_session_id"
         const val EXTRA_RESULT_USER = "result_user"
         const val EXTRA_RESULT_AGENT = "result_agent"

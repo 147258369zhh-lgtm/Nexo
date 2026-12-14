@@ -65,7 +65,12 @@ import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 import io.github.mangi.nexo.ui.components.PreferenceIcon
 import io.github.mangi.nexo.ui.navigation.AppRoute
+import io.github.mangi.nexo.ui.navigation.EntryBackHandler
+import io.github.mangi.nexo.ui.screens.permissions.RuntimeLimitsSettingsScreen
 import io.github.mangi.nexo.ui.screens.skills.BoundaryToolsScreen
+import io.github.mangi.nexo.ui.screens.skills.BoundaryToolsSectionState
+import io.github.mangi.nexo.ui.screens.skills.customizableToolPermissionsContent
+import io.github.mangi.nexo.ui.screens.skills.rememberBoundaryToolsSectionState
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,8 +96,17 @@ internal fun virtualDisplayReadinessBadge(rootGranted: Boolean, xposedConnected:
 @Composable
 internal fun ToolsAndDevicesSettingsScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     var showBoundaryTools by rememberSaveable { mutableStateOf(false) }
+    var showRuntimeLimits by rememberSaveable { mutableStateOf(false) }
+    EntryBackHandler(enabled = showBoundaryTools || showRuntimeLimits) {
+        showBoundaryTools = false
+        showRuntimeLimits = false
+    }
     if (showBoundaryTools) {
         BoundaryToolsScreen(onBack = { showBoundaryTools = false })
+        return
+    }
+    if (showRuntimeLimits) {
+        RuntimeLimitsSettingsScreen(onBack = { showRuntimeLimits = false })
         return
     }
 
@@ -100,6 +114,7 @@ internal fun ToolsAndDevicesSettingsScreen(onBack: () -> Unit, onNavigate: (AppR
     val coroutineScope = rememberCoroutineScope()
     val toolsPrefs = remember { Prefs.localAgentPreferences() }
     val capabilities = rememberDeviceCapabilities()
+    val boundaryToolsState = rememberBoundaryToolsSectionState()
     val listState = rememberLazyListState()
 
     MiuixScaffoldPage(title = "工具边界", listState = listState, onBack = onBack) {
@@ -109,7 +124,9 @@ internal fun ToolsAndDevicesSettingsScreen(onBack: () -> Unit, onNavigate: (AppR
             toolsPrefs = toolsPrefs,
             rootGranted = capabilities.root.isGranted,
             xposedConnected = capabilities.xposedConnected,
+            boundaryToolsState = boundaryToolsState,
             onOpenBoundaryTools = { showBoundaryTools = true },
+            onOpenRuntimeLimits = { showRuntimeLimits = true },
             onOpenToolsCatalog = { onNavigate(AppRoute.Tools) },
         )
     }
@@ -121,9 +138,18 @@ internal fun LazyListScope.toolBoundarySettingsContent(
     toolsPrefs: SharedPreferences?,
     rootGranted: Boolean,
     xposedConnected: Boolean,
+    boundaryToolsState: BoundaryToolsSectionState,
     onOpenBoundaryTools: () -> Unit,
+    onOpenRuntimeLimits: (() -> Unit)? = null,
     onOpenToolsCatalog: (() -> Unit)? = null,
 ) {
+    // 首栏直接呈现可自定义的工具权限策略、工具搜索与按分类精细控权开关，不再藏入二级页。
+    customizableToolPermissionsContent(
+        state = boundaryToolsState,
+        showSectionHeader = true,
+        onOpenRuntimeLimits = onOpenRuntimeLimits,
+    )
+
     val (vdBadgeText, vdBadgeTone) = virtualDisplayReadinessBadge(rootGranted, xposedConnected)
     item(key = "access") {
         NexoSettingsSectionTitle(stringResource(R.string.settings_tool_access_title))
@@ -180,23 +206,12 @@ internal fun LazyListScope.toolBoundarySettingsContent(
     }
 
     item(key = "boundaries_and_catalog") {
-        NexoSettingsSectionTitle("工具边界与目录")
+        NexoSettingsSectionTitle("工具目录与独立页")
         NexoSettingsGroup {
-            ArrowPreference(
-                title = "真实工具边界",
-                summary = "按工具精细控权",
-                startAction = {
-                    PreferenceIcon(
-                        icon = Icons.Rounded.Tune,
-                        tone = NexoIconTone.AUTOMATION,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                },
-                onClick = onOpenBoundaryTools,
-            )
             if (onOpenToolsCatalog != null) {
                 ArrowPreference(
                     title = stringResource(R.string.settings_tools_list),
+                    summary = "查看全部工具能力说明与参数概览",
                     startAction = {
                         PreferenceIcon(
                             icon = Icons.Rounded.Build,
@@ -207,6 +222,18 @@ internal fun LazyListScope.toolBoundarySettingsContent(
                     onClick = onOpenToolsCatalog,
                 )
             }
+            ArrowPreference(
+                title = "全屏工具权限清单",
+                summary = "独立全屏视图管理所有精细工具开关",
+                startAction = {
+                    PreferenceIcon(
+                        icon = Icons.Rounded.Tune,
+                        tone = NexoIconTone.AUTOMATION,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                },
+                onClick = onOpenBoundaryTools,
+            )
         }
     }
 }

@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Base64InputStream
 import io.github.mangi.nexo.agent.media.AgentImageCodec
+import io.github.mangi.nexo.agent.media.configuredAgentImageByteLimit
+import io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.io.ByteArrayInputStream
@@ -26,15 +28,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object AgentRuntimeImageTransfer {
     private const val MAX_IMAGE_COUNT = 8
-    private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
-    private const val MAX_TOTAL_IMAGE_BYTES = 32 * 1024 * 1024
     private const val MODEL_ATTACHMENT_TOTAL_BYTES = 1_024 * 1024
     private const val MODEL_ATTACHMENT_MAX_BYTES = 480 * 1024
     private const val MODEL_ATTACHMENT_MIN_BYTES = 96 * 1024
     private const val MAX_REMOTE_URL_CHARS = 16 * 1024
-    private const val MAX_ENCODED_IMAGE_CHARS = MAX_IMAGE_BYTES * 2
     private const val CACHE_DIRECTORY = "agent-runtime-transfer"
     private const val STALE_FILE_AGE_MILLIS = 6 * 60 * 60 * 1_000L
+
+    private fun maxImageBytes(): Int = minOf(
+        (AgentRuntimeLimitsStore.current().imageSingleMaxMb.toLong() * 1024L * 1024L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        configuredAgentImageByteLimit(),
+    )
+    private fun maxTotalImageBytes(): Long = AgentRuntimeLimitsStore.current().imageTotalMaxMb.toLong() * 1024L * 1024L
+    private fun maxEncodedImageChars(): Int = maxImageBytes() * 2
 
     class ImageTransferException(
         message: String,
@@ -83,9 +90,9 @@ internal object AgentRuntimeImageTransfer {
 
                 val directDescriptor = openDirectDescriptor(context, image.reference)
                 val directSize = directDescriptor?.statSize ?: -1L
-                if (directSize > MAX_IMAGE_BYTES) {
+                if (directSize > maxImageBytes()) {
                     directDescriptor?.close()
-                    throw ImageTransferException("单张图片不能超过 ${MAX_IMAGE_BYTES / 1024 / 1024} MiB")
+                    throw ImageTransferException("单张图片不能超过 ${maxImageBytes() / 1024 / 1024} MiB")
                 }
                 val descriptor: ParcelFileDescriptor
                 val imageBytes: Long
@@ -110,14 +117,14 @@ internal object AgentRuntimeImageTransfer {
                     descriptor.close()
                     throw ImageTransferException("图片内容为空")
                 }
-                if (imageBytes > MAX_IMAGE_BYTES) {
+                if (imageBytes > maxImageBytes()) {
                     descriptor.close()
-                    throw ImageTransferException("单张图片不能超过 ${MAX_IMAGE_BYTES / 1024 / 1024} MiB")
+                    throw ImageTransferException("单张图片不能超过 ${maxImageBytes() / 1024 / 1024} MiB")
                 }
                 totalBytes += imageBytes
-                if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+                if (totalBytes > maxTotalImageBytes()) {
                     descriptor.close()
-                    throw ImageTransferException("图片总大小不能超过 ${MAX_TOTAL_IMAGE_BYTES / 1024 / 1024} MiB")
+                    throw ImageTransferException("图片总大小不能超过 ${maxTotalImageBytes() / 1024 / 1024} MiB")
                 }
                 wireImages += image.toWireImage(
                     fileDescriptor = descriptor,
@@ -153,18 +160,18 @@ internal object AgentRuntimeImageTransfer {
                 if (statSize <= 0L) {
                     throw ImageTransferException("图片文件描述符无有效大小")
                 }
-                if (statSize > MAX_IMAGE_BYTES) {
-                    throw ImageTransferException("单张图片不能超过 ${MAX_IMAGE_BYTES / 1024 / 1024} MiB")
+                if (statSize > maxImageBytes()) {
+                    throw ImageTransferException("单张图片不能超过 ${maxImageBytes() / 1024 / 1024} MiB")
                 }
                 val bytes = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                    input.readBytesLimited(MAX_IMAGE_BYTES)
+                    input.readBytesLimited(maxImageBytes())
                 }
                 if (bytes.size.toLong() != statSize) {
                     throw ImageTransferException("图片传输不完整")
                 }
                 totalBytes += bytes.size
-                if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
-                    throw ImageTransferException("图片总大小不能超过 ${MAX_TOTAL_IMAGE_BYTES / 1024 / 1024} MiB")
+                if (totalBytes > maxTotalImageBytes()) {
+                    throw ImageTransferException("图片总大小不能超过 ${maxTotalImageBytes() / 1024 / 1024} MiB")
                 }
                 val materialized = if (image.preserveOriginal) {
                     AgentImageCodec.fromScreenBytes(bytes, image.source, image.mimeType)
@@ -201,7 +208,7 @@ internal object AgentRuntimeImageTransfer {
                     preserveOriginal = image.preserveOriginal,
                 )
             }
-            if (reference.length > MAX_ENCODED_IMAGE_CHARS) {
+            if (reference.length > maxEncodedImageChars()) {
                 throw ImageTransferException("内联图片数据过大")
             }
             AgentImageCodec.fromReference(
@@ -209,6 +216,7 @@ internal object AgentRuntimeImageTransfer {
                 value = reference,
                 source = image.source,
                 preserveOriginal = image.preserveOriginal,
+                maxBytes = maxImageBytes(),
             ) ?: throw ImageTransferException("无法读取旧协议中的图片")
         }
         request.materializeText().copy(images = images)
@@ -250,7 +258,7 @@ internal object AgentRuntimeImageTransfer {
         }
         input.use { source ->
             FileOutputStream(outputFile).use { target ->
-                source.copyToLimited(target, MAX_IMAGE_BYTES)
+                source.copyToLimited(target, maxImageBytes())
             }
         }
     }
@@ -283,7 +291,7 @@ internal object AgentRuntimeImageTransfer {
             throw ImageTransferException("不支持的内联图片格式")
         }
         val encoded = substring(separator + 1)
-        if (encoded.length > MAX_ENCODED_IMAGE_CHARS) {
+        if (encoded.length > maxEncodedImageChars()) {
             throw ImageTransferException("内联图片数据过大")
         }
         return Base64InputStream(

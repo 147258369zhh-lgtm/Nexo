@@ -40,7 +40,7 @@ internal data class SubjectInsightFile(
 internal object SubjectFilesRepository {
     fun observeFiles(context: Context, type: String, id: String): Flow<List<SubjectInsightFile>> {
         require(type in setOf("conversation", "meeting") && id.isNotBlank())
-        val changes = WorkspaceArtifactStore(context).changes()
+        val changes = WorkspaceArtifactStore(context).observeChanges()
         // Watch user attachments independently of the artifact ledger. A new input does not
         // otherwise write to that ledger until the file panel is opened or refreshed.
         val inputs = if (type == "meeting") {
@@ -179,14 +179,16 @@ internal object SubjectFilesRepository {
                 MediaArtifactStore.resolveToFile(context, reference)?.path ?: return
             }
             reference.startsWith("data:image/", true) -> {
+                val maxImageBytes = AgentRuntimeLimitsStore.current().imageSingleMaxMb.toLong().coerceAtLeast(1L) * 1024L * 1024L
+                val maxBase64Chars = (maxImageBytes * 4L / 3L + 4096L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val encoded = reference.substringAfter("base64,", "")
-                if (encoded.isBlank() || encoded.length > 48 * 1024 * 1024) return
+                if (encoded.isBlank() || encoded.length > maxBase64Chars) return
                 val directory = File(context.filesDir, "subject-input-images")
                 check(directory.isDirectory || directory.mkdirs()) { "无法保存输入图片" }
                 val target = AtomicFile(File(directory, digest(reference) + ".image"))
                 if (!target.baseFile.isFile) {
                     val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                    require(bytes.isNotEmpty() && bytes.size <= 32 * 1024 * 1024)
+                    require(bytes.isNotEmpty() && bytes.size.toLong() <= maxImageBytes)
                     val output = target.startWrite()
                     try { output.write(bytes); target.finishWrite(output) } catch (failure: Throwable) { target.failWrite(output); throw failure }
                 }

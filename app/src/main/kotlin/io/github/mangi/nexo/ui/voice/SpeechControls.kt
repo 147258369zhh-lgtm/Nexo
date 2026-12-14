@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,12 +87,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.voice.NexoSpeechPhase
+import io.github.mangi.nexo.agent.voice.LocalSpeechKind
+import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
+import io.github.mangi.nexo.agent.voice.LocalSpeechRuntimePhase
 import io.github.mangi.nexo.agent.voice.ReadAloudPlaybackService
 import io.github.mangi.nexo.agent.voice.SpeechInputController
 import io.github.mangi.nexo.agent.voice.SpeechPlaybackController
 import io.github.mangi.nexo.agent.voice.VoiceSessionEngine
+import io.github.mangi.nexo.data.model.AsrProvider
+import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.TtsProvider
 import io.github.mangi.nexo.data.repository.SpeechSettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import io.github.zhh_lgtm.nexo.kernel.api.VoiceSessionSurface
 import java.util.UUID
 import io.github.mangi.nexo.ui.MainActivity
@@ -235,6 +243,54 @@ internal fun SpeechDictationButton(
                 },
             )
         }
+    }
+}
+
+/** 会话输入栏中的本地 ASR 运行时控制。模型文件保留在磁盘，按钮只加载或释放内存运行时。 */
+@Composable
+internal fun LocalAsrRuntimeButton(settings: SpeechSettings?) {
+    if (settings?.asr != AsrProvider.LOCAL || settings.localAsrModelId.isBlank()) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtimeStates by LocalSpeechRuntime.states.collectAsStateWithLifecycle()
+    val runtime = runtimeStates[LocalSpeechKind.ASR]
+        ?.takeIf { it.recordId == settings.localAsrModelId }
+    val starting = runtime?.phase == LocalSpeechRuntimePhase.STARTING
+    val stopping = runtime?.phase == LocalSpeechRuntimePhase.STOPPING
+    val ready = runtime?.phase == LocalSpeechRuntimePhase.READY
+    val enabled = !starting && !stopping
+    val label = when {
+        starting -> "正在加载本地识别模型"
+        stopping -> "正在释放本地识别模型"
+        ready -> "卸载本地识别模型"
+        else -> "启动本地识别模型"
+    }
+    io.github.mangi.nexo.ui.components.NexoGlassIconButton(
+        onClick = {
+            scope.launch {
+                try {
+                    if (ready) LocalSpeechRuntime.stop(settings.localAsrModelId)
+                    else LocalSpeechRuntime.warmUp(settings, LocalSpeechKind.ASR)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Toast.makeText(context, failure.message ?: "本地识别模型操作失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+        enabled = enabled,
+        size = ComposerActionButtonSize,
+        accent = MiuixTheme.colorScheme.primary,
+        selected = ready,
+        elevated = false,
+        shadowElevation = 0.dp,
+    ) {
+        io.github.mangi.nexo.ui.components.NexoSculptedIcon(
+            icon = if (ready || stopping) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+            contentDescription = label,
+            size = ComposerActionGlyphSize,
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
     }
 }
 

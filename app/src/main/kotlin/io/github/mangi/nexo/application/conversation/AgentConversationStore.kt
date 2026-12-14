@@ -74,6 +74,7 @@ internal object AgentConversationStore {
          */
         val unalignedConversationIds: Set<String> = emptySet(),
         val branchDrafts: List<ConversationBranchDraft> = emptyList(),
+        val deletedConversationIds: Set<String> = emptySet(),
     )
 
     private val saveMutex = Mutex()
@@ -102,6 +103,7 @@ internal object AgentConversationStore {
         current: Map<String, AgentConversationPersistence.Content>,
         previous: Map<String, AgentConversationPersistence.Content>,
         branchDrafts: List<ConversationBranchDraft> = emptyList(),
+        deletedConversationIds: Set<String>? = null,
     ) {
         val appContext = context.applicationContext
         saveMutex.withLock {
@@ -121,7 +123,12 @@ internal object AgentConversationStore {
                     database.withTransaction {
                         val stored = dao.conversationIdentities().associateBy { it.id }
                         phase = "delete_conversations"
-                        (stored.keys - current.keys).forEach { dao.deleteConversation(it) }
+                        val toDelete = if (deletedConversationIds != null) {
+                            deletedConversationIds.filter { it !in current && it in stored }
+                        } else {
+                            (stored.keys - current.keys).toList()
+                        }
+                        toDelete.forEach { dao.deleteConversation(it) }
                         for ((id, state) in current) {
                             if (!state.isConversationLoaded) {
                                 val row = stored[id] ?: continue
@@ -558,7 +565,7 @@ internal object AgentConversationStore {
                         cachedTokens = usage?.cachedTokens,
                         durationMs = durationMs,
                         firstTextMs = firstTextMs,
-                        modelName = modelName,
+                        modelName = modelName ?: upstreamRoute,
                     )
                 }
             }

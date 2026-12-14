@@ -83,7 +83,7 @@ internal class LocalModelApplicationService(
         val ticket = textSelectionIntent.incrementAndGet()
         registerText(record.id)
         val loader = loadTextAction ?: ::loadText
-        return loader(record, automatic) {
+        return loader(record, false) {
             if (textSelectionIntent.get() != ticket) {
                 throw CancellationException("Local model start superseded")
             }
@@ -104,49 +104,16 @@ internal class LocalModelApplicationService(
         selectBuiltInRuntimeAction(record.id, revision)
     }
 
-    /** Startup warms an already registered choice only; it must never rewrite the model selection. */
-    suspend fun warmSelectedText(record: LocalModelRecord, expectedRevision: Long) {
-        val ticket = textSelectionIntent.get()
-        loadText(record, automatic = true) {
-            val (settings, revision) = SettingsDataStore.settingsWithModelSelectionRevision()
-            val canonicalPrimary = io.github.mangi.nexo.application.model.NexoModelCatalog.snapshot.value.primaryChat
-            val activeProviderId = canonicalPrimary?.providerId ?: settings.selectedProviderId
-            val activeModelId = canonicalPrimary?.modelId ?: settings.selectedModelId
-            if (textSelectionIntent.get() != ticket || revision != expectedRevision ||
-                activeProviderId != record.boundProviderId || activeModelId != record.boundModelSelectionId ||
-                NexoLocalEngines.arbiter.state.value.hasExclusiveVoiceReservation ||
-                !io.github.mangi.nexo.core.NexoUiPresence.isForeground || LocalModelRepository.runtime.value.state in
-                setOf(LocalModelRuntimeState.READY, LocalModelRuntimeState.GENERATING, LocalModelRuntimeState.STARTING)) {
-                throw CancellationException("Selected local model no longer needs startup warmup")
-            }
-        }
-    }
-
-    /** Silently warms a conversation-scoped local model without modifying global model selection. */
-    suspend fun warmConversationText(record: LocalModelRecord) {
-        val current = LocalModelRepository.runtime.value
-        if (current.recordId == record.id && current.state in setOf(
-                LocalModelRuntimeState.READY,
-                LocalModelRuntimeState.GENERATING,
-                LocalModelRuntimeState.STARTING,
-            )
-        ) {
-            return
-        }
-        loadText(record, automatic = true) {
-            if (!io.github.mangi.nexo.core.NexoUiPresence.isForeground) {
-                throw CancellationException("Conversation warm-up deferred while app backgrounded")
-            }
-        }
-    }
-
-    private suspend fun loadText(record: LocalModelRecord, automatic: Boolean, beforeLoad: suspend () -> Unit): LocalModelRuntimeSnapshot {
+    private suspend fun loadText(
+        record: LocalModelRecord,
+        automatic: Boolean,
+        beforeLoad: suspend () -> Unit,
+    ): LocalModelRuntimeSnapshot {
         val kind = NexoLocalEngines.textEngineKindFor(record.format)
             ?: throw IllegalArgumentException("LOCAL_TEXT_FORMAT_UNSUPPORTED")
-        return LocalInferenceScheduling.warmUp(record.id, automatic) {
+        return LocalInferenceScheduling.warmUp(record.id, automatic = false) {
             beforeLoad()
-            val launch = if (automatic) NativeLaunchKind.AUTOMATIC else NativeLaunchKind.USER
-            NexoLocalEngines.arbiter.acquireText(kind, record.id, launch)
+            NexoLocalEngines.arbiter.acquireText(kind, record.id, NativeLaunchKind.USER)
             LocalModelRepository.runtime.value
         }
     }

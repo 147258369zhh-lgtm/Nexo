@@ -133,8 +133,8 @@ android {
         applicationId = "io.github.zhh_lgtm.nexo"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2026120703
-        versionName = "1.0.0"
+        versionCode = 2026121103
+        versionName = "1.0.2.3"
         testInstrumentationRunner = "io.github.mangi.nexo.agent.plugin2.QuickJsInstallProbe"
         buildConfigField("String", "WORKBUDDY_BROKER_ORIGIN", "\"$workBuddyBrokerOrigin\"")
         buildConfigField("String", "OUTLOOK_CLIENT_ID", "\"$outlookClientId\"")

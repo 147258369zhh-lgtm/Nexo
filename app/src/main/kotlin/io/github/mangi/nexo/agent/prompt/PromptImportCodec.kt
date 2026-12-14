@@ -18,6 +18,7 @@ import org.json.JSONTokener
 
 internal enum class PromptImportFormat(val wireValue: String, val label: String) {
     NEXO_NATIVE("nexo", "Nexo 原生"),
+    NEXO_MODULE("nexo-module", "Nexo 模型模组"),
     PRO_PRESET("pro", "小 PRO 预设"),
     SILLYTAVERN_PRESET("sillytavern", "SillyTavern 预设"),
     GENERIC_JSON("json", "通用 JSON"),
@@ -113,6 +114,7 @@ internal object PromptImportCodec {
     )
     private val retiredMarkdownMarker = Regex("(?is)<!--\\s*/?eta-(?:block|template)\\b")
     private val roundTripTemplatePattern = Regex("<!--\\s*nexo-template([^>]*)-->")
+    private val flatPurgeSceneMetaPattern = Regex("(?is)<!--\\s*scene-meta([\\s\\S]*?)-->")
 
     private val genericFields = listOf(
         "instructions" to "Instructions",
@@ -161,7 +163,12 @@ internal object PromptImportCodec {
                         .put("enabled", block.enabled).put("position", block.position.wireValue)
                         .put("stages", JSONArray(block.stages.map { it.wireValue }.sorted()))
                         .put("order", block.order)
-                        .apply { if (block.position == PromptBlockPosition.HISTORY_DEPTH || block.depth != PromptBlock.DEFAULT_DEPTH) put("depth", block.depth) },
+                        .apply {
+                            if (block.position == PromptBlockPosition.HISTORY_DEPTH || block.depth != PromptBlock.DEFAULT_DEPTH) put("depth", block.depth)
+                            if (block.role != PromptBlockRole.AUTO) put("role", block.role.wireValue)
+                            if (block.dialogueTurns.isNotEmpty()) put("dialogue_turns", JSONArray(block.dialogueTurns.map(PromptDialogueTurn::toJson)))
+                            if (!block.trigger.isDefault) put("trigger", block.trigger.toJson())
+                        },
                 )
             }
             templates.put(
@@ -169,7 +176,8 @@ internal object PromptImportCodec {
                     .put("description", template.description).put("enabled", template.enabled)
                     .put("blocks", blocks).put("created_at", template.createdAt)
                     .put("updated_at", template.updatedAt).put("source", template.source)
-                    .put("source_version", template.sourceVersion).put("raw_mode", template.rawMode),
+                    .put("source_version", template.sourceVersion).put("raw_mode", template.rawMode)
+                    .apply { if (!template.module.isDefault) put("module", template.module.toJson()) },
             )
         }
         val bindings = JSONArray()
@@ -331,12 +339,26 @@ internal object PromptImportCodec {
             }
             return importNative(root, sourceHash, sourceBytes)
         }
+        if (PromptModulePackCodec.isNexoModuleJson(root)) {
+            return PromptModulePackCodec.importNexoModule(root, baseName, sourceHash, sourceBytes)
+        }
+        if (PromptModulePackCodec.looksLikeStandaloneRegex(root)) {
+            return ignoreExternalBindings(
+                PromptModulePackCodec.importStandaloneRegex(root, baseName, sourceHash, sourceBytes),
+                root,
+            )
+        }
         if (schemaNumber(root) == 2) {
             return ignoreExternalBindings(importPro(root, baseName, sourceHash, sourceBytes), root)
         }
         val prompts = root.optJSONArray("prompts")
         if (prompts != null && looksLikeSillyTavern(root, prompts)) {
-            return ignoreExternalBindings(importSillyTavern(root, prompts, baseName, sourceHash, sourceBytes), root)
+            return ignoreExternalBindings(
+                PromptModulePackCodec.importSillyTavernPreset(root, prompts, baseName, sourceHash, sourceBytes),
+                root,
+            ).let { preview ->
+                toolDeclarationNotice(root)?.let { notice -> preview.copy(notices = listOf(notice) + preview.notices) } ?: preview
+            }
         }
         return ignoreExternalBindings(importGeneric(root, baseName, sourceHash, sourceBytes), root)
     }
@@ -405,6 +427,12 @@ internal object PromptImportCodec {
                     }.orEmpty(),
                     order = block.optInt("order", 0),
                     depth = block.optInt("depth", PromptBlock.DEFAULT_DEPTH).coerceIn(0, PromptBlock.MAX_DEPTH),
+                    role = PromptBlockRole.fromWire(block.stringOrNull("role")),
+                    dialogueTurns = block.optJSONArray("dialogue_turns")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(PromptDialogueTurn::fromJson) }
+                            .take(PromptDialogueTurn.MAX_TURNS_PER_BLOCK)
+                    }.orEmpty(),
+                    trigger = PromptBlockTrigger.fromJson(block.optJSONObject("trigger")),
                 )
             }
             PromptTemplate(
@@ -415,6 +443,7 @@ internal object PromptImportCodec {
                 source = template.stringOrNull("source").orEmpty(),
                 sourceVersion = template.optInt("source_version", 1),
                 rawMode = template.optBoolean("raw_mode", false),
+                module = PromptModuleMeta.fromJson(template.optJSONObject("module")),
             )
         }
         val duplicateIds = parsedTemplates.groupingBy(PromptTemplate::id)
@@ -580,102 +609,7 @@ internal object PromptImportCodec {
         )
     }
 
-    private fun importSillyTavern(
-        root: JSONObject,
-        prompts: JSONArray,
-        baseName: String?,
-        sourceHash: String,
-        sourceBytes: Int,
-    ): PromptImportPreview {
-        val notices = mutableListOf<PromptImportNotice>()
-        toolDeclarationNotice(root)?.let(notices::add)
-        val order = mutableMapOf<String, Pair<Boolean, Int>>()
-        val orderGroups = root.optJSONArray("prompt_order")
-        val firstOrder = orderGroups?.optJSONObject(0)?.optJSONArray("order")
-        if (firstOrder != null) {
-            for (index in 0 until firstOrder.length()) {
-                val item = firstOrder.optJSONObject(index) ?: continue
-                val identifier = item.stringOrNull("identifier") ?: continue
-                order[identifier] = item.optBoolean("enabled", true) to index
-            }
-            notices += PromptImportNotice(PromptImportNoticeKind.MAPPING, "已读取 prompt_order 的顺序与启用状态。")
-        }
-        val blocks = mutableListOf<PromptBlock>()
-        for (index in 0 until prompts.length()) {
-            val item = prompts.optJSONObject(index)
-            if (item == null) {
-                notices += PromptImportNotice(PromptImportNoticeKind.IGNORED, "SillyTavern 第 " + (index + 1) + " 项不是对象，已忽略。")
-                continue
-            }
-            val identifier = item.stringOrNull("identifier") ?: item.stringOrNull("name")
-            val name = item.stringOrNull("name") ?: identifier ?: ("提示 " + (index + 1))
-            val content = item.stringOrNull("content")
-                ?: item.stringOrNull("prompt")
-                ?: item.stringOrNull("text")
-                ?: ""
-            if (item.optBoolean("marker", false) || content.isBlank()) {
-                notices += PromptImportNotice(
-                    PromptImportNoticeKind.IGNORED,
-                    if (item.optBoolean("marker", false)) "SillyTavern 标记 " + name + " 不含正文，已忽略。"
-                    else "SillyTavern 提示 " + name + " 没有正文，已忽略。",
-                )
-                continue
-            }
-            val orderEntry = identifier?.let(order::get)
-            val enabled = orderEntry?.first ?: item.optBoolean("enabled", true)
-            val role = item.stringOrNull("role").orEmpty().lowercase()
-            val position = when {
-                item.optInt("injection_position", 0) == 1 -> PromptBlockPosition.POST_HISTORY
-                role == "assistant" -> PromptBlockPosition.ASSISTANT_PREFILL
-                identifier == "main" || item.optBoolean("system_prompt", false) -> PromptBlockPosition.SYSTEM_TOP
-                else -> PromptBlockPosition.SYSTEM_PREFIX
-            }
-            if (role.isNotBlank() && role != "system" && role != "assistant") {
-                notices += PromptImportNotice(
-                    PromptImportNoticeKind.CONVERSION,
-                    "SillyTavern 提示 " + name + " 的 role=" + role + " 仅保留正文，按系统块导入。",
-                )
-            }
-            if (!enabled) {
-                notices += PromptImportNotice(PromptImportNoticeKind.IGNORED, "SillyTavern 提示 " + name + " 已禁用，将作为禁用块导入。")
-            }
-            val block = newBlock(
-                name,
-                content,
-                enabled,
-                position,
-                orderEntry?.second?.times(10) ?: index * 10,
-                notices,
-            )
-            if (block != null) blocks += block
-        }
-        if (blocks.isEmpty()) fail(PromptImportErrorCode.NO_PROMPT_CONTENT, "SillyTavern 预设没有可导入的提示词正文")
-        enforceBlocks(blocks)
-        notices += PromptImportNotice(
-            PromptImportNoticeKind.CONVERSION,
-            "SillyTavern 的采样参数、正则与扩展设置未导入。",
-        )
-        val template = PromptTemplate(
-            name = displayName(
-                root.stringOrNull("name") ?: root.stringOrNull("preset_name"),
-                baseName,
-                "SillyTavern 预设",
-            ),
-            description = (root.stringOrNull("description") ?: "").take(PromptInjectionStore.MAX_DESCRIPTION_CHARS),
-            blocks = blocks,
-            source = "sillytavern-prompt-preset",
-            rawMode = true,
-        )
-        return PromptImportPreview(
-            format = PromptImportFormat.SILLYTAVERN_PRESET,
-            name = template.name,
-            description = template.description,
-            templates = listOf(template),
-            notices = notices,
-            sourceSha256 = sourceHash,
-            sourceBytes = sourceBytes,
-        )
-    }
+        // Delegated to PromptModulePackCodec.importSillyTavernPreset for full @Depth, role, and regex support.
 
     private fun importGeneric(
         root: JSONObject,
@@ -792,6 +726,17 @@ internal object PromptImportCodec {
                 sourceBytes = sourceBytes,
             )
         }
+        parseFlatPurgeSceneMarkdown(normalized, baseName, notices)?.let { template ->
+            return PromptImportPreview(
+                format = PromptImportFormat.MARKDOWN,
+                name = template.name,
+                description = template.description,
+                templates = listOf(template),
+                notices = notices,
+                sourceSha256 = sourceHash,
+                sourceBytes = sourceBytes,
+            )
+        }
         val front = parseFrontMatter(normalized)
         if (front == null && normalized.startsWith("---\n")) {
             notices += PromptImportNotice(PromptImportNoticeKind.CONVERSION, "YAML front matter 未闭合，已按普通 Markdown 正文处理。")
@@ -831,6 +776,94 @@ internal object PromptImportCodec {
             notices = notices,
             sourceSha256 = sourceHash,
             sourceBytes = sourceBytes,
+        )
+    }
+
+    private fun parseFlatPurgeSceneMarkdown(
+        normalized: String,
+        baseName: String?,
+        notices: MutableList<PromptImportNotice>,
+    ): PromptTemplate? {
+        val matches = flatPurgeSceneMetaPattern.findAll(normalized).toList()
+        if (matches.isEmpty()) return null
+        val blocks = mutableListOf<PromptBlock>()
+        matches.forEachIndexed { idx, match ->
+            val rawMeta = match.groupValues[1].trim()
+            val bodyStart = match.range.last + 1
+            val bodyEnd = matches.getOrNull(idx + 1)?.range?.first ?: normalized.length
+            val body = normalized.substring(bodyStart, bodyEnd).trim()
+            if (body.isEmpty()) return@forEachIndexed
+            val metaObj = runCatching {
+                if (rawMeta.startsWith("{")) JSONObject(rawMeta) else null
+            }.getOrNull()
+            var blockTitle = metaObj?.optString("name")?.takeIf(String::isNotBlank)
+                ?: metaObj?.optString("title")?.takeIf(String::isNotBlank)
+                ?: ""
+            var priority = metaObj?.optInt("priority", 60) ?: 60
+            var positionWire = metaObj?.optString("position").orEmpty()
+            val sceneKeywords = mutableListOf<String>()
+            metaObj?.optJSONArray("keywords")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).trim().takeIf(String::isNotEmpty)?.let(sceneKeywords::add)
+                }
+            }
+            metaObj?.optJSONArray("tags")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).trim().takeIf(String::isNotEmpty)?.let(sceneKeywords::add)
+                }
+            }
+            if (metaObj == null) {
+                rawMeta.lines().forEach { line ->
+                    val colon = line.indexOf(':')
+                    if (colon > 0) {
+                        val k = line.substring(0, colon).trim().lowercase()
+                        val v = line.substring(colon + 1).trim().trim('"', '\'')
+                        when (k) {
+                            "name", "title" -> if (v.isNotBlank()) blockTitle = v
+                            "priority" -> v.toIntOrNull()?.let { priority = it }
+                            "position" -> positionWire = v
+                            "keywords", "tags", "triggers" -> {
+                                v.trim('[', ']').split(',', '，', ';').map { it.trim().trim('"', '\'') }
+                                    .filter(String::isNotEmpty).forEach(sceneKeywords::add)
+                            }
+                        }
+                    }
+                }
+            }
+            val pos = if (positionWire.isNotBlank()) PromptBlockPosition.fromWire(positionWire) else PromptBlockPosition.SYSTEM_PREFIX
+            val effectiveTitle = blockTitle.ifBlank { firstMarkdownHeading(body) ?: baseName ?: "场景块 ${idx + 1}" }
+            blocks += PromptBlock(
+                title = effectiveTitle.take(PromptInjectionStore.MAX_BLOCK_TITLE_CHARS),
+                content = body.take(MAX_BLOCK_CHARS),
+                enabled = true,
+                position = pos,
+                order = idx * 10,
+                trigger = PromptBlockTrigger(
+                    sceneKeywords = sceneKeywords.distinct().take(32),
+                    scenePriority = priority.coerceIn(0, 1_000),
+                ).normalized(),
+            )
+        }
+        if (blocks.isEmpty()) return null
+        enforceBlocks(blocks)
+        notices += PromptImportNotice(
+            PromptImportNoticeKind.MAPPING,
+            "已识别 scene-meta 场景元信息并导入 ${blocks.size} 个按需场景块（默认启用智能按需路由）。",
+        )
+        val templateName = displayName(
+            if (blocks.size == 1) blocks.first().title else null,
+            baseName,
+            "导入的场景模组",
+        )
+        return PromptTemplate(
+            name = templateName,
+            description = "从 scene-meta Markdown 场景文件导入（支持按需关键词路由）。",
+            blocks = blocks,
+            source = "flat-purge-scene-md",
+            rawMode = true,
+            module = PromptModuleMeta(
+                protocolCompat = PromptProtocolCompat(sceneRoutingMode = PromptSceneRoutingMode.AUTO),
+            ),
         )
     }
 
@@ -980,6 +1013,14 @@ internal object PromptImportCodec {
                         }
                     }
                 }
+                PromptModulePackCodec.tryImportMultiPresetZip(
+                    zip = zip,
+                    entries = entries,
+                    baseName = baseName,
+                    sourceHash = sourceHash,
+                    sourceBytes = bytes.size,
+                    readEntry = ::readZipEntry,
+                )?.let { return it }
                 val presetEntries = entries.filter { entry ->
                     !entry.isDirectory && entry.name.substringAfterLast('/').equals("preset.json", ignoreCase = true)
                 }

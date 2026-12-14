@@ -116,11 +116,14 @@ internal object VertexContentHistory {
             val message = messages.optJSONObject(index) ?: continue
             val role = message.optString("role")
             if (role == "system" || role == "developer") continue
-            val isInjectedAssistant = role == "assistant" && message.optBoolean("_nexo_prompt_injection")
-            val isTrailingPrefill = isInjectedAssistant && index == lastObjectIndex
-            if (isInjectedAssistant && !isTrailingPrefill) continue
+            val isInjected = message.optBoolean("_nexo_prompt_injection")
+            val injectionKind = message.optString("_nexo_injection_kind")
+            val isInjectedPrefill = role == "assistant" && isInjected && (injectionKind.isEmpty() || injectionKind == "prefill")
+            val isInjectedDialogue = isInjected && injectionKind in setOf("dialogue_turn", "depth_block", "post_history", "loop_round")
+            val isTrailingPrefill = isInjectedPrefill && index == lastObjectIndex
+            if (isInjectedPrefill && !isTrailingPrefill) continue
             val nativeParts = GeminiEphemeralState.vertexParts(message)
-            if (!isTrailingPrefill && (index < start || (role == "assistant" && nativeParts == null) ||
+            if (!isTrailingPrefill && !isInjectedDialogue && (index < start || (role == "assistant" && nativeParts == null) ||
                 (role == "tool" && message.optString("tool_call_id") !in liveCalls))
             ) {
                 history += historyText(message)
@@ -129,10 +132,10 @@ internal object VertexContentHistory {
             flushHistory()
             when (role) {
                 "user" -> appendTurn("user", userParts(message.opt("content")))
-                "assistant" -> if (isTrailingPrefill) {
-                    val prefillText = providerMessageText(message.opt("content"))
-                    if (prefillText.isNotBlank()) {
-                        appendTurn("model", JSONArray().put(JSONObject().put("text", prefillText)))
+                "assistant" -> if (isTrailingPrefill || isInjectedDialogue) {
+                    val textBody = providerMessageText(message.opt("content"))
+                    if (textBody.isNotBlank()) {
+                        appendTurn("model", JSONArray().put(JSONObject().put("text", textBody)))
                     }
                 } else if (nativeParts != null) {
                     val clonedParts = JSONArray()

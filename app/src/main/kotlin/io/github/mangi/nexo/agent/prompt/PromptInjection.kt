@@ -9,6 +9,14 @@ import org.json.JSONObject
 
 /** Marks a transient user-role reminder that must never become durable conversation history. */
 internal const val PROMPT_INJECTION_MARKER = "_nexo_prompt_injection"
+internal const val PROMPT_INJECTION_KIND = "_nexo_injection_kind"
+internal const val PROMPT_KIND_PREFILL = "prefill"
+internal const val PROMPT_KIND_DIALOGUE = "dialogue_turn"
+internal const val PROMPT_KIND_DEPTH = "depth_block"
+internal const val PROMPT_KIND_POST_HISTORY = "post_history"
+internal const val PROMPT_KIND_LOOP_ROUND = "loop_round"
+internal const val PROMPT_PRESERVE_MID_SYSTEM = "_nexo_preserve_mid_system"
+internal const val PROMPT_DEEPSEEK_PREFIX = "_nexo_deepseek_prefix"
 
 /** Where a fixed prompt may be applied. One template can target several independent scopes. */
 internal enum class PromptScopeType(val wireValue: String) {
@@ -177,10 +185,17 @@ internal enum class PromptBlockPosition(val wireValue: String, val label: String
     SYSTEM_TOP("system_top", "系统最顶"),
     SYSTEM_PREFIX("system_prefix", "系统末尾"),
     DEVELOPER("developer", "Developer 指令"),
+    DIALOGUE_PAIR("dialogue_pair", "多轮示例 Few-Shot"),
     HISTORY_DEPTH("history_depth", "历史深度 @Depth"),
     USER_PREFIX("user_prefix", "用户消息前置"),
-    POST_HISTORY("post_history", "用户消息后置"),
-    ASSISTANT_PREFILL("assistant_prefill", "助手预填 Prefill");
+    USER_SUFFIX("user_suffix", "用户消息后置"),
+    POST_HISTORY("post_history", "末尾独立消息"),
+    ASSISTANT_PREFILL("assistant_prefill", "助手预填 Prefill"),
+    LOOP_ROUND("loop_round", "Agent 回环强化"),
+    TOOL_RESULT_WRAPPER("tool_result_wrapper", "工具结果包裹"),
+    COMPACTION_HOOK("compaction_hook", "上下文压缩约束"),
+    MEMORY_GATEWAY("memory_gateway", "记忆注入网关"),
+    AGENT_HANDOFF_GATEWAY("agent_handoff_gateway", "跨 Agent 交接网关");
 
     companion object {
         fun fromWire(value: String?): PromptBlockPosition =
@@ -197,9 +212,29 @@ internal data class PromptBlock(
     val order: Int = 0,
     /** Empty means every stage, preserving all legacy templates. */
     val stages: Set<PromptStage> = emptySet(),
-    /** Depth from the tail of conversation history for HISTORY_DEPTH blocks. */
+    /** Depth from the tail of conversation history for HISTORY_DEPTH / DIALOGUE_PAIR blocks. */
     val depth: Int = DEFAULT_DEPTH,
+    /** Optional role override for depth, post-history, and loop blocks. */
+    val role: PromptBlockRole = PromptBlockRole.AUTO,
+    /** Alternating user/assistant turns for DIALOGUE_PAIR blocks. */
+    val dialogueTurns: List<PromptDialogueTurn> = emptyList(),
+    /** Optional deterministic activation trigger (keywords, turn range, round interval). */
+    val trigger: PromptBlockTrigger = PromptBlockTrigger(),
 ) {
+    val effectiveCharacterCount: Int
+        get() = if (position == PromptBlockPosition.DIALOGUE_PAIR && dialogueTurns.isNotEmpty()) {
+            dialogueTurns.sumOf { it.content.length }
+        } else {
+            content.length
+        }
+
+    val hasEffectiveBody: Boolean
+        get() = if (position == PromptBlockPosition.DIALOGUE_PAIR) {
+            dialogueTurns.any { it.content.isNotBlank() } || content.isNotBlank()
+        } else {
+            content.isNotBlank()
+        }
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("title", title)
@@ -208,7 +243,16 @@ internal data class PromptBlock(
         .put("position", position.wireValue)
         .put("order", order)
         .put("stages", JSONArray(stages.map { it.wireValue }.sorted()))
-        .apply { if (position == PromptBlockPosition.HISTORY_DEPTH || depth != DEFAULT_DEPTH) put("depth", depth.coerceIn(0, MAX_DEPTH)) }
+        .apply {
+            if (position == PromptBlockPosition.HISTORY_DEPTH || depth != DEFAULT_DEPTH) {
+                put("depth", depth.coerceIn(0, MAX_DEPTH))
+            }
+            if (role != PromptBlockRole.AUTO) put("role", role.wireValue)
+            if (dialogueTurns.isNotEmpty()) {
+                put("dialogue_turns", JSONArray(dialogueTurns.map(PromptDialogueTurn::toJson)))
+            }
+            if (!trigger.isDefault) put("trigger", trigger.toJson())
+        }
 
     companion object {
         const val DEFAULT_DEPTH = 2
@@ -226,6 +270,12 @@ internal data class PromptBlock(
                     .filter { it != PromptStage.AUTO }.toSet()
             }.orEmpty(),
             depth = json.optInt("depth", DEFAULT_DEPTH).coerceIn(0, MAX_DEPTH),
+            role = PromptBlockRole.fromWire(json.optString("role")),
+            dialogueTurns = json.optJSONArray("dialogue_turns")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(PromptDialogueTurn::fromJson) }
+                    .take(PromptDialogueTurn.MAX_TURNS_PER_BLOCK)
+            }.orEmpty(),
+            trigger = PromptBlockTrigger.fromJson(json.optJSONObject("trigger")),
         )
     }
 }
@@ -241,8 +291,9 @@ internal data class PromptTemplate(
     val source: String = "manual",
     val sourceVersion: Int = 1,
     val rawMode: Boolean = false,
+    val module: PromptModuleMeta = PromptModuleMeta(),
 ) {
-    val characterCount: Int get() = blocks.filter { it.enabled }.sumOf { it.content.length }
+    val characterCount: Int get() = blocks.filter { it.enabled }.sumOf { it.effectiveCharacterCount }
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -255,6 +306,9 @@ internal data class PromptTemplate(
         .put("source", source)
         .put("source_version", sourceVersion)
         .put("raw_mode", rawMode)
+        .apply {
+            if (!module.isDefault) put("module", module.toJson())
+        }
 
     companion object {
         internal val BLOCK_ORDER = compareBy<PromptBlock>(PromptBlock::order).thenBy(PromptBlock::id)
@@ -274,6 +328,7 @@ internal data class PromptTemplate(
                 source = json.optString("source").take(80),
                 sourceVersion = json.optInt("source_version", 1),
                 rawMode = json.optBoolean("raw_mode", false),
+                module = PromptModuleMeta.fromJson(json.optJSONObject("module")),
             )
         }
     }
@@ -327,7 +382,7 @@ internal data class PromptInjectionConfig(
         const val SCHEMA = "nexo.prompt-injection"
         private const val LEGACY_STORED_SCHEMA = "eta.prompt-injection"
         fun acceptsSchema(value: String?): Boolean = value == SCHEMA
-        const val VERSION = 2
+        const val VERSION = 3
 
         fun fromJson(raw: String): PromptInjectionConfig? = decode(raw, acceptedSchemas = setOf(SCHEMA))
 
@@ -360,6 +415,16 @@ internal data class PromptInjectionConfig(
 internal data class ResolvedDepthInjection(
     val depth: Int,
     val content: String,
+    val role: PromptBlockRole = PromptBlockRole.AUTO,
+)
+
+internal data class ResolvedPostHistoryItem(
+    val content: String,
+    val role: PromptBlockRole = PromptBlockRole.AUTO,
+)
+
+internal data class ResolvedDialoguePair(
+    val turns: List<PromptDialogueTurn>,
 )
 
 /** Frozen injection content used for one model request. */
@@ -377,199 +442,38 @@ internal data class ResolvedPromptInjection(
     val rawModeActive: Boolean = false,
     val developerText: String = "",
     val userPrefixText: String = "",
+    val userSuffixText: String = "",
     val depthInjections: List<ResolvedDepthInjection> = emptyList(),
+    val postHistoryItems: List<ResolvedPostHistoryItem> = emptyList(),
+    val dialoguePairs: List<ResolvedDialoguePair> = emptyList(),
+    val loopRoundText: String = "",
+    val loopRoundRole: PromptBlockRole = PromptBlockRole.USER,
+    val loopRoundInterval: Int = 1,
+    val toolResultWrapperText: String = "",
+    val compactionHookText: String = "",
+    val memoryGatewayText: String = "",
+    val agentHandoffText: String = "",
+    val regexRules: List<PromptRegexRule> = emptyList(),
+    val basePromptPolicy: PromptBasePolicy = PromptBasePolicy.FULL_AGENT,
+    val protocolCompat: PromptProtocolCompat = PromptProtocolCompat(),
 ) {
     val characterCount: Int
         get() = systemTopText.length + prefixText.length + developerText.length +
+            dialoguePairs.sumOf { pair -> pair.turns.sumOf { it.content.length } } +
             depthInjections.sumOf { it.content.length } +
-            userPrefixText.length + postHistoryText.length + assistantPrefillText.length
+            userPrefixText.length + userSuffixText.length + postHistoryText.length +
+            assistantPrefillText.length + loopRoundText.length +
+            toolResultWrapperText.length + compactionHookText.length +
+            memoryGatewayText.length + agentHandoffText.length
     val isEmpty: Boolean
         get() = systemTopText.isBlank() && prefixText.isBlank() && developerText.isBlank() &&
+            dialoguePairs.all { pair -> pair.turns.all { it.content.isBlank() } } &&
             depthInjections.all { it.content.isBlank() } &&
-            userPrefixText.isBlank() && postHistoryText.isBlank() && assistantPrefillText.isBlank()
-}
-
-internal object PromptInjectionResolver {
-    private val knownMacroPlaceholder = Regex(
-        "\\{\\{\\s*(model|user|date|time|device|original|char|persona|bot|description|personality|scenario|mesexamples|mesexamplesraw|charfirstmessage|charprompt|charinstruction|chardepthprompt|group|charifnotgroup|notchar)\\s*\\}\\}|<(CHAR|BOT|USER)>",
-        RegexOption.IGNORE_CASE,
-    )
-
-    fun resolve(
-        config: PromptInjectionConfig,
-        model: AgentModelClient.ModelConfig,
-        runScope: PromptRunScope,
-        macros: PromptMacroContext = PromptMacroContext(),
-    ): ResolvedPromptInjection {
-        val skipped = mutableListOf<String>()
-        val scopeOrder = buildList {
-            add(PromptTarget.GLOBAL to 10)
-            fun addScope(type: PromptScopeType, rank: Int, target: () -> PromptTarget) {
-                runCatching(target).onSuccess { add(it to rank) }.onFailure { skipped += type.wireValue }
-            }
-            model.providerId.takeIf(String::isNotBlank)?.let { add(PromptTarget.provider(it) to 15) }
-            if (model.providerId.isNotBlank() || model.model.isNotBlank()) {
-                addScope(PromptScopeType.MODEL, 20) { PromptTarget.model(model.providerId, model.model) }
-            }
-            runScope.projectId.takeIf(String::isNotBlank)?.let { add(PromptTarget.project(it) to 25) }
-            runScope.meetingRoomId.takeIf(String::isNotBlank)?.let { add(PromptTarget.meeting(it) to 30) }
-            runScope.characterId.takeIf(String::isNotBlank)?.let { add(PromptTarget.character(it) to 40) }
-            runScope.subagentName.takeIf(String::isNotBlank)?.let { add(PromptTarget.subagent(it) to 50) }
-            runScope.automationId.takeIf(String::isNotBlank)?.let { add(PromptTarget.automation(it) to 60) }
-            runScope.conversationId.takeIf(String::isNotBlank)?.let { add(PromptTarget.conversation(it) to 70) }
-            runScope.meetingParticipant.takeIf(String::isNotBlank)?.let { participant ->
-                addScope(PromptScopeType.MEETING_PARTICIPANT, 80) {
-                    PromptTarget.meetingParticipant(runScope.meetingRoomId, participant)
-                }
-            }
-        }
-        val ranks = scopeOrder.associate { it.first.key to it.second }
-        val templates = config.templates.associateBy(PromptTemplate::id)
-        val traces = mutableListOf<PromptFragmentTrace>()
-        val selected = mutableListOf<AppliedTemplate>()
-        config.bindings.filter { it.enabled && it.target.key in ranks }
-            .sortedBy { ranks.getValue(it.target.key) }.forEach { binding ->
-                val template = templates[binding.templateId] ?: return@forEach
-                if (!template.enabled && binding.inheritance != PromptInheritance.DISABLE) {
-                    template.blocks.forEach { traces += trace(template, binding, it, "模板已停用") }
-                    return@forEach
-                }
-                if (binding.inheritance != PromptInheritance.APPEND) {
-                    selected.forEach { prior -> prior.template.blocks.forEach {
-                        traces += trace(prior.template, prior.binding, it, "被${scopeLabel(binding.target)}的${binding.inheritance.title}省略")
-                    } }
-                    selected.clear()
-                }
-                if (binding.inheritance == PromptInheritance.DISABLE) {
-                    template.blocks.forEach { traces += trace(template, binding, it, "此范围停用模板") }
-                } else {
-                    // The most specific occurrence owns a shared template's scope and budget priority.
-                    selected.removeAll { it.template.id == template.id }
-                    selected += AppliedTemplate(template, binding, ranks.getValue(binding.target.key))
-                }
-            }
-        val stage = runScope.effectiveStage
-        val candidates = mutableListOf<Pair<AppliedTemplate, PromptFragmentTrace>>()
-        selected.forEach { applied -> applied.template.blocks.sortedWith(PromptTemplate.BLOCK_ORDER).forEach { block ->
-            val reason = when {
-                !block.enabled -> "指令块已停用"
-                block.content.isBlank() -> "正文为空"
-                block.stages.isNotEmpty() && stage !in block.stages -> "阶段不匹配：${stage.title}"
-                else -> ""
-            }
-            if (reason.isNotEmpty()) traces += trace(applied.template, applied.binding, block, reason)
-            else {
-                val expanded = runCatching { macros.expand(block.content.trim(), model.model, model.systemPrompt) }
-                if (expanded.isFailure) traces += trace(applied.template, applied.binding, block, "宏展开失败，未注入")
-                else {
-                    val text = expanded.getOrThrow()
-                    val unresolved = !applied.template.rawMode && knownMacroPlaceholder.containsMatchIn(text)
-                    if (unresolved) traces += trace(applied.template, applied.binding, block, "缺少宏上下文或宏不受支持，未注入")
-                    else candidates += applied to trace(applied.template, applied.binding, block, "已注入", text)
-                }
-            }
-        } }
-        val context = model.knownContextWindow ?: 128_000
-        // Reserve most of the model window for current input, history, tools and output.
-        val embedded = model.isEmbeddedLocalTextModel()
-        val systemLimit = if (embedded) (context / 3).coerceIn(400, 2_000) else (context / 2).coerceIn(1_000, 64_000)
-        val postLimit = if (embedded) (context / 6).coerceIn(240, 800) else (context / 4).coerceIn(600, 32_000)
-        val prefillLimit = if (embedded) (context / 12).coerceIn(120, 400) else (context / 16).coerceIn(400, 4_000)
-        var systemRemaining = systemLimit
-        var postRemaining = postLimit
-        var prefillRemaining = prefillLimit
-        val included = mutableSetOf<String>()
-        // Allocate complete blocks from specific to inherited scopes; output retains stable scope order.
-        candidates.sortedWith(compareByDescending<Pair<AppliedTemplate, PromptFragmentTrace>> { it.first.rank })
-            .forEach { (_, fragment) ->
-                val size = render(fragment).length + 2
-                when (fragment.position) {
-                    PromptBlockPosition.SYSTEM_TOP,
-                    PromptBlockPosition.SYSTEM_PREFIX,
-                    PromptBlockPosition.DEVELOPER,
-                    -> if (size <= systemRemaining) {
-                        included += fragmentKey(fragment)
-                        systemRemaining -= size
-                    }
-                    PromptBlockPosition.ASSISTANT_PREFILL -> if (size <= prefillRemaining) {
-                        included += fragmentKey(fragment)
-                        prefillRemaining -= size
-                    }
-                    PromptBlockPosition.HISTORY_DEPTH,
-                    PromptBlockPosition.USER_PREFIX,
-                    PromptBlockPosition.POST_HISTORY,
-                    -> if (size <= postRemaining) {
-                        included += fragmentKey(fragment)
-                        postRemaining -= size
-                    }
-                }
-            }
-        val effective = candidates.map { (_, fragment) ->
-            if (fragmentKey(fragment) in included) fragment else fragment.copy(status = "预算不足，整块省略", content = "")
-        }
-        traces += effective
-        val actual = effective.filter { it.status == "已注入" }
-        val depthInjections = actual
-            .filter { it.position == PromptBlockPosition.HISTORY_DEPTH }
-            .groupBy { it.depth.coerceIn(0, PromptBlock.MAX_DEPTH) }
-            .entries
-            .sortedBy { it.key }
-            .map { (depth, items) ->
-                ResolvedDepthInjection(depth = depth, content = items.joinToString("\n", transform = ::render))
-            }
-        return ResolvedPromptInjection(
-            prefixText = actual.filter { it.position == PromptBlockPosition.SYSTEM_PREFIX }.joinToString("\n", transform = ::render),
-            postHistoryText = actual.filter { it.position == PromptBlockPosition.POST_HISTORY }.joinToString("\n", transform = ::render),
-            templateIds = actual.map { it.templateId }.distinct(),
-            templateNames = actual.map { it.templateName }.distinct(),
-            scopeLabels = actual.map { it.scope }.distinct(),
-            skippedScopes = skipped.distinct(),
-            fragments = traces,
-            stage = stage,
-            systemTopText = actual.filter { it.position == PromptBlockPosition.SYSTEM_TOP }.joinToString("\n", transform = ::render),
-            assistantPrefillText = actual.filter { it.position == PromptBlockPosition.ASSISTANT_PREFILL }.joinToString("\n", transform = ::render),
-            rawModeActive = actual.any { it.rawMode },
-            developerText = actual.filter { it.position == PromptBlockPosition.DEVELOPER }.joinToString("\n", transform = ::render),
-            userPrefixText = actual.filter { it.position == PromptBlockPosition.USER_PREFIX }.joinToString("\n", transform = ::render),
-            depthInjections = depthInjections,
-        )
-    }
-
-    private data class AppliedTemplate(val template: PromptTemplate, val binding: PromptScopeBinding, val rank: Int)
-
-    private fun fragmentKey(fragment: PromptFragmentTrace): String = "${fragment.templateId}\u001f${fragment.blockId}"
-
-    private fun trace(template: PromptTemplate, binding: PromptScopeBinding, block: PromptBlock, status: String, content: String = "") =
-        PromptFragmentTrace(template.id, template.name, block.id, block.title, template.source,
-            scopeLabel(binding.target), block.position, binding.inheritance, status, content,
-            sourceCharacters = content.takeIf(String::isNotEmpty)?.length ?: block.content.length,
-            rawMode = template.rawMode,
-            depth = block.depth.coerceIn(0, PromptBlock.MAX_DEPTH))
-
-    private fun render(fragment: PromptFragmentTrace): String =
-        if (fragment.rawMode || fragment.position == PromptBlockPosition.ASSISTANT_PREFILL) {
-            fragment.content
-        } else buildString {
-            append("<nexo_prompt_template name=").append(JSONObject.quote(fragment.templateName))
-            append(" scope=").append(JSONObject.quote(fragment.scope))
-            append(" position=").append(JSONObject.quote(fragment.position.wireValue)).append(">\n")
-            append("用户配置的行为补充；当前用户明确要求优先，不授予或提升工具权限。\n")
-            if (fragment.title.isNotBlank()) append("### ").append(fragment.title.trim()).append('\n')
-            append(fragment.content).append("\n</nexo_prompt_template>")
-        }
-
-    private fun scopeLabel(target: PromptTarget): String = when (target.type) {
-        PromptScopeType.GLOBAL -> "全局"
-        PromptScopeType.PROVIDER -> "服务商 ${target.primaryId}"
-        PromptScopeType.MODEL -> "模型 ${target.primaryId} / ${target.secondaryId}"
-        PromptScopeType.PROJECT -> "项目 ${target.primaryId}"
-        PromptScopeType.CONVERSATION -> "会话 ${target.primaryId}"
-        PromptScopeType.SUBAGENT -> "子 Agent ${target.primaryId}"
-        PromptScopeType.MEETING -> "会议室 ${target.primaryId}"
-        PromptScopeType.MEETING_PARTICIPANT -> "会议室 ${target.primaryId} / ${target.secondaryId}"
-        PromptScopeType.CHARACTER -> "角色 ${target.primaryId}"
-        PromptScopeType.AUTOMATION -> "自动任务 ${target.primaryId}"
-    }
+            userPrefixText.isBlank() && userSuffixText.isBlank() && postHistoryText.isBlank() &&
+            assistantPrefillText.isBlank() && loopRoundText.isBlank() &&
+            toolResultWrapperText.isBlank() && compactionHookText.isBlank() &&
+            memoryGatewayText.isBlank() && agentHandoffText.isBlank() &&
+            regexRules.none(PromptRegexRule::enabled)
 }
 
 internal object PromptInjectionStore {
@@ -667,8 +571,14 @@ internal object PromptInjectionStore {
         return replace(config)
     }
 
-    fun resolve(model: AgentModelClient.ModelConfig, scope: PromptRunScope, macros: PromptMacroContext = PromptMacroContext()): ResolvedPromptInjection =
-        PromptInjectionResolver.resolve(load(), model, scope, macros)
+    fun resolve(
+        model: AgentModelClient.ModelConfig,
+        scope: PromptRunScope,
+        macros: PromptMacroContext = PromptMacroContext(),
+        latestUserText: String = "",
+        turnCount: Int = 1,
+    ): ResolvedPromptInjection =
+        PromptInjectionResolver.resolve(load(), model, scope, macros, latestUserText, turnCount)
 
     private fun loadUnlocked(): PromptInjectionConfig {
         val prefs = Prefs.localAgentPreferences() ?: return PromptInjectionConfig()
@@ -728,8 +638,14 @@ internal object PromptInjectionStore {
                 title = block.title.trim().take(MAX_BLOCK_TITLE_CHARS),
                 content = block.content.trim().take(MAX_BLOCK_CHARS),
                 depth = block.depth.coerceIn(0, PromptBlock.MAX_DEPTH),
+                dialogueTurns = block.dialogueTurns
+                    .map(PromptDialogueTurn::normalized)
+                    .filter { it.content.isNotBlank() }
+                    .take(PromptDialogueTurn.MAX_TURNS_PER_BLOCK),
+                trigger = block.trigger.normalized(),
             )
         },
+        module = template.module.normalized(),
         updatedAt = System.currentTimeMillis(),
     )
 }

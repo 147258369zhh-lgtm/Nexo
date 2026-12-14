@@ -101,10 +101,27 @@ internal sealed interface AgentEvent {
 
     data class ProviderResponseStarted(
         val round: Int,
-        val httpCode: Int
+        val httpCode: Int,
+        val upstreamProvider: String? = null,
+        val upstreamAccount: String? = null,
+        val upstreamModel: String? = null,
+        val routeFallback: String? = null,
     ) : AgentEvent {
-        override fun toLogLine(): String =
-            "provider_response_started round=$round, http_code=$httpCode"
+        fun formatUpstreamRouteLabel(): String? {
+            val provider = io.github.mangi.nexo.data.model.Model.formatUpstreamProviderName(upstreamProvider)
+                ?: upstreamProvider?.trim()?.takeIf { it.isNotBlank() }
+                ?: return null
+            val account = upstreamAccount?.trim()?.takeIf { it.isNotBlank() && !it.equals(provider, ignoreCase = true) }
+            val base = if (account != null) "$provider($account)" else provider
+            return if (!routeFallback.isNullOrBlank()) "$base·容灾" else base
+        }
+
+        override fun toLogLine(): String = buildString {
+            append("provider_response_started round=$round, http_code=$httpCode")
+            upstreamProvider?.takeIf { it.isNotBlank() }?.let { append(", upstream=${it.toSafeLogToken()}") }
+            upstreamAccount?.takeIf { it.isNotBlank() }?.let { append(", account=${it.toSafeLogToken()}") }
+            routeFallback?.takeIf { it.isNotBlank() }?.let { append(", fallback=${it.toSafeLogToken()}") }
+        }
     }
 
     data class AssistantBlockStart(

@@ -29,6 +29,8 @@ import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.ProviderSetting
+import io.github.mangi.nexo.data.model.isChatModel
+import io.github.mangi.nexo.data.model.isMagpieModelCompatible
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.ModelBrandMark
@@ -55,12 +57,41 @@ internal data class CandidateModelRowUi(
     val isStale: Boolean get() = provider == null || model == null
 }
 
+internal fun resolveUsableFallbackProviders(
+    providers: List<ProviderSetting>,
+    credentialReady: Map<String, Boolean>,
+): List<FallbackProviderChoice> = providers
+    .filter { provider ->
+        provider.isEnabled && credentialReady[provider.id] == true
+    }
+    .mapNotNull { provider ->
+        provider.models
+            .filter { it.isEnabled && provider.isMagpieModelCompatible(it) }
+            .sortedBy(Model::sortOrder)
+            .takeIf(List<Model>::isNotEmpty)
+            ?.let { FallbackProviderChoice(provider, it) }
+    }
+
+internal fun resolveCandidatePickerProviders(
+    usableProviders: List<FallbackProviderChoice>,
+    existingCandidates: List<ModelCandidateBinding>,
+): List<FallbackProviderChoice> = usableProviders.mapNotNull { choice ->
+    val selectedModelIds = existingCandidates
+        .filter { it.providerId == choice.provider.id }
+        .mapTo(mutableSetOf()) { it.modelId }
+    choice.models
+        .filter { it.isChatModel() && it.id !in selectedModelIds }
+        .takeIf(List<Model>::isNotEmpty)
+        ?.let { FallbackProviderChoice(choice.provider, it) }
+}
+
 @Composable
 internal fun GlobalModelOrderPage(
     candidateSettings: ModelCandidateSettings,
     providers: List<ProviderSetting>,
     candidateRows: List<CandidateModelRowUi>,
     canAdd: Boolean,
+    remainingAddableCount: Int = 0,
     savingOrder: Boolean,
     onAddClick: () -> Unit,
     onSaveOrder: (List<ModelCandidateBinding>) -> Unit,
@@ -70,7 +101,7 @@ internal fun GlobalModelOrderPage(
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val staleCount = remember(candidateRows) { candidateRows.count(CandidateModelRowUi::isStale) }
 
-    MiuixScaffoldPage(title = "全局模型顺序", onBack = onBack) {
+    MiuixScaffoldPage(title = "模型备用池", onBack = onBack) {
         item(key = "order_header") {
             Column(
                 modifier = Modifier
@@ -79,8 +110,16 @@ internal fun GlobalModelOrderPage(
                     .padding(top = 8.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val hintLine = buildString {
+                    append("首位为主力首选；会话子智能体、会议室新建子智能体与故障切换均优先从此备用池选模")
+                    if (candidateRows.size >= ModelCandidateSettings.MAX_CANDIDATES) {
+                        append("（已达上限 ${ModelCandidateSettings.MAX_CANDIDATES} 个）")
+                    } else if (remainingAddableCount > 0) {
+                        append("（还可添加 $remainingAddableCount 个可用模型）")
+                    }
+                }
                 Text(
-                    text = "首位为首选，不可用时按顺序切换",
+                    text = hintLine,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -91,9 +130,9 @@ internal fun GlobalModelOrderPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NexoCompactAction(
-                        text = "添加模型",
+                        text = if (remainingAddableCount > 0 && canAdd) "添加模型 ($remainingAddableCount)" else "添加模型",
                         icon = Icons.Rounded.Add,
-                        enabled = canAdd,
+                        enabled = !savingOrder,
                         onClick = onAddClick,
                         modifier = Modifier.weight(1f),
                     )
@@ -118,7 +157,7 @@ internal fun GlobalModelOrderPage(
         }
 
         item(key = "order_title") {
-            SmallTitle(text = "优先级队列（${candidateRows.size}）")
+            SmallTitle(text = "模型备用池（${candidateRows.size}/${ModelCandidateSettings.MAX_CANDIDATES}）")
         }
 
         item(key = "order_card") {
@@ -215,8 +254,14 @@ private fun CandidateModelRow(
             val secondaryLine = if (row.isStale) {
                 "模型已移除 · 可清理"
             } else {
+                val showUpstream = row.provider?.let {
+                    it.id == io.github.mangi.nexo.data.model.EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID ||
+                        !row.model?.upstreamProviderName.isNullOrBlank()
+                } == true
+                val upstreamLabel = if (showUpstream) row.model?.upstreamDisplayLabel() else null
                 listOfNotNull(
                     row.provider?.name?.takeIf(String::isNotBlank),
+                    upstreamLabel,
                     row.details.takeIf(String::isNotBlank),
                 ).joinToString(" · ")
             }

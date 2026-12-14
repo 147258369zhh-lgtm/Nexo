@@ -82,6 +82,10 @@ class ProviderBrandingTest {
             modelOrProviderBrandLogoRes("vendor/unknown-chat", ProviderSourceTypes.BAILIAN),
         )
         assertNull(modelOrProviderBrandLogoRes("vendor/unknown-chat", ProviderSourceTypes.CUSTOM))
+        assertEquals(
+            R.drawable.model_logo_hunyuan,
+            providerBrandLogoRes(ProviderSourceTypes.TENCENT_TOKENHUB),
+        )
     }
 
     @Test

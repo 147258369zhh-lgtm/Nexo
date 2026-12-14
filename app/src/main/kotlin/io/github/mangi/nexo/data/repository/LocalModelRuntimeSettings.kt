@@ -30,7 +30,8 @@ internal enum class LocalRuntimePowerPolicy {
 @Serializable
 internal data class LocalModelRuntimeSettings(
     val autoConnect: Boolean = true,
-    val autoStart: Boolean = true,
+    /** Retained for decoding older settings. Text models now start only after an explicit user action. */
+    val autoStart: Boolean = false,
     val backend: LocalRuntimeBackendPolicy = LocalRuntimeBackendPolicy.AUTO,
     val threads: Int = 4,
     val contextWindow: Int = 4_096,

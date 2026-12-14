@@ -22,7 +22,7 @@ class RunModelRound {
     }
 
     @PublishedApi
-    internal var recoveredContextOverflow = false
+    internal var contextOverflowRecoveries = 0
     @PublishedApi
     internal var startedLocalEffect = false
 
@@ -46,10 +46,10 @@ class RunModelRound {
                 try {
                     return Completion(attempt(round, request, observations), observations.inputTokens)
                 } catch (failure: Exception) {
-                    if (!isContextOverflow(failure) || !allowsContextRecovery || recoveredContextOverflow ||
+                    if (!isContextOverflow(failure) || !allowsContextRecovery || contextOverflowRecoveries >= 2 ||
                         observations.hasModelOutput || observations.hasHostedTool
                     ) throw failure
-                    recoveredContextOverflow = true
+                    contextOverflowRecoveries += 1
                     discardAttemptReasoning()
                     observations.attemptStarted()
                     compact()

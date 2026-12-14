@@ -22,6 +22,7 @@ internal class AgentContextCompactor(
     private val summaryConfig: AgentModelClient.ModelConfig = config,
     private val summaryProvider: AgentProviderClient = provider,
     private val operationId: String = "",
+    private val compactionHookText: String = "",
 ) {
     var lastDemotedToolResults: Int = 0
         private set
@@ -80,7 +81,7 @@ internal class AgentContextCompactor(
                 ?: throw failure("CONTEXT_NOT_COMPACTABLE", "没有可安全压缩的完整历史批次。")
             ContextCompactionSelection.Range(systemCount, systemCount + automaticEnd)
         } else {
-            runCatching { ContextCompactionSelection.resolve(messages, systemCount, selection) }
+            runCatching { ContextCompactionSelection.resolveSnapped(messages, systemCount, selection) }
                 .getOrElse { throw failure("CONTEXT_RANGE_INVALID", it.message ?: "压缩范围不安全。") }
         }
         val start = selected.start - systemCount
@@ -127,6 +128,7 @@ internal class AgentContextCompactor(
             roleplay = roleplay,
             metricsScope = metricsScope,
             summaryTargetContextWindow = config.knownContextWindow,
+            compactionHookText = compactionHookText,
         )
         val summary = try {
             summarizeInChunks(summarizer, safe)
@@ -136,7 +138,7 @@ internal class AgentContextCompactor(
             if (sameModel(chosenSummaryConfig, config)) throw failure
             summaryFallbackUsed = true
             summarizeInChunks(
-                AgentContextSummarizer(config, provider, controller, roleplay, metricsScope),
+                AgentContextSummarizer(config, provider, controller, roleplay, metricsScope, compactionHookText = compactionHookText),
                 safe,
             )
         }
@@ -191,7 +193,9 @@ internal class AgentContextCompactor(
                 AnthropicEphemeralState.withoutContentBlocks(withoutResponsesItems),
             ))
         }
-        if (result.toString().length >= messages.toString().length) {
+        val beforeTokens = ContextBudgetPolicy.estimateMessages(messages)
+        val afterTokens = ContextBudgetPolicy.estimateMessages(result)
+        if (afterTokens >= beforeTokens && result.length() >= messages.length()) {
             throw failure("CONTEXT_NO_REDUCTION", "摘要未能缩小上下文，原始上下文已保留。")
         }
         return result

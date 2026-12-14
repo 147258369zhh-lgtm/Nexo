@@ -2,7 +2,9 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -102,7 +105,8 @@ func daemonGateway(host, capability string, next http.Handler) http.Handler {
 			"/v1/chat/completions", "/chat/completions",
 			"/v1/responses", "/responses",
 			"/v1/messages", "/messages",
-			"/v1/messages/count_tokens":
+			"/v1/messages/count_tokens",
+			"/v1/magpie/quotas", "/v1/magpie/accounts", "/v1/magpie/route":
 		default:
 			if strings.HasPrefix(r.URL.Path, "/v1/models/") {
 				break
@@ -110,15 +114,346 @@ func daemonGateway(host, capability string, next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		accountPin := strings.TrimSpace(cmp.Or(r.Header.Get("X-Nexo-Account"), r.Header.Get("X-Magpie-Account")))
+		sessionID := strings.TrimSpace(cmp.Or(r.Header.Get("X-Magpie-Session"), r.Header.Get("X-Nexo-Conversation-Id")))
+		if r.Method == http.MethodPost {
+			switch r.URL.Path {
+			case "/v1/chat/completions", "/chat/completions",
+				"/v1/responses", "/responses",
+				"/v1/messages", "/messages",
+				"/v1/messages/count_tokens":
+				if derivedPin := rewriteAccountScopedModelBody(r); derivedPin != "" && accountPin == "" {
+					accountPin = derivedPin
+				}
+			}
+		}
 		clean := make(http.Header)
-		for _, k := range []string{"Accept", "Content-Type"} {
+		for _, k := range []string{"Accept", "Content-Type", "X-Magpie-Session", "X-Magpie-Effort", "X-Magpie-Response-Model"} {
 			if v := r.Header.Get(k); v != "" {
 				clean.Set(k, v)
 			}
 		}
+		if sessionID != "" && clean.Get("X-Magpie-Session") == "" {
+			clean.Set("X-Magpie-Session", sessionID)
+		}
+		if accountPin != "" && !provider.MatchesNexoCNAccount(accountPin) {
+			clean.Set("X-Magpie-Account", accountPin)
+		}
 		r.Header = clean
-		next.ServeHTTP(w, r)
+		if accountPin != "" || sessionID != "" {
+			r = r.WithContext(provider.WithNexoRequestHint(r.Context(), accountPin, sessionID))
+		}
+		if r.Method == http.MethodGet && (r.URL.Path == "/v1/models" || r.URL.Path == "/models") {
+			serveEnrichedModels(w, r, next)
+			return
+		}
+		rw := &nexoRouteHeaderWriter{ResponseWriter: w, pinnedAccount: accountPin}
+		next.ServeHTTP(rw, r)
 	})
+}
+
+type nexoRouteHeaderWriter struct {
+	http.ResponseWriter
+	pinnedAccount string
+	wroteHeader   bool
+}
+
+func (w *nexoRouteHeaderWriter) WriteHeader(statusCode int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		h := w.Header()
+		if h.Get("X-Nexo-Upstream-Provider") == "" {
+			if mp := strings.TrimSpace(h.Get("X-Magpie-Provider")); mp != "" {
+				h.Set("X-Nexo-Upstream-Provider", mp)
+				if h.Get("X-Nexo-Upstream-Account") == "" {
+					if acct := resolveDaemonUpstreamAccountLabel(mp, w.pinnedAccount); acct != "" {
+						h.Set("X-Nexo-Upstream-Account", acct)
+					}
+				}
+			}
+		}
+		if h.Get("X-Nexo-Upstream-Model") == "" {
+			if mm := strings.TrimSpace(h.Get("X-Magpie-Model")); mm != "" {
+				if _, bare, ok := strings.Cut(mm, "/"); ok && bare != "" {
+					h.Set("X-Nexo-Upstream-Model", bare)
+				} else {
+					h.Set("X-Nexo-Upstream-Model", mm)
+				}
+			}
+		}
+	}
+	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (w *nexoRouteHeaderWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *nexoRouteHeaderWriter) Flush() {
+	if fl, ok := w.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+func resolveDaemonUpstreamAccountLabel(providerID, pinned string) string {
+	if pinned != "" {
+		if _, rest, ok := strings.Cut(pinned, "/"); ok && rest != "" {
+			return rest
+		}
+		return pinned
+	}
+	for _, l := range provider.Logins(providerID) {
+		if l.On && l.Active && strings.TrimSpace(l.User) != "" {
+			return strings.TrimSpace(l.User)
+		}
+	}
+	for _, l := range provider.Logins(providerID) {
+		if l.On && strings.TrimSpace(l.User) != "" {
+			return strings.TrimSpace(l.User)
+		}
+	}
+	return ""
+}
+
+func serveEnrichedModels(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	rec := httptest.NewRecorder()
+	next.ServeHTTP(rec, r)
+	for k, vs := range rec.Header() {
+		if strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		w.Header()[k] = slices.Clone(vs)
+	}
+	body := rec.Body.Bytes()
+	if rec.Code != http.StatusOK {
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+		return
+	}
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+		return
+	}
+	items, ok := payload["data"].([]any)
+	if !ok {
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+		return
+	}
+	acctIndex := buildDaemonUpstreamAccountIndex()
+	payload["data"] = expandEnrichedModelItems(items, acctIndex)
+	enriched, err := json.Marshal(payload)
+	if err != nil {
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(enriched)
+}
+
+type daemonAccountSummary struct {
+	User     string `json:"user"`
+	UID      string `json:"uid,omitempty"`
+	Alias    string `json:"alias,omitempty"`
+	Pin      string `json:"pin"`
+	InFlight int    `json:"inFlight,omitempty"`
+}
+
+func expandEnrichedModelItems(items []any, acctIndex map[string][]daemonAccountSummary) []any {
+	out := make([]any, 0, len(items))
+	for _, raw := range items {
+		m, ok := raw.(map[string]any)
+		if !ok || m == nil {
+			out = append(out, raw)
+			continue
+		}
+		idStr, _ := m["id"].(string)
+		ownedBy, _ := m["owned_by"].(string)
+		if ownedBy == "" && strings.Contains(idStr, "/") {
+			ownedBy, _, _ = strings.Cut(idStr, "/")
+		}
+		if ownedBy == "" {
+			out = append(out, m)
+			continue
+		}
+		displayName := provider.NexoCNDisplayName(ownedBy)
+		accts := acctIndex[ownedBy]
+		m["x_nexo_upstream_provider"] = ownedBy
+		if len(accts) >= 2 {
+			m["x_nexo_upstream_display_name"] = displayName + " · 自动并行"
+		} else {
+			m["x_nexo_upstream_display_name"] = displayName
+		}
+		if len(accts) > 0 {
+			m["x_nexo_upstream_account_count"] = len(accts)
+			m["x_nexo_upstream_accounts"] = accts
+		}
+		out = append(out, m)
+
+		_, slug, hasSlash := strings.Cut(idStr, "/")
+		if len(accts) < 2 || !hasSlash || slug == "" {
+			continue
+		}
+		origDisplay, _ := m["display_name"].(string)
+		if strings.TrimSpace(origDisplay) == "" {
+			if nameStr, _ := m["name"].(string); strings.TrimSpace(nameStr) != "" {
+				origDisplay = nameStr
+			} else {
+				origDisplay = idStr
+			}
+		}
+		seenLabels := make(map[string]int, len(accts))
+		for idx, acct := range accts {
+			_, pinSuffix, hasPinSlash := strings.Cut(strings.TrimSpace(acct.Pin), "/")
+			if !hasPinSlash || pinSuffix == "" {
+				pinSuffix = strings.TrimSpace(cmp.Or(acct.UID, acct.User))
+			}
+			if pinSuffix == "" {
+				continue
+			}
+			encodedPin := strings.ReplaceAll(pinSuffix, "/", "%2F")
+			baseLabel := strings.TrimSpace(cmp.Or(acct.Alias, acct.User, acct.UID))
+			if baseLabel == "" {
+				baseLabel = fmt.Sprintf("账号 %d", idx+1)
+			}
+			seenLabels[baseLabel]++
+			acctLabel := baseLabel
+			if seenLabels[baseLabel] > 1 {
+				acctLabel = fmt.Sprintf("%s #%d", baseLabel, seenLabels[baseLabel])
+			}
+			clone := make(map[string]any, len(m)+2)
+			for k, v := range m {
+				clone[k] = v
+			}
+			clone["id"] = ownedBy + "@" + encodedPin + "/" + slug
+			clone["display_name"] = origDisplay
+			clone["x_nexo_upstream_provider"] = ownedBy
+			clone["x_nexo_upstream_display_name"] = displayName + " · " + acctLabel
+			clone["x_nexo_upstream_account_pin"] = acct.Pin
+			clone["x_nexo_upstream_account_count"] = 1
+			clone["x_nexo_upstream_accounts"] = []daemonAccountSummary{acct}
+			out = append(out, clone)
+		}
+	}
+	return out
+}
+
+func parseAccountScopedModel(model string) (rewrittenModel, derivedPin string, ok bool) {
+	prefix, slug, hasSlash := strings.Cut(strings.TrimSpace(model), "/")
+	if !hasSlash || slug == "" || !strings.Contains(prefix, "@") {
+		return "", "", false
+	}
+	agent, rawPin, hasAt := strings.Cut(prefix, "@")
+	agent = strings.TrimSpace(agent)
+	rawPin = strings.TrimSpace(rawPin)
+	if !hasAt || agent == "" || rawPin == "" {
+		return "", "", false
+	}
+	pinSuffix := strings.ReplaceAll(rawPin, "%2F", "/")
+	return agent + "/" + slug, agent + "/" + pinSuffix, true
+}
+
+func rewriteAccountScopedModelBody(r *http.Request) string {
+	if r == nil || r.Body == nil {
+		return ""
+	}
+	raw, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	restore := func(b []byte) {
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		r.ContentLength = int64(len(b))
+		r.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(b)), nil
+		}
+	}
+	if err != nil || len(raw) == 0 {
+		restore(raw)
+		return ""
+	}
+	if !bytes.Contains(raw, []byte("@")) {
+		restore(raw)
+		return ""
+	}
+	var peek struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(raw, &peek) != nil {
+		restore(raw)
+		return ""
+	}
+	rewrittenModel, derivedPin, ok := parseAccountScopedModel(peek.Model)
+	if !ok {
+		restore(raw)
+		return ""
+	}
+	var bodyMap map[string]json.RawMessage
+	if json.Unmarshal(raw, &bodyMap) != nil || bodyMap == nil {
+		restore(raw)
+		return ""
+	}
+	encodedModel, err := json.Marshal(rewrittenModel)
+	if err != nil {
+		restore(raw)
+		return ""
+	}
+	bodyMap["model"] = encodedModel
+	updated, err := json.Marshal(bodyMap)
+	if err != nil {
+		restore(raw)
+		return ""
+	}
+	restore(updated)
+	return derivedPin
+}
+
+func buildDaemonUpstreamAccountIndex() map[string][]daemonAccountSummary {
+	out := map[string][]daemonAccountSummary{}
+	for _, agent := range daemonAgents {
+		for _, l := range provider.Logins(agent) {
+			if !l.On {
+				continue
+			}
+			out[agent] = append(out[agent], daemonAccountSummary{
+				User: l.User,
+				Pin:  agent + "/" + l.User,
+			})
+		}
+	}
+	for _, c := range provider.NexoCNRecordsDetail() {
+		if !c.On {
+			continue
+		}
+		out[c.Agent] = append(out[c.Agent], daemonAccountSummary{
+			User:     c.User,
+			UID:      c.UID,
+			Alias:    c.Alias,
+			Pin:      c.Pin,
+			InFlight: c.InFlight,
+		})
+	}
+	for _, p := range provider.All() {
+		if p.Account != nil || p.Off {
+			continue
+		}
+		for _, k := range p.KeyList() {
+			if !k.On {
+				continue
+			}
+			out[p.ID] = append(out[p.ID], daemonAccountSummary{
+				User: cmp.Or(k.Name, k.Masked, k.ID),
+				UID:  k.ID,
+				Pin:  p.ID + "/" + k.ID,
+			})
+		}
+	}
+	return out
 }
 
 func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
@@ -130,17 +465,157 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case r.Method == http.MethodGet && r.URL.Path == "/nexo-magpie/accounts":
-		var all []provider.Login
-		for _, agent := range daemonAgents {
-			all = append(all, provider.Logins(agent)...)
+		type daemonAccountDTO struct {
+			Agent           string `json:"agent"`
+			ProviderName    string `json:"providerName"`
+			User            string `json:"user"`
+			UID             string `json:"uid,omitempty"`
+			Alias           string `json:"alias,omitempty"`
+			Pin             string `json:"pin"`
+			Plan            string `json:"plan,omitempty"`
+			Active          bool   `json:"active"`
+			On              bool   `json:"on"`
+			Lapsed          string `json:"lapsed,omitempty"`
+			InFlight        int    `json:"inFlight,omitempty"`
+			CooldownUntil   int64  `json:"cooldownUntil,omitempty"`
+			SupportsCheckin bool   `json:"supportsCheckin,omitempty"`
 		}
-		all = append(all, provider.NexoCNLogins()...)
-		if all == nil {
-			all = []provider.Login{}
+		all := make([]daemonAccountDTO, 0)
+		for _, agent := range daemonAgents {
+			for _, l := range provider.Logins(agent) {
+				all = append(all, daemonAccountDTO{
+					Agent:        l.Agent,
+					ProviderName: provider.NexoCNDisplayName(l.Agent),
+					User:         l.User,
+					Pin:          l.Agent + "/" + l.User,
+					Plan:         l.Plan,
+					Active:       l.Active,
+					On:           l.On,
+					Lapsed:       l.Lapsed,
+				})
+			}
+		}
+		for _, c := range provider.NexoCNRecordsDetail() {
+			all = append(all, daemonAccountDTO{
+				Agent:           c.Agent,
+				ProviderName:    c.ProviderName,
+				User:            c.User,
+				UID:             c.UID,
+				Alias:           c.Alias,
+				Pin:             c.Pin,
+				Plan:            c.Plan,
+				Active:          c.Active,
+				On:              c.On,
+				Lapsed:          c.Lapsed,
+				InFlight:        c.InFlight,
+				CooldownUntil:   c.CooldownUntil,
+				SupportsCheckin: provider.NexoAgentSupportsCheckin(c.Agent),
+			})
 		}
 		writeDaemonJSON(w, http.StatusOK, map[string]any{
 			"accounts": all,
 		})
+
+	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/accounts/alias":
+		var req struct {
+			Agent string `json:"agent"`
+			UID   string `json:"uid"`
+			User  string `json:"user"`
+			Alias string `json:"alias"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil || strings.TrimSpace(req.Agent) == "" || (strings.TrimSpace(req.UID) == "" && strings.TrimSpace(req.User) == "") {
+			writeDaemonError(w, http.StatusBadRequest, "invalid alias payload")
+			return
+		}
+		if !provider.IsNexoCNAgent(req.Agent) {
+			writeDaemonError(w, http.StatusBadRequest, "alias is currently supported for CN multi-account providers")
+			return
+		}
+		if err := provider.NexoCNSetAlias(req.Agent, req.UID, req.User, req.Alias); err != nil {
+			writeDaemonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeDaemonJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+	case r.Method == http.MethodGet && r.URL.Path == "/nexo-magpie/routing":
+		writeDaemonJSON(w, http.StatusOK, provider.NexoCNGetRoutingConfig())
+
+	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/routing":
+		var req provider.NexoCNRoutingConfig
+		if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req) != nil {
+			writeDaemonError(w, http.StatusBadRequest, "invalid routing config")
+			return
+		}
+		if err := provider.NexoCNSetRoutingConfig(req); err != nil {
+			writeDaemonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeDaemonJSON(w, http.StatusOK, provider.NexoCNGetRoutingConfig())
+
+	case r.Method == http.MethodGet && r.URL.Path == "/nexo-magpie/quotas":
+		refresh := strings.EqualFold(r.URL.Query().Get("refresh"), "1") || strings.EqualFold(r.URL.Query().Get("refresh"), "true")
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		cards := provider.NexoAllQuotas(ctx, refresh)
+		if cards == nil {
+			cards = []provider.NexoQuotaCard{}
+		}
+		writeDaemonJSON(w, http.StatusOK, map[string]any{
+			"quotas": cards,
+		})
+
+	case r.Method == http.MethodGet && r.URL.Path == "/nexo-magpie/checkin/status":
+		items := provider.NexoCNCheckinStatus()
+		if items == nil {
+			items = []provider.NexoCheckinRecord{}
+		}
+		writeDaemonJSON(w, http.StatusOK, map[string]any{
+			"day":      provider.CheckinDay(time.Now()),
+			"checkins": items,
+		})
+
+	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/checkin/run":
+		var req struct {
+			Agent              string `json:"agent"`
+			User               string `json:"user"`
+			Force              bool   `json:"force"`
+			IncludeGrowthTasks bool   `json:"includeGrowthTasks"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req)
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		results := provider.NexoCNRunCheckins(ctx, req.Agent, req.User, req.Force, req.IncludeGrowthTasks)
+		if results == nil {
+			results = []provider.NexoCheckinRecord{}
+		}
+		writeDaemonJSON(w, http.StatusOK, map[string]any{
+			"day":     provider.CheckinDay(time.Now()),
+			"results": results,
+		})
+
+	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/quota-action":
+		var req struct {
+			Provider           string `json:"provider"`
+			Action             string `json:"action"`
+			User               string `json:"user"`
+			IncludeGrowthTasks bool   `json:"includeGrowthTasks"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil || strings.TrimSpace(req.Provider) == "" {
+			writeDaemonError(w, http.StatusBadRequest, "invalid quota action payload")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		switch strings.ToLower(strings.TrimSpace(req.Action)) {
+		case "", "checkin":
+			results := provider.NexoCNRunCheckins(ctx, req.Provider, req.User, true, req.IncludeGrowthTasks)
+			writeDaemonJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+		case "refresh":
+			cards := provider.NexoAllQuotas(ctx, true)
+			writeDaemonJSON(w, http.StatusOK, map[string]any{"ok": true, "quotas": cards})
+		default:
+			writeDaemonError(w, http.StatusBadRequest, "unsupported quota action: "+req.Action)
+		}
 
 	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/signin/start":
 		var req struct {

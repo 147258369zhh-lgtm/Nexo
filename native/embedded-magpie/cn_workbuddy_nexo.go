@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -517,9 +516,10 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 	site := nexoWBSiteFor(agent)
 	active := records[0]
 	return Provider{
-		ID:   site.id,
-		Name: site.name,
-		Chat: "https://nexo-cn.local/" + site.id + "/v1",
+		ID:           site.id,
+		Name:         site.name,
+		Chat:         "https://nexo-cn.local/" + site.id + "/v1",
+		ReplyHeaders: nexoCNReplyHeaders,
 		Account: &Account{
 			Agent: site.id,
 			User:  active.User,
@@ -542,24 +542,39 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 					body, _ = io.ReadAll(io.LimitReader(req.Body, 16<<20))
 					_ = req.Body.Close()
 				}
+				reqModel := cnExtractRequestModel(body)
 				body = wbRewriteBodyPrompts(body)
 				client := cnHTTPClient(180 * time.Second)
 				msgID := cnRandHex(16)
-				convID := wbSHA256Hex("conv", site.id, strconv.Itoa(len(body)))
+				hint := nexoRequestHintFrom(req.Context())
+				convSeed := firstNonEmpty(hint.SessionID, "default")
+				convID := wbSHA256Hex("conv", site.id, convSeed)
 				turnID := wbSHA256Hex("turn", convID, msgID)
+
+				candidates, pinned := cnPoolSelectOrder(req.Context(), site.id, listEnabledNexoCNRecords(site.id))
+				if pinned && len(candidates) == 0 {
+					return cnErrorResponse(http.StatusBadRequest, site.name+" pinned account not found: "+hint.AccountPin), nil
+				}
 
 				var lastRes *http.Response
 				var lastErr error
-				for _, rec := range listEnabledNexoCNRecords(site.id) {
+				fallbackReason := ""
+				for idx, rec := range candidates {
 					var a nexoWBAuth
 					if json.Unmarshal(rec.Auth, &a) != nil || a.Access == "" {
 						continue
 					}
+					release, inFlightNow := cnPoolAcquire(rec)
 					a, err := refreshNexoWBAuth(req.Context(), site, a, rec.User, false)
 					if err != nil {
+						release()
 						lastErr = err
+						if idx == 0 {
+							fallbackReason = "failover:auth_refresh"
+						}
 						continue
 					}
+					handled := false
 					for attempt := 0; attempt < 2; attempt++ {
 						targetURL := strings.TrimRight(site.endpointFor(a), "/") + "/v2/chat/completions"
 						var payloadReader io.Reader = bytes.NewReader(body)
@@ -575,6 +590,7 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						}
 						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, payloadReader)
 						if err != nil {
+							release()
 							return nil, err
 						}
 						upReq.Header.Set("Content-Type", "application/json")
@@ -597,6 +613,9 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						res, err := client.Do(upReq)
 						if err != nil {
 							lastErr = err
+							if idx == 0 && fallbackReason == "" {
+								fallbackReason = "failover:network"
+							}
 							break
 						}
 						if res.StatusCode == http.StatusUnauthorized && attempt == 0 {
@@ -604,15 +623,22 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 							a, err = refreshNexoWBAuth(req.Context(), site, a, rec.User, true)
 							if err != nil {
 								lastErr = err
+								if idx == 0 && fallbackReason == "" {
+									fallbackReason = "failover:http_401"
+								}
 								break
 							}
 							continue
 						}
-						if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden {
+						if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
 							rawErr, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 							res.Body.Close()
 							if WBRestricted(res.StatusCode, rawErr) {
 								updateNexoCNAuth(site.id, a.UID, rec.User, a, WBRestrictedHint)
+							}
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+							if idx == 0 && fallbackReason == "" {
+								fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
 							}
 							lastRes = &http.Response{
 								StatusCode: res.StatusCode,
@@ -622,7 +648,15 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 							}
 							break
 						}
-						return res, nil
+						if idx == 0 {
+							fallbackReason = ""
+						}
+						cnPoolRememberSticky(req.Context(), site.id, rec)
+						handled = true
+						return cnWrapResponseWithPool(res, release, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
+					}
+					if !handled {
+						release()
 					}
 				}
 				if lastRes != nil {

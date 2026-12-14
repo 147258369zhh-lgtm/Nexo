@@ -67,6 +67,10 @@ internal object AgentEventBundleCodec {
                 putString(KEY_TYPE, "provider_response_started")
                 putInt("round", event.round)
                 putInt("http_code", event.httpCode)
+                event.upstreamProvider?.takeIf { it.isNotBlank() }?.let { putString("upstream_provider", it.take(128)) }
+                event.upstreamAccount?.takeIf { it.isNotBlank() }?.let { putString("upstream_account", it.take(128)) }
+                event.upstreamModel?.takeIf { it.isNotBlank() }?.let { putString("upstream_model", it.take(128)) }
+                event.routeFallback?.takeIf { it.isNotBlank() }?.let { putString("route_fallback", it.take(128)) }
             }
             is AgentEvent.AssistantBlockStart -> {
                 putString(KEY_TYPE, "assistant_block_start")
@@ -252,6 +256,10 @@ internal object AgentEventBundleCodec {
         "provider_response_started" -> AgentEvent.ProviderResponseStarted(
             round = bundle.getInt("round"),
             httpCode = bundle.getInt("http_code"),
+            upstreamProvider = bundle.getString("upstream_provider")?.take(128),
+            upstreamAccount = bundle.getString("upstream_account")?.take(128),
+            upstreamModel = bundle.getString("upstream_model")?.take(128),
+            routeFallback = bundle.getString("route_fallback")?.take(128),
         )
         "assistant_block_start" -> AgentEvent.AssistantBlockStart(
             round = bundle.getInt("round"),

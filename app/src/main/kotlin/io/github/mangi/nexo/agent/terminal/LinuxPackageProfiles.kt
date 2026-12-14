@@ -70,10 +70,22 @@ internal object LinuxPackageProfiles {
 
     private val PYTHON_SPEC = LinuxPackageSpec(
         // build-essential 已移出默认 PYTHON profile，按需通过 C_CPP / BUILD_ESSENTIAL 安装。
-        packages = listOf("ca-certificates"),
+        packages = listOf("ca-certificates", "python3", "python3-venv"),
         managedTool = ManagedLinuxTool.UV,
         setupScript = """
-            UV_PYTHON_INSTALL_DIR=/opt/nexo/python UV_PYTHON_BIN_DIR=/usr/local/bin UV_PYTHON_INSTALL_BIN=1 uv python install --default --force
+            set -e
+            export UV_PYTHON_INSTALL_DIR=/opt/nexo/python
+            export UV_PYTHON_BIN_DIR=/usr/local/bin
+            export UV_PYTHON_INSTALL_BIN=1
+            if ! uv python find >/dev/null 2>&1; then
+              if ! uv python install --default; then
+                if [ -x /usr/bin/python3 ]; then
+                  uv venv --allow-existing --seed --python /usr/bin/python3 ${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}
+                  exit 0
+                fi
+                exit 1
+              fi
+            fi
             uv venv --allow-existing --seed ${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}
         """.trimIndent(),
     )

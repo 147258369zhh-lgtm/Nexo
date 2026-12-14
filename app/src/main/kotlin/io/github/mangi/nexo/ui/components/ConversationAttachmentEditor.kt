@@ -102,7 +102,14 @@ internal class ConversationAttachmentEditor(
 
     fun files(uris: List<String>) = references {
         val gateway = AgentFileReferenceGateway(context, AndroidAgentLogger)
-        uris.map { gateway.resolveDocumentUri(Uri.parse(it), AgentFileReferenceKind.File) }
+        uris.map { raw ->
+            val parsed = Uri.parse(raw)
+            when {
+                parsed.scheme == "file" -> gateway.resolveAbsolutePath(parsed.path.orEmpty(), AgentFileReferenceKind.File)
+                raw.startsWith('/') -> gateway.resolveAbsolutePath(raw, AgentFileReferenceKind.File)
+                else -> gateway.resolveDocumentUri(parsed, AgentFileReferenceKind.File)
+            }
+        }
     }
     fun folder(uri: String) = references { listOf(AgentFileReferenceGateway(context, AndroidAgentLogger)
         .resolveDocumentUri(Uri.parse(uri), AgentFileReferenceKind.Directory)) }

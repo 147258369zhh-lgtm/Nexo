@@ -117,7 +117,7 @@ class ContextBudgetPolicyTest {
         assertTrue(two - one >= ContextBudgetPolicy.IMAGE_INPUT_ESTIMATE_TOKENS)
         assertTrue(ContextBudgetPolicy.shouldCompact(
             ContextBudgetPolicy.forCompaction(null), null,
-            ContextBudgetPolicy.estimateMessages(message("中".repeat(20_000), 1)),
+            ContextBudgetPolicy.estimateMessages(message("中".repeat(120_000), 1)),
         ))
     }
 

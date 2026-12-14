@@ -18,7 +18,23 @@ internal object LinuxCapabilityCatalog {
     val JAVA_BUILD = profile("java_build", "Maven / Gradle", "官方最新正式 Maven / Gradle 构建工具", LinuxPackageSpec(managedTools = listOf(ManagedLinuxTool.MAVEN, ManagedLinuxTool.GRADLE), checks = listOf(check("mvn", "mvn -version"), check("gradle", linuxGradleOfflineSmokeProbe()))), JAVA, large = true, revision = 2)
     val NODE_DEV = profile("node_dev", "Node 开发", "最新正式 pnpm / TypeScript", LinuxPackageSpec(setupScript = "npm install -g --prefix /usr/local pnpm@latest typescript@latest", checks = listOf(check("pnpm"), check("tsc"))), LinuxPackageProfiles.NODE)
     val PYTHON_DEV = profile("python_dev", "Python 开发", "隔离安装最新 pytest / Ruff", LinuxPackageSpec(setupScript = "uv tool install --upgrade pytest\nuv tool install --upgrade ruff", checks = listOf(check("pytest"), check("ruff"))), LinuxPackageProfiles.PYTHON)
-    val MEDIA = profile("media", "媒体处理", "FFmpeg、MediaInfo、ImageMagick、ExifTool", spec("ffmpeg imagemagick libimage-exiftool-perl mediainfo", check("ffmpeg", linuxFfmpegTranscodeProbe()), check("magick", "magick -version"), check("exiftool", "exiftool -ver"), check("mediainfo")), revision = 2)
+    val MEDIA = profile(
+        "media",
+        "媒体处理",
+        "FFmpeg、MediaInfo、ImageMagick、ExifTool",
+        LinuxPackageSpec(
+            packages = listOf("ffmpeg", "imagemagick", "libimage-exiftool-perl", "mediainfo"),
+            setupScript = linuxMediaMagickShimScript(),
+            checks = listOf(
+                check("ffmpeg", linuxFfmpegTranscodeProbe()),
+                check("convert", "convert -version"),
+                check("magick", "magick -version"),
+                check("exiftool", "exiftool -ver"),
+                check("mediainfo"),
+            ),
+        ),
+        revision = 3,
+    )
     val PDF = profile("pdf", "PDF / 文档", "Pandoc、Poppler、qpdf；TeX 和字体单独选择", spec("pandoc poppler-utils qpdf", check("pandoc"), check("pdftotext", "pdftotext -v"), check("qpdf")))
     private val fontChecks = arrayOf(
         check("fc-list", "fc-list --version"),
@@ -30,7 +46,31 @@ internal object LinuxCapabilityCatalog {
     val DUCKDB = profile("duckdb", "DuckDB", "独立 Python 数据库环境（Debian 二进制 wheel）", LinuxPackageSpec(setupScript = "uv venv --allow-existing /opt/nexo/duckdb\nuv pip install --upgrade --only-binary :all: --python /opt/nexo/duckdb/bin/python duckdb\ninstall -d /usr/local/bin\ncat > /usr/local/bin/nexo-duckdb-python <<'NEXO_DUCKDB'\n#!/bin/sh\nexport MALLOC_ARENA_MAX=\"${'$'}{MALLOC_ARENA_MAX:-2}\"\nexec /opt/nexo/duckdb/bin/python \"$@\"\nNEXO_DUCKDB\nchmod 0755 /usr/local/bin/nexo-duckdb-python", checks = listOf(check("/usr/local/bin/nexo-duckdb-python", "/usr/local/bin/nexo-duckdb-python -c 'import tempfile, pathlib, duckdb; d=tempfile.TemporaryDirectory(); c=duckdb.connect(str(pathlib.Path(d.name)/\"probe.duckdb\")); result=c.execute(\"SELECT 42\").fetchone(); c.close(); assert result == (42,); d.cleanup(); print(duckdb.__version__)'"))), LinuxPackageProfiles.PYTHON, optional = true, revision = 2)
     val NGINX = profile("nginx", "Nginx", "网页服务工具；安装后不会自动启动服务", spec("nginx", check("nginx", "nginx -v")))
     val CADDY = profile("caddy", "Caddy", "网页服务工具；安装后不会自动启动服务", spec("caddy", check("caddy", "caddy version")))
-    val SCIENTIFIC = profile("scientific", "科研 / Jupyter", "JupyterLab、Matplotlib（系统 Python），独立大包", spec("python3 python3-matplotlib jupyterlab", check("jupyter-lab"), check("/usr/bin/python3", "/usr/bin/python3 -c 'import matplotlib; print(matplotlib.__version__)'")), DATA, large = true, optional = true)
+    val SCIENTIFIC = profile(
+        "scientific",
+        "科研 / Jupyter",
+        "JupyterLab、SciPy、Matplotlib（隔离科学计算环境），独立大包",
+        LinuxPackageSpec(
+            packages = listOf("python3", "python3-venv", "python3-numpy", "python3-pandas", "python3-scipy", "python3-matplotlib"),
+            managedTool = ManagedLinuxTool.UV,
+            setupScript = linuxScientificSetupScript(),
+            checks = listOf(
+                check("jupyter-lab", "jupyter-lab --version"),
+                check(
+                    "/opt/nexo/scientific/bin/python",
+                    "/opt/nexo/scientific/bin/python -c 'import numpy, pandas, scipy, matplotlib, ipykernel; print(\"scipy=\"+scipy.__version__+\" matplotlib=\"+matplotlib.__version__)'",
+                ),
+                check(
+                    "/opt/nexo/scientific/bin/python",
+                    "/opt/nexo/scientific/bin/python -c 'import json, pathlib, sys; spec=json.loads(pathlib.Path(sys.prefix, \"share/jupyter/kernels/nexo-scientific/kernel.json\").read_text()); assert spec[\"argv\"][0] == sys.executable'",
+                ),
+            ),
+        ),
+        DATA,
+        large = true,
+        optional = true,
+        revision = 3,
+    )
     val OCR = profile("ocr", "OCR 文字识别", "Tesseract 英文与简体中文离线识别（基础环境已内置，支持一键修复更新）", spec("tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim", check("tesseract"), check("tesseract", "tesseract --list-langs | grep -F chi_sim")), large = false, optional = false)
     val TEX = profile("tex", "TeX 排版", "XeTeX 和扩展 LaTeX 包，按需大下载", spec("texlive-xetex texlive-latex-extra texlive-lang-chinese", check("xelatex"), check("xelatex", linuxTexSmokeProbe())), PDF_FONTS, large = true, optional = true, revision = 2)
     // Probes below only print versions/help; installation never scans hosts or opens capture devices.
@@ -240,7 +280,7 @@ internal object LinuxCapabilityCatalog {
             fi
             if [ "${'$'}nexo_downloaded" = 0 ] && [ "${'$'}{UV_OFFLINE:-0}" != 1 ]; then
               nexo_official="https://github.com/typst/typst/releases/download/v${'$'}nexo_ver/${'$'}nexo_file"
-              for nexo_url in "https://gh-proxy.com/${'$'}nexo_official" "${'$'}nexo_official"; do
+              for nexo_url in "https://mirror.nju.edu.cn/github-release/typst/typst/v${'$'}nexo_ver/${'$'}nexo_file" "https://gh-proxy.com/${'$'}nexo_official" "${'$'}nexo_official"; do
                 if curl -fSL --connect-timeout 15 --max-time 180 --retry 2 -o "${'$'}nexo_archive" "${'$'}nexo_url" 2>/dev/null && tar -tJf "${'$'}nexo_archive" >/dev/null 2>&1; then
                   nexo_downloaded=1
                   break
@@ -354,5 +394,40 @@ NEXO_DUCKDB_CLI
         install -d /usr/local/bin
         ln -sfn "${'$'}nexo_venv/bin/uvicorn" /usr/local/bin/uvicorn
         ln -sfn "${'$'}nexo_venv/bin/jupyter-lab" /usr/local/bin/jupyter-lab
+    """.trimIndent()
+
+    internal fun linuxMediaMagickShimScript(): String = """
+        set -e
+        install -d /usr/local/bin
+        if [ ! -x /usr/bin/magick ]; then
+          cat > /usr/local/bin/magick <<'NEXO_MAGICK_SHIM'
+#!/bin/sh
+case "${'$'}{1:-}" in
+  convert|identify|mogrify|montage|compare|composite|conjure|stream|display|animate|import)
+    nexo_sub="${'$'}1"
+    shift
+    exec "/usr/bin/${'$'}nexo_sub" "${'$'}@"
+    ;;
+  *)
+    exec /usr/bin/convert "${'$'}@"
+    ;;
+esac
+NEXO_MAGICK_SHIM
+          chmod 0755 /usr/local/bin/magick
+        fi
+    """.trimIndent()
+
+    internal fun linuxScientificSetupScript(): String = """
+        set -e
+        nexo_sci=/opt/nexo/scientific
+        install -d /opt/nexo /usr/local/bin
+        uv venv --allow-existing --system-site-packages --python /usr/bin/python3 "${'$'}nexo_sci"
+        uv pip install --upgrade --python "${'$'}nexo_sci/bin/python" jupyterlab ipykernel
+        "${'$'}nexo_sci/bin/python" -m ipykernel install --prefix "${'$'}nexo_sci" --name nexo-scientific --display-name "Nexo Scientific Python"
+        ln -sfn "${'$'}nexo_sci/bin/jupyter-lab" /usr/local/bin/jupyter-lab
+        ln -sfn "${'$'}nexo_sci/bin/jupyter" /usr/local/bin/jupyter
+        if [ -x "${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}/bin/python" ]; then
+          uv pip install --upgrade --only-binary :all: --python "${ProotCommandBuilder.DEFAULT_GLOBAL_VENV}/bin/python" numpy pandas scipy matplotlib jupyterlab >/dev/null 2>&1 || true
+        fi
     """.trimIndent()
 }

@@ -64,10 +64,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -373,59 +375,77 @@ internal fun NotebookComposeButton(onClick: () -> Unit, modifier: Modifier = Mod
     }
 }
 
-/** 底部正中放大版旗舰语音速记主光球（68dp x 68dp，内置流体声波环）。 */
+/** 底部正中透明流体语音速记浮球（去除厚重实底与外框，仅保留轻盈星尘微晕与高亮麦克风核心）。 */
 @Composable
 internal fun NotebookRecordButton(active: Boolean, level: () -> Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = if (active) "返回录音" else "录音记笔记"
     val colors = MiuixTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val accent = if (active) Color(0xFF10B981) else colors.primary
+    val iconTint = when {
+        active -> if (dark) Color(0xFF6EE7B7) else Color(0xFF059669)
+        dark -> Color(0xFFE0F2FE)
+        else -> colors.primary
+    }
     Box(
         modifier = modifier
-            .size(NotebookCenterVoiceOrbSize + 10.dp)
-            .nexoGlassSurface(
-                cornerRadius = (NotebookCenterVoiceOrbSize + 10.dp) / 2,
-                accent = accent,
-                selected = active,
-                elevated = true,
-                shadowElevation = 6.dp,
-            )
-            .padding(5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(NotebookCenterVoiceOrbSize)
-                .nexoPressScale(interaction, enabled = true, pressedScale = 0.88f, label = "nb-record-fab")
-                .shadow(
-                    elevation = 6.dp,
-                    shape = CircleShape,
-                    ambientColor = accent.copy(alpha = 0.28f),
-                    spotColor = accent.copy(alpha = 0.38f),
+            .size(NotebookCenterVoiceOrbSize + 6.dp)
+            .nexoPressScale(interaction, enabled = true, pressedScale = 0.88f, label = "nb-record-fab")
+            .drawBehind {
+                val r = size.minDimension * 0.46f
+                // 极轻柔的径向雾光，无硬边无底色块
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (active) 0.24f else if (dark) 0.16f else 0.11f),
+                            accent.copy(alpha = if (active) 0.08f else 0.03f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = size.minDimension * 0.50f,
+                    ),
+                    radius = size.minDimension * 0.50f,
+                    center = center,
                 )
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            accent.copy(alpha = if (pressed) 0.88f else 0.96f),
-                            accent,
+                // 极细通透光环，勾勒悬浮球体轮廓却完全透明无底色
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) 0.42f else 0.68f),
+                            accent.copy(alpha = if (active) 0.58f else if (pressed) 0.46f else 0.30f),
+                            Color.White.copy(alpha = if (dark) 0.14f else 0.26f),
                         ),
                     ),
+                    radius = r,
+                    center = center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (active) 1.5.dp.toPx() else 1.1.dp.toPx()),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                .clickable(interactionSource = interaction, indication = nexoRippleIndication(), role = Role.Button, onClickLabel = label, onClick = onClick)
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            ComposerVoiceOrb(active = active, level = level, modifier = Modifier.size(60.dp))
-            Icon(
-                imageVector = ConversationActionIcons.StudioMic,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = Color.White,
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = nexoRippleIndication(),
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
             )
-        }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        ComposerVoiceOrb(
+            active = active,
+            level = level,
+            emphasis = { if (pressed) 0.72f else if (active) 0.90f else 0.38f },
+            modifier = Modifier.size(NotebookCenterVoiceOrbSize),
+        )
+        Icon(
+            imageVector = ConversationActionIcons.StudioMic,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp),
+            tint = iconTint,
+        )
     }
 }
 

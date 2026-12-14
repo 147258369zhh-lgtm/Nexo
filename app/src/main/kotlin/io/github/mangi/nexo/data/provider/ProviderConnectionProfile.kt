@@ -34,7 +34,13 @@ internal enum class ProviderConnectionProfile(
     val providerType: String get() = ProviderTypes.OPENAI_COMPATIBLE
     val modelsUrl: String get() = "$baseUrl/models".toHttpUrl().newBuilder().apply {
         if (this@ProviderConnectionProfile == OPENAI_CODEX) {
-            addQueryParameter("client_version", BuildConfig.VERSION_NAME.substringBefore('-').substringBefore('+'))
+            val clientVersion = BuildConfig.VERSION_NAME
+                .substringBefore('-')
+                .substringBefore('+')
+                .split('.')
+                .take(3)
+                .joinToString(".")
+            addQueryParameter("client_version", clientVersion)
         }
     }.build().toString()
     val inferenceUrl: String get() = when (endpointMode) {

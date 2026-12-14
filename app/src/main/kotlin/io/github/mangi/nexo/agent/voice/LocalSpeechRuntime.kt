@@ -115,6 +115,12 @@ internal object LocalSpeechRuntime {
 
     private fun cachedRecordId(kind: LocalSpeechKind) = (if (kind == LocalSpeechKind.TTS) tts?.recordId else asr?.recordId) ?: SherpaSpeechRuntime.recordId(kind)
 
+    /** Releases one speech runtime while keeping its model artifact on disk. */
+    suspend fun releaseKind(kind: LocalSpeechKind) = withContext(Dispatchers.Default) {
+        val recordIds = (listOfNotNull(cachedRecordId(kind)) + operations.records(kind)).distinct()
+        recordIds.forEach { release(it) }
+    }
+
     suspend fun release(recordId: String) = withContext(Dispatchers.Default) {
         val stop = operations.stop(recordId)
         val targets = stop.kinds + listOfNotNull(

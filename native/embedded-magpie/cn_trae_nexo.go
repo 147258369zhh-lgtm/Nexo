@@ -553,6 +553,7 @@ func refreshNexoTraeIfNeeded(ctx context.Context, a nexoTraeAuth, user string, f
 
 func traeApplyIDEHeaders(h http.Header, a nexoTraeAuth, reqID string) {
 	h.Set("Content-Type", "application/json")
+	h.Set("Accept", "application/json")
 	h.Set("Authorization", "Cloud-IDE-JWT "+a.Token)
 	h.Set("X-Cloudide-Token", a.Token)
 	h.Set("x-ide-token", a.Token)
@@ -965,9 +966,10 @@ func traeTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 	active := records[0]
 	return Provider{
-		ID:   NexoTraeCNID,
-		Name: "TRAE CN",
-		Chat: "https://nexo-cn.local/" + NexoTraeCNID + "/v1",
+		ID:           NexoTraeCNID,
+		Name:         "TRAE CN",
+		Chat:         "https://nexo-cn.local/" + NexoTraeCNID + "/v1",
+		ReplyHeaders: nexoCNReplyHeaders,
 		Account: &Account{
 			Agent: NexoTraeCNID,
 			User:  active.User,
@@ -996,27 +998,44 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 				}
 				model, _ := openAIReq["model"].(string)
 				wantStream, _ := openAIReq["stream"].(bool)
+				hint := nexoRequestHintFrom(req.Context())
 				sessionID := cnNewUUID()
+				if hint.SessionID != "" {
+					sessionID = cnUUIDFromSeed("trae:" + hint.SessionID)
+				}
 				client := cnHTTPClient(180 * time.Second)
+
+				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoTraeCNID, listEnabledNexoCNRecords(NexoTraeCNID))
+				if pinned && len(candidates) == 0 {
+					return cnErrorResponse(http.StatusBadRequest, "TRAE CN pinned account not found: "+hint.AccountPin), nil
+				}
 
 				var lastRes *http.Response
 				var lastErr error
-				for _, rec := range listEnabledNexoCNRecords(NexoTraeCNID) {
+				fallbackReason := ""
+				for idx, rec := range candidates {
 					var a nexoTraeAuth
 					if json.Unmarshal(rec.Auth, &a) != nil || a.Token == "" {
 						continue
 					}
+					release, inFlightNow := cnPoolAcquire(rec)
 					a, err := refreshNexoTraeIfNeeded(req.Context(), a, rec.User, false)
 					if err != nil {
+						release()
 						lastErr = err
+						if idx == 0 && fallbackReason == "" {
+							fallbackReason = "failover:auth_refresh"
+						}
 						continue
 					}
 					host := firstNonEmpty(a.APIHost, traeAPIHost)
+					handled := false
 					for _, fnName := range traeFunctions {
 						reqID := cnNewUUID()
 						payload, _ := json.Marshal(traeBuildChatPayload(openAIReq, fnName, sessionID, reqID))
 						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, strings.TrimRight(host, "/")+"/api/agent/v3/llm_utils_chat", bytes.NewReader(payload))
 						if err != nil {
+							release()
 							return nil, err
 						}
 						traeApplyIDEHeaders(upReq.Header, a, reqID)
@@ -1048,13 +1067,28 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 							if res.StatusCode == http.StatusBadRequest {
 								continue // try next function
 							}
+							if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
+								cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+								if idx == 0 && fallbackReason == "" {
+									fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
+								}
+							}
 							break
 						}
+						if idx == 0 {
+							fallbackReason = ""
+						}
+						cnPoolRememberSticky(req.Context(), NexoTraeCNID, rec)
+						handled = true
 						out := traeTranslateSSEToOpenAI(res.Body, model)
 						if !wantStream {
-							return cnCollectOpenAISSEToJSON(out, model), nil
+							collected := cnCollectOpenAISSEToJSON(out, model)
+							return cnWrapResponseWithPool(collected, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
 						}
-						return out, nil
+						return cnWrapResponseWithPool(out, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
+					}
+					if !handled {
+						release()
 					}
 				}
 				if lastRes != nil {

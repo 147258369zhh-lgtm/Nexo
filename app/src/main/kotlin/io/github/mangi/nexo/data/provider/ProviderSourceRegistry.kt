@@ -22,6 +22,7 @@ internal object ProviderSourceRegistry {
         ProviderSourceTypes.STEPFUN,
         ProviderSourceTypes.SILICONFLOW,
         ProviderSourceTypes.OPENROUTER,
+        ProviderSourceTypes.TENCENT_TOKENHUB,
     )
 
     fun normalize(sourceType: String?): String {
@@ -75,6 +76,7 @@ internal object ProviderSourceRegistry {
             BuiltinProviders.STEPFUN_ID -> ProviderSourceTypes.STEPFUN
             BuiltinProviders.SILICONFLOW_ID -> ProviderSourceTypes.SILICONFLOW
             BuiltinProviders.OPENROUTER_ID -> ProviderSourceTypes.OPENROUTER
+            BuiltinProviders.TENCENT_TOKENHUB_ID -> ProviderSourceTypes.TENCENT_TOKENHUB
             else -> null
         }
 
@@ -95,6 +97,8 @@ internal object ProviderSourceRegistry {
             httpUrl.host.endsWith(".maas.aliyuncs.com") -> ProviderSourceTypes.BAILIAN
             httpUrl.host == "api.siliconflow.cn" -> ProviderSourceTypes.SILICONFLOW
             httpUrl.host == "openrouter.ai" -> ProviderSourceTypes.OPENROUTER
+            httpUrl.host == "tokenhub.tencentmaas.com" ||
+                httpUrl.host == "tokenhub-intl.tencentmaas.com" -> ProviderSourceTypes.TENCENT_TOKENHUB
             else -> null
         }
     }

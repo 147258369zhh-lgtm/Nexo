@@ -816,7 +816,7 @@ internal class Plugin2Store(context: Context) {
                                 val read = zis.read(buf)
                                 if (read <= 0) break
                                 totalBytes += read
-                                require(totalBytes <= 32L * 1024L * 1024L) { "解压体积超过 32MB 上限" }
+                                require(totalBytes <= 64L * 1024L * 1024L) { "解压体积超过 64MB 上限" }
                                 fos.write(buf, 0, read)
                             }
                         }

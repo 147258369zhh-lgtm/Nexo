@@ -186,13 +186,17 @@ internal class PromptInjectionUiStore(context: Context) {
         PromptScopeType.PROJECT -> projects.map { project ->
             PromptScopeTargetUi(PromptTarget.project(project.id), project.title, project.id)
         }
-        PromptScopeType.MODEL -> providers.flatMap { provider ->
-            provider.models.filter { it.modelId.isNotBlank() }.filter { provider.id.isNotBlank() }.map { model ->
+        PromptScopeType.MODEL -> providers.filter { it.isEnabled && it.id.isNotBlank() }.flatMap { provider ->
+            provider.models.filter { it.isEnabled && it.modelId.isNotBlank() }.map { model ->
                 PromptScopeTargetUi(
                     target = PromptTarget.model(provider.id, model.modelId),
-                    title = provider.name.ifBlank { provider.id },
-                    detail = model.displayName.ifBlank { model.modelId } + " · " + model.modelId,
-                    enabled = provider.isEnabled && model.isEnabled,
+                    title = model.displayName.ifBlank { model.modelId },
+                    detail = listOfNotNull(
+                        provider.name.ifBlank { provider.id },
+                        model.upstreamDisplayLabel()?.takeIf { it.isNotBlank() },
+                        model.modelId.takeUnless { it.equals(model.displayName, ignoreCase = true) },
+                    ).joinToString(" · "),
+                    enabled = true,
                 )
             }
         }

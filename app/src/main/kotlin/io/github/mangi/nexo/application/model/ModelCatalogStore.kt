@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.application.model
 
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationContextWindowPolicy
 import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteDecision
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteOption
@@ -280,7 +281,7 @@ internal class ModelCatalogStore(
     suspend fun deleteProvider(providerId: String) = mutationMutex.withLock {
         val filtered = pruneGlobalOrderLocked(removedProviderId = providerId, removedModelIds = emptySet())
         writer.deleteProvider(providerId)
-        realignSelectionAfterRemovalLocked(filtered)
+        realignSelectionAfterRemovalLocked(filtered, removedProviderId = providerId, removedModelIds = emptySet())
     }
 
     suspend fun resetBuiltIn(providerId: String) = mutationMutex.withLock {
@@ -292,14 +293,14 @@ internal class ModelCatalogStore(
     suspend fun deleteModel(providerId: String, modelId: String) = mutationMutex.withLock {
         val filtered = pruneGlobalOrderLocked(removedProviderId = providerId, removedModelIds = setOf(modelId))
         writer.deleteModel(providerId, modelId)
-        realignSelectionAfterRemovalLocked(filtered)
+        realignSelectionAfterRemovalLocked(filtered, removedProviderId = providerId, removedModelIds = setOf(modelId))
     }
 
     suspend fun deleteModels(providerId: String, modelIds: Set<String>) = mutationMutex.withLock {
         if (modelIds.isEmpty()) return@withLock
         val filtered = pruneGlobalOrderLocked(removedProviderId = providerId, removedModelIds = modelIds)
         writer.deleteModels(providerId, modelIds)
-        realignSelectionAfterRemovalLocked(filtered)
+        realignSelectionAfterRemovalLocked(filtered, removedProviderId = providerId, removedModelIds = modelIds)
     }
 
     private suspend fun pruneGlobalOrderLocked(
@@ -319,11 +320,25 @@ internal class ModelCatalogStore(
 
     private suspend fun realignSelectionAfterRemovalLocked(
         filtered: List<ModelCandidateBinding>,
+        removedProviderId: String,
+        removedModelIds: Set<String>,
     ) {
         val snap = mutableSnapshot.value
         val repaired = writer.repairSelection()
         val usableHead = filtered.firstNotNullOfOrNull { binding ->
             if (!binding.enabled) return@firstNotNullOfOrNull null
+            if (binding.providerId == removedProviderId) {
+                if (removedModelIds.isEmpty() || binding.modelId in removedModelIds) {
+                    return@firstNotNullOfOrNull null
+                }
+                val candidateModel = snap.providers
+                    .firstOrNull { it.id == removedProviderId }
+                    ?.models
+                    ?.firstOrNull { it.id == binding.modelId }
+                if (candidateModel != null && candidateModel.modelId in removedModelIds) {
+                    return@firstNotNullOfOrNull null
+                }
+            }
             ModelRoleRouter.findUsableChatModel(
                 providers = snap.providers,
                 modelId = binding.modelId,
@@ -449,8 +464,7 @@ internal class ModelCatalogStore(
             if (config != null && contextWindowLimit != null) {
                 option.copy(
                     config = config.copy(
-                        contextWindow = config.knownContextWindow?.let { minOf(it, contextWindowLimit) }
-                            ?: contextWindowLimit,
+                        contextWindow = ConversationContextWindowPolicy.effective(config.knownContextWindow, contextWindowLimit),
                     ),
                 )
             } else option

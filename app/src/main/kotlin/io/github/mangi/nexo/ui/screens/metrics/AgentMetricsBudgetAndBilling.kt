@@ -20,12 +20,13 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +40,11 @@ import io.github.mangi.nexo.agent.runtime.AgentCnyExchangeStore
 import io.github.mangi.nexo.agent.runtime.AgentMetricDailyRollupEntity
 import io.github.mangi.nexo.agent.runtime.AgentMetricsBudgetStore
 import io.github.mangi.nexo.agent.runtime.MetricsBudgetSettings
+import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository
+import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.toAccountQuotaSnapshot
+import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.ProviderSetting
+import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.agent.runtime.UpstreamAccountBillingClient
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -326,14 +331,26 @@ internal fun UpstreamBalancesDeck(
     providers: List<ProviderSetting>,
     onFilterProvider: (String) -> Unit,
 ) {
-    val supported = remember(providers) {
-        providers.filter { UpstreamAccountBillingClient.supportsBalanceQuery(it) }
+    val context = LocalContext.current
+    val supported = remember(providers, context) {
+        providers.filter { UpstreamAccountBillingClient.supportsBalanceQuery(it, context) }
     }
-    if (supported.isEmpty()) return
+    val hasGateway = remember(providers) {
+        providers.any { it.usesMagpieGateway || it.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID }
+    }
+    val providerSnapshots by UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
+    val magpieCards by UnifiedAccountQuotaRepository.magpieCards.collectAsStateWithLifecycle()
+    val refreshing by UnifiedAccountQuotaRepository.isRefreshing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
-    val snapshots = remember { mutableStateMapOf<String, UpstreamAccountBillingClient.BalanceSnapshot>() }
-    var refreshing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(providers) {
+        if (supported.isNotEmpty() || hasGateway) {
+            UnifiedAccountQuotaRepository.refreshAll(context, providers, force = false)
+        }
+    }
+
+    if (supported.isEmpty() && !hasGateway && magpieCards.isEmpty()) return
 
     NexoSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -346,21 +363,14 @@ internal fun UpstreamBalancesDeck(
                     glyphSize = 16.dp,
                 )
                 Column(Modifier.weight(1f)) {
-                    Text("上游账户实时余额", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    Text("上游余额与账号池额度", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                 }
                 NexoCompactAction(
-                    text = if (refreshing) "查询中…" else "刷新余额",
+                    text = if (refreshing) "查询中…" else "刷新全部",
                     enabled = !refreshing,
                     onClick = {
-                        refreshing = true
                         scope.launch {
-                            try {
-                                supported.forEach { p ->
-                                    snapshots[p.id] = UpstreamAccountBillingClient.queryBalance(p)
-                                }
-                            } finally {
-                                refreshing = false
-                            }
+                            UnifiedAccountQuotaRepository.refreshAll(context, providers, force = true)
                         }
                     },
                 )
@@ -368,7 +378,7 @@ internal fun UpstreamBalancesDeck(
 
             supported.forEachIndexed { idx, provider ->
                 if (idx > 0) NexoHairlineDivider(startInset = 0.dp, endInset = 0.dp)
-                val snap = snapshots[provider.id]
+                val snap = providerSnapshots[provider.id]
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -389,11 +399,11 @@ internal fun UpstreamBalancesDeck(
                         val detail = when {
                             snap == null -> null
                             snap.hasData -> listOfNotNull(
-                                snap.secondaryMetric,
-                                snap.source,
-                                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snap.fetchedAt)),
+                                snap.secondaryLabel,
+                                snap.source.takeIf { it.isNotBlank() },
+                                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snap.fetchedAtMs)),
                             ).joinToString(" · ").takeIf { it.isNotBlank() }
-                            else -> snap.note ?: snap.source
+                            else -> snap.error ?: snap.source
                         }
                         if (!detail.isNullOrBlank()) {
                             Text(
@@ -406,11 +416,100 @@ internal fun UpstreamBalancesDeck(
                         }
                     }
                     Text(
-                        snap?.primaryBalance ?: "—",
+                        snap?.primaryLabel ?: "—",
                         style = MiuixTheme.textStyles.body1.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = if (snap?.hasData == true) colors.primary else colors.onSurfaceVariantSummary,
                     )
+                }
+            }
+
+            if (magpieCards.isNotEmpty()) {
+                if (supported.isNotEmpty()) NexoHairlineDivider(startInset = 0.dp, endInset = 0.dp)
+                Text(
+                    "账号网关（喜鹊多账号池）",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                magpieCards.forEachIndexed { idx, card ->
+                    if (idx > 0) NexoHairlineDivider(startInset = 0.dp, endInset = 0.dp)
+                    val snap = remember(card) { card.toAccountQuotaSnapshot() }
+                    val title = listOfNotNull(
+                        snap.providerName,
+                        snap.accountLabel,
+                    ).joinToString(" · ")
+                    val barRatio = snap.usedPercent?.let { (it / 100f).coerceIn(0f, 1f) }
+                    val valueColor = when {
+                        snap.lowWarning -> Color(0xFFF0A23A)
+                        snap.hasData -> colors.primary
+                        else -> colors.onSurfaceVariantSummary
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onFilterProvider(EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID) }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    title,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = listOfNotNull(
+                                    snap.secondaryLabel,
+                                    snap.error,
+                                ).joinToString(" · ").takeIf { it.isNotBlank() }
+                                if (sub != null) {
+                                    Text(
+                                        sub,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = if (snap.lowWarning) Color(0xFFF0A23A) else colors.onSurfaceVariantSummary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Text(
+                                snap.primaryLabel ?: "—",
+                                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = valueColor,
+                            )
+                        }
+                        if (barRatio != null) {
+                            val barColor = when {
+                                barRatio >= 0.9f -> colors.error
+                                barRatio >= 0.75f -> Color(0xFFF0A23A)
+                                else -> Color(0xFF2AA978)
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(colors.surfaceContainerHigh),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(barRatio.coerceAtLeast(0.02f))
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(barColor),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

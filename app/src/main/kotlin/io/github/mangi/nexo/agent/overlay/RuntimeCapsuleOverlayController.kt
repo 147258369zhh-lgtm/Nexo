@@ -64,9 +64,13 @@ internal class RuntimeCapsuleOverlayController(
     private val capsuleSupplementFocusable = mutableStateOf(false)
     private val capsuleYielded = mutableStateOf(false)
     private val restoreCapsule = Runnable { setCapsuleYielded(false) }
+    private val overlayPrefs by lazy {
+        context.applicationContext.getSharedPreferences(OVERLAY_PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     private var destroyed = false
     private var overlayDesired = false
+    private var userCollapsedSessionId: String? = null
     private var windowManager: WindowManager? = null
     private var glowView: View? = null
     private var capsuleView: View? = null
@@ -100,6 +104,7 @@ internal class RuntimeCapsuleOverlayController(
     }
 
     init {
+        restoreSavedPosition()
         AgentOverlayClearance.attach(clearanceHost, overlayHost)
         overlayHost.register(
             OverlaySurface.RUNNING_CAPSULE, ownerId,
@@ -121,9 +126,11 @@ internal class RuntimeCapsuleOverlayController(
             VirtualDisplayController.selectRun(runId)
             VirtualDisplayController.snapshotForRun(runId) ?: VirtualDisplaySnapshot.Inactive
         } else VirtualDisplaySnapshot.Inactive
-        capsuleExpanded.value = false
-        capsuleSupplementFocusable.value = false
         val vdVisible = virtualDisplayState.value.visible
+        if (!vdVisible) userCollapsedSessionId = null
+        // 虚拟屏激活时默认以小悬浮框呈现，除非用户主动收起了当前会话。
+        capsuleExpanded.value = vdVisible && virtualDisplayState.value.sessionId != userCollapsedSessionId
+        capsuleSupplementFocusable.value = false
         overlayHost.setActive(OverlaySurface.VIRTUAL_DISPLAY_BAR, vdVisible)
         overlayHost.setForegroundOverride(OverlaySurface.VIRTUAL_DISPLAY_BAR, vdVisible)
     }
@@ -137,14 +144,39 @@ internal class RuntimeCapsuleOverlayController(
         overlayHost.setActive(OverlaySurface.VIRTUAL_DISPLAY_BAR, selected.visible)
         overlayHost.setForegroundOverride(OverlaySurface.VIRTUAL_DISPLAY_BAR, selected.visible)
         check(!OverlaySurface.VIRTUAL_DISPLAY_BAR.supportsVoice) { "VIRTUAL_DISPLAY_BAR must remain strictly voice-free" }
-        if (!selected.visible && fullVirtualPreview.value) setFullVirtualPreview(false)
-        if (selected.needsIntervention && !capsuleExpanded.value && !fullVirtualPreview.value) {
+        if (!selected.visible) {
+            userCollapsedSessionId = null
+            if (fullVirtualPreview.value) setFullVirtualPreview(false)
+            if (previous.visible) {
+                capsuleExpanded.value = false
+                updateCapsuleWindowBounds(expanding = false)
+                return true
+            }
+            return false
+        }
+        val shouldAutoOpenMiniBox =
+            !fullVirtualPreview.value &&
+                !capsuleSupplementFocusable.value &&
+                !capsuleExpanded.value &&
+                (selected.needsIntervention || selected.sessionId != userCollapsedSessionId)
+        if (shouldAutoOpenMiniBox) {
+            if (selected.needsIntervention) userCollapsedSessionId = null
             capsuleExpanded.value = true
             updateCapsuleWindowBounds(expanding = true)
             return true
         }
-        if (previous.visible != selected.visible) { updateCapsuleWindowBounds(); return true }
-        if (selected.visible && (selected.width != previous.width || selected.height != previous.height)) updateCapsuleWindowBounds()
+        if (previous.visible != selected.visible) {
+            updateCapsuleWindowBounds()
+            return true
+        }
+        val layoutMetricsChanged =
+            selected.width != previous.width ||
+                selected.height != previous.height ||
+                selected.needsIntervention != previous.needsIntervention ||
+                (selected.stepSummary.isNotBlank() != previous.stepSummary.isNotBlank())
+        if (layoutMetricsChanged) {
+            updateCapsuleWindowBounds()
+        }
         return false
     }
 
@@ -287,7 +319,17 @@ internal class RuntimeCapsuleOverlayController(
         (lp.flags != next).also { if (it) lp.flags = next }
     }
 
-    private fun toggleCapsule() { val expand = !capsuleExpanded.value; if (expand) updateCapsuleWindowBounds(expanding = true); capsuleExpanded.value = expand }
+    private fun toggleCapsule() {
+        val expand = !capsuleExpanded.value
+        val vd = virtualDisplayState.value
+        if (vd.visible) {
+            userCollapsedSessionId = if (expand) null else vd.sessionId
+        }
+        if (expand) updateCapsuleWindowBounds(expanding = true)
+        capsuleExpanded.value = expand
+        // 虚拟屏小悬浮框收起时会直接卸载画布视图，立即收缩窗口避免透明区域拦截触摸。
+        if (!expand && vd.visible) updateCapsuleWindowBounds(expanding = false)
+    }
 
     private fun dragCapsuleBy(dxPx: Float, dyPx: Float) {
         if (fullVirtualPreview.value && virtualDisplayState.value.visible) return
@@ -320,6 +362,50 @@ internal class RuntimeCapsuleOverlayController(
     private fun finishCapsuleDrag() {
         dragCarryX = 0f
         dragCarryY = 0f
+        val lp = capsuleParams ?: return
+        if (!fullVirtualPreview.value || !virtualDisplayState.value.visible) {
+            val metrics = windowManager?.currentWindowMetrics
+            val insets = metrics?.windowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val screenW = metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels
+            val sideInset = maxOf(insets?.left ?: 0, insets?.right ?: 0)
+            val usableW = (screenW - sideInset * 2).coerceAtLeast(lp.width)
+            val maxOffsetX = ((usableW - lp.width) / 2).coerceAtLeast(0)
+            val snapMarginPx = dpToPx(CAPSULE_EDGE_SNAP_MARGIN_DP)
+            val edgeInsetPx = dpToPx(CAPSULE_EDGE_INSET_DP).coerceAtMost(maxOffsetX)
+            val dockedX = when {
+                maxOffsetX <= edgeInsetPx -> capsuleOffsetX
+                capsuleOffsetX <= -(maxOffsetX - snapMarginPx) -> -(maxOffsetX - edgeInsetPx)
+                capsuleOffsetX >= (maxOffsetX - snapMarginPx) -> (maxOffsetX - edgeInsetPx)
+                else -> capsuleOffsetX
+            }
+            if (dockedX != capsuleOffsetX) {
+                capsuleOffsetX = dockedX
+                updateCapsuleLayout("runtime_capsule_snap_failed", "snap") { params ->
+                    (params.x != dockedX).also { changed -> if (changed) params.x = dockedX }
+                }
+            }
+            saveCurrentPosition()
+        }
+    }
+
+    private fun restoreSavedPosition() {
+        runCatching {
+            if (overlayPrefs.getBoolean(PREF_HAS_POSITION, false)) {
+                capsuleOffsetX = overlayPrefs.getInt(PREF_OFFSET_X, 0)
+                val savedY = overlayPrefs.getInt(PREF_OFFSET_Y, -1)
+                capsuleOffsetY = savedY.takeIf { it >= 0 }
+            }
+        }
+    }
+
+    private fun saveCurrentPosition() {
+        runCatching {
+            overlayPrefs.edit()
+                .putBoolean(PREF_HAS_POSITION, true)
+                .putInt(PREF_OFFSET_X, capsuleOffsetX)
+                .putInt(PREF_OFFSET_Y, capsuleOffsetY ?: -1)
+                .apply()
+        }
     }
 
     private fun clampCapsulePosition(desiredX: Int, desiredY: Int, windowWidthPx: Int, windowHeightPx: Int): Pair<Int, Int> {
@@ -336,35 +422,49 @@ internal class RuntimeCapsuleOverlayController(
         return desiredX.coerceIn(-maxOffsetX, maxOffsetX) to desiredY.coerceIn(minY, maxY)
     }
 
-    private fun updateCapsuleWindowBounds(expanding: Boolean = capsuleExpanded.value) {
+    private fun computeCapsuleBoundsPx(expanding: Boolean): Pair<Int, Int> {
         val snapshot = virtualDisplayState.value
-        val vdVisible = snapshot.visible; val focusable = capsuleSupplementFocusable.value
-        val metrics = windowManager?.currentWindowMetrics; val density = context.resources.displayMetrics.density
+        val vdVisible = snapshot.visible
+        val focusable = capsuleSupplementFocusable.value
+        val metrics = windowManager?.currentWindowMetrics
+        val density = context.resources.displayMetrics.density
         val insets = metrics?.windowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val usableW = (((metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels) - (insets?.left ?: 0) - (insets?.right ?: 0)) / density).toInt().coerceAtLeast(1)
         val usableH = (((metrics?.bounds?.height() ?: context.resources.displayMetrics.heightPixels) - statusBarHeightPx() - (insets?.bottom ?: 0)) / density).toInt().coerceAtLeast(1)
-        val full = fullVirtualPreview.value && vdVisible; val ratio = snapshot.aspectRatio; val stage = vdVisible && (full || expanding && !focusable)
+        val full = fullVirtualPreview.value && vdVisible
+        val ratio = snapshot.aspectRatio
+        val stage = vdVisible && (full || expanding && !focusable)
         val widthDp = when {
             focusable && vdVisible && !full -> CAPSULE_MICRO_WINDOW_WIDTH_DP
-            full -> (usableW - 16).coerceIn(1, 760)
+            full -> (usableW - 12).coerceIn(1, 760)
             stage -> if (ratio > 1f) CAPSULE_LANDSCAPE_STAGE_WIDTH_DP else CAPSULE_PORTRAIT_STAGE_WIDTH_DP
             vdVisible -> CAPSULE_MICRO_WINDOW_WIDTH_DP
             else -> CAPSULE_WINDOW_WIDTH_DP
         }.coerceAtMost(usableW)
+        val stageChromeDp = 128 +
+            (if (snapshot.needsIntervention) 58 else 0) +
+            (if (snapshot.stepSummary.isNotBlank()) 14 else 0)
         val heightDp = when {
             full -> (usableH - 8).coerceAtLeast(1)
             focusable -> CAPSULE_SUPPLEMENT_HEIGHT_DP
-            stage -> (((widthDp - 24).coerceAtLeast(1) / ratio).toInt() + 124).coerceIn(186, CAPSULE_STAGE_HEIGHT_DP)
+            stage -> (((widthDp - 24).coerceAtLeast(1) / ratio).toInt() + stageChromeDp).coerceIn(204, CAPSULE_STAGE_HEIGHT_DP)
             expanding -> CAPSULE_CONTROLS_HEIGHT_DP
             else -> CAPSULE_COLLAPSED_HEIGHT_DP
         }.coerceAtMost(usableH)
-        val width = dpToPx(widthDp); val height = dpToPx(heightDp)
+        return dpToPx(widthDp) to dpToPx(heightDp)
+    }
+
+    private fun updateCapsuleWindowBounds(expanding: Boolean = capsuleExpanded.value) {
+        val snapshot = virtualDisplayState.value
+        val full = fullVirtualPreview.value && snapshot.visible
+        val (width, height) = computeCapsuleBoundsPx(expanding)
+        val defaultY = statusBarHeightPx() + dpToPx(if (snapshot.visible && expanding) 8 else 0)
         val (targetX, targetY) = if (full) {
             0 to statusBarHeightPx()
         } else {
             clampCapsulePosition(
                 desiredX = capsuleOffsetX,
-                desiredY = capsuleOffsetY ?: statusBarHeightPx(),
+                desiredY = capsuleOffsetY ?: defaultY,
                 windowWidthPx = width,
                 windowHeightPx = height,
             ).also { (cx, cy) ->
@@ -469,11 +569,11 @@ internal class RuntimeCapsuleOverlayController(
     private fun removePreviewBack() { previewBack?.let { (d, c) -> previewBack = null; runCatching { d.unregisterOnBackInvokedCallback(c) } } }
 
     private fun capsuleLayoutParams(): LayoutParams {
-        val width = dpToPx(if (virtualDisplayState.value.visible) CAPSULE_MICRO_WINDOW_WIDTH_DP else CAPSULE_WINDOW_WIDTH_DP)
-        val height = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
+        val (width, height) = computeCapsuleBoundsPx(expanding = capsuleExpanded.value)
+        val defaultY = statusBarHeightPx() + dpToPx(if (virtualDisplayState.value.visible && capsuleExpanded.value) 8 else 0)
         val (initX, initY) = clampCapsulePosition(
             desiredX = capsuleOffsetX,
-            desiredY = capsuleOffsetY ?: statusBarHeightPx(),
+            desiredY = capsuleOffsetY ?: defaultY,
             windowWidthPx = width,
             windowHeightPx = height,
         )
@@ -526,9 +626,14 @@ internal class RuntimeCapsuleOverlayController(
     private companion object {
         const val RESULT_CARD_HEIGHT_RATIO = 0.5f; const val RESULT_OPEN_REQUEST_CODE = 1108
         const val CAPSULE_WINDOW_WIDTH_DP = 296; const val CAPSULE_MICRO_WINDOW_WIDTH_DP = 312
-        const val CAPSULE_PORTRAIT_STAGE_WIDTH_DP = 252; const val CAPSULE_LANDSCAPE_STAGE_WIDTH_DP = 548
+        const val CAPSULE_PORTRAIT_STAGE_WIDTH_DP = 264; const val CAPSULE_LANDSCAPE_STAGE_WIDTH_DP = 468
         const val CAPSULE_COLLAPSED_HEIGHT_DP = 88; const val CAPSULE_CONTROLS_HEIGHT_DP = 148
-        const val CAPSULE_STAGE_HEIGHT_DP = 540; const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 268
+        const val CAPSULE_STAGE_HEIGHT_DP = 560; const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 268
         const val CAPSULE_CLEARANCE_SLOP_DP = 8; const val FALLBACK_SCREEN_CORNER_DP = 28
+        const val CAPSULE_EDGE_SNAP_MARGIN_DP = 26; const val CAPSULE_EDGE_INSET_DP = 8
+        const val OVERLAY_PREFS_NAME = "nexo_runtime_capsule_prefs"
+        const val PREF_HAS_POSITION = "has_position"
+        const val PREF_OFFSET_X = "offset_x"
+        const val PREF_OFFSET_Y = "offset_y"
     }
 }

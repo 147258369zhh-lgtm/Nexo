@@ -15,6 +15,8 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -89,8 +91,19 @@ internal class AgentRuntimeClient(
                     })
                 }
             }
+            var missingActiveChecks = 0
             while (withTimeoutOrNull(RESULT_RECONCILE_SECONDS * 1_000L) { resultSignal.await() } == null) {
                 recoverCompletedResultSuspend(serviceMessenger, request)?.let { return it }
+                val active = withContext(Dispatchers.IO) { queryActiveRuns() }
+                if (active is ActiveRunsQuery.Known && request.runId !in active.runIds) {
+                    missingActiveChecks += 1
+                    if (missingActiveChecks >= 2) {
+                        recoverCompletedResultSuspend(serviceMessenger, request)?.let { return it }
+                        return disconnectedResult(request)
+                    }
+                } else {
+                    missingActiveChecks = 0
+                }
             }
             val delivered = resultRef.get()?.let(AgentRuntimeWire::runResultFromBundle)
             if (delivered != null && delivered.contextSnapshotRef.isBlank() && delivered.failureCode != "RUN_ALREADY_TERMINAL") {
@@ -143,6 +156,26 @@ internal class AgentRuntimeClient(
                 data = AgentRuntimeWire.ackBundle(runId)
             })
             true
+        }
+    }
+
+    suspend fun controlRunSuspend(runId: String, command: String): Boolean {
+        if (runId.isBlank() || command !in setOf("pause", "resume")) return false
+        val response = CompletableDeferred<Boolean>()
+        val reply = Messenger(object : Handler(Looper.getMainLooper()) {
+            override fun handleMessage(msg: Message) {
+                if (msg.what == AgentRuntimeWire.MSG_RUN_CONTROL_RESPONSE &&
+                    AgentRuntimeWire.runIdFromBundle(msg.data) == runId) {
+                    response.complete(msg.data.getBoolean("accepted", false))
+                }
+            }
+        })
+        return withSuspendMessenger(false) { service ->
+            service.send(Message.obtain(null, AgentRuntimeWire.MSG_RUN_CONTROL).apply {
+                replyTo = reply
+                data = AgentRuntimeWire.ackBundle(runId).apply { putString("command", command) }
+            })
+            withTimeoutOrNull(RESPONSE_TIMEOUT_SECONDS * 1_000L) { response.await() } ?: false
         }
     }
 
@@ -351,6 +384,26 @@ internal class AgentRuntimeClient(
             }
         }
         check(error == null) { error ?: RuntimeGoalEditCommand.UNAVAILABLE }
+    }
+
+    fun controlRun(runId: String, command: String): Boolean {
+        if (runId.isBlank() || command !in setOf("pause", "resume")) return false
+        val response = CompletableFuture<Boolean>()
+        val reply = Messenger(object : Handler(Looper.getMainLooper()) {
+            override fun handleMessage(msg: Message) {
+                if (msg.what == AgentRuntimeWire.MSG_RUN_CONTROL_RESPONSE &&
+                    AgentRuntimeWire.runIdFromBundle(msg.data) == runId) {
+                    response.complete(msg.data.getBoolean("accepted", false))
+                }
+            }
+        })
+        return withRuntimeMessenger(false) { service ->
+            service.send(Message.obtain(null, AgentRuntimeWire.MSG_RUN_CONTROL).apply {
+                replyTo = reply
+                data = AgentRuntimeWire.ackBundle(runId).apply { putString("command", command) }
+            })
+            runCatching { response.get(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS) }.getOrDefault(false)
+        }
     }
 
     fun supplement(

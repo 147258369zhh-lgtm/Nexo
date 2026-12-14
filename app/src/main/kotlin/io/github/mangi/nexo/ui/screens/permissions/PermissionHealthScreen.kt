@@ -66,6 +66,7 @@ import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.ui.navigation.SettingsNavigationHints
 import io.github.mangi.nexo.ui.screens.plugin2.LocalPlugin2Navigator
 import io.github.mangi.nexo.ui.screens.skills.BoundaryToolsScreen
+import io.github.mangi.nexo.ui.screens.skills.rememberBoundaryToolsSectionState
 import io.github.mangi.nexo.ui.toolBoundarySettingsContent
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
@@ -81,6 +82,7 @@ internal const val PERMISSIONS_UI_TAB_TOOLS = 2
 internal fun mapPermissionsTabHint(hint: Int?): Int = when (hint) {
     SettingsNavigationHints.PERMISSIONS_TAB_SYSTEM -> PERMISSIONS_UI_TAB_SYSTEM
     SettingsNavigationHints.PERMISSIONS_TAB_APPROVAL -> PERMISSIONS_UI_TAB_APPROVAL
+    SettingsNavigationHints.PERMISSIONS_TAB_TOOLS -> PERMISSIONS_UI_TAB_TOOLS
     else -> PERMISSIONS_UI_TAB_APPROVAL
 }
 
@@ -111,6 +113,7 @@ fun PermissionHealthScreen(
     val navigator = LocalPlugin2Navigator.current
     val toolsPrefs = remember { Prefs.localAgentPreferences() }
     val capabilities = rememberDeviceCapabilities()
+    val boundaryToolsState = rememberBoundaryToolsSectionState()
 
     var category by rememberSaveable {
         mutableIntStateOf(mapPermissionsTabHint(SettingsNavigationHints.consumePermissionsTab()))
@@ -348,30 +351,15 @@ fun PermissionHealthScreen(
                 }
             }
             else -> {
-                item(key = "runtime_limits_entry") {
-                    NexoSettingsSectionTitle("资源与预算")
-                    NexoSettingsGroup {
-                        ArrowPreference(
-                            title = "运行上限与资源配额",
-                            summary = "主对话预算、子智能体并发、上下文压缩、终端/文件、浏览器与自动任务上限",
-                            startAction = {
-                                NexoIconTile(
-                                    icon = Icons.Rounded.Tune,
-                                    tone = NexoIconTone.TOOL,
-                                    modifier = Modifier.padding(end = 4.dp),
-                                )
-                            },
-                            onClick = { showRuntimeLimits = true },
-                        )
-                    }
-                }
                 toolBoundarySettingsContent(
                     context = context,
                     scope = coroutineScope,
                     toolsPrefs = toolsPrefs,
                     rootGranted = capabilities.root.isGranted,
                     xposedConnected = capabilities.xposedConnected,
+                    boundaryToolsState = boundaryToolsState,
                     onOpenBoundaryTools = { showBoundaryTools = true },
+                    onOpenRuntimeLimits = { showRuntimeLimits = true },
                     onOpenToolsCatalog = navigator?.let { nav -> { nav(AppRoute.Tools) } },
                 )
             }

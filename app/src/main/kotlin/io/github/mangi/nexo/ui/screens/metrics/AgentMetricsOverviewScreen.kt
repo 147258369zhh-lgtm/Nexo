@@ -71,7 +71,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     val timingSummaries by remember(context) { RunMetricsActions.queries(context).requestTimingSummaries().catch { emit(emptyList()) } }.collectAsStateWithLifecycle(initialValue = emptyList())
     val providerSettings by remember(context) { flow { emitAll(ProviderRepository.providersFlow()) }.catch { emit(emptyList()) } }.collectAsStateWithLifecycle(initialValue = emptyList())
     val providerNames = remember(providerSettings) { providerSettings.associate { it.id to it.name } }
-    fun providerName(id: String) = providerNames[id] ?: id
+    fun providerName(id: String) = metricProviderDisplayName(id, providerNames)
     var source by rememberSaveable { mutableStateOf<String?>(null) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
     var provider by rememberSaveable { mutableStateOf<String?>(null) }
@@ -112,11 +112,23 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     val resources = LocalResources.current
     val sourceLabels = remember(resources, configuration) { metricSourceResources.associateWith(resources::getString) }
     val filters = MetricScreenFilters(source, model, provider, status, period, today, customStart, customEnd, invalidCustom)
+    val requestDurationByRun = remember(timingSummaries, provider, model) {
+        buildMap<String, Long> {
+            timingSummaries.forEach { summary ->
+                if ((provider == null || summary.providerId == provider) &&
+                    (model == null || "${summary.providerId}:${summary.modelId}" == model) &&
+                    summary.durationSumMs > 0L
+                ) {
+                    put(summary.recordId, (get(summary.recordId) ?: 0L) + summary.durationSumMs)
+                }
+            }
+        }
+    }
     // Sorting records, grouping the per-model ledger and building charts must not stall a tap.
     val projected by produceState<Pair<MetricScreenFilters, MetricScreenData>?>(null,
-        snapshots, filters, providerNames, sourceLabels) {
+        snapshots, filters, providerNames, sourceLabels, requestDurationByRun) {
         value = filters to withContext(Dispatchers.Default) {
-            projectMetricScreen(snapshots, filters, providerNames, sourceLabels)
+            projectMetricScreen(snapshots, filters, providerNames, sourceLabels, requestDurationByRun)
         }
     }
     val projection = projected?.takeIf { it.first == filters }?.second
@@ -476,17 +488,33 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             item("token_trend") {
                 SmallTitle("Token 趋势")
                 val focused = focusedHeatmapWindow
-                val trendTimeline = remember(timeline, filtered, modelsByRun, focused) {
+                val trendTimeline = remember(timeline, filtered, modelsByRun, focused, requestDurationByRun) {
                     if (focused == null) {
                         timeline
                     } else {
                         val usagesByRun = modelsByRun.mapValues { (_, entries) -> entries.map { it.metrics } }
-                        bucketSliceTimeline(filtered, usagesByRun, focused.first, focused.second)
+                        bucketSliceTimeline(
+                            filtered,
+                            usagesByRun,
+                            focused.first,
+                            focused.second,
+                            requestDurationByRun = requestDurationByRun,
+                            modelsByRun = modelsByRun,
+                        )
                     }
                 }
                 AgentAdaptiveTrendCard(
                     timeline = trendTimeline,
                     tokenMode = true,
+                    focusLabel = focused?.third,
+                    onClearFocus = focused?.let { { focusedHeatmapWindow = null } },
+                    onSelectWindow = { start, end ->
+                        selectedWindowStart = start; selectedWindowEnd = end; runsExpanded = true; selectedTab = 3
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+                AgentTokenSpeedLineChartCard(
+                    timeline = trendTimeline,
                     focusLabel = focused?.third,
                     onClearFocus = focused?.let { { focusedHeatmapWindow = null } },
                     onSelectWindow = { start, end ->
@@ -662,6 +690,7 @@ internal fun projectMetricScreen(
     filters: MetricScreenFilters,
     providerNames: Map<String, String> = emptyMap(),
     sourceLabels: Map<Int, String> = emptyMap(),
+    requestDurationByRun: Map<String, Long> = emptyMap(),
 ): MetricScreenData {
     val (source, model, provider, status, period, today, customStart, customEnd, invalidCustom) = filters
     val records = snapshots.map { it.run }
@@ -705,7 +734,12 @@ internal fun projectMetricScreen(
         MetricDistribution(sourceLabels[metricSourceResource(source)].orEmpty(), metricKnownSum(samples) { it.reportedTotalTokens() },
             "${runs.size} 次运行 · ${samples.sumOf { it.requestAttempts }} 请求", samples.any { !it.usageComplete })
     }
-    val timeline = adaptiveMetricTimeline(filtered, metricsByRun)
+    val timeline = adaptiveMetricTimeline(
+        filtered,
+        metricsByRun,
+        requestDurationByRun = requestDurationByRun,
+        modelsByRun = modelsByRun,
+    )
     return MetricScreenData(sources, models, providers, filtered, selectedModels, usages, approvalUsages,
         modelDistribution, sourceDistribution, timeline, modelsByRun, ids, records.any { it.status != AgentMetricStatus.RUNNING })
 }

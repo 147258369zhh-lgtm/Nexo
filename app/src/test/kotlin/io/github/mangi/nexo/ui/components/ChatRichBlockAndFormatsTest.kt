@@ -17,6 +17,9 @@ class ChatRichBlockAndFormatsTest {
         assertEquals(ChatRichBlockKind.SVG, classifyRichCodeBlock(null, "<svg width=\"100\" height=\"100\"><circle r=\"10\"/></svg>"))
         assertEquals(ChatRichBlockKind.HTML, classifyRichCodeBlock("html", "<div>Hello</div>"))
         assertEquals(ChatRichBlockKind.HTML, classifyRichCodeBlock(null, "<!DOCTYPE html><html><body>Hi</body></html>"))
+        assertEquals(ChatRichBlockKind.THREE_D, classifyRichCodeBlock("threejs", "const scene = new THREE.Scene();"))
+        assertEquals(ChatRichBlockKind.THREE_D, classifyRichCodeBlock("webgl", "const gl = canvas.getContext('webgl');"))
+        assertEquals(ChatRichBlockKind.THREE_D, classifyRichCodeBlock("glsl", "void main() { gl_FragColor = vec4(1.0); }"))
 
         assertNull(classifyRichCodeBlock("kotlin", "fun main() = println(1)"))
         assertNull(classifyRichCodeBlock("json", """{"ok":true}"""))
@@ -85,5 +88,29 @@ class ChatRichBlockAndFormatsTest {
         )
         assertTrue(chartHtml.contains("JSON.parse"))
         assertTrue(chartHtml.contains("Sales"))
+
+        val threeHtml = buildRichPreviewHtml(
+            ChatRichBlockKind.THREE_D,
+            "const scene = new THREE.Scene();",
+            dark = true,
+            primaryHex = "#3B82F6",
+            onSurfaceHex = "#FFFFFF",
+            bgHex = "#14161B",
+            language = "threejs",
+        )
+        assertTrue(threeHtml.contains("${OfflineWebLibInterceptor.LOCAL_ORIGIN}/three.min.js"))
+        assertTrue(threeHtml.contains("${OfflineWebLibInterceptor.LOCAL_ORIGIN}/OrbitControls.js"))
+
+        val glslHtml = buildRichPreviewHtml(
+            ChatRichBlockKind.THREE_D,
+            "void mainImage(out vec4 fragColor, in vec2 fragCoord) { fragColor = vec4(1.0); }",
+            dark = true,
+            primaryHex = "#3B82F6",
+            onSurfaceHex = "#FFFFFF",
+            bgHex = "#14161B",
+            language = "glsl",
+        )
+        assertTrue(glslHtml.contains("mainImage"))
+        assertTrue(glslHtml.contains("getContext('webgl'"))
     }
 }

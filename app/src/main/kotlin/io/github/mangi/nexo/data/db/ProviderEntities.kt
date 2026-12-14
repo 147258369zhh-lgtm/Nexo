@@ -51,17 +51,19 @@ internal data class ProviderEntity @Ignore constructor(
     @ColumnInfo(name = "anthropic_version") val anthropicVersion: String,
     @ColumnInfo(name = "auth_mode", defaultValue = "'api_key'")
     val authMode: String = ProviderAuthModes.API_KEY,
+    @ColumnInfo(name = "allow_insecure_http", defaultValue = "0")
+    val allowInsecureHttp: Boolean = false,
     @Ignore val apiKey: String = "",
 ) {
     constructor(
         id: String, type: String, name: String, baseUrl: String, apiKeyCiphertext: String,
         isEnabled: Boolean, isBuiltIn: Boolean, sortOrder: Int, systemPrompt: String?,
         customHeadersJson: String, customBodyJson: String, createdAt: Long, endpointMode: String,
-        hostedWebSearchEnabled: Boolean, anthropicVersion: String, authMode: String,
+        hostedWebSearchEnabled: Boolean, anthropicVersion: String, authMode: String, allowInsecureHttp: Boolean = false,
     ) : this(
         id, type, name, baseUrl, apiKeyCiphertext, isEnabled, isBuiltIn, sortOrder, systemPrompt,
         customHeadersJson, customBodyJson, createdAt, endpointMode, hostedWebSearchEnabled,
-        anthropicVersion, authMode, apiKey = "",
+        anthropicVersion, authMode, allowInsecureHttp, apiKey = "",
     )
 }
 
@@ -111,6 +113,11 @@ internal data class ProviderModelEntity(
     @ColumnInfo(name = "custom_body_json") val customBodyJson: String,
     val source: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "supports_image_editing") val supportsImageEditing: Boolean? = null,
+    @ColumnInfo(name = "upstream_provider_name") val upstreamProviderName: String? = null,
+    @ColumnInfo(name = "upstream_account_count") val upstreamAccountCount: Int? = null,
+    @ColumnInfo(name = "upstream_account_pins_json", defaultValue = "'[]'")
+    val upstreamAccountPinsJson: String = "[]",
 )
 
 internal data class ProviderWithModels(
@@ -144,6 +151,7 @@ internal fun ProviderSetting.toEntity(apiKeyCiphertext: String = ""): ProviderEn
             is GeminiProviderSetting -> geminiEndpointMode
         },
         hostedWebSearchEnabled = hostedWebSearchEnabled,
+        allowInsecureHttp = allowInsecureHttp,
         anthropicVersion = when (this) {
             is AnthropicProviderSetting -> anthropicVersion
             else -> AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION
@@ -175,6 +183,7 @@ internal fun ProviderWithModels.toDomain(apiKey: String = ""): ProviderSetting {
             sourceType = sourceType,
             apiKey = apiKey.takeIf { provider.authMode == ProviderAuthModes.API_KEY }.orEmpty(),
             authMode = provider.authMode,
+            allowInsecureHttp = provider.allowInsecureHttp,
             isEnabled = provider.isEnabled,
             isBuiltIn = provider.isBuiltIn,
             sortOrder = provider.sortOrder,
@@ -195,6 +204,7 @@ internal fun ProviderWithModels.toDomain(apiKey: String = ""): ProviderSetting {
             baseUrl = provider.baseUrl,
             sourceType = sourceType,
             apiKey = apiKey.takeIf { provider.authMode == ProviderAuthModes.API_KEY }.orEmpty(),
+            allowInsecureHttp = provider.allowInsecureHttp,
             isEnabled = provider.isEnabled,
             isBuiltIn = provider.isBuiltIn,
             sortOrder = provider.sortOrder,
@@ -213,6 +223,7 @@ internal fun ProviderWithModels.toDomain(apiKey: String = ""): ProviderSetting {
             sourceType = sourceType,
             apiKey = apiKey.takeIf { provider.authMode == ProviderAuthModes.API_KEY }.orEmpty(),
             authMode = provider.authMode,
+            allowInsecureHttp = provider.allowInsecureHttp,
             isEnabled = provider.isEnabled,
             isBuiltIn = provider.isBuiltIn,
             sortOrder = provider.sortOrder,
@@ -232,6 +243,7 @@ internal fun ProviderWithModels.toDomain(apiKey: String = ""): ProviderSetting {
             sourceType = sourceType,
             apiKey = apiKey.takeIf { provider.authMode == ProviderAuthModes.API_KEY }.orEmpty(),
             authMode = provider.authMode,
+            allowInsecureHttp = provider.allowInsecureHttp,
             isEnabled = provider.isEnabled,
             isBuiltIn = provider.isBuiltIn,
             sortOrder = provider.sortOrder,
@@ -283,6 +295,10 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         customBodyJson = ProviderJson.encodeBody(customBody),
         source = source.name.lowercase(),
         createdAt = createdAt,
+        supportsImageEditing = supportsImageEditing,
+        upstreamProviderName = upstreamProviderName,
+        upstreamAccountCount = upstreamAccountCount,
+        upstreamAccountPinsJson = ProviderJson.encodeStrings(upstreamAccountPins),
     )
 
 private fun ProviderModelEntity.toDomain(): Model =
@@ -319,6 +335,10 @@ private fun ProviderModelEntity.toDomain(): Model =
             if (isBuiltIn) ModelSource.CATALOG else ModelSource.MANUAL
         ),
         createdAt = createdAt,
+        supportsImageEditing = supportsImageEditing,
+        upstreamProviderName = upstreamProviderName,
+        upstreamAccountCount = upstreamAccountCount,
+        upstreamAccountPins = ProviderJson.decodeStrings(upstreamAccountPinsJson),
     )
 
 private object ProviderJson {

@@ -633,6 +633,101 @@ class AgentContextCompactionTest {
         assertEquals("user", builtMessages.getJSONObject(0).getString("role"))
     }
 
+    @Test
+    fun l1MicroCompactionFoldsOldToolOutputsWithoutCallingLlm() = runBlocking {
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "规则"))
+        for (turn in 1..4) {
+            messages.put(AgentConversationCodec.userTextMessage("执行第 $turn 步"))
+            messages.put(JSONObject().put("role", "assistant").put("content", "")
+                .put("tool_calls", JSONArray().put(JSONObject().put("id", "call-$turn").put("type", "function")
+                    .put("function", JSONObject().put("name", "read_file").put("arguments", "{}")))))
+            messages.put(JSONObject().put("role", "tool").put("tool_call_id", "call-$turn")
+                .put("content", if (turn <= 2) "大段日志内容\n".repeat(3_500) else "精简结果 $turn"))
+            messages.put(JSONObject().put("role", "assistant").put("content", "第 $turn 步已完成"))
+        }
+        messages.put(AgentConversationCodec.userTextMessage("继续下一步"))
+        var llmCalls = 0
+        val events = mutableListOf<AgentEvent>()
+        val session = AgentContextSession(
+            config = config.copy(contextWindow = 24_000),
+            messages = messages,
+            systemCount = 1,
+            operationId = "micro-l1",
+            provider = provider { _, _ -> llmCalls++; response("不应调摘要模型") },
+            runController = AgentRunController(),
+            sensitiveIds = { emptySet() },
+            onEvent = events::add,
+            onContextSnapshot = {},
+        )
+        session.compact()
+        assertEquals(0, llmCalls)
+        assertNotNull(session.snapshot())
+        assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any {
+            it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED && it.reasonCode == "MICRO_COMPACTED"
+        })
+    }
+
+    @Test
+    fun automaticCompactionFallsBackDeterministicallyWhenLlmSummaryFails() = runBlocking {
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "固定规则"))
+        for (turn in 1..6) {
+            messages.put(AgentConversationCodec.userTextMessage("任务 $turn"))
+            messages.put(JSONObject().put("role", "assistant").put("content", "详尽分析 $turn ".repeat(1_600)))
+        }
+        messages.put(AgentConversationCodec.userTextMessage("最新请求"))
+        val events = mutableListOf<AgentEvent>()
+        val session = AgentContextSession(
+            config = config.copy(contextWindow = 24_000),
+            messages = messages,
+            systemCount = 1,
+            operationId = "l3-fallback",
+            provider = provider { _, _ -> throw AgentModelFailure("HTTP_503", true, "服务暂不可用") },
+            runController = AgentRunController(),
+            sensitiveIds = { emptySet() },
+            onEvent = events::add,
+            onContextSnapshot = {},
+        )
+        session.compact()
+        val snapshot = checkNotNull(session.snapshot())
+        assertTrue(snapshot.messages.any { it.contextSummary })
+        assertTrue(snapshot.messages.last().content.contains("最新请求"))
+        assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any {
+            it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED && it.reasonCode == "DETERMINISTIC_FALLBACK"
+        })
+    }
+
+    @Test
+    fun summarizerDisablesThinkingAndTrimsSlightlyOversizedSummaryCleanly() = runBlocking {
+        val reasoningConfig = config.copy(
+            contextWindow = 16_000,
+            thinkingEnabled = true,
+            reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.HIGH,
+            reasoningCapabilities = io.github.mangi.nexo.data.model.ModelReasoningCapabilities(
+                canDisable = true,
+                mandatory = false,
+            ),
+        )
+        val longStructured = buildString {
+            append("### 当前目标与约束\n- 保持稳定。\n### 已完成进展与关键结论\n")
+            repeat(200) { append("- 已完成条目 $it。\n") }
+        }
+        var seenThinkingEnabled: Boolean? = null
+        val summarizer = AgentContextSummarizer(
+            config = reasoningConfig,
+            provider = provider { request, _ ->
+                seenThinkingEnabled = request.effectiveConfig.thinkingEnabled
+                assertTrue(request.messages.getJSONObject(0).getString("content").contains("### 当前目标与约束"))
+                response(longStructured)
+            },
+            controller = AgentRunController(),
+            roleplay = false,
+        )
+        val result = summarizer.summarize(listOf(AgentModelClient.ConversationMessage("user", "整理上下文")))
+        assertEquals(false, seenThinkingEnabled)
+        assertTrue(result.isNotBlank())
+        assertTrue(result.length <= AgentContextSummarizer.summaryCharLimit(16_000))
+    }
+
     private fun history() = (1..6).flatMap { turn -> listOf(
         AgentModelClient.ConversationMessage("user", "问题 $turn"),
         AgentModelClient.ConversationMessage("assistant", "事实 ".repeat(1000)),

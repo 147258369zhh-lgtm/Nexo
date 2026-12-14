@@ -22,6 +22,7 @@ internal class RemoteModelCatalog(
             connection.baseUrl.trim().trimEnd('/') == provider.baseUrl.trim().trimEnd('/') &&
             connection.apiKey == provider.apiKey && connection.customHeaders == provider.customHeaders &&
             connection.sourceType == provider.sourceType && connection.isEnabled == provider.isEnabled &&
+            connection.allowInsecureHttp == provider.allowInsecureHttp &&
             connection.endpointMode() == provider.endpointMode() &&
             (connection as? AnthropicProviderSetting)?.anthropicVersion ==
             (provider as? AnthropicProviderSetting)?.anthropicVersion

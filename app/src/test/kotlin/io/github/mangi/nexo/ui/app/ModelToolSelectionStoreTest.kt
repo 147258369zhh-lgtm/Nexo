@@ -49,7 +49,6 @@ class ModelToolSelectionStoreTest {
             thinkingEnabled = false,
             modelId = pinnedModel.id,
         )
-        val warmed = mutableListOf<Pair<String, String>>()
         val store = createStore(
             readHome = { home },
             writeHome = { home = it },
@@ -63,7 +62,6 @@ class ModelToolSelectionStoreTest {
                     ModelReasoningCapabilities(supportedEfforts = listOf(ReasoningEffort.MEDIUM), canDisable = false)
                 }
             },
-            warmSelected = { p, m -> warmed += p to m },
         )
 
         // LOADING snapshots must be ignored.
@@ -71,7 +69,7 @@ class ModelToolSelectionStoreTest {
         store.startObservingCatalog(flow)
         assertTrue(store.modelPickerStateFlow.value.providerGroups.isEmpty())
 
-        // LOADED snapshot binds the conversation's pinned model and warms it.
+        // LOADED snapshot binds the conversation's pinned model without starting its runtime.
         flow.value = ModelCatalogSnapshot(
             loadState = CatalogLoadState.LOADED,
             providers = listOf(provider),
@@ -80,7 +78,6 @@ class ModelToolSelectionStoreTest {
         assertEquals(pinnedModel.id, store.modelPickerState.selectedModel?.id)
         assertEquals(pinnedModel.id, store.modelPickerStateFlow.value.selectedModel?.id)
         assertEquals(pinnedModel.id, store.selectionState.value.effectiveModelId)
-        assertEquals(listOf("prov-1" to pinnedModel.id), warmed)
 
         // When pinned model becomes disabled/removed, display falls back to default primary
         // without erasing the conversation's bound modelId.
@@ -224,7 +221,6 @@ class ModelToolSelectionStoreTest {
         writeHome: (AgentChatHomeUiState) -> Unit,
         onPersist: () -> Unit = {},
         capabilitiesOf: (ProviderSetting, Model) -> ModelReasoningCapabilities? = { _, _ -> null },
-        warmSelected: suspend (String, String) -> Unit = { _, _ -> },
         persistMode: suspend (String, WorkflowMode) -> Unit = { _, _ -> },
         readPref: (String) -> Boolean = { true },
     ): ModelToolSelectionStore = ModelToolSelectionStore(
@@ -237,7 +233,6 @@ class ModelToolSelectionStoreTest {
         replaceUnboundHomeState = writeHome,
         persistConversations = onPersist,
         reasoningCapabilitiesOf = capabilitiesOf,
-        warmSelectedModel = warmSelected,
         persistWorkflowMode = persistMode,
         readPreference = readPref,
         ioDispatcher = Dispatchers.Unconfined,

@@ -10,15 +10,17 @@ internal enum class HomeSwipeGestureAction {
 }
 
 /**
- * Splits home gestures by vertical position. The top 40% switches the primary workspace, while
- * the bottom 60% belongs to side panels. In the lower zone, a left swipe from the right edge opens
- * insights; the unified list is owned by the left-edge drawer. Short gestures do nothing so
- * vertical scrolling and text selection remain predictable.
+ * Splits home gestures by vertical position. The top 26% switches the primary workspace when
+ * workspace swipe switching is enabled, while the lower 74% belongs to side panels. In the lower
+ * zone, a left swipe from the right 38% opens insights; the unified list is owned by the left-edge
+ * drawer. Short gestures do nothing so vertical scrolling and text selection remain predictable.
  */
 internal object HomeSwipeGesturePolicy {
     const val LEFT_EDGE_END_FRACTION = 0.26f
-    const val RIGHT_EDGE_START_FRACTION = 1f - LEFT_EDGE_END_FRACTION
-    private const val LOWER_ZONE_START_FRACTION = 0.40f
+    const val RIGHT_EDGE_START_FRACTION = 0.62f
+    const val RIGHT_BEZEL_PRIORITY_START_FRACTION = 0.82f
+    const val LOWER_ZONE_START_FRACTION = 0.26f
+    const val INSIGHTS_NO_MODE_SWITCH_TOP_FRACTION = 0.10f
 
     fun classify(
         startX: Float,

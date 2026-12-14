@@ -252,6 +252,42 @@ class ModelCatalogStoreSyncTest {
     }
 
     @Test
+    fun conversationWindowOverrideCanRaiseTheConfiguredModelWindowForThatRoute() = runBlocking {
+        val smallModel = model("m-small", "small-window", "Small Window").copy(contextWindow = 32_000)
+        val harness = TestHarness(
+            initialProviders = listOf(provider("p1", "OpenAI", models = listOf(smallModel))),
+            initialOrder = ModelCandidateSettings(
+                globalOrder = true,
+                candidates = listOf(ModelCandidateBinding("p1", "m-small")),
+            ),
+        )
+        try {
+            harness.awaitSnapshot { it.loadState == CatalogLoadState.LOADED }
+            val primary = harness.store.resolveRuntimeConfig("m-small")!!
+            assertEquals(32_000, primary.knownContextWindow)
+            val decision = harness.store.resolveChatRoute(
+                primary = primary,
+                primaryModelId = "m-small",
+                requirements = ModelCandidateRouteRequest(estimatedInputTokens = 700_000),
+                pinned = true,
+                contextWindowLimit = 1_000_000,
+            )
+            assertEquals("m-small", decision.selected?.modelId)
+            assertEquals(1_000_000, decision.selected?.config?.knownContextWindow)
+
+            val withoutConversationOverride = harness.store.resolveChatRoute(
+                primary = primary,
+                primaryModelId = "m-small",
+                requirements = ModelCandidateRouteRequest(estimatedInputTokens = 1_000),
+                pinned = true,
+            )
+            assertEquals(32_000, withoutConversationOverride.selected?.config?.knownContextWindow)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
     fun resolveChatRouteKeepsVisionCapableGlobalHeadAheadOfVisionFallbackAndPreservesSearchCapability() = runBlocking {
         val visionHead = model("m-head", "vision-head", "Vision Head").copy(
             inputModalities = listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY),

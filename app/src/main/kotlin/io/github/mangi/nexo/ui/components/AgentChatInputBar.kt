@@ -182,41 +182,38 @@ private fun AgentSessionStatusStrip(
     onPermissionClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val themeTokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
-            .height(32.dp)
-            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.91f, label = "session-status-strip")
-            .nexoControlSurface(
-                cornerRadius = 16.dp,
-                accent = mode.accent,
-                elevated = true,
-                pressed = pressed && enabled,
+            .height(30.dp)
+            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.92f, label = "session-status-strip")
+            .nexoGlassSurface(
+                cornerRadius = 15.dp,
+                elevated = false,
                 shadowElevation = 1.5.dp,
+                scaleCorner = false,
             )
-            .padding(horizontal = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentSessionStatusSegment(
-            label = mode.compactLabel,
-            contentDescription = mode.title,
+        AgentSessionStatusIconSegment(
+            icon = mode.semanticIcon,
+            contentDescription = "${mode.title}（切换运行模式）",
             accent = mode.accent,
             enabled = enabled,
             onClick = onModeClick,
         )
-        val themeTokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
         Box(
             modifier = Modifier
                 .width(themeTokens.border.hairlineWidth)
                 .height(12.dp)
                 .background(themeTokens.border.dividerColor),
         )
-        AgentSessionStatusSegment(
-            label = permissionMode.compactLabel,
-            contentDescription = permissionMode.settingsLabel,
+        AgentSessionStatusIconSegment(
+            icon = permissionMode.semanticIcon,
+            contentDescription = "${permissionMode.settingsLabel}（切换审批权限）",
             accent = permissionMode.accent,
             enabled = enabled,
             onClick = onPermissionClick,
@@ -225,8 +222,8 @@ private fun AgentSessionStatusStrip(
 }
 
 @Composable
-private fun AgentSessionStatusSegment(
-    label: String,
+private fun AgentSessionStatusIconSegment(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     accent: Color,
     enabled: Boolean,
@@ -234,51 +231,41 @@ private fun AgentSessionStatusSegment(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val animatedAccent by animateColorAsState(
-        targetValue = accent,
+        targetValue = if (enabled) accent else accent.copy(alpha = 0.45f),
         animationSpec = tween(220),
         label = "status-seg-accent",
     )
-    Row(
+    Box(
         modifier = Modifier
-            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.89f, label = "status-seg-$label")
-            .clip(smoothShape(10.dp)).clickable(
+            .size(22.dp)
+            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.86f, label = "status-seg-icon")
+            .clip(CircleShape)
+            .background(animatedAccent.copy(alpha = 0.14f))
+            .clickable(
                 interactionSource = interaction,
                 indication = nexoRippleIndication(),
                 enabled = enabled,
                 onClick = onClick,
             )
-            .padding(horizontal = 2.dp, vertical = 2.dp)
-            .semantics { this.contentDescription = contentDescription },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(animatedAccent.copy(alpha = 0.20f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.5.dp)
-                    .background(animatedAccent, CircleShape),
-            )
-        }
-        AnimatedContent(
-            targetState = label,
-            transitionSpec = {
-                (fadeIn(tween(150)) + scaleIn(NexoMotion.jellyBounceSpring(), initialScale = 0.82f))
-                    .togetherWith(fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.86f))
+            .semantics {
+                this.contentDescription = contentDescription
+                this.role = androidx.compose.ui.semantics.Role.Button
             },
-            label = "status-seg-text",
-        ) { currentLabel ->
-            Text(
-                text = currentLabel,
-                style = MiuixTheme.textStyles.footnote2.copy(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                ),
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = icon,
+            transitionSpec = {
+                (fadeIn(tween(150)) + scaleIn(NexoMotion.jellyBounceSpring(), initialScale = 0.72f))
+                    .togetherWith(fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.76f))
+            },
+            label = "status-seg-glyph",
+        ) { currentIcon ->
+            Icon(
+                imageVector = currentIcon,
+                contentDescription = null,
+                tint = animatedAccent,
+                modifier = Modifier.size(14.5.dp),
             )
         }
     }
@@ -526,8 +513,16 @@ internal fun AgentChatInputBar(
                         popupAnchorState.update(coordinates.positionInWindow().y.roundToInt())
                     }
                     .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
-                contentAlignment = Alignment.CenterStart,
             ) {
+                AgentNewConversationFloatingButton(
+                    onClick = { if (holdVoice.capture == null && voiceDelivery?.isActive != true) onNewConversation() },
+                    gestureState = holdVoice,
+                    availableRisePxProvider = availableRisePxProvider,
+                    onStart = ::startHeldVoice,
+                    onRelease = ::releaseHeldVoice,
+                    onCancel = ::cancelHeldVoice,
+                    modifier = Modifier.align(Alignment.Center),
+                )
                 AgentSessionStatusStrip(
                     mode = workflowMode,
                     permissionMode = permissionMode,
@@ -540,15 +535,7 @@ internal fun AgentChatInputBar(
                         keyboard?.hide()
                         showSessionControls = true
                     },
-                )
-                AgentNewConversationFloatingButton(
-                    onClick = { if (holdVoice.capture == null && voiceDelivery?.isActive != true) onNewConversation() },
-                    gestureState = holdVoice,
-                    availableRisePxProvider = availableRisePxProvider,
-                    onStart = ::startHeldVoice,
-                    onRelease = ::releaseHeldVoice,
-                    onCancel = ::cancelHeldVoice,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
         }
@@ -676,6 +663,10 @@ internal fun AgentChatInputBar(
                 ),
         ) {
             val glass = LocalNexoDesignTokens.current.skin.isGlass
+            val handlePasteAttachments: (List<String>, List<String>) -> Unit = { images, files ->
+                images.forEach(onAttachImage)
+                if (files.isNotEmpty()) onAttachFiles(files)
+            }
             ConversationComposerSurface {
                 val character = LocalRoleplayChat.current
                 ConversationTextEditor(
@@ -690,6 +681,7 @@ internal fun AgentChatInputBar(
                         }
                         if (!isEditingMessage) draftEditor.onUserEdit()
                     },
+                    onPasteAttachments = if (isEditingMessage) null else handlePasteAttachments,
                     placeholder = when {
                         character != null && isStreaming -> stringResource(R.string.chat_character_typing, character.characterName)
                         character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
@@ -728,6 +720,16 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
+                                onPasteClipboard = {
+                                    pasteFromSystemClipboard(
+                                        context = context,
+                                        scope = settingsScope,
+                                        state = textFieldState,
+                                        maxLength = null,
+                                        onUserEdit = { if (!isEditingMessage) draftEditor.onUserEdit() },
+                                        onPasteAttachments = handlePasteAttachments,
+                                    )
+                                },
                                 onInsertText = { reference ->
                                     val current = textFieldState.text.toString()
                                     val range = textFieldState.selection

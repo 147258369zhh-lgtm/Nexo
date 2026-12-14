@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class ConversationStreamUiState(
     val activeRunIds: Set<String> = emptySet(),
@@ -135,6 +136,27 @@ internal class ConversationStreamStore(
     fun stopCurrentRun() {
         val runId = runStore.activeRunId(readSelectedConversationId()) ?: return
         stopRun(runId)
+    }
+
+    fun currentRunPhase(): io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunPhase? =
+        runStore.runPhase(readSelectedConversationId())
+
+    fun setCurrentRunPaused(paused: Boolean) {
+        val runId = runStore.activeRunId(readSelectedConversationId()) ?: return
+        scope.launch(ioDispatcher) {
+            val accepted = gateway.controlRun(runId, if (paused) "pause" else "resume")
+            if (!accepted) return@launch
+            withContext(Dispatchers.Main.immediate) {
+                runStore.updateRunPhases(listOf(
+                    AgentRuntimeWire.ActiveRunSnapshot(
+                        runId = runId,
+                        conversationId = runStore.conversationId(runId).orEmpty(),
+                        phase = if (paused) AgentRuntimeWire.RunPhase.Paused else AgentRuntimeWire.RunPhase.Running,
+                    ),
+                ))
+                publishStreamState()
+            }
+        }
     }
 
     fun stopRun(runId: String) {
@@ -301,8 +323,16 @@ internal class ConversationStreamStore(
             )
         }
         if (result.contextSnapshotRef.isBlank()) {
+            val effectiveTranscript = if (
+                result.transcript.isEmpty() &&
+                result.operation != AgentRuntimeWire.OP_COMPACT
+            ) {
+                synthesizeFallbackTranscript(completedConversationId, runId, result)
+            } else {
+                result.transcript
+            }
             applyConversationHistoryResult(
-                runId, result.transcript, result.contextSnapshot, !result.ok || result.contextSnapshot != null, result.onDeviceOnly,
+                runId, effectiveTranscript, result.contextSnapshot, !result.ok || result.contextSnapshot != null, result.onDeviceOnly,
             )
         }
         when {
@@ -457,6 +487,39 @@ internal class ConversationStreamStore(
         return true
     }
 
+    private fun synthesizeFallbackTranscript(
+        conversationId: String,
+        runId: String,
+        result: AgentRuntimeWire.RunResult,
+    ): List<AgentModelClient.ConversationMessage> {
+        val state = readConversationsById()[conversationId] ?: return emptyList()
+        val streamedText = state.messages
+            .filterIsInstance<io.github.mangi.nexo.ui.model.AgentMessageUi>()
+            .filter { msg ->
+                msg.id == runId ||
+                    msg.id == "agent-$runId" ||
+                    msg.id == "assistant-$runId" ||
+                    msg.id.startsWith("$runId-") ||
+                    msg.id.startsWith("agent-$runId-") ||
+                    msg.id.startsWith("assistant-$runId-")
+            }
+            .joinToString("\n") { it.content.trim() }
+            .trim()
+        val displayContent = streamedText.ifBlank {
+            AgentPendingResultRecovery.resultDisplayContent(result).trim()
+        }
+        if (displayContent.isBlank()) return emptyList()
+        return listOf(
+            AgentModelClient.ConversationMessage(
+                role = "assistant",
+                content = displayContent,
+                messageId = "assistant-$runId",
+                historyRunId = runId,
+                onDeviceOnly = result.onDeviceOnly,
+            ),
+        )
+    }
+
     fun applyConversationHistoryResult(
         runId: String,
         additions: List<AgentModelClient.ConversationMessage>,
@@ -474,6 +537,18 @@ internal class ConversationStreamStore(
         val conversationId = conversationIdForRun(runId) ?: return
         val state = readConversationsById()[conversationId] ?: return
         updateConversation(conversationId, state.copy(isStreaming = isStreaming, isCompacting = state.isCompacting && isStreaming), true)
+        if (isStreaming) {
+            scope.launch(ioDispatcher) {
+                val active = runStore.activeRunId(conversationId) ?: return@launch
+                val query = gateway.queryActiveRuns()
+                if (query is io.github.mangi.nexo.agent.runtime.AgentRuntimeClient.ActiveRunsQuery.Known) {
+                    withContext(Dispatchers.Main.immediate) {
+                        runStore.updateRunPhases(query.runs)
+                        publishStreamState()
+                    }
+                }
+            }
+        }
         publishStreamState()
     }
 

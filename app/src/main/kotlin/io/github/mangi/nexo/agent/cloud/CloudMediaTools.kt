@@ -103,6 +103,9 @@ internal object CloudMediaTools {
             else -> config.route(operation)
         }
         val connectedVideo = if (operation == "video_generate") OnlineVideoGeneration.resolve(config, args) else null
+        if (operation == "video_generate" && connectedVideo != null && !OnlineVideoGeneration.isBailianVideo(connectedVideo)) {
+            return@cancellableCloudIo relayVideo(context, args, route, connectedVideo, transport, downloader)
+        }
         require(route.primary == if (operation.startsWith("speech_")) "deepseek" else "bailian") { "媒体供应商路由无效" }
         val store = CloudMediaTaskStore(context)
         val ledger = CloudRequestLedger(context.androidContext, store.scope)
@@ -307,6 +310,80 @@ internal object CloudMediaTools {
             .put("wait_seconds", waitSeconds), config, pollRoute, store, transport, downloader)
             .put("operation", "video_generate")
             .put("request_id", requestId(args)).put("reused_request", submitted.optBoolean("reused_request"))
+    }
+
+    private suspend fun relayVideo(
+        context: CloudToolContext,
+        args: JSONObject,
+        route: CloudCapabilityRoute,
+        connected: ProviderModel,
+        transport: CloudApiTransport,
+        downloader: CloudMediaDownload,
+    ): JSONObject {
+        val url = OnlineVideoGeneration.relayVideoGenerationUrl(connected.provider)
+            ?: throw CloudApiException("cloud_configuration_invalid")
+        val prompt = args.optString("prompt").trim()
+        require(prompt.isNotEmpty()) { "视频描述不能为空" }
+        val reference = OnlineVideoGeneration.imageReference(args)
+        val imageUri = reference?.let { encodedInput(context, it, minOf(20L * MIB, route.maxFileMiB * MIB), VIDEO_IMAGE_TYPES).dataUri }
+        val body = JSONObject()
+            .put("model", connected.model.modelId)
+            .put("prompt", prompt)
+            .apply {
+                args.optInt("duration", 0).takeIf { it in 2..15 }?.let { put("duration", it) }
+                args.optString("ratio").takeIf { it.isNotBlank() }?.let { put("aspect_ratio", it) }
+                args.optString("resolution").takeIf { it.isNotBlank() }?.let { put("resolution", it) }
+                imageUri?.let { put("image_url", it) }
+            }
+        val headers = authorization(connected.provider.apiKey)
+        val ledger = CloudRequestLedger(context.androidContext, "relay-video:${context.scopeKey}")
+        val fingerprint = CloudRequestLedger.fingerprint(
+            JSONObject().put("endpoint", url).put("request", body).put("key", connected.provider.apiKey.trim()),
+        )
+        return ledger.execute(requestId(args), "video_generate", fingerprint) {
+            val response = transport.json(context.controller, "POST", url, body, headers, route.timeoutSeconds)
+            val resultUrls = buildList {
+                response.optString("video_url").takeIf { it.startsWith("http") }?.let(::add)
+                response.optString("url").takeIf { it.startsWith("http") }?.let(::add)
+                response.optJSONObject("output")?.optString("video_url")?.takeIf { it.startsWith("http") }?.let(::add)
+                val data = response.optJSONArray("data")
+                if (data != null) {
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        item.optString("url").takeIf { it.startsWith("http") }?.let(::add)
+                        item.optString("video_url").takeIf { it.startsWith("http") }?.let(::add)
+                    }
+                }
+            }.distinct()
+            if (resultUrls.isNotEmpty()) {
+                val files = JSONArray()
+                resultUrls.forEachIndexed { idx, mediaUrl ->
+                    context.controller.throwIfStopped()
+                    val binary = downloader.download(
+                        context.controller,
+                        mediaUrl,
+                        minOf(100L * MIB, route.maxFileMiB * MIB),
+                        route.timeoutSeconds,
+                    )
+                    val mime = verifiedMediaMime(binary.bytes, "video")
+                    val receipt = context.saveOutput("video-${idx + 1}.${extension(mime)}", mime, binary.bytes)
+                    if (!receipt.optBoolean("ok", true)) throw CloudApiException("media_result_save_failed")
+                    files.put(receipt)
+                }
+                JSONObject().put("ok", true).put("operation", "video_generate")
+                    .put("provider_id", connected.provider.id).put("model_id", connected.model.id)
+                    .put("model", connected.model.modelId).put("files", files).put("result_count", files.length())
+            } else {
+                val taskId = response.optString("task_id")
+                    .ifBlank { response.optString("id") }
+                    .ifBlank { response.optJSONObject("output")?.optString("task_id").orEmpty() }
+                if (taskId.isBlank()) throw CloudApiException("media_result_missing", outcomeUnknown = true)
+                JSONObject().put("ok", true).put("operation", "video_generate").put("pending", true)
+                    .put("task_id", taskId).put("provider_id", connected.provider.id)
+                    .put("model_id", connected.model.id).put("model", connected.model.modelId)
+                    .put("message", "已提交远端视频生成任务（task_id=$taskId），稍后可查询结果。")
+            }
+        }
     }
 
     private fun imageTaskRoute(config: CloudToolsRuntimeConfig, operation: String): CloudCapabilityRoute =

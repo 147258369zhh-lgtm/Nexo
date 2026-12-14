@@ -100,6 +100,7 @@ internal object LlamaCppRuntimeManager {
         outputTokenCeiling: Int? = null,
         onDelta: (String) -> Unit,
     ): LocalRuntimeCompletion {
+        LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.session.alive }?.recordId, recordId)
         val digest = GgufRequestJournal.digest(runId, recordId, systemPrompt, messages.toString(), outputTokenCeiling)
         val journal = requestJournal
         if (journal != null) {
@@ -355,6 +356,7 @@ internal object LlamaCppRuntimeManager {
         busy = true
         try {
             checkResources(recordId)
+            LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.session.alive }?.recordId, recordId)
             val runtime = acquire(recordId, false, NativeLaunchKind.USER, controller)
             try {
                 block(runtime)

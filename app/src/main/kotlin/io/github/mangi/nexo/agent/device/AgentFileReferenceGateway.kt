@@ -9,6 +9,7 @@ import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferenceKind
 import io.github.mangi.nexo.agent.model.hasUnsupportedControlCharacter
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
+import io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore
 import io.github.mangi.nexo.core.AgentLogger
 import java.io.File
 import java.io.IOException
@@ -202,8 +203,6 @@ internal class AgentFileReferenceGateway(
         private val PLATFORM_PATH_AUTHORITIES = setOf(
             EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY, MEDIA_DOCUMENTS_AUTHORITY, MediaStore.AUTHORITY,
         )
-        internal const val MAX_IMPORT_BYTES = 64L * 1024 * 1024
-
         private fun isSharedStoragePath(path: String): Boolean =
             path.startsWith("/storage/") && path.split('/').none { it == "." || it == ".." } &&
                 !path.hasUnsupportedControlCharacter()
@@ -231,7 +230,8 @@ internal class AgentFileReferenceGateway(
                     ?: return Resolution.Failure(Error.ImportFailed)
                 input.use { source ->
                     importedFile.outputStream().use { destination ->
-                        BoundedFileCopy.copy(source, destination, MAX_IMPORT_BYTES)
+                        val maxBytes = AgentRuntimeLimitsStore.ensureInitialized(context).fileAttachmentMaxMb.toLong() * 1024L * 1024L
+                        BoundedFileCopy.copy(source, destination, maxBytes)
                     }
                 }
                 completed = true

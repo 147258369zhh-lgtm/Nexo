@@ -37,13 +37,16 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,10 +80,16 @@ import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon
 import io.github.mangi.nexo.agent.model.MagpieAccountEntry
+import io.github.mangi.nexo.agent.model.MagpieCheckinRecord
+import io.github.mangi.nexo.agent.model.MagpieCheckinSnapshot
+import io.github.mangi.nexo.agent.model.MagpieDailyCheckinScheduler
 import io.github.mangi.nexo.agent.model.MagpiePresetEntry
 import io.github.mangi.nexo.agent.model.MagpiePresetRegion
 import io.github.mangi.nexo.agent.model.MagpieProviderEntry
+import io.github.mangi.nexo.agent.model.MagpieQuotaCard
+import io.github.mangi.nexo.agent.model.MagpieRoutingConfig
 import io.github.mangi.nexo.agent.model.MagpieSignInSessionState
+import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository
 import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.nexo.data.model.ProviderAuthModes
@@ -103,6 +112,7 @@ import io.github.mangi.nexo.ui.asProviderSettingsLoadState
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
+import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
 import io.github.mangi.nexo.ui.components.NexoDialogActionStack
 import io.github.mangi.nexo.ui.components.NexoEqualButtonRow
@@ -211,9 +221,9 @@ private val MagpieCNAccountOptions = listOf(
         id = "workbuddy-ai",
         agent = "workbuddy-ai",
         accent = Color(0xFF0284C7),
-        authTag = "WebView",
+        authTag = "浏览器",
         title = "WorkBuddy 国际版",
-        summary = "国际版账号接入多旗舰模型",
+        summary = "系统浏览器完成 Google / 国际账号登录",
     ),
     MagpieOAuthOption(
         id = "trae-cn",
@@ -346,6 +356,18 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
     var daemonAccounts by remember { mutableStateOf<List<MagpieAccountEntry>>(emptyList()) }
     var daemonProviders by remember { mutableStateOf<List<MagpieProviderEntry>>(emptyList()) }
     var daemonPresets by remember { mutableStateOf<List<MagpiePresetEntry>>(emptyList()) }
+    val quotaCards by UnifiedAccountQuotaRepository.magpieCards.collectAsStateWithLifecycle()
+    var routingConfig by remember { mutableStateOf(MagpieRoutingConfig()) }
+    var checkinSnapshot by remember { mutableStateOf<MagpieCheckinSnapshot?>(null) }
+    var checkingInAll by remember { mutableStateOf(false) }
+    var checkingInPin by remember { mutableStateOf<String?>(null) }
+    var refreshingQuotas by remember { mutableStateOf(false) }
+    var autoCheckinEnabled by remember { mutableStateOf(MagpieDailyCheckinScheduler.isEnabled(context)) }
+    var includeGrowthTasks by remember { mutableStateOf(MagpieDailyCheckinScheduler.includeGrowthTasks(context)) }
+    var lastCheckinSummary by remember { mutableStateOf(MagpieDailyCheckinScheduler.lastSummary(context)) }
+    var editingAliasAccount by remember { mutableStateOf<MagpieAccountEntry?>(null) }
+    var aliasDraft by rememberSaveable { mutableStateOf("") }
+    var savingAlias by remember { mutableStateOf(false) }
     var activeSignIn by remember { mutableStateOf<MagpieSignInSessionState?>(null) }
     var activeSignInTitle by rememberSaveable { mutableStateOf("") }
     var pastedCallbackUrl by rememberSaveable { mutableStateOf("") }
@@ -393,11 +415,37 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
             daemonAccounts = accounts
             daemonProviders = keyProviders
             daemonPresets = presets
+            runCatching { EmbeddedMagpieDaemon.getRoutingConfig() }.getOrNull()?.let { routingConfig = it }
+            runCatching { EmbeddedMagpieDaemon.getCheckinStatus() }.getOrNull()?.let { checkinSnapshot = it }
+            scope.launch { runCatching { UnifiedAccountQuotaRepository.refreshMagpie(force = false) } }
             val total = accounts.size + keyProviders.size
             daemonStatusMessage = if (total == 0) {
                 "本地网关已就绪 · 请选择国内或海外平台接入"
             } else {
                 "网关运行中 · 已接入 $total 个反代通道"
+            }
+            // Auto-heal gateway model catalog when upgraded from older schema (missing upstreamProviderName)
+            // or when multi-account platforms exist without expanded per-account route entries.
+            if (total > 0) {
+                scope.launch {
+                    runCatching {
+                        val gw = withContext(Dispatchers.IO) {
+                            ProviderRepository.providerById(EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID)
+                        }
+                        val hasMultiAccountAgent = accounts
+                            .filter { it.enabled }
+                            .groupingBy { it.agent.lowercase() }
+                            .eachCount()
+                            .any { it.value >= 2 }
+                        val needsSync = gw == null ||
+                            gw.models.isEmpty() ||
+                            gw.models.any { it.upstreamProviderName.isNullOrBlank() } ||
+                            (hasMultiAccountAgent && gw.models.none { '@' in it.modelId.substringBefore('/') })
+                        if (needsSync) {
+                            syncMagpieGatewayProvider()
+                        }
+                    }
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -449,15 +497,95 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
         }
     }
 
-    fun launchWebViewLogin(session: MagpieSignInSessionState, title: String) {
+    fun launchWebViewLogin(session: MagpieSignInSessionState, title: String, clearCookies: Boolean = false) {
         if (session.url.isBlank()) return
         val intent = Intent(context, MagpieWebLoginActivity::class.java).apply {
             putExtra(MagpieWebLoginActivity.EXTRA_SESSION_ID, session.id)
             putExtra(MagpieWebLoginActivity.EXTRA_URL, session.url)
             putExtra(MagpieWebLoginActivity.EXTRA_TITLE, title)
             putExtra(MagpieWebLoginActivity.EXTRA_USE_DESKTOP_UA, true)
+            putExtra(MagpieWebLoginActivity.EXTRA_CLEAR_COOKIES, clearCookies)
         }
         webLoginLauncher.launch(intent)
+    }
+
+    fun formatCheckinSummary(snap: MagpieCheckinSnapshot): String {
+        val claimed = snap.records.count { it.outcome == "claimed" }
+        val done = snap.records.count { it.outcome == "done" }
+        val ownApp = snap.records.count { it.outcome == "own-app" }
+        val failed = snap.records.count { it.outcome == "failed" }
+        val parts = buildList {
+            if (claimed > 0) add("成功 $claimed")
+            if (done > 0) add("今日已签 $done")
+            if (ownApp > 0) add("需官方端 $ownApp")
+            if (failed > 0) add("失败 $failed")
+        }
+        return if (parts.isEmpty()) "${snap.day} · 暂无可签到账号" else "${snap.day} · ${parts.joinToString(" · ")}"
+    }
+
+    fun runAllCheckins() {
+        if (checkingInAll) return
+        checkingInAll = true
+        isErrorBanner = false
+        busyMessage = "正在为所有支持账号执行今日签到…"
+        scope.launch {
+            try {
+                val snap = EmbeddedMagpieDaemon.runCheckins(
+                    force = false,
+                    includeGrowthTasks = includeGrowthTasks,
+                )
+                checkinSnapshot = snap
+                val summary = formatCheckinSummary(snap)
+                MagpieDailyCheckinScheduler.recordSummary(context, summary)
+                lastCheckinSummary = summary
+                busyMessage = "签到完成：$summary"
+                runCatching { UnifiedAccountQuotaRepository.refreshMagpie(force = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Throwable) {
+                isErrorBanner = true
+                busyMessage = "签到失败：${err.message ?: err.javaClass.simpleName}"
+            } finally {
+                checkingInAll = false
+            }
+        }
+    }
+
+    fun runSingleCheckin(account: MagpieAccountEntry) {
+        val key = account.pin.ifBlank { "${account.agent}:${account.user}" }
+        if (checkingInPin != null || checkingInAll) return
+        checkingInPin = key
+        isErrorBanner = false
+        scope.launch {
+            try {
+                val snap = EmbeddedMagpieDaemon.runCheckins(
+                    agent = account.agent,
+                    user = account.user,
+                    force = true,
+                    includeGrowthTasks = includeGrowthTasks,
+                )
+                runCatching { EmbeddedMagpieDaemon.getCheckinStatus() }.getOrNull()?.let { checkinSnapshot = it }
+                val rec = snap.records.firstOrNull()
+                busyMessage = when (rec?.outcome) {
+                    "claimed" -> "${account.displayLabel} 签到成功${if (rec.credit > 0) " +${rec.credit.toInt()} 积分" else ""}"
+                    "done" -> "${account.displayLabel} 今日已签到"
+                    "own-app" -> rec.message.ifBlank { "${account.displayLabel} 需在官方客户端内手动签到" }
+                    "failed" -> {
+                        isErrorBanner = true
+                        "${account.displayLabel} 签到失败：${rec.message.ifBlank { "请稍后重试" }}"
+                    }
+                    else -> rec?.message?.ifBlank { "已完成签到检查" } ?: "已完成签到检查"
+                }
+                runCatching { UnifiedAccountQuotaRepository.refreshMagpie(force = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Throwable) {
+                isErrorBanner = true
+                busyMessage = "签到失败：${err.message ?: err.javaClass.simpleName}"
+            } finally {
+                checkingInPin = null
+            }
+        }
     }
 
     LaunchedEffect(refreshTrigger) { refreshDaemonState() }
@@ -881,7 +1009,10 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                             activeSignIn = null; pastedCallbackUrl = ""; showCallbackInput = false
                         }
                     }
-                    val openWebViewAction = { launchWebViewLogin(signIn, activeSignInTitle.ifBlank { agentDisplayName(signIn.agent) }) }
+                    val openWebViewAction = {
+                        val hasExisting = daemonAccounts.any { it.agent.equals(signIn.agent, ignoreCase = true) }
+                        launchWebViewLogin(signIn, activeSignInTitle.ifBlank { agentDisplayName(signIn.agent) }, clearCookies = hasExisting)
+                    }
                     val openExternalAction = { browserError = openProviderAccountLink(context, signIn.url) }
                     val copySecondaryAction = if (signIn.code.isNotBlank()) {
                         NexoDialogActionSpec("复制设备码", onClick = {
@@ -920,6 +1051,62 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                         else -> listOf(NexoDialogActionSpec("外部浏览器", onClick = openExternalAction), copySecondaryAction)
                     }
                     NexoDialogActionStack(primary = primaryAction, secondaryPair = secondaryPair, dismissText = "取消登录", onDismiss = cancelSignInAction)
+                }
+            }
+
+            // 3. 账号别名设置弹窗（便于多号并行与路由 Pin 识别）
+            val aliasTarget = editingAliasAccount
+            NexoWindowDialog(
+                show = aliasTarget != null,
+                title = "设置账号别名",
+                summary = aliasTarget?.let {
+                    "${agentDisplayName(it.agent)} · ${it.user.ifBlank { it.uid }}（留空恢复默认标识）"
+                },
+                onDismissRequest = { if (!savingAlias) editingAliasAccount = null },
+            ) {
+                if (aliasTarget != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NexoTextField(
+                            value = aliasDraft,
+                            onValueChange = { aliasDraft = it.take(32) },
+                            label = "别名（如：主号 / 工作号 / 小号2）",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        MiuixDialogActions(
+                            confirmText = if (savingAlias) "保存中…" else "保存",
+                            cancelText = "取消",
+                            confirmEnabled = !savingAlias,
+                            cancelEnabled = !savingAlias,
+                            onCancel = { editingAliasAccount = null },
+                            onConfirm = {
+                                savingAlias = true
+                                scope.launch {
+                                    try {
+                                        EmbeddedMagpieDaemon.setAccountAlias(
+                                            agent = aliasTarget.agent,
+                                            uid = aliasTarget.uid,
+                                            user = aliasTarget.user,
+                                            alias = aliasDraft.trim(),
+                                        )
+                                        editingAliasAccount = null
+                                        isErrorBanner = false
+                                        busyMessage = "已更新账号别名"
+                                        refreshDaemonState()
+                                        runCatching { syncMagpieGatewayProvider() }
+                                        runCatching { UnifiedAccountQuotaRepository.refreshMagpie(force = true) }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (err: Throwable) {
+                                        isErrorBanner = true
+                                        busyMessage = "保存别名失败：${err.message ?: err.javaClass.simpleName}"
+                                    } finally {
+                                        savingAlias = false
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -1077,7 +1264,11 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                                 activeSignInTitle = option.title
                                                 busyMessage = null
                                                 if (started.url.isNotBlank()) {
-                                                    launchWebViewLogin(started, option.title)
+                                                    if (option.agent == "workbuddy-ai" || option.authTag == "浏览器") {
+                                                        browserError = openProviderAccountLink(context, started.url)
+                                                    } else {
+                                                        launchWebViewLogin(started, option.title, clearCookies = count > 0)
+                                                    }
                                                 }
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
@@ -1351,73 +1542,111 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                 }
 
                 if (daemonAccounts.isNotEmpty()) {
+                    item(key = "pool-routing-checkin-card") {
+                        MagpieRoutingAndCheckinCard(
+                            routingConfig = routingConfig,
+                            checkingInAll = checkingInAll,
+                            refreshingQuotas = refreshingQuotas,
+                            autoCheckinEnabled = autoCheckinEnabled,
+                            includeGrowthTasks = includeGrowthTasks,
+                            lastCheckinSummary = lastCheckinSummary,
+                            checkinDay = checkinSnapshot?.day,
+                            pageHorizontal = pageHorizontal,
+                            onAddAccount = { selectedTab = 0 },
+                            onRunAllCheckins = ::runAllCheckins,
+                            onRefreshQuotas = {
+                                if (refreshingQuotas) return@MagpieRoutingAndCheckinCard
+                                refreshingQuotas = true
+                                scope.launch {
+                                    try {
+                                        UnifiedAccountQuotaRepository.refreshMagpie(force = true)
+                                        runCatching { EmbeddedMagpieDaemon.getCheckinStatus() }.getOrNull()?.let { checkinSnapshot = it }
+                                        isErrorBanner = false
+                                        busyMessage = "已刷新全部账号额度与积分"
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (err: Throwable) {
+                                        isErrorBanner = true
+                                        busyMessage = "刷新额度失败：${err.message ?: err.javaClass.simpleName}"
+                                    } finally {
+                                        refreshingQuotas = false
+                                    }
+                                }
+                            },
+                            onUpdateRouting = { next ->
+                                routingConfig = next
+                                scope.launch {
+                                    runCatching { EmbeddedMagpieDaemon.setRoutingConfig(next) }
+                                        .onSuccess { routingConfig = it }
+                                        .onFailure { isErrorBanner = true; busyMessage = "路由策略保存失败：${it.message}" }
+                                }
+                            },
+                            onToggleAutoCheckin = { enabled ->
+                                autoCheckinEnabled = enabled
+                                MagpieDailyCheckinScheduler.setEnabled(context, enabled)
+                                isErrorBanner = false
+                                busyMessage = if (enabled) "已开启每日 09:05 自动签到（GMT+8）" else "已关闭每日自动签到"
+                            },
+                            onToggleGrowthTasks = { enabled ->
+                                includeGrowthTasks = enabled
+                                MagpieDailyCheckinScheduler.setIncludeGrowthTasks(context, enabled)
+                            },
+                        )
+                    }
                     item(key = "pool-oauth-title") {
-                        NexoSettingsSmallTitle("OAuth 订阅账号池（${daemonAccounts.size}）")
+                        NexoSettingsSmallTitle("OAuth 与国内软件账号池（${daemonAccounts.size}）")
                     }
                     item(key = "pool-oauth-list") {
                         NexoSettingsCard(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
+                            val nowMs = System.currentTimeMillis()
                             daemonAccounts.forEachIndexed { index, account ->
                                 if (index > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.6.dp).background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.25f)))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    UnifiedBrandAvatar(
-                                        logoRes = magpieBrandLogoRes(account.agent),
-                                        size = 36.dp,
-                                        cornerRadius = 10.dp,
-                                    )
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(
-                                                text = account.user.ifBlank { agentDisplayName(account.agent) },
-                                                style = MiuixTheme.textStyles.body2,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (account.active) StatusBadge("当前路由", Color(0xFF10B981))
-                                            if (account.lapsed.isNotBlank()) StatusBadge("需重连", MiuixTheme.colorScheme.error)
-                                        }
-                                        Text(
-                                            text = listOfNotNull(
-                                                agentDisplayName(account.agent),
-                                                account.plan.takeIf(String::isNotBlank),
-                                            ).joinToString(" · "),
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = account.enabled,
-                                        onCheckedChange = { enabled ->
-                                            scope.launch {
-                                                runCatching { EmbeddedMagpieDaemon.setAccountEnabled(account.agent, account.user, enabled) }
-                                                    .onFailure { isErrorBanner = true; busyMessage = "切换失败：${it.message}" }
-                                                refreshDaemonState()
-                                            }
-                                        },
-                                    )
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "移除账号",
-                                        tint = MiuixTheme.colorScheme.error,
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clickable {
-                                                scope.launch {
-                                                    runCatching { EmbeddedMagpieDaemon.forgetAccount(account.agent, account.user) }
-                                                        .onSuccess { isErrorBanner = false; busyMessage = "已移除 ${account.user}" }
-                                                        .onFailure { isErrorBanner = true; busyMessage = "移除失败：${it.message}" }
-                                                    refreshDaemonState()
-                                                }
-                                            },
-                                    )
+                                val matchedQuota = quotaCards.firstOrNull { card ->
+                                    card.provider.equals(account.agent, ignoreCase = true) &&
+                                        ((account.uid.isNotBlank() && card.uid == account.uid) ||
+                                            (account.user.isNotBlank() && card.user.equals(account.user, ignoreCase = true)) ||
+                                            (account.pin.isNotBlank() && card.pin.equals(account.pin, ignoreCase = true)))
                                 }
+                                val matchedCheckin = checkinSnapshot?.records?.firstOrNull { rec ->
+                                    rec.agent.equals(account.agent, ignoreCase = true) &&
+                                        ((account.uid.isNotBlank() && rec.uid == account.uid) ||
+                                            (account.user.isNotBlank() && rec.user.equals(account.user, ignoreCase = true)) ||
+                                            (account.pin.isNotBlank() && rec.pin.equals(account.pin, ignoreCase = true)))
+                                }
+                                val accountKey = account.pin.ifBlank { "${account.agent}:${account.user}" }
+                                val isCooldown = account.cooldownUntil > nowMs
+                                MagpiePoolAccountRow(
+                                    account = account,
+                                    isCooldown = isCooldown,
+                                    quotaCard = matchedQuota,
+                                    checkinRecord = matchedCheckin,
+                                    checkinBusy = checkingInAll || checkingInPin == accountKey,
+                                    onEditAlias = {
+                                        editingAliasAccount = account
+                                        aliasDraft = account.alias
+                                    },
+                                    onToggleEnabled = { enabled ->
+                                        scope.launch {
+                                            runCatching { EmbeddedMagpieDaemon.setAccountEnabled(account.agent, account.user, enabled) }
+                                                .onFailure { isErrorBanner = true; busyMessage = "切换失败：${it.message}" }
+                                            refreshDaemonState()
+                                            runCatching { syncMagpieGatewayProvider() }
+                                        }
+                                    },
+                                    onRemove = {
+                                        scope.launch {
+                                            runCatching { EmbeddedMagpieDaemon.forgetAccount(account.agent, account.user) }
+                                                .onSuccess { isErrorBanner = false; busyMessage = "已移除 ${account.displayLabel}" }
+                                                .onFailure { isErrorBanner = true; busyMessage = "移除失败：${it.message}" }
+                                            refreshDaemonState()
+                                            runCatching { syncMagpieGatewayProvider() }
+                                        }
+                                    },
+                                    onCheckin = { runSingleCheckin(account) },
+                                )
                             }
                         }
                     }
@@ -1685,7 +1914,7 @@ private fun MagpieBrandRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (connectedCount > 0) {
-                    StatusBadge("已接 $connectedCount", Color(0xFF10B981))
+                    StatusBadge("已接 $connectedCount · +添号", Color(0xFF10B981))
                 } else {
                     StatusBadge(tagText, accent)
                 }
@@ -1762,4 +1991,378 @@ private fun agentDisplayName(agent: String): String = when (agent.lowercase()) {
 private fun copyTextToClipboard(context: Context, label: String, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MagpieRoutingAndCheckinCard(
+    routingConfig: MagpieRoutingConfig,
+    checkingInAll: Boolean,
+    refreshingQuotas: Boolean,
+    autoCheckinEnabled: Boolean,
+    includeGrowthTasks: Boolean,
+    lastCheckinSummary: String?,
+    checkinDay: String?,
+    pageHorizontal: Dp,
+    onAddAccount: () -> Unit,
+    onRunAllCheckins: () -> Unit,
+    onRefreshQuotas: () -> Unit,
+    onUpdateRouting: (MagpieRoutingConfig) -> Unit,
+    onToggleAutoCheckin: (Boolean) -> Unit,
+    onToggleGrowthTasks: (Boolean) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    NexoSettingsCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
+        insideMargin = PaddingValues(0.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "多号并行路由与签到",
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = lastCheckinSummary
+                            ?: checkinDay?.takeIf { it.isNotBlank() }?.let { "北京时间 $it · 同平台多号并行调度" }
+                            ?: "支持同平台多号并发与每日签到",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                NexoCompactAction(
+                    text = "+ 添号",
+                    onClick = onAddAccount,
+                )
+            }
+
+            NexoEqualButtonRow(
+                actions = listOf(
+                    NexoDialogActionSpec(
+                        text = if (checkingInAll) "签到中…" else "一键全号签到",
+                        enabled = !checkingInAll,
+                        primary = true,
+                        onClick = onRunAllCheckins,
+                    ),
+                    NexoDialogActionSpec(
+                        text = if (refreshingQuotas) "刷新中…" else "刷新额度积分",
+                        enabled = !refreshingQuotas,
+                        onClick = onRefreshQuotas,
+                    ),
+                ),
+                buttonHeight = 38.dp,
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "同平台多号调度策略",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val strategies = listOf(
+                        MagpieRoutingConfig.STRATEGY_LEAST_INFLIGHT to "最少并发并行",
+                        MagpieRoutingConfig.STRATEGY_ROUND_ROBIN to "轮询均衡",
+                        MagpieRoutingConfig.STRATEGY_FILL_FIRST to "优先填满主号",
+                    )
+                    strategies.forEach { (id, label) ->
+                        SelectablePillChip(
+                            label = label,
+                            selected = routingConfig.strategy == id,
+                            onClick = {
+                                if (routingConfig.strategy != id) {
+                                    onUpdateRouting(routingConfig.copy(strategy = id))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("会话粘性路由", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Text(
+                        "同对话优先复号 · 限流自动切换",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = routingConfig.stickySession,
+                    onCheckedChange = { onUpdateRouting(routingConfig.copy(stickySession = it)) },
+                )
+            }
+
+            Box(Modifier.fillMaxWidth().height(0.6.dp).background(colors.dividerLine.copy(alpha = 0.22f)))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("每日 09:05 自动签到", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Text(
+                        "北京时间每日一次，自动防重",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = autoCheckinEnabled,
+                    onCheckedChange = onToggleAutoCheckin,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("WorkBuddy 成长任务", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Text(
+                        "签到时顺带领取每日任务积分（默认关）",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = includeGrowthTasks,
+                    onCheckedChange = onToggleGrowthTasks,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MagpiePoolAccountRow(
+    account: MagpieAccountEntry,
+    isCooldown: Boolean,
+    quotaCard: MagpieQuotaCard?,
+    checkinRecord: MagpieCheckinRecord?,
+    checkinBusy: Boolean,
+    onEditAlias: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onRemove: () -> Unit,
+    onCheckin: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val routeStatus: Pair<String, Color>? = when {
+        account.lapsed.isNotBlank() -> "需重连" to colors.error
+        isCooldown -> "冷却中" to Color(0xFFF59E0B)
+        account.inFlight > 0 -> "并发 ${account.inFlight}" to colors.primary
+        account.active -> "当前路由" to Color(0xFF10B981)
+        else -> null
+    }
+    val hasCheckin = account.supportsCheckin || checkinRecord != null
+    val platformTitle = remember(account.agent, account.alias, account.user) {
+        val base = agentDisplayName(account.agent)
+        val suffix = account.alias.trim().ifBlank {
+            account.user.trim().takeUnless {
+                it.isBlank() || it.equals(base, ignoreCase = true) || it.equals(account.agent, ignoreCase = true)
+            }.orEmpty()
+        }
+        val cleanSuffix = if (suffix.length > 10) "${suffix.take(8)}…" else suffix
+        if (cleanSuffix.isNotBlank()) "$base · $cleanSuffix" else base
+    }
+    val checkinDone = checkinRecord?.outcome == "claimed" || checkinRecord?.outcome == "done"
+    val checkinButtonLabel = when {
+        checkinBusy -> "签到中"
+        checkinDone -> {
+            val bonus = if ((checkinRecord?.credit ?: 0.0) > 0.0) " +${checkinRecord!!.credit.toInt()}" else ""
+            "已签$bonus"
+        }
+        checkinRecord?.outcome == "own-app" -> "官方端"
+        checkinRecord?.outcome == "ineligible" -> "不可签"
+        checkinRecord?.outcome == "failed" -> "重试"
+        else -> "签到"
+    }
+    val checkinTint = when {
+        checkinDone -> Color(0xFF10B981)
+        checkinRecord?.outcome == "failed" -> colors.error
+        checkinRecord?.outcome == "own-app" -> Color(0xFF6366F1)
+        checkinRecord?.outcome == "ineligible" || !account.enabled -> colors.onSurfaceVariantSummary
+        else -> colors.primary
+    }
+
+    val firstWin = quotaCard?.windows?.firstOrNull()
+    val usedRatio = remember(firstWin) {
+        when {
+            firstWin == null || firstWin.unlimited -> null
+            firstWin.limit > 0.0 -> (firstWin.amount / firstWin.limit).toFloat().coerceIn(0f, 1f)
+            firstWin.used > 0.0 -> (firstWin.used / 100.0).toFloat().coerceIn(0f, 1f)
+            else -> null
+        }
+    }
+    val quotaText = remember(quotaCard, checkinRecord, account.plan, account.user) {
+        when {
+            quotaCard != null && (quotaCard.primaryLabel.isNotBlank() || quotaCard.balance.isNotBlank()) ->
+                quotaCard.primaryLabel.ifBlank { quotaCard.balance }
+            quotaCard != null && quotaCard.error.isNotBlank() -> "额度暂不可读"
+            checkinRecord?.message?.isNotBlank() == true -> checkinRecord.message
+            account.plan.isNotBlank() -> account.plan
+            else -> if (account.enabled) "已接入可用" else "已停用"
+        }
+    }
+    val quotaColor = when {
+        quotaCard != null && quotaCard.error.isNotBlank() && quotaCard.primaryLabel.isBlank() -> colors.error
+        quotaCard?.lowWarning == true -> Color(0xFFF59E0B)
+        quotaCard != null && (quotaCard.primaryLabel.isNotBlank() || quotaCard.balance.isNotBlank()) -> colors.primary
+        checkinDone -> Color(0xFF10B981)
+        checkinRecord?.outcome == "failed" -> colors.error
+        else -> colors.onSurfaceVariantSummary
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        // Row 1: [Icon] [Platform · ShortName (truncated)] [Edit] [Left Status Badge: 当前路由]  <--->  [Top-Right Check-in Button]
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            UnifiedBrandAvatar(
+                logoRes = magpieBrandLogoRes(account.agent),
+                size = 30.dp,
+                cornerRadius = 8.dp,
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = platformTitle,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "编辑别名",
+                    tint = colors.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clickable(onClick = onEditAlias),
+                )
+                if (routeStatus != null) {
+                    StatusBadge(routeStatus.first, routeStatus.second)
+                }
+            }
+            if (hasCheckin) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(checkinTint.copy(alpha = if (account.enabled && !checkinBusy) 0.13f else 0.08f))
+                        .clickable(enabled = account.enabled && !checkinBusy, onClick = onCheckin)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = checkinButtonLabel,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = checkinTint.copy(alpha = if (account.enabled) 1f else 0.58f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Row 2: [Left: Quota text + sleek progress bar]  <--->  [Right: Switch + Delete aligned on the same baseline]
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 38.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = quotaText,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (quotaCard?.primaryLabel?.isNotBlank() == true) FontWeight.Medium else FontWeight.Normal,
+                    color = quotaColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (usedRatio != null) {
+                    val barColor = when {
+                        usedRatio >= 0.9f -> colors.error
+                        usedRatio >= 0.75f -> Color(0xFFF59E0B)
+                        else -> Color(0xFF10B981)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(colors.dividerLine.copy(alpha = 0.24f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(usedRatio.coerceAtLeast(0.03f))
+                                .height(3.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(barColor),
+                        )
+                    }
+                }
+            }
+            Switch(
+                checked = account.enabled,
+                onCheckedChange = onToggleEnabled,
+            )
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "移除账号",
+                tint = colors.error.copy(alpha = 0.88f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable(onClick = onRemove),
+            )
+        }
+    }
 }

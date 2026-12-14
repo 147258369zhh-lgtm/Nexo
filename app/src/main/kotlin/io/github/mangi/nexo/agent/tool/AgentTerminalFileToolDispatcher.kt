@@ -40,7 +40,7 @@ internal class AgentTerminalFileToolDispatcher(
         }
         val raw = when {
             call.name == "deliver_file" -> deliverFile(call, args)
-            call.name in AgentTerminalToolCatalog.names -> executeTerminal(call.name, args)
+            call.name in AgentTerminalToolCatalog.names -> executeTerminal(call, args)
             call.name in AgentFileToolCatalog.names -> executeFile(call, args)
             call.name == "project_workspace_status" || call.name == "project_workspace_publish" -> projectTool(call, args)
             else -> return AgentModelClient.ToolResult(unknownTool(call.name))
@@ -48,7 +48,8 @@ internal class AgentTerminalFileToolDispatcher(
         return AgentModelClient.ToolResult(raw)
     }
 
-    private suspend fun executeTerminal(name: String, args: JSONObject): String {
+    private suspend fun executeTerminal(call: AgentModelClient.ToolCall, args: JSONObject): String {
+        val name = call.name
         if (name == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) {
             return checkRoot()
         }
@@ -58,7 +59,10 @@ internal class AgentTerminalFileToolDispatcher(
         }
         val roots = terminalScanRoots()
         val startedAt = System.currentTimeMillis()
-        val snapshot = if (name == "terminal" && args.optString("action", "exec") == "exec") {
+        val snapshot = if (
+            (name == "terminal" && args.optString("action", "exec") == "exec") ||
+            (name == "terminal_job" && args.optString("action") == "start")
+        ) {
             RunArtifactCapture.snapshotTerminalRoots(roots)
         } else null
         val output = terminalController.executeTool(name, args)
@@ -72,7 +76,15 @@ internal class AgentTerminalFileToolDispatcher(
                 runId = runId,
             )
         }
-        return RunArtifactCapture.terminalResult(name, args, output, startedAt, roots, snapshot)
+        val captured = RunArtifactCapture.terminalResult(name, args, output, startedAt, roots, snapshot)
+        return RunArtifactCapture.autoRegisterTerminalFiles(
+            context = context,
+            call = call,
+            wrappedRaw = captured,
+            roots = roots,
+            subjectType = artifactSubjectType,
+            subjectId = artifactSubjectId,
+        )
     }
 
     private suspend fun ensureSubjectArtifactsProjected() {
@@ -104,14 +116,15 @@ internal class AgentTerminalFileToolDispatcher(
 
     private fun executeFile(call: AgentModelClient.ToolCall, args: JSONObject): String {
         val rawResult = executeFileRaw(call.name, args)
+        val isLinux = args.optString("environment", "android").equals("linux", ignoreCase = true)
         val wrapped = RunArtifactCapture.fileResult(
             context,
             call,
             rawResult,
             artifactSubjectType,
             artifactSubjectId,
-            args.optString("environment", "android").equals("linux", ignoreCase = true)
-                .takeIf { it }?.let { terminalContext.linuxWorkspacePath to terminalContext.linuxHostWorkspacePath },
+            isLinux.takeIf { it }?.let { terminalContext.linuxWorkspacePath to terminalContext.linuxHostWorkspacePath },
+            linuxRootfsPath = isLinux.takeIf { it && terminalContext.linuxReady }?.let { terminalContext.linuxRootfsPath },
         )
         registerFileToolBusHandleIfPresent(call.name, args, wrapped)
         return wrapped
@@ -310,6 +323,23 @@ internal class AgentTerminalFileToolDispatcher(
         }
         terminalContext.linuxHostWorkspacePath.takeIf(String::isNotBlank)?.let {
             add(RunArtifactCapture.TerminalScanRoot("linux", File(it), terminalContext.linuxWorkspacePath))
+        }
+        if (terminalContext.linuxReady && !terminalContext.linuxRootfsPath.isNullOrBlank()) {
+            val rootfs = File(terminalContext.linuxRootfsPath)
+            listOf("tmp" to "/tmp", "root" to "/root").forEach { (sub, guest) ->
+                val dir = File(rootfs, sub)
+                if (dir.isDirectory) {
+                    add(
+                        RunArtifactCapture.TerminalScanRoot(
+                            environment = "linux",
+                            directory = dir,
+                            deliveryBasePath = guest,
+                            mirrorToWorkspace = true,
+                            deliverableExtensionsOnly = true,
+                        ),
+                    )
+                }
+            }
         }
     }
 

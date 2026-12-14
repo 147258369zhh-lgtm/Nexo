@@ -24,6 +24,11 @@ internal data class VerifiedArtifact(
     val fallbackUrls: List<String> = emptyList(),
 )
 
+internal data class VerifiedArtifactDownloadResult(
+    val succeeded: Boolean,
+    val failureSummary: String? = null,
+)
+
 internal class VerifiedArtifactDownloader(
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val logger: AgentLogger = AndroidAgentLogger,
@@ -33,16 +38,31 @@ internal class VerifiedArtifactDownloader(
         target: File,
         onVerifying: suspend () -> Unit = {},
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
-    ): Boolean {
+    ): Boolean = downloadDetailed(artifact, target, onVerifying, onProgress).succeeded
+
+    suspend fun downloadDetailed(
+        artifact: VerifiedArtifact,
+        target: File,
+        onVerifying: suspend () -> Unit = {},
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): VerifiedArtifactDownloadResult {
         target.parentFile?.mkdirs()
-        if (verify(artifact, target)) return true
+        if (verify(artifact, target)) return VerifiedArtifactDownloadResult(true)
         val candidates = (artifact.preferredUrls + artifact.url + artifact.fallbackUrls).distinct()
+        val failures = mutableListOf<String>()
         for ((attempt, url) in candidates.withIndex()) {
             target.delete()
-            if (downloadOnce(artifact, target, url, attempt + 1, onVerifying, onProgress)) return true
+            val error = downloadOnce(artifact, target, url, attempt + 1, onVerifying, onProgress)
+            if (error == null) return VerifiedArtifactDownloadResult(true)
+            val host = runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
+            failures += "$host: $error"
         }
         target.delete()
-        return false
+        val summary = failures.take(4).joinToString("；")
+        return VerifiedArtifactDownloadResult(
+            succeeded = false,
+            failureSummary = if (summary.isNotBlank()) "已尝试 ${candidates.size} 个镜像均失败（$summary）" else null,
+        )
     }
 
     private suspend fun downloadOnce(
@@ -52,19 +72,19 @@ internal class VerifiedArtifactDownloader(
         attempt: Int,
         onVerifying: suspend () -> Unit,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): Boolean {
+    ): String? {
         val request = Request.Builder().url(url).get().build()
-        val valid = try {
+        return try {
             httpClient.newCall(request).execute().use responseUse@ { response ->
                 if (!response.isSuccessful) {
                     logger.warn(
                         "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
                             "outcome=failed httpCode=${response.code}",
                     )
-                    return@responseUse false
+                    return@responseUse "HTTP ${response.code}"
                 }
                 val declaredLength = response.body.contentLength()
-                if (declaredLength > artifact.sizeBytes) return@responseUse false
+                if (declaredLength > artifact.sizeBytes) return@responseUse "体积超出清单(${declaredLength}B)"
                 val digest = MessageDigest.getInstance("SHA-256")
                 var bytesRead = 0L
                 var lastReported = 0L
@@ -90,7 +110,7 @@ internal class VerifiedArtifactDownloader(
                         }
                     }
                 }
-                if (tooLarge) return@responseUse false
+                if (tooLarge) return@responseUse "响应体超出预期大小"
                 onProgress(bytesRead, artifact.sizeBytes)
                 onVerifying()
                 val actualSha256 = digest.digest().toHexString()
@@ -99,7 +119,7 @@ internal class VerifiedArtifactDownloader(
                     "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
                         "outcome=${if (accepted) "succeeded" else "rejected"} bytes=$bytesRead",
                 )
-                accepted
+                if (accepted) null else "校验失败(期望${artifact.sizeBytes}B, 实际${bytesRead}B)"
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -108,9 +128,8 @@ internal class VerifiedArtifactDownloader(
                 "Verified artifact action=download id=${artifact.id} attempt=$attempt outcome=failed " +
                     "errorType=${throwable.safeLogType()}",
             )
-            false
+            throwable.javaClass.simpleName + (throwable.message?.take(60)?.let { "($it)" }.orEmpty())
         }
-        return valid
     }
 
     fun verify(artifact: VerifiedArtifact, file: File): Boolean {

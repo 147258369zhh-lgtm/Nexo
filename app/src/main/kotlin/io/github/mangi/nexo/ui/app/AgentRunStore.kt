@@ -1,6 +1,10 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.agent.runtime.AgentEvent
+import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.GuiControlStatus
 import io.github.mangi.nexo.fork.diagnostics.RuntimeDebugTrace
 import kotlinx.coroutines.CoroutineScope
@@ -20,11 +24,13 @@ internal class AgentRunStore(
         var stoppedByUser = false
         var settling = false
         var guiStatus: GuiControlStatus? = null
+        var runPhase: AgentRuntimeWire.RunPhase = AgentRuntimeWire.RunPhase.Running
         var localCancellation: (() -> Unit)? = null
     }
 
     private val entries = linkedMapOf<String, Entry>()
     private val coalescer = AgentRunEventCoalescer()
+    private var phaseRevision by mutableIntStateOf(0)
 
     val observedRunIds: Set<String>
         get() = entries.filterValues { it.observed }.keys.toSet()
@@ -40,6 +46,7 @@ internal class AgentRunStore(
     fun register(runId: String, conversationId: String, observed: Boolean = true): Boolean {
         if (runId in entries || observed && activeRunId(conversationId) != null) return false
         entries[runId] = Entry(conversationId, observed)
+        phaseRevision++
         return true
     }
 
@@ -82,6 +89,24 @@ internal class AgentRunStore(
     fun guiStatus(conversationId: String): GuiControlStatus? =
         activeRunId(conversationId)?.let(entries::get)?.guiStatus
 
+    fun runPhase(conversationId: String?): AgentRuntimeWire.RunPhase? {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = phaseRevision
+        return activeRunId(conversationId)?.let(entries::get)?.runPhase
+    }
+
+    fun updateRunPhases(runs: List<AgentRuntimeWire.ActiveRunSnapshot>) {
+        var changed = false
+        runs.forEach { snapshot ->
+            val entry = entries[snapshot.runId]
+            if (entry != null && entry.runPhase != snapshot.phase) {
+                entry.runPhase = snapshot.phase
+                changed = true
+            }
+        }
+        if (changed) phaseRevision++
+    }
+
     fun updateGuiStatus(runId: String, status: GuiControlStatus) {
         entries[runId]?.guiStatus = status
     }
@@ -116,6 +141,7 @@ internal class AgentRunStore(
     fun remove(runId: String) {
         entries.remove(runId)?.let { entry ->
             entry.flushJob?.cancel()
+            phaseRevision++
         }
         coalescer.flush(runId)
     }

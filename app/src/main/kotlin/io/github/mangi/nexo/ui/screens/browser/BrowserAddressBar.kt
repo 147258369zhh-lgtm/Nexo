@@ -21,12 +21,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,25 +56,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.browser.AgentBrowserSession
 import io.github.mangi.nexo.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.nexo.agent.browser.BrowserTabSummary
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
+import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoWindowListPopup as WindowListPopup
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import io.github.mangi.nexo.ui.components.smoothShape
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -74,6 +88,7 @@ internal fun BrowserAddressBar(
     focused: Boolean,
     onFocusChange: (Boolean) -> Unit,
     actionPending: Boolean,
+    showStartPageChrome: Boolean = false,
     onExit: () -> Unit,
     onGo: () -> Unit,
     onBack: () -> Unit,
@@ -103,46 +118,110 @@ internal fun BrowserAddressBar(
 ) {
     val colors = MiuixTheme.colorScheme
     val addressLabel = stringResource(R.string.browser_search_or_address)
+    val isHttpPage = snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")
+
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showStartPageChrome) {
+            BrowserControlButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                description = stringResource(R.string.action_back),
+                enabled = true,
+                onClick = onExit,
+            )
+            Spacer(Modifier.weight(1f))
+            BrowserControlButton(
+                icon = Icons.Rounded.Bookmarks,
+                description = "书签与历史",
+                enabled = true,
+                onClick = onOpenBookmarksHistory,
+            )
+            BrowserOverflowMenu(
+                snapshot = snapshot,
+                isHttpPage = isHttpPage,
+                actionPending = actionPending,
+                desktopMode = desktopMode,
+                adBlockEnabled = adBlockEnabled,
+                darkWebEnabled = darkWebEnabled,
+                searchEngineLabel = searchEngineLabel,
+                onFinishTakeover = onFinishTakeover,
+                onNewTab = onNewTab,
+                onGoHome = onGoHome,
+                onOpenBookmarksHistory = onOpenBookmarksHistory,
+                onOpenReaderMode = onOpenReaderMode,
+                onClipToKnowledgeBase = onClipToKnowledgeBase,
+                onStartFindInPage = onStartFindInPage,
+                onToggleAdBlock = onToggleAdBlock,
+                onToggleDarkWeb = onToggleDarkWeb,
+                onChooseSearchEngine = onChooseSearchEngine,
+                onScanQr = onScanQr,
+                onToggleDesktopMode = onToggleDesktopMode,
+                onOpenExternal = onOpenExternal,
+                onShowPageInfo = onShowPageInfo,
+                onClosePage = onClosePage,
+                onClearData = onClearData,
+            )
+            return
+        }
+
         AnimatedVisibility(
             visible = !focused,
             enter = fadeIn() + expandHorizontally(),
             exit = fadeOut() + shrinkHorizontally(),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 BrowserControlButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     description = stringResource(if (snapshot.canGoBack) R.string.browser_back else R.string.action_back),
                     enabled = true,
                     onClick = if (snapshot.canGoBack) onBack else onExit,
                 )
-                BrowserControlButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                    description = stringResource(R.string.browser_forward),
-                    enabled = snapshot.canGoForward,
-                    onClick = onForward,
-                )
+                if (snapshot.canGoForward) {
+                    BrowserControlButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        description = stringResource(R.string.browser_forward),
+                        enabled = true,
+                        onClick = onForward,
+                    )
+                }
             }
         }
-        Box(Modifier.weight(1f).padding(horizontal = 6.dp).height(44.dp).clip(smoothShape(22.dp))) {
+        Box(Modifier.weight(1f).padding(horizontal = 4.dp).height(42.dp).clip(smoothShape(21.dp))) {
             val tokens = LocalNexoDesignTokens.current
             if (tokens.skin.isGlass) {
-                Box(Modifier.matchParentSize().nexoGlassSurface(cornerRadius = 22.dp, elevated = true))
+                Box(Modifier.matchParentSize().nexoGlassSurface(cornerRadius = 21.dp, elevated = true))
             } else {
-                Box(Modifier.matchParentSize().background(tokens.surfaceElevated, smoothShape(22.dp)))
+                Box(Modifier.matchParentSize().background(tokens.surfaceElevated, smoothShape(21.dp)))
             }
-            Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = if (snapshot.url.startsWith("https://")) Icons.Rounded.Lock else Icons.Rounded.Language,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.width(8.dp))
+            Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isHttpPage && !focused) {
+                    BrowserSiteFavicon(
+                        url = snapshot.url,
+                        title = snapshot.title,
+                        size = 18.dp,
+                        cornerRadius = 5.dp,
+                    )
+                    if (snapshot.url.startsWith("https://")) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = colors.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = if (snapshot.url.startsWith("https://")) Icons.Rounded.Lock else Icons.Rounded.Language,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                }
+                Spacer(Modifier.width(7.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (address.text.isEmpty()) {
                         Text(
@@ -168,6 +247,22 @@ internal fun BrowserAddressBar(
                             .onFocusChanged { onFocusChange(it.isFocused) },
                     )
                 }
+                if (focused) {
+                    Box(
+                        modifier = Modifier
+                            .clip(smoothShape(10.dp))
+                            .background(colors.primary.copy(alpha = 0.12f))
+                            .clickable(onClick = onChooseSearchEngine)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = searchEngineLabel,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colors.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 BrowserSubmitAction(
                     focused = focused,
                     canSubmit = address.text.isNotBlank(),
@@ -187,122 +282,34 @@ internal fun BrowserAddressBar(
             )
         }
         BrowserOverflowMenu(
-            items = buildList {
-                if (snapshot.isAgentTakeover) {
-                    add(
-                        DropdownItem(
-                            text = stringResource(R.string.browser_finish_takeover),
-                            onClick = onFinishTakeover,
-                        ),
-                    )
-                }
-                add(
-                    DropdownItem(
-                        text = "新建标签页",
-                        enabled = !actionPending && snapshot.tabs.size < AgentBrowserSession.MAX_TABS,
-                        onClick = onNewTab,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = "主页（快速访问）",
-                        enabled = !actionPending,
-                        onClick = onGoHome,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = "书签与浏览历史",
-                        onClick = onOpenBookmarksHistory,
-                    ),
-                )
-                if (snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")) {
-                    add(
-                        DropdownItem(
-                            text = "阅读模式",
-                            enabled = !actionPending,
-                            onClick = onOpenReaderMode,
-                        ),
-                    )
-                    add(
-                        DropdownItem(
-                            text = "剪藏到知识库",
-                            enabled = !actionPending,
-                            onClick = onClipToKnowledgeBase,
-                        ),
-                    )
-                    add(
-                        DropdownItem(
-                            text = "页内查找",
-                            onClick = onStartFindInPage,
-                        ),
-                    )
-                }
-                add(
-                    DropdownItem(
-                        text = if (adBlockEnabled) "广告拦截：已开启" else "广告拦截：已关闭",
-                        onClick = onToggleAdBlock,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = if (darkWebEnabled) "网页深色适配：已开启" else "网页深色适配：已关闭",
-                        onClick = onToggleDarkWeb,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = "搜索引擎：$searchEngineLabel",
-                        onClick = onChooseSearchEngine,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = stringResource(R.string.browser_scan_qr),
-                        enabled = !actionPending,
-                        onClick = onScanQr,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = if (desktopMode) "切换为移动版视图" else "切换为桌面版视图",
-                        enabled = !actionPending,
-                        onClick = onToggleDesktopMode,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = stringResource(R.string.browser_open_external),
-                        enabled = snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://"),
-                        onClick = onOpenExternal,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = "页面信息 / 调试",
-                        onClick = onShowPageInfo,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = stringResource(R.string.browser_close_page),
-                        enabled = snapshot.available && !actionPending,
-                        onClick = onClosePage,
-                    ),
-                )
-                add(
-                    DropdownItem(
-                        text = stringResource(R.string.browser_clear_shared_data),
-                        enabled = !actionPending,
-                        onClick = onClearData,
-                    ),
-                )
-            },
+            snapshot = snapshot,
+            isHttpPage = isHttpPage,
+            actionPending = actionPending,
+            desktopMode = desktopMode,
+            adBlockEnabled = adBlockEnabled,
+            darkWebEnabled = darkWebEnabled,
+            searchEngineLabel = searchEngineLabel,
+            onFinishTakeover = onFinishTakeover,
+            onNewTab = onNewTab,
+            onGoHome = onGoHome,
+            onOpenBookmarksHistory = onOpenBookmarksHistory,
+            onOpenReaderMode = onOpenReaderMode,
+            onClipToKnowledgeBase = onClipToKnowledgeBase,
+            onStartFindInPage = onStartFindInPage,
+            onToggleAdBlock = onToggleAdBlock,
+            onToggleDarkWeb = onToggleDarkWeb,
+            onChooseSearchEngine = onChooseSearchEngine,
+            onScanQr = onScanQr,
+            onToggleDesktopMode = onToggleDesktopMode,
+            onOpenExternal = onOpenExternal,
+            onShowPageInfo = onShowPageInfo,
+            onClosePage = onClosePage,
+            onClearData = onClearData,
         )
     }
 }
 
-/** 紧凑横向多标签页条：支持一键切换、新建、关闭标签页并展示 Console/Network 报错徽点。 */
+/** 紧凑横向多标签页条：展示真实站点图标、标题及 Console/Network 报错徽点。 */
 @Composable
 internal fun BrowserTabStrip(
     snapshot: BrowserSessionSnapshot,
@@ -350,10 +357,18 @@ internal fun BrowserTabStrip(
                     .background(bg, shape)
                     .border(1.dp, borderColor, shape)
                     .clickable(enabled = !actionPending && !tab.active) { onSelectTab(tab.tabId) }
-                    .padding(start = 10.dp, end = 6.dp),
+                    .padding(start = 8.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                if (tab.url.startsWith("http://") || tab.url.startsWith("https://")) {
+                    BrowserSiteFavicon(
+                        url = tab.url,
+                        title = tab.title,
+                        size = 15.dp,
+                        cornerRadius = 4.dp,
+                    )
+                }
                 if ((showDebugTelemetry && hasErrors) || tab.loading) {
                     Box(
                         modifier = Modifier
@@ -432,8 +447,7 @@ private fun BrowserSubmitAction(
     canSubmit: Boolean,
     onGo: () -> Unit,
 ) {
-    // 操作槽保持固定宽度，输入动画只作用于图标，不改变网页的布局尺寸。
-    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visible = focused,
             enter = fadeIn() + slideInHorizontally { it / 2 },
@@ -444,15 +458,55 @@ private fun BrowserSubmitAction(
                 description = stringResource(R.string.browser_search_or_address),
                 enabled = focused && canSubmit,
                 onClick = onGo,
-                size = 44.dp,
+                size = 40.dp,
             )
         }
     }
 }
 
+private data class BrowserQuickTile(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 @Composable
-private fun BrowserOverflowMenu(items: List<DropdownItem>) {
+private fun BrowserOverflowMenu(
+    snapshot: BrowserSessionSnapshot,
+    isHttpPage: Boolean,
+    actionPending: Boolean,
+    desktopMode: Boolean,
+    adBlockEnabled: Boolean,
+    darkWebEnabled: Boolean,
+    searchEngineLabel: String,
+    onFinishTakeover: () -> Unit,
+    onNewTab: () -> Unit,
+    onGoHome: () -> Unit,
+    onOpenBookmarksHistory: () -> Unit,
+    onOpenReaderMode: () -> Unit,
+    onClipToKnowledgeBase: () -> Unit,
+    onStartFindInPage: () -> Unit,
+    onToggleAdBlock: () -> Unit,
+    onToggleDarkWeb: () -> Unit,
+    onChooseSearchEngine: () -> Unit,
+    onScanQr: () -> Unit,
+    onToggleDesktopMode: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onShowPageInfo: () -> Unit,
+    onClosePage: () -> Unit,
+    onClearData: () -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
+    val colors = MiuixTheme.colorScheme
+    val themeTokens = LocalNexoThemeTokens.current
+
+    fun dismissAndRun(action: () -> Unit) {
+        expanded = false
+        action()
+    }
+
     Box {
         BrowserControlButton(
             icon = Icons.Rounded.MoreVert,
@@ -463,22 +517,222 @@ private fun BrowserOverflowMenu(items: List<DropdownItem>) {
             show = expanded,
             alignment = PopupPositionProvider.Align.End,
             onDismissRequest = { expanded = false },
+            minWidth = 256.dp,
+            cornerRadius = 18.dp,
         ) {
-            ListPopupColumn {
-                items.forEachIndexed { index, item ->
-                    DropdownImpl(
-                        item = item,
-                        optionSize = items.size,
-                        isSelected = false,
-                        index = index,
-                        onSelectedIndexChange = {
-                            expanded = false
-                            item.onClick?.invoke()
-                        },
+            val quickRow1 = listOf(
+                BrowserQuickTile(
+                    icon = Icons.Rounded.Add,
+                    label = "新标签",
+                    enabled = !actionPending && snapshot.tabs.size < AgentBrowserSession.MAX_TABS,
+                    onClick = { dismissAndRun(onNewTab) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.Home,
+                    label = "主页",
+                    enabled = !actionPending,
+                    onClick = { dismissAndRun(onGoHome) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.Shield,
+                    label = "去广告",
+                    active = adBlockEnabled,
+                    onClick = { dismissAndRun(onToggleAdBlock) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.DarkMode,
+                    label = "深色页",
+                    active = darkWebEnabled,
+                    onClick = { dismissAndRun(onToggleDarkWeb) },
+                ),
+            )
+            val quickRow2 = listOf(
+                BrowserQuickTile(
+                    icon = Icons.Rounded.Computer,
+                    label = "桌面版",
+                    active = desktopMode,
+                    enabled = !actionPending,
+                    onClick = { dismissAndRun(onToggleDesktopMode) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.QrCodeScanner,
+                    label = "扫一扫",
+                    enabled = !actionPending,
+                    onClick = { dismissAndRun(onScanQr) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.Bookmarks,
+                    label = "书签",
+                    onClick = { dismissAndRun(onOpenBookmarksHistory) },
+                ),
+                BrowserQuickTile(
+                    icon = Icons.Rounded.FindInPage,
+                    label = "查找",
+                    enabled = isHttpPage,
+                    onClick = { dismissAndRun(onStartFindInPage) },
+                ),
+            )
+
+            Column(
+                modifier = Modifier
+                    .width(264.dp)
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(quickRow1, quickRow2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        row.forEach { tile ->
+                            val bg = when {
+                                tile.active -> colors.primary.copy(alpha = 0.14f)
+                                else -> colors.onSurface.copy(alpha = 0.05f)
+                            }
+                            val tint = when {
+                                !tile.enabled -> colors.onSurfaceVariantSummary.copy(alpha = 0.38f)
+                                tile.active -> colors.primary
+                                else -> colors.onSurface
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(smoothShape(12.dp))
+                                    .background(bg)
+                                    .clickable(enabled = tile.enabled, onClick = tile.onClick)
+                                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = tile.icon,
+                                    contentDescription = tile.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = tile.label,
+                                    style = MiuixTheme.textStyles.footnote2.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (tile.active) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = tint,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(themeTokens.border.hairlineWidth)
+                        .background(themeTokens.border.dividerColor),
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (snapshot.isAgentTakeover) {
+                        BrowserMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            label = stringResource(R.string.browser_finish_takeover),
+                            highlight = true,
+                            onClick = { dismissAndRun(onFinishTakeover) },
+                        )
+                    }
+                    if (isHttpPage) {
+                        BrowserMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            label = "阅读模式",
+                            enabled = !actionPending,
+                            onClick = { dismissAndRun(onOpenReaderMode) },
+                        )
+                        BrowserMenuActionRow(
+                            icon = Icons.Rounded.LibraryAdd,
+                            label = "剪藏到知识库",
+                            enabled = !actionPending,
+                            onClick = { dismissAndRun(onClipToKnowledgeBase) },
+                        )
+                    }
+                    BrowserMenuActionRow(
+                        icon = Icons.Rounded.Search,
+                        label = "搜索引擎：$searchEngineLabel",
+                        onClick = { dismissAndRun(onChooseSearchEngine) },
+                    )
+                    if (isHttpPage) {
+                        BrowserMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            label = stringResource(R.string.browser_open_external),
+                            onClick = { dismissAndRun(onOpenExternal) },
+                        )
+                    }
+                    BrowserMenuActionRow(
+                        icon = Icons.Rounded.Info,
+                        label = "页面信息 / 调试",
+                        onClick = { dismissAndRun(onShowPageInfo) },
+                    )
+                    if (snapshot.available) {
+                        BrowserMenuActionRow(
+                            icon = Icons.Rounded.Close,
+                            label = stringResource(R.string.browser_close_page),
+                            enabled = !actionPending,
+                            onClick = { dismissAndRun(onClosePage) },
+                        )
+                    }
+                    BrowserMenuActionRow(
+                        icon = Icons.Rounded.DeleteSweep,
+                        label = stringResource(R.string.browser_clear_shared_data),
+                        destructive = true,
+                        enabled = !actionPending,
+                        onClick = { dismissAndRun(onClearData) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BrowserMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    highlight: Boolean = false,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val tint = when {
+        !enabled -> colors.onSurfaceVariantSummary.copy(alpha = 0.40f)
+        destructive -> colors.error
+        highlight -> colors.primary
+        else -> colors.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(smoothShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(17.dp),
+        )
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body2.copy(
+                fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -488,7 +742,7 @@ private fun BrowserControlButton(
     description: String,
     enabled: Boolean = true,
     onClick: () -> Unit,
-    size: Dp = 44.dp,
+    size: Dp = 42.dp,
 ) {
     NexoCompactAction(
         text = "",

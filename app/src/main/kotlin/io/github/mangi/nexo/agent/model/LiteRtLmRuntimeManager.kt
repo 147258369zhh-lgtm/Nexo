@@ -110,6 +110,7 @@ internal object LiteRtLmRuntimeManager {
         allowSpeculativeText: Boolean = false,
         onDelta: (String) -> Unit,
     ): LocalRuntimeCompletion {
+        LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.engine.alive }?.recordId, recordId)
         val runId = requestId
         val digest = LiteRtRunJournal.digest(runId, recordId, systemPrompt, messages.toString(), outputTokenCeiling, allowSpeculativeText)
         val journal = checkNotNull(runJournal) { "LITERT_RUN_JOURNAL_NOT_INITIALIZED" }
@@ -144,6 +145,7 @@ internal object LiteRtLmRuntimeManager {
             busy = true
             try {
             checkResources(recordId)
+            LocalTextModelStartPolicy.requireStarted(active?.takeIf { it.engine.alive }?.recordId, recordId)
             val runtime = acquire(
                 recordId = recordId,
                 forceReload = false,

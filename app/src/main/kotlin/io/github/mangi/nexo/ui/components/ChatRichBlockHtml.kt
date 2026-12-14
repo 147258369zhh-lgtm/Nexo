@@ -13,12 +13,14 @@ internal fun buildRichPreviewHtml(
     primaryHex: String,
     onSurfaceHex: String,
     bgHex: String,
+    language: String? = null,
 ): String = when (kind) {
     ChatRichBlockKind.HTML -> code
     ChatRichBlockKind.SVG -> """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;padding:8px;background:$bgHex;color:$onSurfaceHex;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box}svg{max-width:100%;height:auto}</style></head><body>$code</body></html>"""
     ChatRichBlockKind.CHART -> buildOfflineChartHtml(code, dark, primaryHex, onSurfaceHex, bgHex)
     ChatRichBlockKind.MERMAID -> buildOfflineMermaidHtml(code, dark, primaryHex, onSurfaceHex, bgHex)
+    ChatRichBlockKind.THREE_D -> buildOfflineThreeDHtml(code, language, dark, primaryHex, onSurfaceHex, bgHex)
 }
 
 /**
@@ -151,4 +153,106 @@ private fun buildOfflineMermaidHtml(code: String, dark: Boolean, primaryHex: Str
 <style>html,body{margin:0;padding:0;background:$bg;color:$ink;font:14px system-ui,-apple-system,sans-serif}main{box-sizing:border-box;padding:12px;width:100%;min-height:100vh;display:flex;flex-direction:column;justify-content:center}main svg{display:block;max-width:100%;height:auto;margin:auto}pre{margin:0;font:12px/1.55 monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style>
 </head><body data-theme="$theme" data-accent="$primaryHex"><pre hidden id="source">${escapeHtml(code)}</pre><main id="diagram"></main>
 <script src="/$MERMAID_LIBRARY"></script><script src="/$MERMAID_BOOTSTRAP"></script></body></html>"""
+}
+
+private fun buildOfflineThreeDHtml(
+    code: String,
+    language: String?,
+    dark: Boolean,
+    primaryHex: String,
+    ink: String,
+    bg: String,
+): String {
+    val trimmed = code.trimStart()
+    val head = trimmed.take(256).lowercase()
+    if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
+        return code
+    }
+    val lang = language?.trim()?.lowercase()?.substringBefore(' ').orEmpty()
+    if (lang in setOf("glsl", "frag", "shader")) {
+        return buildOfflineGlslShaderHtml(code, bg, ink)
+    }
+    val canvasBg = if (dark) "#0E1117" else "#F4F6FA"
+    val usesModule = Regex("""^\s*import\s+""", setOf(RegexOption.MULTILINE)).containsMatchIn(code)
+    val safeCode = code.replace("</script", "<\\/script", ignoreCase = true)
+    return if (usesModule) {
+        """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>html,body,#app{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:$canvasBg;color:$ink;font-family:system-ui,-apple-system,sans-serif;touch-action:none}canvas{display:block;width:100%;height:100%}#err{display:none;position:fixed;inset:10px;background:rgba(15,23,42,.92);color:#fca5a5;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;overflow:auto;z-index:99}</style>
+<script type="importmap">{"imports":{"three":"${OfflineWebLibInterceptor.LOCAL_ORIGIN}/three.module.min.js","three/addons/controls/OrbitControls.js":"${OfflineWebLibInterceptor.LOCAL_ORIGIN}/OrbitControls.module.js","three/examples/jsm/controls/OrbitControls.js":"${OfflineWebLibInterceptor.LOCAL_ORIGIN}/OrbitControls.module.js"}}</script>
+</head><body><div id="app"></div><pre id="err"></pre>
+<script>window.addEventListener('error',e=>{const el=document.getElementById('err');el.style.display='block';el.textContent='WebGL/Three.js 运行异常:\n'+(e.message||e.error);});window.addEventListener('unhandledrejection',e=>{const el=document.getElementById('err');el.style.display='block';el.textContent='WebGL/Three.js 异步异常:\n'+(e.reason&&e.reason.message||e.reason);});</script>
+<script type="module">$safeCode</script></body></html>"""
+    } else {
+        """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>html,body,#app{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:$canvasBg;color:$ink;font-family:system-ui,-apple-system,sans-serif;touch-action:none}canvas{display:block;width:100%;height:100%}#err{display:none;position:fixed;inset:10px;background:rgba(15,23,42,.92);color:#fca5a5;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;overflow:auto;z-index:99}</style>
+<script src="${OfflineWebLibInterceptor.LOCAL_ORIGIN}/three.min.js"></script>
+<script src="${OfflineWebLibInterceptor.LOCAL_ORIGIN}/OrbitControls.js"></script>
+</head><body><div id="app"></div><pre id="err"></pre>
+<script>
+const container = document.getElementById('app');
+const NEXO_THEME = { dark: $dark, primary: '$primaryHex', bg: '$canvasBg', ink: '$ink' };
+window.addEventListener('error',e=>{const el=document.getElementById('err');el.style.display='block';el.textContent='WebGL/Three.js 运行异常:\n'+(e.message||e.error);});
+try {
+$safeCode
+} catch (err) {
+  const el=document.getElementById('err');el.style.display='block';el.textContent='Three.js 执行异常:\n'+(err&&err.stack||err);
+}
+</script></body></html>"""
+    }
+}
+
+private fun buildOfflineGlslShaderHtml(code: String, bg: String, ink: String): String {
+    val isShadertoy = code.contains("mainImage")
+    val fragmentSrc = if (isShadertoy) {
+        """precision highp float;
+uniform vec2 iResolution;
+uniform float iTime;
+uniform vec4 iMouse;
+uniform vec2 u_resolution;
+uniform float u_time;
+uniform vec2 u_mouse;
+$code
+void main() { mainImage(gl_FragColor, gl_FragCoord.xy); }"""
+    } else {
+        val hasPrecision = code.contains("precision ")
+        (if (hasPrecision) "" else "precision highp float;\n") +
+            (if (code.contains("u_resolution")) "" else "uniform vec2 u_resolution;\n") +
+            (if (code.contains("u_time")) "" else "uniform float u_time;\n") +
+            (if (code.contains("u_mouse")) "" else "uniform vec2 u_mouse;\n") +
+            code
+    }
+    return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>html,body,canvas{margin:0;padding:0;width:100%;height:100%;display:block;overflow:hidden;background:$bg;color:$ink;touch-action:none}#err{display:none;position:fixed;inset:10px;background:rgba(15,23,42,.92);color:#fca5a5;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;overflow:auto}</style>
+</head><body><canvas id="c"></canvas><pre id="err"></pre><script>
+const canvas=document.getElementById('c');
+const errEl=document.getElementById('err');
+const gl=canvas.getContext('webgl',{preserveDrawingBuffer:true})||canvas.getContext('experimental-webgl');
+function showErr(m){errEl.style.display='block';errEl.textContent=m;}
+if(!gl){showErr('当前设备 WebView 未开启 WebGL 上下文');}else{
+const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}';
+const fs=`${escapeJsString(fragmentSrc)}`;
+function compile(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){throw new Error(gl.getShaderInfoLog(s)||'Shader compile error');}return s;}
+try{
+const prog=gl.createProgram();gl.attachShader(prog,compile(gl.VERTEX_SHADER,vs));gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);
+if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog)||'Program link error');
+gl.useProgram(prog);
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const uRes=gl.getUniformLocation(prog,'u_resolution')||gl.getUniformLocation(prog,'iResolution');
+const uTime=gl.getUniformLocation(prog,'u_time')||gl.getUniformLocation(prog,'iTime');
+const uMouse=gl.getUniformLocation(prog,'u_mouse');
+const iMouse=gl.getUniformLocation(prog,'iMouse');
+let mx=0,my=0;
+canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingClientRect();mx=(e.clientX-r.left)*devicePixelRatio;my=(r.height-(e.clientY-r.top))*devicePixelRatio;});
+function resize(){const dpr=Math.min(devicePixelRatio||1,2);const w=Math.max(1,Math.floor(innerWidth*dpr)),h=Math.max(1,Math.floor(innerHeight*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}}
+resize();window.addEventListener('resize',resize);
+const t0=performance.now();
+function loop(now){resize();const t=(now-t0)*0.001;if(uRes)gl.uniform2f(uRes,canvas.width,canvas.height);if(uTime)gl.uniform1f(uTime,t);if(uMouse)gl.uniform2f(uMouse,mx,my);if(iMouse)gl.uniform4f(iMouse,mx,my,0,0);gl.drawArrays(gl.TRIANGLES,0,6);requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+}catch(e){showErr('GLSL 编译失败:\n'+e.message);}
+}
+</script></body></html>"""
 }

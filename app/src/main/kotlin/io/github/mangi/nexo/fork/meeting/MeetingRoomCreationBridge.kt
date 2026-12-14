@@ -48,6 +48,7 @@ internal data class MeetingModelOption(
     val source: String = "在线",
     val selectionIssue: String? = null,
     val providerSourceType: String = ProviderSourceTypes.CUSTOM,
+    val inModelPool: Boolean = false,
 ) {
     val label: String get() = "$providerName · ${displayName.ifBlank { modelName }}"
     /** Provider aliases of the same advertised model do not create independent models. */
@@ -96,11 +97,15 @@ internal object MeetingRoomCreationBridge {
         RuntimeConfigRepository.subagentSettingsFlow(),
         MeetingSettingsStore.get(context.applicationContext).settings,
     ) { catalogSnapshot, agents, settings, meetingSettings ->
+        val poolCandidates = io.github.mangi.nexo.data.datastore.SettingsDataStore
+            .modelCandidateSettings()
+            .candidates
         buildCreationOptions(
             providers = catalogSnapshot.providers,
             remoteAgents = agents.filter { it.enabled },
             settings = settings,
             meetingDefaultHostProfileId = meetingSettings.defaultHostProfileId,
+            poolCandidates = poolCandidates,
         )
     }.flowOn(Dispatchers.IO)
 
@@ -109,11 +114,15 @@ internal object MeetingRoomCreationBridge {
         val remoteAgents = A2ADatabase.get(context).dao().observeAgents().first().filter { it.enabled }
         val settings = RuntimeConfigRepository.subagentSettings()
         val meetingSettings = MeetingSettingsStore.get(context.applicationContext).current
+        val poolCandidates = io.github.mangi.nexo.data.datastore.SettingsDataStore
+            .modelCandidateSettings()
+            .candidates
         buildCreationOptions(
             providers = snapshot.providers,
             remoteAgents = remoteAgents,
             settings = settings,
             meetingDefaultHostProfileId = meetingSettings.defaultHostProfileId,
+            poolCandidates = poolCandidates,
         )
     }
 
@@ -122,6 +131,7 @@ internal object MeetingRoomCreationBridge {
         remoteAgents: List<io.github.mangi.nexo.fork.a2a.A2AAgentEntity>,
         settings: SubagentSettings,
         meetingDefaultHostProfileId: String? = null,
+        poolCandidates: List<io.github.mangi.nexo.data.model.ModelCandidateBinding> = emptyList(),
     ): MeetingRoomCreationOptions {
         val localProfiles = SubagentProfileCatalog.listAll()
             .map { profile ->
@@ -141,6 +151,12 @@ internal object MeetingRoomCreationBridge {
             )
         }
         val profiles = mergeMeetingProfiles(localProfiles, remoteProfiles)
+        val poolOrderByKey = poolCandidates
+            .mapIndexedNotNull { idx, binding ->
+                if (binding.providerId.isBlank() || binding.modelId.isBlank()) null
+                else (binding.providerId to binding.modelId) to idx
+            }
+            .toMap()
         val catalog = providers
             .sortedBy { it.sortOrder }
             .flatMap { provider ->
@@ -148,6 +164,8 @@ internal object MeetingRoomCreationBridge {
                 provider.models
                     .sortedBy { it.sortOrder }
                     .map { model ->
+                        val poolIdx = poolOrderByKey[provider.id to model.id]
+                            ?: poolOrderByKey[provider.id to model.modelId]
                         MeetingModelOption(
                             providerId = provider.id,
                             providerName = provider.name,
@@ -159,11 +177,12 @@ internal object MeetingRoomCreationBridge {
                             supportsReasoning = model.supportsReasoning,
                             contextWindow = model.effectiveContextWindow ?: model.contextWindow,
                             structuredOutput = model.structuredOutput == true,
-                            preferenceOrder = provider.sortOrder * 1_000 + model.sortOrder,
+                            preferenceOrder = poolIdx ?: (10_000 + provider.sortOrder * 1_000 + model.sortOrder),
                             capabilities = model.catalogCapabilities(),
                             source = provider.modelCatalogSource(model),
                             selectionIssue = provider.chatSelectionIssue(model),
                             providerSourceType = resolvedSourceType,
+                            inModelPool = poolIdx != null,
                         )
                     }
             }
@@ -252,8 +271,11 @@ internal object MeetingRoomCreationBridge {
 
     internal fun chooseModel(models: List<MeetingModelOption>, role: String, isHost: Boolean,
         used: List<MeetingModelOption>, requiresTools: Boolean = !isHost): MeetingModelOption? {
+        // 会议室新建子智能体时，优先从「模型备用池」选模，备用池未配置满足条件的模型时再回退全量可用模型。
+        val poolModels = models.filter { it.inModelPool }
+        val poolCapable = poolModels.filter { !requiresTools || it.supportsTools }
+        val capable = poolCapable.ifEmpty { models.filter { !requiresTools || it.supportsTools } }.ifEmpty { models }
         val counts = used.groupingBy { it.diversityIdentity }.eachCount()
-        val capable = models.filter { !requiresTools || it.supportsTools }.ifEmpty { models }
         val diverse = capable.filter { it.diversityIdentity !in counts }.ifEmpty { capable }
         val roleText = role.lowercase()
         val requirements = SubagentProfile.BUILTIN_PROFILES.firstOrNull { it.name == role }?.modelRequirements

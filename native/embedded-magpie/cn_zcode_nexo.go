@@ -459,9 +459,10 @@ func mintNexoZCodeKey(ctx context.Context, client *http.Client, keysURL, auth st
 func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 	active := records[0]
 	return Provider{
-		ID:        NexoZCodeID,
-		Name:      "ZCode · 智谱 GLM",
-		Anthropic: "https://nexo-cn.local/" + NexoZCodeID,
+		ID:           NexoZCodeID,
+		Name:         "ZCode · 智谱 GLM",
+		Anthropic:    "https://nexo-cn.local/" + NexoZCodeID,
+		ReplyHeaders: nexoCNReplyHeaders,
 		Account: &Account{
 			Agent: NexoZCodeID,
 			User:  active.User,
@@ -478,14 +479,21 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 					body, _ = io.ReadAll(io.LimitReader(req.Body, 16<<20))
 					_ = req.Body.Close()
 				}
+				reqModel := cnExtractRequestModel(body)
 				client := cnHTTPClient(180 * time.Second)
 				suffix := "/v1/messages"
 				if req.URL != nil && strings.Contains(req.URL.RawQuery, "beta=true") {
 					suffix = "/v1/messages?beta=true"
 				}
+				hint := nexoRequestHintFrom(req.Context())
+				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoZCodeID, listEnabledNexoCNRecords(NexoZCodeID))
+				if pinned && len(candidates) == 0 {
+					return cnErrorResponse(http.StatusBadRequest, "ZCode pinned account not found: "+hint.AccountPin), nil
+				}
 				var lastRes *http.Response
 				var lastErr error
-				for _, rec := range listEnabledNexoCNRecords(NexoZCodeID) {
+				fallbackReason := ""
+				for idx, rec := range candidates {
 					var a nexoZCodeAuth
 					if json.Unmarshal(rec.Auth, &a) != nil {
 						continue
@@ -513,8 +521,10 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 					} else {
 						continue
 					}
+					release, inFlightNow := cnPoolAcquire(rec)
 					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
 					if err != nil {
+						release()
 						return nil, err
 					}
 					upReq.Header = hdr
@@ -523,14 +533,23 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 					}
 					res, err := client.Do(upReq)
 					if err != nil {
+						release()
 						lastErr = err
+						if idx == 0 && fallbackReason == "" {
+							fallbackReason = "failover:network"
+						}
 						continue
 					}
-					if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusTooManyRequests || res.StatusCode == 405 {
+					if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusTooManyRequests || res.StatusCode == 405 || res.StatusCode == http.StatusServiceUnavailable {
 						rawErr, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 						res.Body.Close()
+						release()
 						if res.StatusCode == http.StatusUnauthorized && a.Key == "" {
 							updateNexoCNAuth(NexoZCodeID, a.UID, rec.User, a, "ZCode session expired")
+						}
+						cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+						if idx == 0 && fallbackReason == "" {
+							fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
 						}
 						lastRes = &http.Response{
 							StatusCode: res.StatusCode,
@@ -540,7 +559,11 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 						}
 						continue
 					}
-					return res, nil
+					if idx == 0 {
+						fallbackReason = ""
+					}
+					cnPoolRememberSticky(req.Context(), NexoZCodeID, rec)
+					return cnWrapResponseWithPool(res, release, NexoZCodeID, rec, reqModel, fallbackReason, inFlightNow), nil
 				}
 				if lastRes != nil {
 					return lastRes, nil

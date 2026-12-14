@@ -236,7 +236,12 @@ private fun WorkspaceScreenContent(
                     WorkspaceMessage(resources.getString(R.string.capability_workspace_imported), isError = false)
                 } else {
                     WorkspaceMessage(
-                        resources.getQuantityString(R.plurals.capability_workspace_partial_import, succeeded, succeeded),
+                        resources.getQuantityString(
+                            R.plurals.capability_workspace_partial_import,
+                            succeeded,
+                            succeeded,
+                            io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().fileAttachmentMaxMb,
+                        ),
                         isError = true,
                     )
                 }
@@ -1237,7 +1242,15 @@ internal fun WorkspaceHomePanel(onOpenFiles: () -> Unit) {
             var succeeded = 0
             uris.forEach { if (store.importFile(it)) succeeded++ }
             message = if (succeeded == uris.size) WorkspaceMessage(resources.getString(R.string.capability_workspace_imported), false)
-                else WorkspaceMessage(resources.getQuantityString(R.plurals.capability_workspace_partial_import, succeeded, succeeded), true)
+                else WorkspaceMessage(
+                    resources.getQuantityString(
+                        R.plurals.capability_workspace_partial_import,
+                        succeeded,
+                        succeeded,
+                        io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().fileAttachmentMaxMb,
+                    ),
+                    true,
+                )
         }
     }
     Column(Modifier.fillMaxWidth()) {

@@ -192,7 +192,6 @@ internal fun MeetingRoomScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = padding.calculateTopPadding())
-                        .padding(horizontal = sidePadding)
                         .imePadding(),
                 )
             }
@@ -467,7 +466,10 @@ private fun MeetingRoomContent(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier
+            .then(if (meetingGlassBackdrop) Modifier.nexoPageAtmosphere() else Modifier),
+    ) {
         ChatWallpaperLayer(
             isConversationEmpty = timeline?.messages?.isEmpty() == true,
             modifier = Modifier.matchParentSize(),
@@ -497,10 +499,9 @@ private fun MeetingRoomContent(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .then(if (sampleMessages && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier)
-                        .then(if (meetingGlassBackdrop) Modifier.nexoPageAtmosphere() else Modifier),
+                        .then(if (sampleMessages && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier),
                 ) {
-                    if (sampleMessages && (hasWallpaper || wallpaperInShell)) {
+                    if (sampleMessages && wallpaperInShell && hasWallpaper) {
                         ChatWallpaperLayer(
                             isConversationEmpty = false,
                             renderClock = false,
@@ -899,10 +900,14 @@ private fun MeetingComposer(
         if (attachments.value.files.isNotEmpty()) {
             PendingFileReferenceStrip(attachments.value.files, attachments::removeFile, Modifier.padding(vertical = 4.dp))
         }
+        val pasteContext = LocalContext.current
+        val pasteScope = rememberCoroutineScope()
+        val onPasteFiles: (List<String>, List<String>) -> Unit = { imgs, fls -> imgs.forEach(attachments::image); if (fls.isNotEmpty()) attachments.files(fls) }
         ConversationComposerSurface(Modifier.onGloballyPositioned { anchorState.update(it.positionInWindow().y.toInt()) }) {
             ConversationTextEditor(
                 state = editor.field,
                 onUserEdit = { voice.onUserEdit(); editor.onUserEdit() },
+                onPasteAttachments = if (attachments.ready) onPasteFiles else null,
                 placeholder = stringResource(if (running) R.string.meeting_room_queue_hint else R.string.meeting_room_mention_hint),
                 maxLines = 5,
                 maxLength = 32_000,
@@ -923,6 +928,7 @@ private fun MeetingComposer(
                         onAttachFiles = attachments::files,
                         onAttachFolder = attachments::folder,
                         onAttachFilePath = attachments::path,
+                        onPasteClipboard = { io.github.mangi.nexo.ui.components.pasteFromSystemClipboard(pasteContext, pasteScope, editor.field, 32_000, { voice.onUserEdit(); editor.onUserEdit() }, onPasteFiles) },
                         showSkillPicker = false,
                         directMediaContent = { close ->
                             val ready = draftStatus == ConversationDraftStatus.READY || draftStatus == ConversationDraftStatus.SAVE_FAILED

@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,6 +50,7 @@ internal enum class ChatRichBlockKind(val title: String) {
     CHART("数据图表"),
     SVG("SVG 矢量图"),
     HTML("HTML 预览"),
+    THREE_D("3D / WebGL 预览"),
 }
 
 /** Classifies fenced code blocks eligible for bounded inline visual preview. */
@@ -63,6 +65,7 @@ internal fun classifyRichCodeBlock(language: String?, code: String): ChatRichBlo
         "chart", "echarts", "chartjs", "vega", "vega-lite" -> ChatRichBlockKind.CHART
         "svg" -> ChatRichBlockKind.SVG
         "html", "htm", "xhtml" -> ChatRichBlockKind.HTML
+        "threejs", "three", "webgl", "glsl", "frag", "shader" -> ChatRichBlockKind.THREE_D
         null, "", "xml" -> {
             if (code[start] != '<') return null
             val headEnd = (start + 320).coerceAtMost(len)
@@ -98,15 +101,25 @@ internal fun formatReplyMetrics(durationMs: Long?, tokensPerSec: Double?): Strin
 
 @Composable
 internal fun AssistantReplyMetricsBadge(message: AgentMessageUi, modifier: Modifier = Modifier) {
-    val label = remember(message.durationMs, message.firstTextMs, message.usage?.outputTokens) {
-        formatReplyMetrics(message.durationMs, message.tokensPerSec)
+    val label = remember(
+        message.upstreamRoute,
+        message.modelName,
+        message.durationMs,
+        message.firstTextMs,
+        message.usage?.outputTokens,
+    ) {
+        val route = (message.upstreamRoute ?: message.modelName)?.trim()?.takeIf { it.isNotBlank() }
+        val metrics = formatReplyMetrics(message.durationMs, message.tokensPerSec)
+        listOfNotNull(route, metrics).joinToString(" · ").takeIf { it.isNotBlank() }
     } ?: return
     Text(
         text = label,
         style = MiuixTheme.textStyles.footnote2.copy(
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.SansSerif,
             fontFeatureSettings = "tnum",
+            letterSpacing = (-0.3).sp,
+            textGeometricTransform = TextGeometricTransform(scaleX = 0.85f),
         ),
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.68f),
         maxLines = 1,
@@ -168,18 +181,21 @@ internal fun ChatRichBlockCard(
     val dark = colors.background.luminance() < 0.5f
     var showSource by remember(code, kind) { mutableStateOf(false) }
     var fullscreen by remember(code, kind) { mutableStateOf(false) }
+    var interactLocked by remember(code, kind) { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var fallbackError by remember(code, kind) { mutableStateOf<String?>(null) }
     LaunchedEffect(copied) { if (copied) { delay(1_400); copied = false } }
 
-    val cardRadius = if (kind == ChatRichBlockKind.HTML) 18.dp else 14.dp
+    val cardRadius = if (kind == ChatRichBlockKind.HTML || kind == ChatRichBlockKind.THREE_D) 18.dp else 14.dp
     val headerWeight = if (kind == ChatRichBlockKind.HTML) FontWeight.Normal else FontWeight.Medium
     val shape = remember(cardRadius) { smoothShape(cardRadius) }
+    val supportsInteractiveLock = kind == ChatRichBlockKind.THREE_D || kind == ChatRichBlockKind.HTML
     val icon: ImageVector = when (kind) {
         ChatRichBlockKind.MERMAID -> Icons.Rounded.AccountTree
         ChatRichBlockKind.CHART -> Icons.Rounded.BarChart
         ChatRichBlockKind.SVG -> Icons.Rounded.AutoAwesome
         ChatRichBlockKind.HTML -> Icons.Rounded.Language
+        ChatRichBlockKind.THREE_D -> Icons.Rounded.ViewInAr
     }
     Column(
         modifier = modifier.fillMaxWidth()
@@ -193,10 +209,47 @@ internal fun ChatRichBlockCard(
         ) {
             Icon(icon, null, Modifier.size(15.dp), tint = colors.primary)
             Text(kind.title, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1.copy(fontWeight = headerWeight), color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (supportsInteractiveLock && !showSource && fallbackError == null) {
+                val lockShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .clip(lockShape)
+                        .background(if (interactLocked) colors.primary.copy(alpha = 0.16f) else colors.surface.copy(alpha = 0.65f))
+                        .border(0.5.dp, if (interactLocked) colors.primary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.25f), lockShape)
+                        .clickable { interactLocked = !interactLocked }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = if (interactLocked) Icons.Rounded.TouchApp else Icons.Rounded.OpenWith,
+                        contentDescription = if (interactLocked) "释放滚动" else "锁定操控",
+                        tint = if (interactLocked) colors.primary else colors.onSurfaceVariantSummary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = if (interactLocked) "操控中" else "操控",
+                        style = MiuixTheme.textStyles.footnote2.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (interactLocked) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (interactLocked) colors.primary else colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
             RichModeToggle(showSource = showSource, onToggle = { showSource = it })
             IconButton(
                 onClick = {
-                    if ((kind == ChatRichBlockKind.HTML || kind == ChatRichBlockKind.SVG) && NexoWebArtworkStore.accepts(language, code)) {
+                    val artworkHtml = if (kind == ChatRichBlockKind.THREE_D) {
+                        buildRichPreviewHtml(kind, code, dark, colorToHex(colors.primary), colorToHex(colors.onSurface), colorToHex(colors.surface), language)
+                    } else null
+                    if (artworkHtml != null) {
+                        scope.launch {
+                            try { NexoWebArtworkActivity.openSource(context, artworkHtml, "html") }
+                            catch (c: CancellationException) { throw c }
+                            catch (_: Exception) { fullscreen = true }
+                        }
+                    } else if ((kind == ChatRichBlockKind.HTML || kind == ChatRichBlockKind.SVG) && NexoWebArtworkStore.accepts(language, code)) {
                         scope.launch {
                             try { NexoWebArtworkActivity.openSource(context, code, language) }
                             catch (c: CancellationException) { throw c }
@@ -229,8 +282,18 @@ internal fun ChatRichBlockCard(
                 }
             }
         } else {
-            RichBlockVisualContent(kind, code, dark, colorToHex(colors.primary), colorToHex(colors.onSurface), colorToHex(colors.surface),
-                Modifier.fillMaxWidth().height(previewHeight), inlineInList = true) { fallbackError = it }
+            RichBlockVisualContent(
+                kind = kind,
+                code = code,
+                language = language,
+                dark = dark,
+                primaryHex = colorToHex(colors.primary),
+                onSurfaceHex = colorToHex(colors.onSurface),
+                bgHex = colorToHex(colors.surface),
+                modifier = Modifier.fillMaxWidth().height(previewHeight),
+                inlineInList = true,
+                interactLocked = interactLocked,
+            ) { fallbackError = it }
         }
     }
     if (fullscreen) {
@@ -243,7 +306,18 @@ internal fun ChatRichBlockCard(
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 4.dp).clip(shape)) {
-                    RichBlockVisualContent(kind, code, dark, colorToHex(colors.primary), colorToHex(colors.onSurface), colorToHex(colors.surface), Modifier.fillMaxSize(), inlineInList = false) {
+                    RichBlockVisualContent(
+                        kind = kind,
+                        code = code,
+                        language = language,
+                        dark = dark,
+                        primaryHex = colorToHex(colors.primary),
+                        onSurfaceHex = colorToHex(colors.onSurface),
+                        bgHex = colorToHex(colors.surface),
+                        modifier = Modifier.fillMaxSize(),
+                        inlineInList = false,
+                        interactLocked = true,
+                    ) {
                         Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -287,12 +361,14 @@ private fun RichModeToggle(showSource: Boolean, onToggle: (Boolean) -> Unit) {
 private fun RichBlockVisualContent(
     kind: ChatRichBlockKind,
     code: String,
+    language: String?,
     dark: Boolean,
     primaryHex: String,
     onSurfaceHex: String,
     bgHex: String,
     modifier: Modifier,
     inlineInList: Boolean = true,
+    interactLocked: Boolean = false,
     onFallback: (String) -> Unit,
 ) {
     if (kind == ChatRichBlockKind.SVG) {
@@ -310,14 +386,15 @@ private fun RichBlockVisualContent(
             return
         }
     }
-    val html = remember(kind, code, dark, primaryHex, onSurfaceHex, bgHex) {
-        buildRichPreviewHtml(kind, code, dark, primaryHex, onSurfaceHex, bgHex)
+    val html = remember(kind, code, language, dark, primaryHex, onSurfaceHex, bgHex) {
+        buildRichPreviewHtml(kind, code, dark, primaryHex, onSurfaceHex, bgHex, language)
     }
     key(kind) { RichSandboxedWebView(
         html = html,
         offlineMermaid = kind == ChatRichBlockKind.MERMAID,
         dark = dark,
         inlineInList = inlineInList,
+        interactLocked = interactLocked,
         modifier = modifier,
         onCrash = { onFallback("预览进程已重置，已切换到源码视图") },
     ) }
@@ -330,10 +407,12 @@ private fun RichSandboxedWebView(
     offlineMermaid: Boolean,
     dark: Boolean,
     inlineInList: Boolean,
+    interactLocked: Boolean,
     modifier: Modifier,
     onCrash: () -> Unit,
 ) {
     val latestCrash by rememberUpdatedState(onCrash)
+    val latestInteractLocked by rememberUpdatedState(interactLocked)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val htmlRef = remember { java.util.concurrent.atomic.AtomicReference(html) }
     val loadSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
@@ -367,6 +446,18 @@ private fun RichSandboxedWebView(
                     overScrollMode = android.view.View.OVER_SCROLL_NEVER
                     var lastTouchY = 0f
                     setOnTouchListener { view, event ->
+                        if (latestInteractLocked) {
+                            when (event.actionMasked) {
+                                android.view.MotionEvent.ACTION_DOWN,
+                                android.view.MotionEvent.ACTION_MOVE,
+                                android.view.MotionEvent.ACTION_POINTER_DOWN,
+                                -> view.parent?.requestDisallowInterceptTouchEvent(true)
+                                android.view.MotionEvent.ACTION_UP,
+                                android.view.MotionEvent.ACTION_CANCEL,
+                                -> view.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                            return@setOnTouchListener false
+                        }
                         when (event.actionMasked) {
                             android.view.MotionEvent.ACTION_DOWN -> {
                                 lastTouchY = event.y
@@ -402,6 +493,9 @@ private fun RichSandboxedWebView(
                     useWideViewPort = true
                 }
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
+                }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -432,6 +526,7 @@ private fun RichSandboxedWebView(
                             }
                             return WebResourceResponse("text/plain", "UTF-8", 403, "Denied", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                         }
+                        OfflineWebLibInterceptor.interceptIfBundled(appContext, request)?.let { return it }
                         return if (scheme == "https") null
                         else WebResourceResponse("text/plain", "UTF-8", 403, "Denied", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                     }

@@ -183,6 +183,8 @@ internal object ProviderConnectionHealthStore {
 internal fun connectionHealthFailure(failure: Throwable): String = when (failure) {
     is ProviderAuthException -> "凭据验证失败，请检查 API Key 或登录状态"
     is AgentModelFailure -> when (failure.code) {
+        "HTTP_301", "HTTP_302", "HTTP_307", "HTTP_308" ->
+            "服务端返回了重定向（HTTP ${failure.code.substringAfter('_')}），请改填最终地址或使用 HTTPS"
         "HTTP_401" -> "鉴权失败（HTTP 401）"
         "HTTP_403" -> "访问被拒绝（HTTP 403）"
         "HTTP_404" -> "接口或模型不存在（HTTP 404）"
@@ -191,6 +193,14 @@ internal fun connectionHealthFailure(failure: Throwable): String = when (failure
         else -> failure.code.takeIf { it.matches(Regex("HTTP_[1-5][0-9]{2}")) }
             ?.let { "接口请求失败（HTTP ${it.substringAfter('_')}）" } ?: "模型接口请求失败"
     }
+    is IllegalArgumentException -> when {
+        failure.message?.contains("必须使用 HTTPS") == true ->
+            "非本机 HTTP 服务被拦截，请在服务商设置中开启「允许此服务商使用 HTTP」"
+        failure.message?.contains("HTTP model endpoint must not contain") == true ->
+            "HTTP 接口地址不能包含内嵌账号密码、查询参数或锚点"
+        else -> "接口配置无效，请检查 Base URL 与协议设置"
+    }
+    is javax.net.ssl.SSLException -> "TLS/HTTPS 握手失败，请检查证书或确认接口是否应使用 HTTP"
     is java.io.IOException -> "无法连接，请检查网络和接口地址"
     is ProbeTimedOut -> "检测超时"
     else -> "没有获得预期响应，请检查接口或模型配置"

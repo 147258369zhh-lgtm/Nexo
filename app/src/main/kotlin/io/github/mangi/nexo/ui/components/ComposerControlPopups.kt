@@ -22,10 +22,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +42,7 @@ import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -48,10 +52,65 @@ internal val ComposerAttachmentPopupWidth = 200.dp
 private val SimpleModeAccent = Color(0xFF10B981)
 private val ChatModeAccent = Color(0xFF3C8CFF)
 private val PlanModeAccent = Color(0xFF8B6CFF)
-private val GoalModeAccent = Color(0xFF4A7DFF)
+private val GoalModeAccent = Color(0xFFF97316)
 private val FullAccessAccent = Color(0xFF27C47B)
 private val SmartApprovalAccent = Color(0xFFF59E0B)
 private val ManualApprovalAccent = Color(0xFFEF536B)
+
+/** Archery target bullseye icon for Plan workflow mode. */
+private val TargetBullseyeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "TargetBullseye",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        // Outer ring
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(20.6f, 12f)
+            arcTo(8.6f, 8.6f, 0f, true, true, 12f, 3.4f)
+        }
+        // Middle ring
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(17.1f, 12f)
+            arcTo(5.1f, 5.1f, 0f, true, true, 12f, 6.9f)
+        }
+        // Center bullseye dot
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(14.1f, 12f)
+            arcTo(2.1f, 2.1f, 0f, true, true, 9.9f, 12f)
+            arcTo(2.1f, 2.1f, 0f, true, true, 14.1f, 12f)
+            close()
+        }
+        // Arrow shaft + fletching entering from top-right into bullseye
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.85f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 12f)
+            lineTo(19.6f, 4.4f)
+            moveTo(16.6f, 4.4f)
+            lineTo(19.6f, 4.4f)
+            lineTo(19.6f, 7.4f)
+        }
+    }.build()
+}
 
 internal val WorkflowMode.compactLabel: String
     get() = when (this) {
@@ -73,8 +132,8 @@ internal val WorkflowMode.semanticIcon: ImageVector
     get() = when (this) {
         WorkflowMode.SIMPLE -> Icons.Rounded.ChatBubbleOutline
         WorkflowMode.CHAT -> Icons.Rounded.AutoAwesome
-        WorkflowMode.PLAN -> Icons.Rounded.Checklist
-        WorkflowMode.GOAL -> Icons.Rounded.Flag
+        WorkflowMode.PLAN -> TargetBullseyeIcon
+        WorkflowMode.GOAL -> Icons.Rounded.AllInclusive
     }
 
 internal val WorkflowMode.popupSummary: String
@@ -102,8 +161,8 @@ internal val AgentPermissionMode.accent: Color
 internal val AgentPermissionMode.semanticIcon: ImageVector
     get() = when (this) {
         AgentPermissionMode.FULL_ACCESS -> Icons.Rounded.Bolt
-        AgentPermissionMode.SMART_APPROVAL -> Icons.Rounded.VerifiedUser
-        AgentPermissionMode.MANUAL_APPROVAL -> Icons.Rounded.GppGood
+        AgentPermissionMode.SMART_APPROVAL -> Icons.Rounded.CheckCircle
+        AgentPermissionMode.MANUAL_APPROVAL -> Icons.Rounded.Shield
     }
 
 internal val AgentPermissionMode.popupSummary: String
@@ -409,6 +468,7 @@ internal fun SessionControlsPopup(
         onDismiss = onDismiss,
         maxHeight = popupMaxHeight,
         width = ComposerControlPopupWidth,
+        alignment = PopupPositionProvider.Align.TopEnd,
         opaqueSurface = false,
         anchorTopPxProvider = anchorTopPxProvider,
         maxHeightProvider = maxHeightProvider,

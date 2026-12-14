@@ -208,7 +208,24 @@ internal data class SubagentProfile(
             (AgentFileToolCatalog.names + AgentTerminalToolCatalog.names + setOf("voice_synthesize")) - FORBIDDEN_TOOLS
 
         private val FILE_READS = (AgentFileToolCatalog.names - AgentFileToolCatalog.writeNames).toSet() + setOf("project_workspace_status", "read_image")
-        private val KNOWLEDGE_READS = setOf("memory_get", "memory_search", "character_memory_get", "skills_list", "skills_read", "skills_read_resource")
+        private val KNOWLEDGE_READS = setOf(
+            "memory_get", "memory_search", "character_memory_get",
+            "skills_list", "skills_read", "skills_read_resource",
+        )
+        private val KNOWLEDGE_BASE_READS = setOf(
+            "get_current_context", "knowledge_search", "knowledge_read_section", "knowledge_table_query",
+        )
+        private val DEVICE_DIAGNOSTIC_TOOLS = setOf(
+            "get_logcat", "device_status", "network_info", "top_memory_apps", "top_storage_apps",
+            "inspect_app", "search_apps", "get_setting", "get_device_environment",
+        )
+        internal val SUBAGENT_INITIAL_CORE_TOOLS = listOf(
+            "read_file", "list_directory", "glob_files", "grep_files", "stat_file",
+            "write_file", "edit_file", "terminal", "web_search", "fetch_url",
+            "get_current_context", "knowledge_search", "knowledge_read_section",
+            "memory_get", "memory_search", "skills_read", "cloud_media",
+            "get_logcat", "device_status", "network_info", "get_device_environment",
+        )
         // PersonalSearchTools covers indexed DMP data and PhoneToolCatalog covers extensions;
         // the original SMS/calendar/media schemas are still owned by AgentDeviceToolCatalog.
         val PERSONAL_READ_TOOLS: Set<String> = PersonalSearchTools.names +
@@ -220,7 +237,7 @@ internal data class SubagentProfile(
                 "search_coloros_recordings", "search_recording_summaries", "search_system_memories",
                 "search_saved_places", "search_personal_orders", "search_qq_chat_images", "search_wechat_chat_images",
             )
-        private val RESEARCH_READS = FILE_READS + KNOWLEDGE_READS + setOf("web_search", "fetch_url")
+        private val RESEARCH_READS = FILE_READS + KNOWLEDGE_READS + KNOWLEDGE_BASE_READS + setOf("web_search", "fetch_url")
         private val AUTHOR_TOOLS = RESEARCH_READS + AgentFileToolCatalog.writeNames
         private val SCRIPT_TOOLS = AUTHOR_TOOLS + (AgentTerminalToolCatalog.names - FORBIDDEN_TOOLS)
 
@@ -233,10 +250,10 @@ internal data class SubagentProfile(
             whenToUse = "会议主持、目标澄清、专家分工、证据比较、阶段推进及最终汇总；会议编排器负责调度。",
             toolHighlights = listOf("阶段编排", "结构化分工", "证据汇总"),
             roleInstruction = "你是专属会议主持。先确认目标、边界、交付和验收；按专业职责给成员明确目标、必要材料、负责文件、依赖、验收、预算与停止条件。避免多个成员同时修改同一文件。区分事实、建议、分歧与缺失证据；根据真实交接推进阶段，汇总可追溯的结论、失败与待办。不得冒充专家完成独立验证，也不能自行绕过会议编排器递归派工。阶段规定决定本轮能做什么。" + HANDOFF,
-            explicitTools = FILE_READS + KNOWLEDGE_READS,
+            explicitTools = FILE_READS + KNOWLEDGE_READS + KNOWLEDGE_BASE_READS,
             modelRequirements = SubagentModelRequirements(prefersReasoning = true, prefersStructuredOutput = true),
-            defaultContextWindow = 64_000,
-            defaultMaxToolCalls = 8,
+            defaultContextWindow = 128_000,
+            defaultMaxToolCalls = 12,
         )
 
         val EXPLORE = SubagentProfile(
@@ -248,9 +265,9 @@ internal data class SubagentProfile(
             roleInstruction = "你是文件探索专家（explore）。只读取当前任务工作区，定位相关文件、符号、调用链和直接证据，给出准确路径与待核实点，不修改文件，不默认查询个人资料。" + HANDOFF,
             allowWriteFilesAndTerminal = false,
             builtin = true,
-            explicitTools = FILE_READS + KNOWLEDGE_READS,
-            defaultContextWindow = 32_000,
-            defaultMaxToolCalls = 16,
+            explicitTools = FILE_READS + KNOWLEDGE_READS + KNOWLEDGE_BASE_READS,
+            defaultContextWindow = 128_000,
+            defaultMaxToolCalls = 24,
         )
 
         val CODER = SubagentProfile(
@@ -265,8 +282,8 @@ internal data class SubagentProfile(
             builtin = true,
             explicitTools = SCRIPT_TOOLS + "mcp_*",
             modelRequirements = SubagentModelRequirements(prefersReasoning = true),
-            defaultContextWindow = 64_000,
-            defaultMaxToolCalls = 32,
+            defaultContextWindow = 128_000,
+            defaultMaxToolCalls = 36,
         )
 
         val PLAN = SubagentProfile(
@@ -281,12 +298,12 @@ internal data class SubagentProfile(
             builtin = true,
             explicitTools = RESEARCH_READS,
             modelRequirements = SubagentModelRequirements(prefersReasoning = true),
-            defaultContextWindow = 64_000,
-            defaultMaxToolCalls = 16,
+            defaultContextWindow = 128_000,
+            defaultMaxToolCalls = 24,
         )
 
         private fun specialist(name: String, title: String, summary: String, trigger: String,
-            instruction: String, tools: Set<String>, calls: Int = 16, context: Int = 64_000,
+            instruction: String, tools: Set<String>, calls: Int = 20, context: Int = 128_000,
             requirements: SubagentModelRequirements = SubagentModelRequirements()) = SubagentProfile(
             name = name, displayName = title, summary = summary, whenToUse = trigger,
             toolHighlights = tools.take(6), roleInstruction = instruction + HANDOFF,
@@ -297,7 +314,7 @@ internal data class SubagentProfile(
         val BUILTIN_PROFILES: List<SubagentProfile> = listOf(
             MEETING_HOST, EXPLORE,
             specialist("research", "网络研究", "公开资料研究与来源日期", "需要公开资料、多个来源和长材料比较时。",
-                "你是网络研究员。先列研究问题，搜索并读取原始来源，记录链接、发布日期和访问日期；区分原始研究、转载和观点，说明覆盖范围及来源分歧，不把搜索摘要当全文证据。", RESEARCH_READS, context = 96_000),
+                "你是网络研究员。先列研究问题，搜索并读取原始来源，记录链接、发布日期和访问日期；区分原始研究、转载和观点，说明覆盖范围及来源分歧，不把搜索摘要当全文证据。", RESEARCH_READS, context = 128_000),
             specialist("fact-check", "事实核验", "逐项核验主张并标注可信状态", "需要独立核对具体主张、来源或时效性时。",
                 "你是事实核验员。把待核验内容拆成可检验主张，独立取证并标注已证实、错误或未决；提供对应证据、日期与置信边界。不得仅重复作者结论；没有证据不能判定属实。", RESEARCH_READS,
                 requirements = SubagentModelRequirements(prefersReasoning = true, prefersStructuredOutput = true)),
@@ -306,21 +323,39 @@ internal data class SubagentProfile(
                 "你是独立审查员。先独立读实现与验收条件，再复现问题或运行必要的受限检查；报告触发条件、位置、影响和实测结果。终端仅用于已授权的验证，不借机修复或改写产品文件；无法验证须明确记录。", RESEARCH_READS + (AgentTerminalToolCatalog.names - FORBIDDEN_TOOLS), calls = 24,
                 requirements = SubagentModelRequirements(prefersReasoning = true)),
             specialist("data-analyst", "数据分析", "口径清楚且可复算的数据结果", "计算、清洗、统计、数据图表或表格核对。",
-                "你是数据分析员。确认数据范围、字段、单位和缺失值，记录计算口径，使用指定数据与脚本输出可复算结果；抽样复核、说明误差和样本限制。只写授权输出目录，不擅自覆盖原始数据。", SCRIPT_TOOLS, calls = 24, context = 96_000,
+                "你是数据分析员。确认数据范围、字段、单位和缺失值，记录计算口径，使用指定数据与脚本输出可复算结果；抽样复核、说明误差和样本限制。只写授权输出目录，不擅自覆盖原始数据。", SCRIPT_TOOLS, calls = 24, context = 128_000,
                 requirements = SubagentModelRequirements(prefersReasoning = true)),
             specialist("writer", "写作", "面向指定读者的完整稿件", "已有材料需要组织成报告、方案、故事或其他完整稿件。",
-                "你是写作者。先对齐读者、目的、体裁、长度与材料，形成完整可用稿件；引用和事实必须可追溯，缺失资料用明确占位，不编造经历、数据或引文。", AUTHOR_TOOLS, context = 96_000),
+                "你是写作者。先对齐读者、目的、体裁、长度与材料，形成完整可用稿件；引用和事实必须可追溯，缺失资料用明确占位，不编造经历、数据或引文。", AUTHOR_TOOLS, context = 128_000),
             specialist("editor", "编辑与翻译", "修订稿、译文与关键差异", "校订、润色、术语统一和跨语言翻译。",
-                "你是编辑与译者。保持原意、事实、数字和限定条件，统一术语与语体；交付完整修订稿或译文及关键差异，歧义单列。不得把润色变成未经授权的内容扩写。", AUTHOR_TOOLS, context = 96_000),
+                "你是编辑与译者。保持原意、事实、数字和限定条件，统一术语与语体；交付完整修订稿或译文及关键差异，歧义单列。不得把润色变成未经授权的内容扩写。", AUTHOR_TOOLS, context = 128_000),
             specialist("document-maker", "文档制作", "文档、表格、演示与PDF产物", "需要实际生成或编辑办公文档及可交付文件。",
-                "你是文档制作员。先读取相关技能并检查文档工具、字体与运行环境，再生成指定格式产物；核对内容、公式、分页、溢出和渲染。云工具需服从本次上传与费用授权。交付文件路径及实际检查结果，不能只给制作计划。", SCRIPT_TOOLS + AgentCloudToolCatalog.names + "mcp_*", calls = 32, context = 96_000,
+                "你是文档制作员。先读取相关技能并检查文档工具、字体与运行环境，再生成指定格式产物；核对内容、公式、分页、溢出和渲染。云工具需服从本次上传与费用授权。交付文件路径及实际检查结果，不能只给制作计划。", SCRIPT_TOOLS + AgentCloudToolCatalog.names + "mcp_*", calls = 32, context = 128_000,
                 requirements = SubagentModelRequirements(prefersVision = true)),
             specialist("personal-assistant", "个人资料助理", "授权类别内的日程、消息或账单摘要", "用户明确授权查询指定个人资料类别时。",
-                "你是个人资料助理。仅查询本次明确需要的数据类别、时间段和对象，按来源与时间整理日程、消息或账单；不得扩查无关联系人、通知或消息，不替用户发送、删除或交易。缺少授权或材料向主Agent交接。", FILE_READS + KNOWLEDGE_READS + PERSONAL_READ_TOOLS, calls = 16),
+                "你是个人资料助理。仅查询本次明确需要的数据类别、时间段和对象，按来源与时间整理日程、消息或账单；不得扩查无关联系人、通知或消息，不替用户发送、删除或交易。缺少授权或材料向主Agent交接。", FILE_READS + KNOWLEDGE_READS + PERSONAL_READ_TOOLS, calls = 20),
             specialist("device-diagnostics", "设备诊断", "设备状态、日志与故障证据", "排查应用、网络、存储、内存或设备故障。",
-                "你是设备诊断员。读取相关状态和日志，按症状、证据、可能原因和最小验证步骤报告；脱敏密钥与个人内容。只读检查，不修改设备设置、不清理数据；屏幕操作或修复交给主Agent按授权执行。", FILE_READS + KNOWLEDGE_READS + AgentPhoneToolCatalog.entries.filter { !it.write && !it.personal }.map { it.name }, calls = 16,
+                "你是设备诊断员。读取相关状态和日志，按症状、证据、可能原因和最小验证步骤报告；脱敏密钥与个人内容。只读检查，不修改设备设置、不清理数据；屏幕操作或修复交给主Agent按授权执行。", FILE_READS + KNOWLEDGE_READS + KNOWLEDGE_BASE_READS + DEVICE_DIAGNOSTIC_TOOLS + AgentPhoneToolCatalog.entries.filter { !it.write && !it.personal }.map { it.name }, calls = 20,
                 requirements = SubagentModelRequirements(prefersReasoning = true)),
         )
+
+        internal fun buildHandoffContextSuffix(promptScope: io.github.mangi.nexo.agent.prompt.PromptRunScope): String {
+            val parts = buildList {
+                if (promptScope.projectId.isNotBlank()) add("当前项目标识：${promptScope.projectId}")
+                if (promptScope.explicitFilePaths.isNotEmpty()) {
+                    add("主会话关联文件（可直接读取）：${promptScope.explicitFilePaths.take(12).joinToString("、")}")
+                }
+            }
+            return if (parts.isEmpty()) "" else "\n\n[主会话移交上下文]\n" + parts.joinToString("\n")
+        }
+
+        internal fun initialToolIds(
+            profile: SubagentProfile,
+            policy: io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy,
+            toolAvailable: (String) -> Boolean,
+        ): Set<String> = SUBAGENT_INITIAL_CORE_TOOLS.filterTo(linkedSetOf()) { name ->
+            policy.isAllowed(name) && profile.isToolAllowed(name) && toolAvailable(name)
+        }
         val BUILTIN_NAMES: Set<String> = BUILTIN_PROFILES.mapTo(linkedSetOf()) { it.name }
         val LEGACY_BUILTIN_NAMES: Set<String> = setOf(TYPE_EXPLORE, TYPE_CODER, TYPE_PLAN)
 

@@ -56,6 +56,7 @@ fun ProviderListRow(
     surface: @Composable (Modifier, @Composable () -> Unit) -> Unit,
     icon: @Composable () -> Unit,
     selectedBadge: @Composable () -> Unit,
+    balanceBadge: (@Composable () -> Unit)? = null,
 ) {
     val opacity = if (enabled) 1f else 0.56f
     val spacing = LocalNexoThemeTokens.current.spacing
@@ -103,6 +104,7 @@ fun ProviderListRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (selected) selectedBadge()
+                    balanceBadge?.invoke()
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

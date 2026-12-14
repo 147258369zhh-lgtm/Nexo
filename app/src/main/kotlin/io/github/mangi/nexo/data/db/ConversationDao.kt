@@ -100,6 +100,9 @@ internal interface ConversationDao : ChunkedTextDao {
 
     @Query("SELECT id, title, created_at, updated_at, is_pinned FROM conversations")
     suspend fun conversationIdentities(): List<ConversationIdentity>
+
+    @Query("SELECT id FROM conversation_messages")
+    suspend fun allMessageIds(): List<String>
     @Query("SELECT id, title, created_at, updated_at, is_pinned FROM conversations")
     fun conversationIdentitiesFlow(): kotlinx.coroutines.flow.Flow<List<ConversationIdentity>>
 

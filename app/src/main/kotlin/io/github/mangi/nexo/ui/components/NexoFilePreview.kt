@@ -346,13 +346,15 @@ private suspend fun readPreview(context: Context, source: NexoAttachmentSource, 
 private suspend fun zipDirectory(context: Context, source: NexoAttachmentSource): FilePreview.Archive {
     // ZipFile reads central-directory metadata without inflating any entry, avoiding ZIP bombs.
     val temporary = File.createTempFile("Nexo-directory-", ".zip", context.cacheDir)
+    val maxZipMb = maxOf(64, io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().fileAttachmentMaxMb)
+    val maxZipBytes = maxZipMb.toLong() * 1024L * 1024L
     try {
         source.input(context).use { input -> temporary.outputStream().use { output ->
             val buffer = ByteArray(64 * 1024); var count = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val n = input.read(buffer); if (n < 0) break
-                count += n; require(count <= 32L * 1024 * 1024) { "ZIP 目录预览上限为 32 MiB；可外部打开或保存" }
+                count += n; require(count <= maxZipBytes) { "ZIP 目录预览上限为 $maxZipMb MiB；可外部打开或保存" }
                 output.write(buffer, 0, n)
             }
         } }

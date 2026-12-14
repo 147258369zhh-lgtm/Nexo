@@ -30,13 +30,16 @@ object OrderedModelFallback {
         onLookupFailure: (Exception) -> Unit,
         onFallback: (Attempt) -> Unit,
         constrainAlternate: (Config) -> Config,
+        allowMidTaskContinuation: Boolean = false,
         complete: (Config, orderedFallback: Boolean) -> Response,
     ): Response {
         val initialFailure = try {
             return complete(primary, false)
         } catch (failure: Exception) {
             val tracked = trackedFailureType.takeIf { it.isInstance(failure) }?.cast(failure) ?: throw failure
-            if (!(eligibleRun() && progress.canRestart && !hasTranscript(tracked) && canTryNext(tracked.cause))) throw tracked
+            val canFailover = eligibleRun() && canTryNext(tracked.cause) &&
+                (allowMidTaskContinuation || (progress.canRestart && !hasTranscript(tracked)))
+            if (!canFailover) throw tracked
             tracked
         }
         // Preparing requirements and reading the stored configuration have distinct failure handling.
@@ -51,7 +54,9 @@ object OrderedModelFallback {
         }
         var lastFailure = initialFailure
         for ((index, alternate) in alternates.withIndex()) {
-            if (!(eligibleRun() && progress.canRestart && !hasTranscript(lastFailure) && canTryNext(lastFailure.cause))) throw lastFailure
+            val canFailover = eligibleRun() && canTryNext(lastFailure.cause) &&
+                (allowMidTaskContinuation || (progress.canRestart && !hasTranscript(lastFailure)))
+            if (!canFailover) throw lastFailure
             onFallback(Attempt(progress.lastRound, index + 1, alternates.size, classify(lastFailure.cause)))
             val config = constrainAlternate(alternate)
             try {

@@ -141,16 +141,26 @@ internal class UbuntuEnvironmentInstaller(
         onProgress(DebianInstallProgress(DebianInstallStage.CHECKING))
         preflightFailure()?.let { return@withContext it }
 
+        if (TerminalRuntime.rootAvailable) {
+            LinuxOfflinePackageStore.restoreStoreOwnership(context)
+            rootfs.parentFile?.takeIf { it.isDirectory }?.let { normalizeSharedRootfsOwnership(context, it) }
+        }
         LinuxOfflinePackageStore.prepareStoreLayout(context)
         val archive = LinuxOfflinePackageStore.rootfsFile(context, artifact)
         archive.parentFile?.mkdirs()
         try {
             if (!artifactDownloader.verify(artifact, archive)) {
                 onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING))
-                val downloaded = artifactDownloader.download(artifact, archive) { downloadedBytes, totalBytes ->
+                val downloadResult = artifactDownloader.downloadDetailed(artifact, archive) { downloadedBytes, totalBytes ->
                     onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING, downloadedBytes, totalBytes))
                 }
-                if (!downloaded) return@withContext DebianInstallResult.Failed(DebianInstallStage.DOWNLOADING)
+                if (!downloadResult.succeeded) {
+                    return@withContext DebianInstallResult.Failed(
+                        stage = DebianInstallStage.DOWNLOADING,
+                        code = "DOWNLOAD_FAILED",
+                        message = downloadResult.failureSummary?.let { "Ubuntu 底座镜像下载失败：$it" },
+                    )
+                }
             } else {
                 onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING, artifact.sizeBytes, artifact.sizeBytes))
             }
@@ -160,21 +170,22 @@ internal class UbuntuEnvironmentInstaller(
             if (!installRootfs(artifact, archive, rootfs, mirrors)) {
                 return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING)
             }
-            LinuxOfflinePackageStore.recordBaseInstalled(context, LinuxDistribution.UBUNTU, artifact.version, artifact.fileName)
+            runCatching {
+                LinuxOfflinePackageStore.recordBaseInstalled(context, LinuxDistribution.UBUNTU, artifact.version, artifact.fileName)
+            }.onFailure { err ->
+                AndroidAgentLogger.warn("Ubuntu recordBaseInstalled failed: ${err.javaClass.simpleName}: ${err.message}")
+            }
             LinuxOfflinePackageStore.restoreStoreOwnership(context)
         } catch (failure: RootlessInstallFailure) {
             return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, failure.code, failure.message)
-        } catch (_: java.io.IOException) {
-            return@withContext DebianInstallResult.Failed(
-                DebianInstallStage.EXTRACTING,
-                "INSTALL_IO_FAILED",
-                "安装文件无法读写，请检查内部存储空间并重试",
-            )
-        } catch (_: IllegalArgumentException) {
+        } catch (error: java.io.IOException) {
+            return@withContext classifyInstallIoFailure(error, archive, rootfs, offline = false)
+        } catch (error: IllegalArgumentException) {
+            val detail = error.message?.trim()?.take(180)?.takeIf(String::isNotBlank)
             return@withContext DebianInstallResult.Failed(
                 DebianInstallStage.EXTRACTING,
                 "INVALID_ARCHIVE",
-                "Ubuntu 归档无效或包含不安全路径，请重新下载后重试",
+                if (detail != null) "Ubuntu 归档解压校验失败：$detail" else "Ubuntu 归档无效或包含不安全路径，请重新下载后重试",
             )
         }
 
@@ -204,6 +215,10 @@ internal class UbuntuEnvironmentInstaller(
         }
         onProgress(DebianInstallProgress(DebianInstallStage.CHECKING))
         preflightFailure()?.let { return@withContext it }
+        if (TerminalRuntime.rootAvailable) {
+            LinuxOfflinePackageStore.restoreStoreOwnership(context)
+            rootfs.parentFile?.takeIf { it.isDirectory }?.let { normalizeSharedRootfsOwnership(context, it) }
+        }
         val mirrors = resolvedAptMirrors(probeLatency = false)
         if (!baseRootfsReady(rootfs)) {
             onProgress(DebianInstallProgress(DebianInstallStage.EXTRACTING))
@@ -213,12 +228,8 @@ internal class UbuntuEnvironmentInstaller(
                 }
             } catch (failure: RootlessInstallFailure) {
                 return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, failure.code, failure.message)
-            } catch (_: java.io.IOException) {
-                return@withContext DebianInstallResult.Failed(
-                    DebianInstallStage.EXTRACTING,
-                    "INSTALL_IO_FAILED",
-                    "离线准备 Ubuntu 系统目录失败，请检查内部存储空间",
-                )
+            } catch (error: java.io.IOException) {
+                return@withContext classifyInstallIoFailure(error, archive, rootfs, offline = true)
             }
         }
         if (!commonToolsReady(rootfs)) {
@@ -267,10 +278,12 @@ internal class UbuntuEnvironmentInstaller(
                 -2 -> "INSTALL_TIMEOUT" to R.string.linux_ubuntu_install_timeout
                 else -> "APT_INSTALL_FAILED" to R.string.linux_ubuntu_install_failed
             }
+            val tail = result.output.trim().takeLast(240).takeIf(String::isNotBlank)
+            val baseMsg = context.getString(messageRes)
             return@withContext DebianInstallResult.Failed(
                 DebianInstallStage.INSTALLING_TOOLS,
                 code,
-                context.getString(messageRes),
+                if (tail != null) "$baseMsg（exit=${result.exitCode}）\n$tail" else "$baseMsg（exit=${result.exitCode}）",
             )
         }
         installBundledToolchains(rootfs, offlineOnly = false)
@@ -311,12 +324,30 @@ internal class UbuntuEnvironmentInstaller(
         ) { _, _ -> }
     }
 
-    private suspend fun preflightFailure(): UbuntuInstallResult? = when (runPreflight().exitCode) {
-        0 -> null
-        PREFLIGHT_ROOT_UNAVAILABLE -> DebianInstallResult.RootUnavailable
-        PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE -> DebianInstallResult.BusyBoxUnavailable
-        PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> DebianInstallResult.EnvironmentUnavailable
-        else -> DebianInstallResult.Failed(DebianInstallStage.CHECKING)
+    private suspend fun preflightFailure(): UbuntuInstallResult? {
+        val preflight = runPreflight()
+        return when (preflight.exitCode) {
+            0 -> null
+            PREFLIGHT_ROOT_UNAVAILABLE -> DebianInstallResult.RootUnavailable
+            PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE -> DebianInstallResult.BusyBoxUnavailable
+            PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> if (backend == LinuxExecutionBackend.PROOT) {
+                DebianInstallResult.Failed(
+                    DebianInstallStage.CHECKING,
+                    "PROOT_UNAVAILABLE",
+                    "免 Root 运行组件 PRoot 不可用，请确认安装的是 64 位（arm64-v8a / x86_64）完整安装包",
+                )
+            } else {
+                DebianInstallResult.EnvironmentUnavailable
+            }
+            else -> {
+                val tail = preflight.output.trim().takeLast(200).takeIf(String::isNotBlank)
+                DebianInstallResult.Failed(
+                    DebianInstallStage.CHECKING,
+                    "PREFLIGHT_FAILED",
+                    if (tail != null) "安装前环境检查失败（exit=${preflight.exitCode}）：$tail" else null,
+                )
+            }
+        }
     }
 
     private suspend fun runPreflight(): InstallerCommandResult {
@@ -400,7 +431,24 @@ internal class UbuntuEnvironmentInstaller(
             "Ubuntu environment action=extract outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        if (result.exitCode != 0) {
+            val tail = result.output.trim().takeLast(240).takeIf(String::isNotBlank)
+            val reason = when (result.exitCode) {
+                65 -> "归档 SHA-256 校验失败"
+                66 -> "无法创建目标目录（权限或存储不足）"
+                67 -> "tar 解压归档失败"
+                69 -> "无法移动解压后的 rootfs"
+                127 -> "未找到可用 BusyBox"
+                -1 -> "Root Shell 启动失败"
+                -2 -> "解压超时（180 秒）"
+                else -> "解压退出码 ${result.exitCode}"
+            }
+            throw RootlessInstallFailure(
+                "CHROOT_EXTRACT_FAILED_${result.exitCode}",
+                if (tail != null) "Ubuntu 底座解压失败：$reason\n$tail" else "Ubuntu 底座解压失败：$reason",
+            )
+        }
+        return true
     }
 
     private suspend fun runGuestToolsScript(
@@ -424,6 +472,7 @@ internal class UbuntuEnvironmentInstaller(
             printf %s ${shellQuote(npmrcText())} > /etc/npmrc
             $upgradeStep/usr/local/bin/nexo-apt install $aptFlag$packages || exit ${'$'}?
             if command -v fdfind >/dev/null 2>&1; then ln -sf /usr/bin/fdfind /usr/local/bin/fd; fi
+            if command -v batcat >/dev/null 2>&1; then ln -sf /usr/bin/batcat /usr/local/bin/bat; fi
             cat > /${COMMON_TOOLS_MARKER} <<'NEXO_TOOLSET_EOF'
             ubuntu=$UBUNTU_VERSION
             suite=$UBUNTU_SUITE
@@ -463,6 +512,60 @@ internal class UbuntuEnvironmentInstaller(
 
     private fun commonToolsReady(rootfs: File): Boolean =
         LinuxEnvironmentPaths.commonToolsReady(rootfs.absolutePath, LinuxDistribution.UBUNTU)
+
+    private suspend fun classifyInstallIoFailure(
+        error: java.io.IOException,
+        archive: File,
+        rootfs: File,
+        offline: Boolean,
+    ): DebianInstallResult.Failed {
+        val rawMessage = error.message.orEmpty()
+        AndroidAgentLogger.warn(
+            "Ubuntu installBase IO failure offline=$offline type=${error.javaClass.simpleName} message=${linuxPackageDiagnosticText(rawMessage, 320)}",
+        )
+        if (error is java.util.zip.ZipException ||
+            error is java.io.EOFException ||
+            rawMessage.contains("归档内容不完整")
+        ) {
+            if (!offline) runCatching { archive.delete() }
+            return DebianInstallResult.Failed(
+                DebianInstallStage.EXTRACTING,
+                "CORRUPT_ARCHIVE",
+                if (offline) "本地离线安装包损坏或不完整，请在联网状态下重新下载" else "安装包校验或解压异常，已清理缓存，请点击重试重新下载",
+            )
+        }
+        if (rawMessage.contains("ENOSPC", ignoreCase = true) ||
+            rawMessage.contains("No space left", ignoreCase = true) ||
+            rawMessage.contains("EDQUOT", ignoreCase = true)
+        ) {
+            return DebianInstallResult.Failed(
+                DebianInstallStage.EXTRACTING,
+                "INSUFFICIENT_STORAGE",
+                "内部存储可用空间不足，请清理空间后重试",
+            )
+        }
+        if (error is java.nio.file.AccessDeniedException ||
+            rawMessage.contains("EACCES", ignoreCase = true) ||
+            rawMessage.contains("Permission denied", ignoreCase = true) ||
+            rawMessage.contains("EPERM", ignoreCase = true)
+        ) {
+            if (TerminalRuntime.rootAvailable) {
+                rootfs.parentFile?.takeIf { it.isDirectory }?.let { normalizeSharedRootfsOwnership(context, it) }
+                LinuxOfflinePackageStore.restoreStoreOwnership(context)
+            }
+            return DebianInstallResult.Failed(
+                DebianInstallStage.EXTRACTING,
+                "INSTALL_PERMISSION_DENIED",
+                "环境目录权限受限（如曾切换 Root 模式，请点击「修复权限 / SELinux」后重试）",
+            )
+        }
+        val detail = linuxPackageDiagnosticText(rawMessage, 160).ifBlank { error.javaClass.simpleName }
+        return DebianInstallResult.Failed(
+            DebianInstallStage.EXTRACTING,
+            "INSTALL_IO_FAILED",
+            if (offline) "离线准备 Ubuntu 系统目录失败（$detail）" else "安装文件读写异常（$detail），请重试",
+        )
+    }
 
     companion object {
         const val UBUNTU_VERSION: String = UbuntuEnvironmentScripts.UBUNTU_VERSION

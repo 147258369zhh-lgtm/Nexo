@@ -114,6 +114,34 @@ internal object BrowserBookmarksStore {
         updated
     }
 
+    fun updateBookmark(context: Context, oldUrl: String, newUrl: String, newTitle: String): BrowserLibraryState = synchronized(lock) {
+        val cleanNewUrl = newUrl.trim()
+        val oldNorm = normalizeUrl(oldUrl) ?: return load(context)
+        val newNorm = normalizeUrl(cleanNewUrl) ?: return load(context)
+        val current = load(context)
+        val label = newTitle.trim().ifBlank { hostOf(cleanNewUrl) }.take(60)
+        var replaced = false
+        val next = buildList {
+            for (item in current.bookmarks) {
+                val itemNorm = normalizeUrl(item.url)
+                if (itemNorm == oldNorm) {
+                    if (!replaced) {
+                        add(item.copy(url = cleanNewUrl, title = label))
+                        replaced = true
+                    }
+                } else if (itemNorm != newNorm) {
+                    add(item)
+                }
+            }
+            if (!replaced) {
+                add(0, BrowserBookmark(cleanNewUrl, label, System.currentTimeMillis()))
+            }
+        }.take(MAX_BOOKMARKS)
+        val updated = current.copy(bookmarks = next)
+        saveLocked(storeFile(context), updated)
+        updated
+    }
+
     fun recordHistory(context: Context, url: String, title: String, nowMs: Long = System.currentTimeMillis()): BrowserLibraryState =
         synchronized(lock) {
             val cleanUrl = url.trim()

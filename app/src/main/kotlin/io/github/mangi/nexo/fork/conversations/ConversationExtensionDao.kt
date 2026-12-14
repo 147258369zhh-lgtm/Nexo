@@ -47,6 +47,9 @@ internal interface ConversationExtensionDao {
     @Query("SELECT * FROM conversation_extensions WHERE conversation_id = :conversationId")
     suspend fun extension(conversationId: String): ConversationExtensionEntity?
 
+    @Query("SELECT context_window_override FROM conversation_extensions WHERE conversation_id = :conversationId")
+    fun observeContextWindowOverride(conversationId: String): Flow<Int?>
+
     @Query("SELECT * FROM conversation_extensions WHERE conversation_id IN (:conversationIds)")
     suspend fun extensions(conversationIds: List<String>): List<ConversationExtensionEntity>
 

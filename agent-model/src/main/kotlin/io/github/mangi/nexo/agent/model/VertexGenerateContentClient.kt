@@ -30,6 +30,12 @@ object VertexGenerateContentClient {
         parallelToolCalls = true,
     )
 
+    fun previewRequest(
+        config: VertexCallConfig,
+        messages: JSONArray,
+        tools: JSONArray,
+    ): org.json.JSONObject = VertexGenerateContentRequest.build(config, messages, tools)
+
     fun complete(
         config: VertexCallConfig,
         messages: JSONArray,

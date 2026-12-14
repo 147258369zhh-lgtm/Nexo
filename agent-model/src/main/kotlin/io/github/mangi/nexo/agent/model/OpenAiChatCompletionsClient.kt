@@ -48,7 +48,17 @@ object OpenAiChatCompletionsClient {
         onHttpError: (status: Int, body: String) -> Unit,
         onEvent: (ProviderEvent) -> Unit,
     ): ProviderResponse {
-        onEvent(ProviderEvent.ResponseHeaders(response.code))
+        onEvent(
+            ProviderEvent.ResponseHeaders(
+                httpCode = response.code,
+                upstreamProvider = response.header("X-Nexo-Upstream-Provider")?.trim()?.takeIf { it.isNotBlank() }
+                    ?: response.header("X-Magpie-Provider")?.trim()?.takeIf { it.isNotBlank() },
+                upstreamAccount = response.header("X-Nexo-Upstream-Account")?.trim()?.takeIf { it.isNotBlank() },
+                upstreamModel = response.header("X-Nexo-Upstream-Model")?.trim()?.takeIf { it.isNotBlank() }
+                    ?: response.header("X-Magpie-Model")?.trim()?.takeIf { it.isNotBlank() },
+                routeFallback = response.header("X-Nexo-Route-Fallback")?.trim()?.takeIf { it.isNotBlank() },
+            )
+        )
         if (!response.isSuccessful) {
             val body = response.peekBody(16_384).string()
             if (ProviderBudgetOutputLimit.isParameterRejection(response.code, body)) {

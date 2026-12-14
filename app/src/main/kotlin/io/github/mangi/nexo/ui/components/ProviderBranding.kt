@@ -70,6 +70,7 @@ internal fun providerBrandLogoRes(sourceType: String): Int? {
         ProviderSourceTypes.STEPFUN -> R.drawable.provider_logo_stepfun
         ProviderSourceTypes.SILICONFLOW -> R.drawable.provider_logo_siliconflow
         ProviderSourceTypes.OPENROUTER -> R.drawable.provider_logo_openrouter
+        ProviderSourceTypes.TENCENT_TOKENHUB -> R.drawable.model_logo_hunyuan
         else -> null
     }
 }

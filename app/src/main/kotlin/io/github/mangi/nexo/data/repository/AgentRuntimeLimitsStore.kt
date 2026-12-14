@@ -42,6 +42,9 @@ data class AgentRuntimeLimits(
     val browserMaxTabs: Int = 8,
     val browserNavTimeoutSeconds: Int = 25,
     val browserDownloadMaxMb: Int = 32,
+    val fileAttachmentMaxMb: Int = 128,
+    val imageSingleMaxMb: Int = 64,
+    val imageTotalMaxMb: Int = 128,
     val quickJsMaxMemoryMb: Int = 64,
     val pluginBackendTimeoutSeconds: Int = 30,
     // 自动任务与会议室
@@ -104,6 +107,9 @@ data class AgentRuntimeLimits(
                 MAX_BROWSER_NAV_TIMEOUT_S,
             ),
             browserDownloadMaxMb = browserDownloadMaxMb.coerceIn(MIN_BROWSER_DOWNLOAD_MB, MAX_BROWSER_DOWNLOAD_MB),
+            fileAttachmentMaxMb = fileAttachmentMaxMb.coerceIn(MIN_FILE_ATTACHMENT_MB, MAX_FILE_ATTACHMENT_MB),
+            imageSingleMaxMb = imageSingleMaxMb.coerceIn(MIN_IMAGE_MB, MAX_IMAGE_MB),
+            imageTotalMaxMb = maxOf(imageSingleMaxMb.coerceIn(MIN_IMAGE_MB, MAX_IMAGE_MB), imageTotalMaxMb.coerceIn(MIN_IMAGE_MB, MAX_IMAGE_MB)),
             quickJsMaxMemoryMb = quickJsMaxMemoryMb.coerceIn(MIN_QUICKJS_MEMORY_MB, MAX_QUICKJS_MEMORY_MB),
             pluginBackendTimeoutSeconds = pluginBackendTimeoutSeconds.coerceIn(
                 MIN_PLUGIN_TIMEOUT_S,
@@ -161,6 +167,10 @@ data class AgentRuntimeLimits(
         const val MAX_BROWSER_NAV_TIMEOUT_S = 120
         const val MIN_BROWSER_DOWNLOAD_MB = 8
         const val MAX_BROWSER_DOWNLOAD_MB = 512
+        const val MIN_IMAGE_MB = 8
+        const val MAX_IMAGE_MB = 512
+        const val MIN_FILE_ATTACHMENT_MB = 16
+        const val MAX_FILE_ATTACHMENT_MB = 2_048
         const val MIN_QUICKJS_MEMORY_MB = 16
         const val MAX_QUICKJS_MEMORY_MB = 256
         const val MIN_PLUGIN_TIMEOUT_S = 10
@@ -208,6 +218,9 @@ object AgentRuntimeLimitsStore {
     private const val K_BROWSER_MAX_TABS = "browser_max_tabs"
     private const val K_BROWSER_NAV_TIMEOUT_S = "browser_nav_timeout_seconds"
     private const val K_BROWSER_DOWNLOAD_MAX_MB = "browser_download_max_mb"
+    private const val K_FILE_ATTACHMENT_MAX_MB = "file_attachment_max_mb"
+    private const val K_IMAGE_SINGLE_MAX_MB = "image_single_max_mb"
+    private const val K_IMAGE_TOTAL_MAX_MB = "image_total_max_mb"
     private const val K_QUICKJS_MEMORY_MB = "quickjs_max_memory_mb"
     private const val K_PLUGIN_TIMEOUT_S = "plugin_backend_timeout_seconds"
     private const val K_AUTOMATION_CONCURRENT = "automation_max_concurrent_runs"
@@ -307,6 +320,9 @@ object AgentRuntimeLimitsStore {
             browserMaxTabs = prefs.getInt(K_BROWSER_MAX_TABS, d.browserMaxTabs),
             browserNavTimeoutSeconds = prefs.getInt(K_BROWSER_NAV_TIMEOUT_S, d.browserNavTimeoutSeconds),
             browserDownloadMaxMb = prefs.getInt(K_BROWSER_DOWNLOAD_MAX_MB, d.browserDownloadMaxMb),
+            fileAttachmentMaxMb = prefs.getInt(K_FILE_ATTACHMENT_MAX_MB, d.fileAttachmentMaxMb),
+            imageSingleMaxMb = prefs.getInt(K_IMAGE_SINGLE_MAX_MB, d.imageSingleMaxMb),
+            imageTotalMaxMb = prefs.getInt(K_IMAGE_TOTAL_MAX_MB, d.imageTotalMaxMb),
             quickJsMaxMemoryMb = prefs.getInt(K_QUICKJS_MEMORY_MB, d.quickJsMaxMemoryMb),
             pluginBackendTimeoutSeconds = prefs.getInt(K_PLUGIN_TIMEOUT_S, d.pluginBackendTimeoutSeconds),
             automationMaxConcurrentRuns = prefs.getInt(K_AUTOMATION_CONCURRENT, d.automationMaxConcurrentRuns),
@@ -342,6 +358,9 @@ object AgentRuntimeLimitsStore {
             .putInt(K_BROWSER_MAX_TABS, v.browserMaxTabs)
             .putInt(K_BROWSER_NAV_TIMEOUT_S, v.browserNavTimeoutSeconds)
             .putInt(K_BROWSER_DOWNLOAD_MAX_MB, v.browserDownloadMaxMb)
+            .putInt(K_FILE_ATTACHMENT_MAX_MB, v.fileAttachmentMaxMb)
+            .putInt(K_IMAGE_SINGLE_MAX_MB, v.imageSingleMaxMb)
+            .putInt(K_IMAGE_TOTAL_MAX_MB, v.imageTotalMaxMb)
             .putInt(K_QUICKJS_MEMORY_MB, v.quickJsMaxMemoryMb)
             .putInt(K_PLUGIN_TIMEOUT_S, v.pluginBackendTimeoutSeconds)
             .putInt(K_AUTOMATION_CONCURRENT, v.automationMaxConcurrentRuns)

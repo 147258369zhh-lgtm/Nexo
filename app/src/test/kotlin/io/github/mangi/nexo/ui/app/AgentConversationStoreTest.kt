@@ -805,4 +805,48 @@ class AgentConversationStoreTest {
         assertEquals(correction, dao.contextCheckpoint(id)!!.historyJson)
         assertTrue(dao.textChunks("conversation_context_checkpoints", id, "journal", 1, 0).isEmpty())
     }
+
+    @Test
+    fun incrementalPersistencePreservesBackgroundInsertedConversations() = runBlocking {
+        val dao = NexoDatabase.get(context).conversationDao()
+        val uiState = AgentChatHomeUiState(
+            messages = listOf(UserMessageUi(id = "u1", content = "hello")),
+            input = "",
+            isStreaming = false,
+            thinkingEnabled = false,
+        )
+        val initial = AgentConversationStore.Snapshot(
+            selectedConversationId = "ui-conv",
+            conversationsById = mapOf("ui-conv" to uiState),
+            titles = mapOf("ui-conv" to "主会话"),
+            updatedAt = mapOf("ui-conv" to 10L),
+        )
+        val persistence = AgentConversationPersistence(initial)
+        persistence.save(context, initial)
+
+        // Simulate a background proactive/digest worker writing a new conversation directly to Room.
+        dao.insertConversations(
+            listOf(ConversationEntity("bg-digest", "每日简报", false, createdAt = 20L, updatedAt = 20L)),
+        )
+
+        // Saving UI state must NOT wipe the background conversation absent from UI memory.
+        val renamed = initial.copy(titles = mapOf("ui-conv" to "主会话（已更新）"), updatedAt = mapOf("ui-conv" to 30L))
+        persistence.save(context, renamed)
+        val idsAfterUpdate = dao.conversationEntities().map { it.id }.toSet()
+        assertTrue("bg-digest must be preserved", "bg-digest" in idsAfterUpdate)
+        assertTrue("ui-conv" in idsAfterUpdate)
+
+        // Explicitly removing ui-conv from UI state deletes ONLY ui-conv, keeping bg-digest intact.
+        persistence.save(
+            context,
+            AgentConversationStore.Snapshot(
+                selectedConversationId = null,
+                conversationsById = emptyMap(),
+                titles = emptyMap(),
+                updatedAt = emptyMap(),
+            ),
+        )
+        val idsAfterDelete = dao.conversationEntities().map { it.id }.toSet()
+        assertEquals(setOf("bg-digest"), idsAfterDelete)
+    }
 }

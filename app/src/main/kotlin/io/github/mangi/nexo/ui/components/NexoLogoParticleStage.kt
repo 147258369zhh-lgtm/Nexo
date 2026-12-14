@@ -57,11 +57,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 新建会话空白态 12 大交互视觉舞台轮换器（6 套 3D 粒子拓扑 + 6 套流体/几何/光学/曲率动态场）：
+ * 新建会话空白态 20 大交互视觉舞台轮换器（含 8 套全新高精度 3D/光学艺术场 + 12 套经典拓扑/流体动态场）：
  * 每次点击「新建会话」或从已有对话切回空白会话时自动轮换下一个舞台，也可在空白态双击画布即时切换。
  */
 internal object NexoEmptyStageRotation {
-    const val STAGE_COUNT = 12
+    const val STAGE_COUNT = 20
     private val counter = AtomicInteger(0)
     var currentStageIndex by mutableIntStateOf(0)
         private set
@@ -76,28 +76,44 @@ internal object NexoEmptyStageRotation {
 internal enum class NexoParticleStageKind(val index: Int) {
     /** 0. 曜石钛晶·双翼星尘标志（经典 Nexo 品牌标志 + S 流道） */
     NEXO_CREST(0),
-    /** 1. 极光琉璃·莫比乌斯无限流环（3D 扭结极光粒子流带） */
-    AURORA_MOBIUS(1),
-    /** 2. 流金星晷·量子引力浑天球（3D 斐波那契晶球 + 三轴陀螺星环） */
-    CELESTIAL_ARMILLARY(2),
-    /** 3. 赛博晶格·深海荧光双螺旋（3D 神经突触双螺旋 + 脉冲晶丝） */
-    BIOLUM_HELIX(3),
-    /** 4. 绯红星云·洛伦兹混沌吸引子（3D 混沌蝴蝶流形 + 彗星尾迹） */
-    LORENZ_BUTTERFLY(4),
-    /** 5. 液态水银·四维超立方棱镜（4D Tesseract 投影 + 棱镜折光粒子笼） */
-    PRISM_TESSERACT(5),
-    /** 6. 极光流体丝绸（多层 3D 半透明正弦交织极光丝绸流带与高光折光边） */
-    AURORA_SILK_RIBBON(6),
-    /** 7. 量子引力波纹（3D 极坐标时空曲率同心波纹网格与相干光波涟漪） */
-    QUANTUM_GRAVITY_RIPPLE(7),
-    /** 8. 全息水晶棱镜（3D 旋转八面体光学晶面与虹彩焦散折光束） */
-    HOLO_CRYSTAL_PRISM(8),
-    /** 9. 引力透镜星环（卡冈图雅黑洞视界、多普勒赤蓝吸积盘与引力透镜弯曲光冕） */
-    GARGANTUA_ACCRETION(9),
-    /** 10. 赛博流光山形（3D 透视多层动态正弦等高线波浪场与脉冲光脊） */
-    CYBER_NEON_TOPOGRAPHY(10),
-    /** 11. 斐波那契流光曼陀罗（黄金螺线神圣几何流体花瓣随呼吸相位开合流转） */
-    SACRED_FIBONACCI_BLOOM(11),
+    /** 1. 琉璃莲华·光学焦散圣境（3 层 3D 球谐晶体莲冠 + 金青光学焦散 + 升腾花尘流） */
+    CELESTIAL_LOTUS_CAUSTICS(1),
+    /** 2. 幻彩克莱因·超环面涡旋场（3D 霍普夫纤维丛/克利福德环面内外翻转涡旋） */
+    KLEIN_TORUS_VORTEX(2),
+    /** 3. 脉冲星云·双极相对论喷流（磁星日冕核 + 6 道偶极磁感线 + 双极螺旋喷流） */
+    SUPERNOVA_PULSAR_JET(3),
+    /** 4. 深渊水母·生物发光星云（3D 脉动半透明伞冠 + 12 道发光神经棱 + 10 条丝绸触须） */
+    BIOLUM_JELLYFISH_NEBULA(4),
+    /** 5. 戴森星环·正二十面体天体晶穹（恒星日冕核 + 20 面玻璃晶穹 + 逆向双戴森收集环） */
+    ICOSAHEDRAL_DYSON_SWARM(5),
+    /** 6. 双星旋涡·星系潮汐交响（3D 四旋臂对数星系 + 伴星矮星系 + 拱形潮汐星桥） */
+    GALACTIC_SPIRAL_COLLISION(6),
+    /** 7. 时空星盘·精密天体仪（精密刻度星盘环 + 偏心黄道环 + 旋转照准仪 + 四行星轨道） */
+    CHRONO_ASTROLABE_ORRERY(7),
+    /** 8. 克拉尼声波·量子驻波谐振盘（3D 声波驻波模态连续形变 + 谐振波节光网） */
+    CYMATIC_CHLADNI_RESONANCE(8),
+    /** 9. 极光琉璃·莫比乌斯无限流环（3D 扭结极光粒子流带） */
+    AURORA_MOBIUS(9),
+    /** 10. 流金星晷·量子引力浑天球（3D 斐波那契晶球 + 三轴陀螺星环） */
+    CELESTIAL_ARMILLARY(10),
+    /** 11. 赛博晶格·深海荧光双螺旋（3D 神经突触双螺旋 + 脉冲晶丝） */
+    BIOLUM_HELIX(11),
+    /** 12. 绯红星云·洛伦兹混沌吸引子（3D 混沌蝴蝶流形 + 彗星尾迹） */
+    LORENZ_BUTTERFLY(12),
+    /** 13. 液态水银·四维超立方棱镜（4D Tesseract 投影 + 棱镜折光粒子笼） */
+    PRISM_TESSERACT(13),
+    /** 14. 极光流体丝绸（多层 3D 半透明正弦交织极光丝绸流带与高光折光边） */
+    AURORA_SILK_RIBBON(14),
+    /** 15. 量子引力波纹（3D 极坐标时空曲率同心波纹网格与相干光波涟漪） */
+    QUANTUM_GRAVITY_RIPPLE(15),
+    /** 16. 全息水晶棱镜（3D 旋转八面体光学晶面与虹彩焦散折光束） */
+    HOLO_CRYSTAL_PRISM(16),
+    /** 17. 引力透镜星环（卡冈图雅黑洞视界、多普勒赤蓝吸积盘与引力透镜弯曲光冕） */
+    GARGANTUA_ACCRETION(17),
+    /** 18. 赛博流光山形（3D 透视多层动态正弦等高线波浪场与脉冲光脊） */
+    CYBER_NEON_TOPOGRAPHY(18),
+    /** 19. 斐波那契流光曼陀罗（黄金螺线神圣几何流体花瓣随呼吸相位开合流转） */
+    SACRED_FIBONACCI_BLOOM(19),
     ;
 
     companion object {
@@ -381,7 +397,7 @@ internal fun NexoLogoParticleStage(
     }
 }
 
-private class StagePalette(
+internal class StagePalette(
     val isDark: Boolean,
     val coreInk: Color,
     val rimInk: Color,
@@ -394,6 +410,16 @@ private class StagePalette(
     val haloOuter: Color,
 ) {
     val haloBrush: Brush = Brush.radialGradient(listOf(haloCenter, haloOuter, Color.Transparent), Offset.Zero, 100f)
+    val solarCoreBrush: Brush = Brush.radialGradient(
+        listOf(
+            streamAccent.copy(alpha = if (isDark) 0.52f else 0.36f),
+            accentA.copy(alpha = if (isDark) 0.28f else 0.20f),
+            accentB.copy(alpha = if (isDark) 0.10f else 0.06f),
+            Color.Transparent,
+        ),
+        Offset.Zero,
+        100f,
+    )
     val horizonBrush: Brush = Brush.radialGradient(
         listOf(
             if (isDark) Color(0xFF04060A) else Color(0xFF121620),
@@ -437,6 +463,9 @@ private fun buildStagePalette(
     val coreInk = if (dark) Color(0xFFF4F6FA) else Color(0xFF171A21)
     val rimInk = if (dark) Color(0xFFFFFFFF) else Color(0xFF0E1015)
     val mistInk = if (dark) Color(0xFF94A0B4) else Color(0xFF5A6272)
+    if (kind.isExtendedArtwork) {
+        return buildExtendedStagePalette(kind, dark, coreInk, rimInk, mistInk)
+    }
 
     return when (kind) {
         NexoParticleStageKind.NEXO_CREST -> {
@@ -657,6 +686,7 @@ private fun buildStagePalette(
                 haloOuter = b.copy(alpha = if (dark) 0.07f else 0.05f),
             )
         }
+        else -> buildExtendedStagePalette(kind, dark, coreInk, rimInk, mistInk)
     }
 }
 
@@ -671,6 +701,10 @@ private fun DrawScope.drawStageBackdropStructure(
     t: Float,
     dark: Boolean,
 ) {
+    if (kind.isExtendedArtwork) {
+        drawExtendedStageBackdrop(kind, sim, palette, centerX, centerY, radius, t, dark)
+        return
+    }
     when (kind) {
         NexoParticleStageKind.NEXO_CREST -> {
             val silhouettePath = sim.scaledEmblemPath(centerX, centerY, radius)
@@ -987,6 +1021,7 @@ private fun DrawScope.drawStageBackdropStructure(
                 drawPath(path, layerTint.copy(alpha = if (dark) 0.30f else 0.24f), style = petalStroke)
             }
         }
+        else -> Unit
     }
 }
 
@@ -1066,6 +1101,7 @@ private fun DrawScope.drawStageEnergyStreams(
                 projectFibonacciBloomPoint(progress, i % 8, t, p)
                 Offset(centerX + p[0] * radius, centerY + p[1] * radius)
             }
+            else -> sampleExtendedStageStreamPoint(kind, i, progress, model.streamLane[i], t, centerX, centerY, radius, p, pB)
         }
 
         val r = model.streamSizeDp[i].dp.toPx() * (0.75f + 0.42f * fade)
@@ -1075,11 +1111,11 @@ private fun DrawScope.drawStageEnergyStreams(
     }
 }
 
-private const val TIER_INTERIOR: Byte = 0
-private const val TIER_RIM: Byte = 1
-private const val TIER_WORDMARK: Byte = 2
+internal const val TIER_INTERIOR: Byte = 0
+internal const val TIER_RIM: Byte = 1
+internal const val TIER_WORDMARK: Byte = 2
 
-private class NexoParticleFieldModel(
+internal class NexoParticleFieldModel(
     val kind: NexoParticleStageKind,
     val count: Int,
     val normX: FloatArray,
@@ -1110,7 +1146,7 @@ private class NexoParticleFieldModel(
     val dustPhase: FloatArray,
 )
 
-private class NexoParticleSimulation(private val model: NexoParticleFieldModel) {
+internal class NexoParticleSimulation(private val model: NexoParticleFieldModel) {
     val posX = FloatArray(model.count)
     val posY = FloatArray(model.count)
     val posZ = FloatArray(model.count)
@@ -1257,6 +1293,7 @@ private class NexoParticleSimulation(private val model: NexoParticleFieldModel) 
                 NexoParticleStageKind.GARGANTUA_ACCRETION -> projectGargantuaPoint(model.paramV[i].toInt(), model.paramU[i], model.normZ[i], t, p)
                 NexoParticleStageKind.CYBER_NEON_TOPOGRAPHY -> projectTopographyWavePoint(model.paramU[i], model.paramV[i], t, p)
                 NexoParticleStageKind.SACRED_FIBONACCI_BLOOM -> projectFibonacciBloomPoint(model.paramU[i], model.paramV[i].toInt(), t, p)
+                else -> projectExtendedStagePoint(model.kind, model, i, t, p, pB)
             }
             homeX[i] = cx + p[0] * r
             homeY[i] = cy + p[1] * r
@@ -1328,7 +1365,9 @@ private class NexoParticleSimulation(private val model: NexoParticleFieldModel) 
                     val nx = dx / dist
                     val ny = dy / dist
                     val swirl = if (model.kind == NexoParticleStageKind.AURORA_MOBIUS ||
-                        model.kind == NexoParticleStageKind.LORENZ_BUTTERFLY
+                        model.kind == NexoParticleStageKind.LORENZ_BUTTERFLY ||
+                        model.kind == NexoParticleStageKind.KLEIN_TORUS_VORTEX ||
+                        model.kind == NexoParticleStageKind.GALACTIC_SPIRAL_COLLISION
                     ) {
                         0.48f
                     } else {
@@ -1347,7 +1386,7 @@ private class NexoParticleSimulation(private val model: NexoParticleFieldModel) 
     }
 }
 
-private fun project3DPoint(
+internal fun project3DPoint(
     x: Float,
     y: Float,
     z: Float,
@@ -1577,7 +1616,7 @@ private fun sampleSChannel(t: Float, lane: Float): Offset {
     return Offset(base.x + offsetSpread, base.y - offsetSpread * 0.6f)
 }
 
-private fun buildNexoParticleFieldModel(kind: NexoParticleStageKind): NexoParticleFieldModel {
+internal fun buildNexoParticleFieldModel(kind: NexoParticleStageKind): NexoParticleFieldModel {
     val normXs = ArrayList<Float>(560)
     val normYs = ArrayList<Float>(560)
     val normZs = ArrayList<Float>(560)
@@ -2069,6 +2108,9 @@ private fun buildNexoParticleFieldModel(kind: NexoParticleStageKind): NexoPartic
                     )
                 }
             }
+        }
+        else -> populateExtendedStageParticles(kind, ::nextRand) { nx, ny, nz, u, v, cw, sz, ph, tier ->
+            addParticle(nx = nx, ny = ny, nz = nz, u = u, v = v, colorW = cw, size = sz, phase = ph, tier = tier)
         }
     }
 

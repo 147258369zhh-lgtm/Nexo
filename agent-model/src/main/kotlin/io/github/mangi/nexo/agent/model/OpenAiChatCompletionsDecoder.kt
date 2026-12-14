@@ -12,6 +12,7 @@ const val PROVIDER_TOOL_CALL_ID_KEY = "_nexo_provider_tool_call_id"
 
 internal object OpenAiChatCompletionsDecoder {
     private const val MAX_ERROR_CHARS = 600
+    private const val MAX_CONSECUTIVE_TOOL_ARG_WHITESPACE = 32_768
 
     fun readStreaming(
         stream: InputStream?,
@@ -33,6 +34,7 @@ internal object OpenAiChatCompletionsDecoder {
         var finishReason: String? = null
         var nextContentIndex = 0
         var activeVisibleBlock: StreamingVisibleBlock? = null
+        val toolArgWhitespaceRun = hashMapOf<Int, Int>()
 
         fun finishActiveVisibleBlock() {
             val block = activeVisibleBlock ?: return
@@ -70,7 +72,11 @@ internal object OpenAiChatCompletionsDecoder {
                 sawDone = true
                 return@readProviderSse false
             }
-            val chunk = JSONObject(payload)
+            val chunk = try {
+                JSONObject(payload)
+            } catch (malformed: org.json.JSONException) {
+                throw AgentModelFailure.incompleteStream("模型接口返回了不完整的 SSE 数据分片，正在重试。")
+            }
             throwStreamingErrorIfPresent(chunk)
             parseUsage(chunk)?.let { parsedUsage ->
                 usage = parsedUsage
@@ -142,6 +148,18 @@ internal object OpenAiChatCompletionsDecoder {
                 if (nameDelta.isNotEmpty()) call.name.append(nameDelta)
                 if (argsDelta.isNotEmpty()) call.arguments.append(argsDelta)
                 if (argsDelta.isNotEmpty()) {
+                    var wsRun = toolArgWhitespaceRun[index] ?: 0
+                    for (ch in argsDelta) {
+                        if (ch.isWhitespace()) {
+                            wsRun += 1
+                            if (wsRun >= MAX_CONSECUTIVE_TOOL_ARG_WHITESPACE) {
+                                throw AgentModelFailure.incompleteStream("模型工具参数连续输出无效空白，已自动熔断并重试。")
+                            }
+                        } else {
+                            wsRun = 0
+                        }
+                    }
+                    toolArgWhitespaceRun[index] = wsRun
                     onEvent(
                         ProviderEvent.BlockDelta(
                             kind = AssistantBlockKind.TOOL_CALL,
@@ -156,7 +174,20 @@ internal object OpenAiChatCompletionsDecoder {
         }
 
         if (!sawStreamData) throw AgentModelFailure.incompleteStream("模型接口未返回 SSE data chunk")
-        if (!sawDone && finishReason == null) throw AgentModelFailure.incompleteStream("模型接口 SSE 流未正常结束")
+        if (!sawDone && finishReason == null) {
+            val hasValidToolCalls = toolCalls.isNotEmpty() && toolCalls.values.all { tc ->
+                val rawArgs = tc.arguments.toString().trim()
+                tc.name.isNotBlank() && (rawArgs.isEmpty() || runCatching { JSONObject(rawArgs) }.isSuccess)
+            }
+            val hasUsableText = content.toString().isNotBlank()
+            if (hasValidToolCalls) {
+                finishReason = "tool_calls"
+            } else if (hasUsableText && toolCalls.isEmpty()) {
+                finishReason = "stop"
+            } else {
+                throw AgentModelFailure.incompleteStream("模型接口 SSE 流未正常结束")
+            }
+        }
 
         finishActiveVisibleBlock()
         resolveToolCallIds(toolCalls.values, existingToolCallIds)

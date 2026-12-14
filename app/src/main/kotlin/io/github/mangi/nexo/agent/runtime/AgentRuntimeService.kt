@@ -267,6 +267,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
             AgentRuntimeWire.MSG_QUERY_ACTIVE_RUN -> ipc.sendActiveRun(msg.replyTo, externalSource)
             AgentRuntimeWire.MSG_QUERY_ACTIVE_RUNS -> ipc.sendActiveRuns(msg.replyTo, externalSource)
             AgentRuntimeWire.MSG_SUPPLEMENT -> if (isNexo) handleSupplementMessage(msg)
+            AgentRuntimeWire.MSG_RUN_CONTROL -> if (isNexo) handleRunControlMessage(msg)
             AgentRuntimeWire.MSG_SAVE_OWNER_GOAL -> if (isNexo) {
                 val data = msg.data ?: return
                 val replyTo = msg.replyTo ?: return
@@ -324,6 +325,20 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
             return
         }
         submitStartRun(incoming, msg.replyTo, isNexo)
+    }
+
+    private fun handleRunControlMessage(msg: Message) {
+        val data = msg.data ?: return
+        val runId = AgentRuntimeWire.runIdFromBundle(data)
+        val run = runs.get(runId)
+        val accepted = run != null && !run.preparing && !run.session.isTerminal && when (data.getString("command")) {
+            "pause" -> { run.session.controller.pause(); true }
+            "resume" -> { run.session.controller.resume(); true }
+            else -> false
+        }
+        runCatching { msg.replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_RUN_CONTROL_RESPONSE).apply {
+            this.data = AgentRuntimeWire.ackBundle(runId).apply { putBoolean("accepted", accepted) }
+        }) }
     }
 
     private fun handleSupplementMessage(msg: Message) {

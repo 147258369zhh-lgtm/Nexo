@@ -76,12 +76,10 @@ internal fun ConversationComposerSurface(
     val p2Style = LocalPlugin2UiStyle.current
     val appearance = LocalAppearanceSettings.current.normalized()
     val glass = tokens.skin.isGlass
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.42f
-    // 聊天与会议室底部主输入框圆角固定保持精致比例，不随全局/输入框圆角 DIY 滑块变形。
-    val fixedRadius = p2Style?.chatInputRadius?.dp ?: themeTokens.radius.composer
-    val containerShape = remember(fixedRadius) { smoothShape(fixedRadius) }
-    val showShadow = (p2Style?.chatInputShadow != null) ||
-        (tokens.surfaceShadowEnabled && appearance.performanceMode != AppearancePerformanceMode.ULTRA_SMOOTH)
+    val baseRadius = p2Style?.chatInputRadius?.dp ?: themeTokens.radius.composer
+    val scaledRadius = (baseRadius * tokens.cornerRadiusScale.coerceIn(0.80f, 1.20f)).coerceAtLeast(12.dp)
+    val containerShape = remember(scaledRadius) { smoothShape(scaledRadius) }
+    val shadowMul = appearance.shadowIntensity.coerceIn(0f, 1.8f)
     val customSurfaceBg = parsePlugin2Color(
         p2Style?.chatInputColor,
         MiuixTheme.colorScheme.primary,
@@ -89,54 +87,43 @@ internal fun ConversationComposerSurface(
         MiuixTheme.colorScheme.onSurface,
     )
     val minHeightDp = p2Style?.chatInputMinHeight?.dp ?: 0.dp
-    Box(
-        modifier
-            .fillMaxWidth()
-            .then(if (minHeightDp > 0.dp) Modifier.defaultMinSize(minHeight = minHeightDp) else Modifier)
+    val surfaceModifier = if (customSurfaceBg != null) {
+        val customShadowDp = p2Style?.chatInputShadow?.dp ?: if (glass) 3.dp else 2.dp
+        val showCustomShadow = (p2Style?.chatInputShadow != null) ||
+            (tokens.surfaceShadowEnabled && shadowMul > 0.02f && appearance.performanceMode != AppearancePerformanceMode.ULTRA_SMOOTH)
+        Modifier
             .then(
-                if (showShadow) {
+                if (showCustomShadow && customShadowDp > 0.dp) {
                     Modifier.shadow(
-                        elevation = p2Style?.chatInputShadow?.dp ?: if (glass) 3.dp else 2.dp,
+                        elevation = (customShadowDp.value * shadowMul).dp.coerceAtMost(5.dp),
                         shape = containerShape,
                         clip = false,
-                        ambientColor = Color.Black.copy(alpha = themeTokens.elevation.ambientAlpha),
-                        spotColor = Color.Black.copy(alpha = themeTokens.elevation.spotAlpha),
+                        ambientColor = Color.Black.copy(alpha = (themeTokens.elevation.ambientAlpha * shadowMul).coerceAtMost(0.32f)),
+                        spotColor = Color.Black.copy(alpha = (themeTokens.elevation.spotAlpha * shadowMul).coerceAtMost(0.40f)),
                     )
                 } else {
                     Modifier
                 },
             )
-            .clip(containerShape),
-    ) {
-        if (customSurfaceBg != null) {
-            Box(Modifier.matchParentSize().background(customSurfaceBg, containerShape))
-        } else if (glass) {
-            NexoGlassBackdrop(
-                modifier = Modifier.matchParentSize(),
-                cornerRadius = fixedRadius,
-                refract = true,
-                scaleCorner = false,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .nexoGlassSurface(
-                        cornerRadius = fixedRadius,
-                        elevated = true,
-                        shadowElevation = 0.dp,
-                        scaleCorner = false,
-                    ),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(containerShape)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            content = content,
+            .clip(containerShape)
+            .background(customSurfaceBg, containerShape)
+    } else {
+        Modifier.nexoGlassSurface(
+            cornerRadius = scaledRadius,
+            elevated = false,
+            shadowElevation = p2Style?.chatInputShadow?.dp ?: if (glass) 3.dp else 2.dp,
+            scaleCorner = false,
+            refract = glass,
         )
     }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (minHeightDp > 0.dp) Modifier.defaultMinSize(minHeight = minHeightDp) else Modifier)
+            .then(surfaceModifier)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -186,8 +173,8 @@ internal fun ComposerSendButton(
     val fillColor = when {
         showPrimaryStop -> colors.onSurface
         canSend -> colors.primary
-        dark -> Color(0xFF282B34)
-        else -> Color(0xFFECEFF4)
+        dark -> colors.onSurface.copy(alpha = 0.13f)
+        else -> colors.onSurface.copy(alpha = 0.08f)
     }
     val themeTokens = LocalNexoThemeTokens.current
     val borderColor = when {

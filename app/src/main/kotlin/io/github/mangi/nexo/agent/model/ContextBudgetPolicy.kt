@@ -22,11 +22,10 @@ internal data class ContextMessageDemotion(
 
 internal object ContextBudgetPolicy {
     /**
-     * Providers do not always expose a model's context-window metadata. Falling back to a
-     * conservative window keeps automatic compaction active instead of silently disabling it;
-     * the cost is compacting earlier than a larger model actually needs.
+     * Providers do not always expose a model's context-window metadata. Use a reasonable modern
+     * fallback window (128K) so automatic compaction works without prematurely starving cloud models.
      */
-    const val UNKNOWN_WINDOW_FALLBACK_TOKENS = 16_000
+    const val UNKNOWN_WINDOW_FALLBACK_TOKENS = 128_000
     private const val MESSAGE_OVERHEAD_TOKENS = 8
     private const val MIN_OUTPUT_RESERVE_TOKENS = 2_048
     private const val MAX_OUTPUT_RESERVE_TOKENS = 16_384

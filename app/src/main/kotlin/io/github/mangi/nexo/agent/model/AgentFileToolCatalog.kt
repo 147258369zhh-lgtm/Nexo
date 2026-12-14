@@ -10,10 +10,13 @@ internal object AgentFileToolCatalog {
     val names = setOf("read_file", "file_sha256", "stat_file", "list_directory", "glob_files", "grep_files") + writeNames
 
     fun appendTo(tools: JSONArray) {
-        tools.put(tool("download_media", "显式下载一个完整 HTTP(S) 媒体或成果文件，完整接收并校验后登记到当前会话/会议的成果；自动归档已启用时会复制到用户选定的总目录，按 publication 和 visible_path 报告。只发送匿名 GET，不读取浏览器登录状态、Cookie或认证信息；需要登录的链接应使用对应连接器或MCP资源读取。不会扫描或自动抓取正文中的链接。默认最多8 MiB，可设到32 MiB；可传SHA-256校验。", properties()
+        val limits = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
+        val maxDownloadMb = maxOf(limits.browserDownloadMaxMb, limits.fileAttachmentMaxMb).coerceAtLeast(32)
+        val maxDownloadBytes = (maxDownloadMb.toLong() * 1024L * 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        tools.put(tool("download_media", "显式下载一个完整 HTTP(S) 媒体或成果文件，完整接收并校验后登记到当前会话/会议的成果；自动归档已启用时会复制到用户选定的总目录，按 publication 和 visible_path 报告。只发送匿名 GET，不读取浏览器登录状态、Cookie或认证信息；需要登录的链接应使用对应连接器或MCP资源读取。不会扫描或自动抓取正文中的链接。默认最多8 MiB，当前可设到${maxDownloadMb} MiB；可传SHA-256校验。", properties()
             .put("url", text("明确的完整HTTP(S)下载URL；不接受用户名/密码或其他协议。", 8192))
             .put("name", text("可选的展示文件名。", 255))
-            .put("max_bytes", integer("下载大小上限，默认8388608字节，最大33554432。", 1, 33554432))
+            .put("max_bytes", integer("下载大小上限，默认8388608字节，最大${maxDownloadBytes}。", 1, maxDownloadBytes))
             .put("expected_sha256", text("可选的预期SHA-256摘要，64位十六进制。", 64)), listOf("url")))
         tools.put(tool("make_directory", "创建目录；create_parents=true 时补齐父目录。不会覆盖已存在的普通文件。", properties()
             .put("path", path()).put("create_parents", JSONObject().put("type", "boolean").put("default", false)), listOf("path")))

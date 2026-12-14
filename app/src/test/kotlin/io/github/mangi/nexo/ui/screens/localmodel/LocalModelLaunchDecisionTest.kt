@@ -24,9 +24,9 @@ class LocalModelLaunchDecisionTest {
     }
 
     @Test
-    fun autoConnectAndAutoStartLoadTheModelAfterDownload() {
+    fun automaticSettingsNeverStartTheTextModel() {
         assertEquals(
-            LocalModelLaunchDecision.START,
+            LocalModelLaunchDecision.REGISTER_ONLY,
             localModelLaunchDecision(
                 startAfterDownload = false,
                 format = LocalModelFormat.GGUF,
@@ -48,7 +48,7 @@ class LocalModelLaunchDecisionTest {
     }
 
     @Test
-    fun startWithoutAutoConnectKeepsTheModelUntouched() {
+    fun autoStartWithoutAutoConnectDoesNotStartTheTextModel() {
         assertEquals(
             LocalModelLaunchDecision.NONE,
             localModelLaunchDecision(

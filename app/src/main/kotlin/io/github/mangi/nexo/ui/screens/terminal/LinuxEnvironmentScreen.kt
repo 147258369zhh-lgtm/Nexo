@@ -179,8 +179,8 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
         if (backend == LinuxExecutionBackend.PROOT) {
             requestExecutionNotifications()
             coroutineScope.launchForegroundExecution(context = appContext, onUnavailable = {
-                busyTarget = null; resultMessage = context.getString(R.string.capability_background_failed)
-                profileResults = profileResults + (target to resultMessage.orEmpty())
+                // Android 17+ 可能在部分状态拒绝前台服务，降级为前台协程继续安装，避免直接报“操作已取消”或中断。
+                coroutineScope.launch { operation() }
             }, block = operation)
         } else coroutineScope.launch { operation() }
     }

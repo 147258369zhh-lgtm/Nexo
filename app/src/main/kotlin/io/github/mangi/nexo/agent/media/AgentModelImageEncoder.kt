@@ -80,9 +80,10 @@ internal object AgentModelImageEncoder {
         source: String,
         mimeHint: String,
         targetBytes: Int = ATTACHMENT_TARGET_BYTES,
+        maxInputBytes: Int = configuredAgentImageByteLimit(),
     ): AgentModelClient.ModelImage? {
         if (!bytes.hasSupportedImageMagic()) return null
-        val bounds = inspectBounds(bytes, mimeHint)
+        val bounds = inspectBounds(bytes, mimeHint, maxInputBytes)
         val encoded = transcodeBytes(
             bytes = bytes,
             source = source,
@@ -206,7 +207,7 @@ internal object AgentModelImageEncoder {
         if (profile.targetBytes != null && encoded.size > profile.targetBytes) {
             // Very detailed images can remain above the soft target. The 12 MiB hard limit is
             // still enforced so a single malformed image can never break Binder or HTTP framing.
-            require(encoded.size <= MAX_AGENT_IMAGE_BYTES) {
+            require(encoded.size <= configuredAgentImageByteLimit()) {
                 "图片数据过大：${encoded.size}"
             }
         }
@@ -252,9 +253,13 @@ internal object AgentModelImageEncoder {
         }
     }
 
-    private fun inspectBounds(bytes: ByteArray, mimeHint: String): ImageBounds {
+    private fun inspectBounds(
+        bytes: ByteArray,
+        mimeHint: String,
+        maxInputBytes: Int = configuredAgentImageByteLimit(),
+    ): ImageBounds {
         require(bytes.isNotEmpty()) { "图片内容为空" }
-        require(bytes.size <= MAX_AGENT_IMAGE_BYTES) { "图片数据过大：${bytes.size}" }
+        require(bytes.size <= maxInputBytes) { "图片数据过大：${bytes.size}" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         return ImageBounds(

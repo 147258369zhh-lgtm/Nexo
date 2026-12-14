@@ -61,7 +61,7 @@ class BackupMetricsPresentationTest {
         val vm = BackupViewModel()
         MemoryLearningPresentationTest.Panel {
             LaunchedEffect(Unit) { vm.start(BackupOperation.IMPORT) { report -> report(io.github.mangi.nexo.data.repository.NexoBackupProgress("extract")); awaitCancellation() } }
-            DataBackupScreen(context, {}, { _, _, _, _ -> error("unused") }, { _, _, _ -> error("unused") }, model = vm)
+            DataBackupScreen(context, {}, { _, _, _, _ -> error("unused") }, { _, _, _ -> error("unused") }, { _, _, _ -> error("unused") }, model = vm)
         }.use { panel ->
             panel.await { panel.texts().contains("读取并解包备份") }
             assertTrue(panel.texts().contains("正在校验或恢复"))
@@ -77,7 +77,7 @@ class BackupMetricsPresentationTest {
     fun backupOptionsUseScrollableExistingDialogsWithLargeText() {
         val context = RuntimeEnvironment.getApplication()
         MemoryLearningPresentationTest.Panel(dark = true, fontScale = 1.3f) {
-            DataBackupScreen(context, {}, { _, _, _, _ -> error("unused") }, { _, _, _ -> error("unused") })
+            DataBackupScreen(context, {}, { _, _, _, _ -> error("unused") }, { _, _, _ -> error("unused") }, { _, _, _ -> error("unused") })
         }.use { panel ->
             panel.scrollUntil("手动备份")
             panel.capture("backup-narrow-dark")

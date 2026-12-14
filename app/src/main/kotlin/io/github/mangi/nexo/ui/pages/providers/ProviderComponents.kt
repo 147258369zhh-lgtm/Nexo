@@ -206,6 +206,8 @@ internal fun TagChip(
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
         fontWeight = weight,
         color = foreground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .nexoControlSurface(
                 cornerRadius = 8.dp,

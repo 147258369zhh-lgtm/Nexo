@@ -201,9 +201,11 @@ internal object ProviderRepository {
     suspend fun deleteProvider(id: String) {
         val deleted = mutationMutex.withLock {
             val provider = providerById(id) ?: return@withLock false
-            if (provider.isBuiltIn) return@withLock false
             ProviderSettingsService.cancelDiscovery(id)
             forgetCredentials(id)
+            if (provider.isBuiltIn || BuiltinProviders.providerById(id) != null) {
+                SettingsDataStore.markBuiltInProviderDeleted(id)
+            }
             dao().deleteProvider(id)
             true
         }
@@ -232,37 +234,59 @@ internal object ProviderRepository {
         mutationMutex.withLock {
             val current = providerById(id)
             forgetCredentials(id)
+            SettingsDataStore.clearDeletedBuiltInProvider(id)
+            val nextOrder = current?.sortOrder ?: ((allProviders().maxOfOrNull { it.sortOrder } ?: -1) + 1)
             val restored = seedOfficialModelsIfEmpty(
                 current
                     ?.let { existing ->
                         builtIn.withApiKey(existing.apiKey.takeIf { existing.authMode == ProviderAuthModes.API_KEY }.orEmpty())
                             .withSortOrder(existing.sortOrder)
                     }
-                    ?: builtIn
+                    ?: builtIn.withSortOrder(nextOrder)
             )
             replaceProvider(restored)
         }
         repairSelection()
     }
 
+    suspend fun restoreAllDeletedBuiltIns(): Int {
+        val dismissed = SettingsDataStore.deletedBuiltInProviderIds()
+        if (dismissed.isEmpty()) return 0
+        SettingsDataStore.clearAllDeletedBuiltInProviders()
+        ensureBuiltInsMerged()
+        return dismissed.count { BuiltinProviders.providerById(it) != null }
+    }
+
     suspend fun ensureBuiltInsMerged() {
         mutationMutex.withLock {
             val current = allProviders()
+            val dismissed = SettingsDataStore.deletedBuiltInProviderIds()
+            val alreadySeeded = SettingsDataStore.isBuiltInsSeeded() || SettingsDataStore.officialModelCatalogRevision() > 0
             if (current.isEmpty()) {
-                insertProviders(BuiltinProviders.PROVIDERS.map(::seedOfficialModelsIfEmpty))
+                if (alreadySeeded && dismissed.isNotEmpty()) {
+                    return@withLock
+                }
+                val initial = BuiltinProviders.PROVIDERS
+                    .filterNot { it.id in dismissed }
+                    .map(::seedOfficialModelsIfEmpty)
+                if (initial.isNotEmpty()) {
+                    insertProviders(initial)
+                }
+                SettingsDataStore.markBuiltInsSeeded()
                 SettingsDataStore.setOfficialModelCatalogRevision(OfficialModelCatalog.CURRENT_REVISION)
                 return@withLock
             }
 
             val existingIds = current.mapTo(mutableSetOf()) { it.id }
             healPersistedGatewayNames()
-            val missing = BuiltinProviders.PROVIDERS.filterNot { it.id in existingIds }
+            val missing = BuiltinProviders.PROVIDERS.filterNot { it.id in existingIds || it.id in dismissed }
             if (missing.isNotEmpty()) {
                 val nextOrder = (current.maxOfOrNull { it.sortOrder } ?: -1) + 1
                 insertProviders(missing.mapIndexed { index, provider ->
                     seedOfficialModelsIfEmpty(provider.withSortOrder(nextOrder + index))
                 })
             }
+            SettingsDataStore.markBuiltInsSeeded()
             val appliedRevision = SettingsDataStore.officialModelCatalogRevision()
             if (appliedRevision < OfficialModelCatalog.CURRENT_REVISION) {
                 if (appliedRevision < 2) {

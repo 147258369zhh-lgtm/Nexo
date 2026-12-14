@@ -32,7 +32,6 @@ import io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore
 import io.github.mangi.nexo.agent.model.LiteRtLmRuntimeManager
 import io.github.mangi.nexo.agent.model.LlamaCppRuntimeManager
 import io.github.mangi.nexo.agent.model.MnnRuntimeManager
-import io.github.mangi.nexo.agent.model.LocalModelStartupCoordinator
 import io.github.mangi.nexo.ui.app.PredictiveBackController
 import io.github.mangi.nexo.ui.app.EnhancementSettingsHistory
 import io.github.libxposed.service.XposedService
@@ -143,6 +142,9 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.registerSyncHook { limits ->
             io.github.zhh_lgtm.nexo.run.SubagentConcurrencyGate.shared.setLimit(limits.subagentGlobalMaxConcurrency)
             io.github.mangi.nexo.agent.model.ModelRequestRetry.configuredDefaultMaxRetries = limits.modelMaxRetries
+            io.github.mangi.nexo.agent.media.configureAgentImageByteLimit(
+                (limits.imageSingleMaxMb.toLong() * 1024L * 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            )
             io.github.mangi.nexo.agent.browser.AgentBrowserSession.configureLimits(
                 maxTabs = limits.browserMaxTabs,
                 navigationTimeoutMs = limits.browserNavTimeoutSeconds.toLong() * 1_000L,
@@ -246,18 +248,6 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 LiteRtLmRuntimeManager.initialize(this@NexoApp)
                 LlamaCppRuntimeManager.initialize(this@NexoApp)
                 MnnRuntimeManager.initialize(this@NexoApp)
-            }
-        }
-        applicationScope.launch {
-            runtimeInitialization.join()
-            try {
-                StartupFirstFrame.optional("Nexo/warm selected model", foregroundOnly = true) {
-                    LocalModelStartupCoordinator.resumeSelectedModel(this@NexoApp)
-                }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                AndroidAgentLogger.warn("Nexo optional local warmup unavailable: type=${error.safeLogType()}")
             }
         }
         applicationScope.launch {
@@ -383,6 +373,8 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) return
         if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             applicationScope.launch {
+                runCatching { LocalSpeechRuntime.releaseKind(io.github.mangi.nexo.agent.voice.LocalSpeechKind.ASR) }
+                    .onFailure { AndroidAgentLogger.warn("Nexo local speech unload on UI hidden unavailable: type=${it.safeLogType()}") }
                 runCatching {
                     io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(this@NexoApp)
                         .onTrimMemory(level)

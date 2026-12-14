@@ -361,7 +361,7 @@ internal fun LocalModelsScreen(
                 } else {
                     selectedRuntimeId = completed.id
                     if (startAfterRecommendationDownload && localSpeechKind(completed) != null) {
-                        startRecord(completed, automatic = true)
+                        startRecord(completed)
                     } else when (localModelLaunchDecision(
                         startAfterDownload = startAfterRecommendationDownload,
                         format = completed.format,
@@ -371,7 +371,7 @@ internal fun LocalModelsScreen(
                             LocalModelTypeFilter.VISION,
                         ),
                     )) {
-                        LocalModelLaunchDecision.START -> startRecord(completed, automatic = true)
+                        LocalModelLaunchDecision.START -> startRecord(completed)
                         LocalModelLaunchDecision.REGISTER_ONLY -> registerRecord(completed)
                         LocalModelLaunchDecision.NONE -> noticeOf(
                             context.getString(R.string.local_models_download_complete),

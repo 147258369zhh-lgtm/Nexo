@@ -197,6 +197,7 @@ internal class AgentRuntimeRunExecutor(
             timing.preparationFinished(prepared.skillContext.installedSkills.size)
 
             val fallbackProgress = ModelFallbackProgress()
+            var committedMidTaskTranscript: List<AgentModelClient.ConversationMessage> = emptyList()
             suspend fun completeWith(originalConfig: AgentModelClient.ModelConfig, retryInOrder: Boolean = false): AgentModelClient.ModelResponse.Text {
                 val baseConfig = if (prepared.simpleChatMode) {
                     originalConfig.copy(
@@ -223,8 +224,25 @@ internal class AgentRuntimeRunExecutor(
                         }
                     }
                 }
-                val resumeHistoryOnly = prepared.recoveredInput != null || request.resumeFromApproval
-                return AgentModelClient.completeSuspend(
+                val priorCommitted = if (retryInOrder) committedMidTaskTranscript else emptyList()
+                val resumeMidTask = priorCommitted.isNotEmpty()
+                val resumeHistoryOnly = prepared.recoveredInput != null || request.resumeFromApproval || resumeMidTask
+                val baseHistory = prepared.recoveredInput?.messages ?: request.history
+                val effectiveHistory = if (resumeMidTask) {
+                    val userTurn = if (prepared.recoveredInput == null && !request.resumeFromApproval && request.prompt.isNotBlank()) {
+                        listOf(
+                            AgentModelClient.ConversationMessage(
+                                role = "user",
+                                content = request.prompt,
+                                messageId = prepared.uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
+                                historyRunId = request.runId,
+                                onDeviceOnly = runController.isOnDeviceOnly,
+                            ),
+                        )
+                    } else emptyList()
+                    baseHistory + userTurn + priorCommitted
+                } else baseHistory
+                val responseFromModel = AgentModelClient.completeSuspend(
                     config = config,
                     compactionConfig = prepared.compactionConfig,
                     metricsScope = session.telemetry?.scope,
@@ -249,8 +267,10 @@ internal class AgentRuntimeRunExecutor(
                         session.updateContext(committed)
                     },
                     onTranscript = { transcript ->
-                        checkpointRecorder?.saveTranscript(transcript)
-                        session.updateTranscript(transcript)
+                        val merged = if (priorCommitted.isNotEmpty()) priorCommitted + transcript else transcript
+                        committedMidTaskTranscript = merged
+                        checkpointRecorder?.saveTranscript(merged)
+                        session.updateTranscript(merged)
                     },
                     capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                     workflowModeInstruction = prepared.workflowModeInstruction,
@@ -258,7 +278,7 @@ internal class AgentRuntimeRunExecutor(
                     assistantScreenContext = request.assistantScreenContext,
                     toolExecutor = activeRouter.runToolExecutor,
                     images = if (resumeHistoryOnly) emptyList() else request.images,
-                    history = prepared.recoveredInput?.messages ?: request.history,
+                    history = effectiveHistory,
                     runController = runController,
                     skillContext = if (prepared.simpleChatMode) SkillContext.EMPTY else prepared.skillContext,
                     memoryContext = prepared.memoryContext,
@@ -299,6 +319,9 @@ internal class AgentRuntimeRunExecutor(
                             )
                         }
                     },
+                    hydrateHistoricalImage = { ref ->
+                        io.github.mangi.nexo.agent.model.CrossModelHistoryAdapter.hydrateReference(appContext, ref)
+                    },
                 ) { event ->
                     if (event is AgentEvent.ToolStarted || event is AgentEvent.ToolFinished) {
                         if (experienceEvents.size >= 100) {
@@ -311,6 +334,9 @@ internal class AgentRuntimeRunExecutor(
                     timing.accept(event)
                     acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical)
                 }
+                return if (priorCommitted.isNotEmpty()) {
+                    responseFromModel.copy(transcript = priorCommitted + responseFromModel.transcript)
+                } else responseFromModel
             }
 
             executionPhase = "execute"
@@ -375,6 +401,7 @@ internal class AgentRuntimeRunExecutor(
                             hostedWebSearchEnabled = alternate.hostedWebSearchEnabled && request.config.hostedWebSearchEnabled,
                         )
                     },
+                    allowMidTaskContinuation = true,
                     complete = { cfg, retry -> completeWith(cfg, retry) },
                 )
             }

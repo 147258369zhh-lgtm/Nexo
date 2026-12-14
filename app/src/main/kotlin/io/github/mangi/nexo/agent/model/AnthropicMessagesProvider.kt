@@ -30,7 +30,7 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
                 ProviderRequestHeaders.mergeInto(headers, config.baseUrl, config.customHeaders, request.sessionId)
             },
             clientForEndpoint = { endpoint ->
-                ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), endpoint)
+                ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), endpoint, config.allowInsecureHttp)
             },
             registerCancellation = { cancel -> AutoCloseable(runController.register(cancel)::close) },
             checkActive = runController::throwIfCancelled,

@@ -88,6 +88,8 @@ data class AgentMessageUi(
     val firstTextMs: Long? = null,
     /** Optional model identifier/display name that produced this reply. */
     val modelName: String? = null,
+    /** Upstream gateway route label (e.g. WorkBuddy(主号) or TRAE CN) when routed through Magpie. */
+    val upstreamRoute: String? = null,
 ) : AgentChatMessageUi {
     /** Average output speed (tokens/sec), preferring decode duration when valid. */
     val tokensPerSec: Double?

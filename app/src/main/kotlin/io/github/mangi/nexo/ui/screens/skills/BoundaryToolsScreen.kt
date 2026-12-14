@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -35,11 +36,16 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.overlay.toolDisplayName
 import io.github.mangi.nexo.agent.runtime.AgentBoundaryStore
+import io.github.mangi.nexo.agent.runtime.SilentAudioExperimentService
+import io.github.mangi.nexo.data.repository.ToolBoundaryPreferencesStore
+import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsGroup
+import io.github.mangi.nexo.ui.components.NexoSettingsSectionTitle
+import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference as SwitchPreference
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
@@ -55,7 +61,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class BoundaryToolCategory(
+internal enum class BoundaryToolCategory(
     val title: String,
     val icon: ImageVector,
     val tone: NexoIconTone,
@@ -186,12 +192,36 @@ private fun boundaryToolLabel(resources: Resources, name: String): String {
     return BOUNDARY_TOOL_FALLBACK_LABELS[name] ?: name
 }
 
-/**
- * Tool permissions are intentionally separate from prompt templates: a prompt may shape behavior,
- * but tool access remains an explicit boundary decision.
- */
+internal class BoundaryToolsSectionState(
+    val groupedTools: List<Pair<BoundaryToolCategory, List<Pair<String, String>>>>,
+    val query: String,
+    val onQueryChange: (String) -> Unit,
+    val policy: AgentToolPolicy,
+    val loaded: Boolean,
+    val saving: Boolean,
+    val status: String?,
+    val expandedCategories: Set<BoundaryToolCategory>,
+    val onToggleCategory: (BoundaryToolCategory) -> Unit,
+    val onToggleAllCategories: () -> Unit,
+    val processingScope: ToolBoundaryPreferencesStore.ProcessingScope,
+    val onProcessingScopeChange: (ToolBoundaryPreferencesStore.ProcessingScope) -> Unit,
+    val linkOpenMode: ToolBoundaryPreferencesStore.LinkOpenMode,
+    val onLinkOpenModeChange: (ToolBoundaryPreferencesStore.LinkOpenMode) -> Unit,
+    val silentAudioExperiment: Boolean,
+    val onSilentAudioExperimentChange: (Boolean) -> Unit,
+    val filteredGroups: List<Pair<BoundaryToolCategory, List<Pair<String, String>>>>,
+    val onToggleTool: (String, Boolean) -> Unit,
+) {
+    val isSearching: Boolean get() = query.isNotBlank()
+    val allExpanded: Boolean get() = groupedTools.isNotEmpty() && expandedCategories.size >= groupedTools.size
+    val totalToolCount: Int get() = groupedTools.sumOf { it.second.size }
+    val enabledToolCount: Int get() = groupedTools.sumOf { (_, items) -> items.count { (name, _) -> policy.isAllowed(name) } }
+}
+
 @Composable
-internal fun BoundaryToolsScreen(onBack: () -> Unit) {
+internal fun rememberBoundaryToolsSectionState(
+    initialExpandedCategories: Set<BoundaryToolCategory> = emptySet(),
+): BoundaryToolsSectionState {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var policy by remember { mutableStateOf(AgentToolPolicy(allowedTools = emptyList())) }
@@ -199,7 +229,10 @@ internal fun BoundaryToolsScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    var expandedCategories by remember { mutableStateOf(setOf(BoundaryToolCategory.SCREEN_CONTROL)) }
+    var expandedCategories by remember { mutableStateOf(initialExpandedCategories) }
+    var processingScope by remember { mutableStateOf(ToolBoundaryPreferencesStore.processingScope(context)) }
+    var linkOpenMode by remember { mutableStateOf(ToolBoundaryPreferencesStore.linkOpenMode(context)) }
+    var silentAudioExperiment by remember { mutableStateOf(ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(context)) }
 
     val groupedTools = remember(context.resources) {
         val allNames = AgentToolRequirements.registeredNames()
@@ -217,7 +250,6 @@ internal fun BoundaryToolsScreen(onBack: () -> Unit) {
         loaded = true
     }
 
-    val isSearching = query.isNotBlank()
     val filteredGroups = remember(groupedTools, query) {
         if (query.isBlank()) {
             groupedTools
@@ -260,106 +292,253 @@ internal fun BoundaryToolsScreen(onBack: () -> Unit) {
         }
     }
 
-    EntryBackHandler { onBack() }
-    MiuixScaffoldPage(
-        title = stringResource(R.string.skills_tools_permission_title),
-        onBack = onBack,
-    ) {
-        item(key = "boundary_search") {
-            TextField(
-                value = query,
-                onValueChange = { query = it.take(100) },
-                label = stringResource(R.string.skills_tools_search_tools),
-                useLabelAsPlaceholder = true,
-                singleLine = true,
+    return BoundaryToolsSectionState(
+        groupedTools = groupedTools,
+        query = query,
+        onQueryChange = { query = it.take(100) },
+        policy = policy,
+        loaded = loaded,
+        saving = saving,
+        status = status,
+        expandedCategories = expandedCategories,
+        onToggleCategory = { category ->
+            expandedCategories = if (category in expandedCategories) {
+                expandedCategories - category
+            } else {
+                expandedCategories + category
+            }
+        },
+        onToggleAllCategories = {
+            expandedCategories = if (expandedCategories.size >= groupedTools.size) {
+                emptySet()
+            } else {
+                groupedTools.map { it.first }.toSet()
+            }
+        },
+        processingScope = processingScope,
+        onProcessingScopeChange = { next ->
+            processingScope = next
+            ToolBoundaryPreferencesStore.setProcessingScope(context, next)
+        },
+        linkOpenMode = linkOpenMode,
+        onLinkOpenModeChange = { next ->
+            linkOpenMode = next
+            ToolBoundaryPreferencesStore.setLinkOpenMode(context, next)
+        },
+        silentAudioExperiment = silentAudioExperiment,
+        onSilentAudioExperimentChange = { enabled ->
+            silentAudioExperiment = enabled
+            val started = SilentAudioExperimentService.setEnabled(context, enabled)
+            if (!started) {
+                silentAudioExperiment = ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(context)
+                status = "无法启动静音音频实验前台服务"
+            }
+        },
+        filteredGroups = filteredGroups,
+        onToggleTool = ::toggleTool,
+    )
+}
+
+internal fun LazyListScope.customizableToolPermissionsContent(
+    state: BoundaryToolsSectionState,
+    showSectionHeader: Boolean = true,
+    onOpenRuntimeLimits: (() -> Unit)? = null,
+) {
+    if (showSectionHeader) {
+        item(key = "boundary_custom_header") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-        }
-        status?.let { message ->
-            item(key = "boundary_status") {
-                Text(
-                    text = message,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-        }
-        if (filteredGroups.isEmpty()) {
-            item(key = "boundary_empty") {
-                Text(
-                    text = "未找到匹配的工具",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-                )
-            }
-        }
-        filteredGroups.forEach { (category, items) ->
-            item(key = "boundary_group_${category.name}") {
-                val expanded = isSearching || category in expandedCategories
-                val enabledCount = items.count { (name, _) -> policy.isAllowed(name) }
-                NexoSettingsGroup {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                expandedCategories = if (category in expandedCategories) {
-                                    expandedCategories - category
-                                } else {
-                                    expandedCategories + category
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        NexoIconTile(icon = category.icon, tone = category.tone)
-                        Text(
-                            text = category.title,
-                            style = MiuixTheme.textStyles.body1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                    .padding(end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                NexoSettingsSectionTitle("工具权限与自定义边界")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 12.dp),
+                ) {
+                    if (state.totalToolCount > 0) {
                         NexoStatusPill(
-                            text = "$enabledCount/${items.size}",
-                            tone = if (enabledCount == items.size) NexoStatusTone.Positive else NexoStatusTone.Neutral,
-                        )
-                        Icon(
-                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (expanded) "收起" else "展开",
-                            modifier = Modifier.size(18.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            text = "已放行 ${state.enabledToolCount}/${state.totalToolCount}",
+                            tone = if (state.enabledToolCount == state.totalToolCount) {
+                                NexoStatusTone.Positive
+                            } else {
+                                NexoStatusTone.Neutral
+                            },
                         )
                     }
-                    AnimatedVisibility(visible = expanded) {
-                        Column {
-                            NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
-                            items.forEach { (name, label) ->
-                                val blockedByGroup = !AgentToolPolicy(
-                                    disallowedTools = policy.disallowedTools.filter { it != name },
-                                ).isAllowed(name)
-                                val requiresRoot = AgentToolRequirements.find(name)?.rootRequirement == RootRequirement.REQUIRED
-                                val summaryText = when {
-                                    blockedByGroup -> "已被全局开关禁用"
-                                    requiresRoot -> "需 Root 授权"
-                                    else -> null
-                                }
-                                SwitchPreference(
-                                    title = label,
-                                    summary = summaryText,
-                                    checked = policy.isAllowed(name),
-                                    enabled = loaded && !saving && !blockedByGroup,
-                                    onCheckedChange = { allowed -> toggleTool(name, allowed) },
-                                )
+                    Text(
+                        text = if (state.allExpanded) "全部收起" else "全部展开",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable(onClick = state.onToggleAllCategories)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+    item(key = "boundary_preferences") {
+        NexoSettingsGroup {
+            NexoSettingsDropdownPreference(
+                items = listOf("允许远程处理", "仅本地处理"),
+                selectedIndex = if (state.processingScope == ToolBoundaryPreferencesStore.ProcessingScope.LOCAL_ONLY) 1 else 0,
+                title = "数据处理范围",
+                summary = "控制本次工具与模型数据是否允许离开设备",
+                onSelectedIndexChange = { index ->
+                    state.onProcessingScopeChange(
+                        if (index == 1) ToolBoundaryPreferencesStore.ProcessingScope.LOCAL_ONLY
+                        else ToolBoundaryPreferencesStore.ProcessingScope.ALLOW_REMOTE,
+                    )
+                },
+            )
+            NexoSettingsDropdownPreference(
+                items = listOf("内置浏览器", "外部浏览器"),
+                selectedIndex = if (state.linkOpenMode == ToolBoundaryPreferencesStore.LinkOpenMode.EXTERNAL) 1 else 0,
+                title = "网页链接打开方式",
+                summary = "聊天中的 HTTP(S) 链接默认使用的浏览器",
+                onSelectedIndexChange = { index ->
+                    state.onLinkOpenModeChange(
+                        if (index == 1) ToolBoundaryPreferencesStore.LinkOpenMode.EXTERNAL
+                        else ToolBoundaryPreferencesStore.LinkOpenMode.IN_APP,
+                    )
+                },
+            )
+            SwitchPreference(
+                title = "静音音频保活实验",
+                summary = "实验性后台保护，可能增加电量消耗",
+                checked = state.silentAudioExperiment,
+                onCheckedChange = state.onSilentAudioExperimentChange,
+            )
+            if (onOpenRuntimeLimits != null) {
+                ArrowPreference(
+                    title = "运行上限与资源配额",
+                    summary = "轮次、并发、上下文压缩、文件与终端资源限制",
+                    onClick = onOpenRuntimeLimits,
+                )
+            }
+        }
+    }
+    item(key = "boundary_search") {
+        TextField(
+            value = state.query,
+            onValueChange = state.onQueryChange,
+            label = stringResource(R.string.skills_tools_search_tools),
+            useLabelAsPlaceholder = true,
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+    }
+    state.status?.let { message ->
+        item(key = "boundary_status") {
+            Text(
+                text = message,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+    }
+    if (state.filteredGroups.isEmpty()) {
+        item(key = "boundary_empty") {
+            Text(
+                text = "未找到匹配的工具",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            )
+        }
+    }
+    state.filteredGroups.forEach { (category, items) ->
+        item(key = "boundary_group_${category.name}") {
+            val expanded = state.isSearching || category in state.expandedCategories
+            val enabledCount = items.count { (name, _) -> state.policy.isAllowed(name) }
+            NexoSettingsGroup {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { state.onToggleCategory(category) }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NexoIconTile(icon = category.icon, tone = category.tone)
+                    Text(
+                        text = category.title,
+                        style = MiuixTheme.textStyles.body1,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexoStatusPill(
+                        text = "$enabledCount/${items.size}",
+                        tone = if (enabledCount == items.size) NexoStatusTone.Positive else NexoStatusTone.Neutral,
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "收起" else "展开",
+                        modifier = Modifier.size(18.dp),
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                AnimatedVisibility(visible = expanded) {
+                    Column {
+                        NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
+                        items.forEach { (name, label) ->
+                            val blockedByGroup = !AgentToolPolicy(
+                                disallowedTools = state.policy.disallowedTools.filter { it != name },
+                            ).isAllowed(name)
+                            val requiresRoot = AgentToolRequirements.find(name)?.rootRequirement == RootRequirement.REQUIRED
+                            val summaryText = when {
+                                blockedByGroup -> "已被全局开关禁用"
+                                requiresRoot -> "需 Root 授权"
+                                else -> null
                             }
+                            SwitchPreference(
+                                title = label,
+                                summary = summaryText,
+                                checked = state.policy.isAllowed(name),
+                                enabled = state.loaded && !state.saving && !blockedByGroup,
+                                onCheckedChange = { allowed -> state.onToggleTool(name, allowed) },
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Tool permissions are intentionally separate from prompt templates: a prompt may shape behavior,
+ * but tool access remains an explicit boundary decision.
+ */
+@Composable
+internal fun BoundaryToolsScreen(onBack: () -> Unit) {
+    var showRuntimeLimits by remember { mutableStateOf(false) }
+    val state = rememberBoundaryToolsSectionState(
+        initialExpandedCategories = setOf(BoundaryToolCategory.SCREEN_CONTROL),
+    )
+
+    EntryBackHandler(enabled = showRuntimeLimits) { showRuntimeLimits = false }
+    if (showRuntimeLimits) {
+        io.github.mangi.nexo.ui.screens.permissions.RuntimeLimitsSettingsScreen(onBack = { showRuntimeLimits = false })
+        return
+    }
+    EntryBackHandler { onBack() }
+    MiuixScaffoldPage(
+        title = stringResource(R.string.skills_tools_permission_title),
+        onBack = onBack,
+    ) {
+        customizableToolPermissionsContent(
+            state = state,
+            showSectionHeader = false,
+            onOpenRuntimeLimits = { showRuntimeLimits = true },
+        )
     }
 }

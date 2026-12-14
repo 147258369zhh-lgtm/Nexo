@@ -73,6 +73,8 @@ internal object AgentRuntimeWire {
     const val MSG_SAVE_OWNER_GOAL_RESPONSE = 21
     const val MSG_APPROVAL_DECISION = 22
     const val MSG_APPROVAL_DECISION_RESPONSE = 23
+    const val MSG_RUN_CONTROL = 24
+    const val MSG_RUN_CONTROL_RESPONSE = 25
 
     private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.nexo.agent.runtime.AgentRuntimeService"

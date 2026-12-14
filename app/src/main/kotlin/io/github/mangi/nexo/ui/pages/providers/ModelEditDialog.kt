@@ -80,7 +80,7 @@ private val editableReasoningEfforts = listOf(
  * 常见上下文窗口档位。取十进制整数：标称 262,144、1,048,576 的模型按 256K、1M 填写只会略早压缩，
  * 不会越过真实上限。
  */
-internal val contextWindowPresets = listOf(128_000, 200_000, 256_000, 512_000, 1_000_000)
+internal val contextWindowPresets = listOf(128_000, 200_000, 256_000, 512_000, 1_000_000, 2_000_000)
 internal val localContextWindowPresets = listOf(8_192, 16_384, 32_768, 65_536, 131_072)
 
 private val modelDialogBodyMaxHeight = 520.dp
@@ -134,13 +134,13 @@ internal fun modelContextWindowSummary(model: Model): String {
     val upstream = model.upstreamContextWindow
     return when {
         override != null && upstream != null ->
-            "已覆盖 ${formatContextPresetLabel(override)} · 默认上限 ${formatCompactTokenCount(upstream)}"
+            "全局生效 ${formatContextPresetLabel(override)} · 自动识别 ${formatCompactTokenCount(upstream)}"
         override != null ->
-            "已覆盖 ${formatContextPresetLabel(override)}"
+            "全局生效 ${formatContextPresetLabel(override)}"
         upstream != null ->
-            "默认上限 ${formatCompactTokenCount(upstream)}"
+            "自动识别 ${formatCompactTokenCount(upstream)}"
         model.catalogAcceptsChat() ->
-            "默认上限 ${formatContextPresetLabel(ContextBudgetPolicy.UNKNOWN_WINDOW_FALLBACK_TOKENS)}"
+            "默认兜底 ${formatContextPresetLabel(ContextBudgetPolicy.UNKNOWN_WINDOW_FALLBACK_TOKENS)}"
         else -> "无自动对话预算"
     }
 }
@@ -177,6 +177,7 @@ internal fun ModelEditDialog(
     }
     var toolsSupported by remember(model.id, isNew) { mutableStateOf(model.toolCall) }
     var visionSupported by remember(model.id, isNew) { mutableStateOf(model.attachment) }
+    var structuredOutputSupported by remember(model.id, isNew) { mutableStateOf(model.structuredOutput) }
     var imageOutput by remember(model.id, isNew) {
         mutableStateOf(model.outputModalities.any { it.equals(Model.IMAGE_MODALITY, ignoreCase = true) })
     }
@@ -202,6 +203,8 @@ internal fun ModelEditDialog(
         contextWindowOverride = contextValue,
         outputModalities = draftOutputModalities,
         toolCall = toolsSupported,
+        attachment = visionSupported,
+        structuredOutput = structuredOutputSupported,
         tryUnknownCapabilities = model.tryUnknownCapabilities || isNew,
     )
     val geminiCapabilities = if (nativeGemini) GeminiModelCapabilities.requestReasoningCapabilities(modelId) else null
@@ -239,6 +242,7 @@ internal fun ModelEditDialog(
         },
         toolCall = toolsSupported,
         attachment = visionSupported,
+        structuredOutput = structuredOutputSupported,
         supportsImageEditing = if (openAiImages) imageOutput && imageEditing else model.supportsImageEditing,
         outputModalities = draftOutputModalities,
     )
@@ -449,7 +453,20 @@ internal fun ModelEditDialog(
                         NexoHairlineDivider(startInset = 14.dp, endInset = 14.dp)
                         CapabilitySwitchRow("工具调用", draft.supportsTools, !isSaving, { toolsSupported = it }, badge = toolBadge)
                         NexoHairlineDivider(startInset = 14.dp, endInset = 14.dp)
-                        CapabilitySwitchRow("图片输入", visionSupported == true, !isSaving, { visionSupported = it })
+                        CapabilitySwitchRow(
+                            title = "图片输入",
+                            checked = draft.supportsVision,
+                            enabled = !isSaving,
+                            onCheckedChange = { visionSupported = it },
+                            badge = if (visionSupported == null && draft.supportsVision) "自动" else null,
+                        )
+                        NexoHairlineDivider(startInset = 14.dp, endInset = 14.dp)
+                        CapabilitySwitchRow(
+                            title = "结构化输出",
+                            checked = structuredOutputSupported ?: draft.tryUnknownCapabilities,
+                            enabled = !isSaving,
+                            onCheckedChange = { structuredOutputSupported = it },
+                        )
                         NexoHairlineDivider(startInset = 14.dp, endInset = 14.dp)
                         CapabilitySwitchRow("图片输出", imageOutput, !isSaving, { imageOutput = it })
                         if (imageOutput && openAiImages) {

@@ -111,7 +111,7 @@ internal class PinnedLinuxToolInstaller(
         val target = File(versions, installVersion)
         val staging = File(rootfs, "opt/nexo/$name.installing-$installVersion")
         try {
-            if (staging.exists() && !staging.deleteRecursively()) return false
+            if (staging.exists() && !RootlessLinuxInstaller.deleteTreeNoFollow(staging)) return false
             RootlessLinuxInstaller.extract(archive, staging, xz = tool == ManagedLinuxTool.NODE, stripComponents = 1)
             require(versions.mkdirs() || versions.isDirectory)
             if (!staging.renameTo(target)) return false
@@ -132,7 +132,7 @@ internal class PinnedLinuxToolInstaller(
             }
             return true
         } finally {
-            if (staging.exists()) staging.deleteRecursively()
+            if (staging.exists()) RootlessLinuxInstaller.deleteTreeNoFollow(staging)
         }
     }
 
@@ -150,7 +150,7 @@ internal class PinnedLinuxToolInstaller(
         val guestTarget = "/opt/nexo/$name/$installVersion"
         val guestStaging = "/opt/nexo/$name.installing-$installVersion"
         if(backend == LinuxExecutionBackend.PROOT) {
-            if(staging.exists() && !staging.deleteRecursively()) return false
+            if(staging.exists() && !RootlessLinuxInstaller.deleteTreeNoFollow(staging)) return false
             if(tool == ManagedLinuxTool.GRADLE) LinuxSdkZipExtractor.extract(archive, staging)
             else RootlessLinuxInstaller.extract(archive, staging, xz = false, stripComponents = 1)
         } else {

@@ -60,11 +60,15 @@ internal object OnlineVideoGeneration {
         fromImage: Boolean,
         override: RelayProviderCapabilities?,
     ): List<ProviderModel> {
-        if (override == null || RelayMultimodalCapability.VIDEO_GEN !in override.enabledCapabilities) return emptyList()
         if (!provider.isEnabled || provider.authMode != ProviderAuthModes.API_KEY || !validKey(provider.apiKey)) return emptyList()
-        if (!RelayCapabilityOverrideStore.isRelayCandidate(provider) || !validRelayHttps(provider.baseUrl)) return emptyList()
+        if (!RelayCapabilityOverrideStore.isRelayCandidate(provider) || !validRelayEndpoint(provider)) return emptyList()
+        val hasDeclaredVideoModels = provider.models.any { m ->
+            m.isEnabled && m.outputModalities.any { it.equals("video", ignoreCase = true) }
+        }
+        val overrideEnabled = override != null && RelayMultimodalCapability.VIDEO_GEN in override.enabledCapabilities
+        if (!overrideEnabled && !hasDeclaredVideoModels) return emptyList()
         val inputs = if (fromImage) listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY) else listOf(Model.TEXT_MODALITY)
-        val explicitId = override.capabilityModels[RelayMultimodalCapability.VIDEO_GEN]?.trim().orEmpty()
+        val explicitId = override?.takeIf { overrideEnabled }?.capabilityModels?.get(RelayMultimodalCapability.VIDEO_GEN)?.trim().orEmpty()
         if (explicitId.isNotEmpty()) {
             val existing = provider.models.firstOrNull { it.isEnabled && it.modelId.equals(explicitId, ignoreCase = true) }
             val model = existing ?: Model(
@@ -78,8 +82,14 @@ internal object OnlineVideoGeneration {
             )
             return listOf(ProviderModel(provider, model))
         }
-        val matched = provider.models.filter { it.isEnabled && RelayCapabilityOverrideStore.matchesCapability(it, RelayMultimodalCapability.VIDEO_GEN) }
+        val matched = provider.models.filter { m ->
+            m.isEnabled && (
+                m.outputModalities.any { it.equals("video", ignoreCase = true) } ||
+                    (overrideEnabled && RelayCapabilityOverrideStore.matchesCapability(m, RelayMultimodalCapability.VIDEO_GEN))
+                )
+        }
         if (matched.isNotEmpty()) return matched.map { ProviderModel(provider, it) }
+        if (!overrideEnabled) return emptyList()
         val fallbackId = RelayCapabilityOverrideStore.defaultPlaceholderModel(RelayMultimodalCapability.VIDEO_GEN)
         return listOf(
             ProviderModel(
@@ -97,9 +107,20 @@ internal object OnlineVideoGeneration {
         )
     }
 
-    private fun validRelayHttps(raw: String): Boolean {
-        val url = raw.trim().toHttpUrlOrNull() ?: return false
-        return url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null
+    private fun validRelayEndpoint(provider: ProviderSetting): Boolean {
+        val url = provider.baseUrl.trim().toHttpUrlOrNull() ?: return false
+        val schemeOk = url.isHttps || provider.allowInsecureHttp ||
+            url.host.lowercase() in setOf("127.0.0.1", "localhost", "::1")
+        return schemeOk && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null
+    }
+
+    fun isBailianVideo(selected: ProviderModel): Boolean =
+        isBailianAccount(selected.provider) && (selected.model.modelId in textModels || selected.model.modelId in imageModels)
+
+    fun relayVideoGenerationUrl(provider: ProviderSetting): String? {
+        if (!validRelayEndpoint(provider)) return null
+        val trimmed = provider.baseUrl.trim().trimEnd('/')
+        return if (trimmed.endsWith("/v1")) "$trimmed/videos/generations" else "$trimmed/v1/videos/generations"
     }
 
     fun bound(providers: List<ProviderSetting>, fromImage: Boolean, binding: VideoModelBinding): ProviderModel? =

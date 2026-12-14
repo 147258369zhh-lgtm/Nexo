@@ -101,21 +101,37 @@ internal object NexoFullBackupArchive {
         secretStores: BackupSecretStores = BackupSecretStores.default(context, providerKeyCipher),
     ): NexoBackupSummary = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val probe = PushbackInputStream(BufferedInputStream(input), 64)
+        val probe = PushbackInputStream(BufferedInputStream(input), 4096)
         val prefix = readPrefix(probe, 64)
         probe.unread(prefix)
         when {
-            isRetiredBackupContainer(prefix) -> throw NexoBackupException(
-                "此备份格式不受支持；没有导入或更改现有数据。请使用 Nexo 导出的备份。",
-            )
-            isJson(prefix) -> NexoBackupRepository.import(
+            isRetiredBackupContainer(prefix) -> EtaBackupMigration.import(
                 context = appContext,
                 input = probe,
+                password = password,
                 onCommitted = onCommitted,
                 forgetCredentials = forgetCredentials,
                 onPhase = onPhase,
-                providerKeyCipher = providerKeyCipher,
             )
+            isJson(prefix) -> {
+                val header = readPrefix(probe, 2048)
+                probe.unread(header)
+                if (isEtaJson(header)) EtaBackupMigration.import(
+                    context = appContext,
+                    input = probe,
+                    password = password,
+                    onCommitted = onCommitted,
+                    forgetCredentials = forgetCredentials,
+                    onPhase = onPhase,
+                ) else NexoBackupRepository.import(
+                    context = appContext,
+                    input = probe,
+                    onCommitted = onCommitted,
+                    forgetCredentials = forgetCredentials,
+                    onPhase = onPhase,
+                    providerKeyCipher = providerKeyCipher,
+                )
+            }
             NexoBackupEncryptedInputStream.hasMagic(prefix) -> {
                 val secret = password?.takeIf(String::isNotEmpty)
                     ?: throw NexoBackupException("此备份已加密，请输入备份密码")
@@ -168,15 +184,25 @@ internal object NexoFullBackupArchive {
     ): NexoBackupSummary = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         onPhase("verify_file")
-        val probe = PushbackInputStream(BufferedInputStream(input), 64)
+        val probe = PushbackInputStream(BufferedInputStream(input), 4096)
         val prefix = readPrefix(probe, 64)
         probe.unread(prefix)
         when {
-            isRetiredBackupContainer(prefix) -> throw NexoBackupException(
-                "此备份格式不受支持；现有数据未更改。请使用 Nexo 导出的备份。",
-            )
-            isJson(prefix) -> NexoBackupRepository.inspect(appContext, probe).also {
+            isRetiredBackupContainer(prefix) -> EtaBackupMigration.inspect(appContext, probe, password).also {
                 onPhase("inspect_complete")
+            }
+            isJson(prefix) -> {
+                val header = readPrefix(probe, 2048)
+                probe.unread(header)
+                if (isEtaJson(header)) {
+                    EtaBackupMigration.inspect(appContext, probe, password).also {
+                        onPhase("inspect_complete")
+                    }
+                } else {
+                    NexoBackupRepository.inspect(appContext, probe).also {
+                        onPhase("inspect_complete")
+                    }
+                }
             }
             NexoBackupEncryptedInputStream.hasMagic(prefix) -> {
                 val secret = password?.takeIf(String::isNotEmpty)
@@ -232,6 +258,8 @@ internal object NexoFullBackupArchive {
         .dropWhile { it == ' '.code.toByte() || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() }
         .firstOrNull() == '{'.code.toByte()
 
+    private fun isEtaJson(prefix: ByteArray): Boolean = String(prefix, Charsets.UTF_8)
+        .contains("\"format\"\\s*:\\s*\"eta-backup\"".toRegex())
     private fun isZip(prefix: ByteArray): Boolean = prefix.size >= 4 &&
         prefix[0] == 'P'.code.toByte() && prefix[1] == 'K'.code.toByte()
 }

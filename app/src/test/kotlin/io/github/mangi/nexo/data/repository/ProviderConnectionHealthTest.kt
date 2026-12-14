@@ -48,6 +48,14 @@ class ProviderConnectionHealthTest {
     fun healthDiagnosticDoesNotEchoUpstreamErrorText() {
         val error = AgentModelFailure("HTTP_401", false, "Bearer example-secret https://example.com?key=secret")
         assertEquals("鉴权失败（HTTP 401）", connectionHealthFailure(error))
+        assertTrue(
+            connectionHealthFailure(IllegalArgumentException("非本机模型服务必须使用 HTTPS"))
+                .contains("允许此服务商使用 HTTP"),
+        )
+        assertTrue(
+            connectionHealthFailure(AgentModelFailure("HTTP_302", false, "redirect"))
+                .contains("重定向"),
+        )
     }
 
     @Test

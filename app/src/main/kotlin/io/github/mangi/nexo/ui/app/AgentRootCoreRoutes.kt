@@ -335,6 +335,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
                 onBack = controller::popRoute,
                 onExport = agentState::exportBackup,
                 onImport = agentState::importBackup,
+                onImportEta = agentState::importEtaBackup,
             )
         }
     }

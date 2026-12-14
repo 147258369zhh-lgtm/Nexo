@@ -208,8 +208,8 @@ internal fun SubagentProfileDetailContent(
                     onClick = onConfigureModel,
                 )
                 SwitchPreference(
-                    title = "候选模型路由",
-                    summary = "需先在模型设置开启候选路由；按「子 Agent」用途选择，无合格候选时不启动",
+                    title = "模型备用池路由",
+                    summary = "按「子 Agent」用途从模型备用池选模，无合格候选时回退默认模型",
                     checked = candidateRoutingEnabled,
                     onCheckedChange = onCandidateRoutingChange,
                 )

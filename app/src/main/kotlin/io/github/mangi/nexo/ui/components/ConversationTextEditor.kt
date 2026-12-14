@@ -238,7 +238,10 @@ internal fun ConversationTextEditor(
     maxLines: Int = 6,
     maxLength: Int? = null,
     onUserEdit: () -> Unit = {},
+    onPasteAttachments: ((images: List<String>, files: List<String>) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val pasteScope = rememberCoroutineScope()
     val typography = io.github.mangi.nexo.ui.app.LocalAppearanceSettings.current.messageTypography
     val style = MiuixTheme.textStyles.body1.copy(lineHeight = 22.sp,
         fontFamily = io.github.mangi.nexo.ui.markdown.messageFontFamily(typography.font)
@@ -270,7 +273,17 @@ internal fun ConversationTextEditor(
             state = state,
             outputTransformation = referencePresentation,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 36.dp)
+            modifier = Modifier
+                .composerPasteReceiver(
+                    context = context,
+                    scope = pasteScope,
+                    state = state,
+                    enabled = enabled,
+                    maxLength = maxLength,
+                    onUserEdit = onUserEdit,
+                    onPasteAttachments = onPasteAttachments,
+                )
+                .fillMaxWidth().defaultMinSize(minHeight = 36.dp)
                 .semantics { contentDescription = placeholder }
                 .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester)),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),

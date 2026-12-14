@@ -1,6 +1,12 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -23,9 +30,11 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.runtime.Composable
@@ -40,63 +49,79 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.prompt.PromptBlock
+import io.github.mangi.nexo.agent.prompt.ModelPatternMatcher
+import io.github.mangi.nexo.agent.prompt.PromptImportPreview
+import io.github.mangi.nexo.agent.prompt.PromptImportResult
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
 import io.github.mangi.nexo.agent.prompt.PromptIssueLevel
 import io.github.mangi.nexo.agent.prompt.PromptScopeType
+import io.github.mangi.nexo.agent.prompt.PromptSelfCheckProbe
+import io.github.mangi.nexo.agent.prompt.PromptSelfCheckStatus
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
 import io.github.mangi.nexo.ui.components.DetailListRow
-import io.github.mangi.nexo.ui.components.NexoIconTile
-import io.github.mangi.nexo.ui.components.NexoIconTone
-import io.github.mangi.nexo.ui.components.NexoStatusPill
-import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
+import io.github.mangi.nexo.ui.components.NexoGlassIconButton
+import io.github.mangi.nexo.ui.components.NexoIconTile
+import io.github.mangi.nexo.ui.components.NexoIconTone
+import io.github.mangi.nexo.ui.components.NexoSculptedIcon
 import io.github.mangi.nexo.ui.components.NexoSettingsTabs
+import io.github.mangi.nexo.ui.components.NexoStatusPill
+import io.github.mangi.nexo.ui.components.NexoStatusTone
+import io.github.mangi.nexo.ui.components.StatusError
+import io.github.mangi.nexo.ui.components.StatusWarning
+import io.github.mangi.nexo.ui.components.UnifiedModelPickerCatalog
+import io.github.mangi.nexo.ui.components.UnifiedModelSearchBar
+import io.github.mangi.nexo.ui.components.smoothShape
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.ui.pages.providers.TagChip
+import io.github.mangi.nexo.ui.pages.providers.TagChipTone
 import io.github.mangi.nexo.ui.screens.skills.BoundaryToolsScreen
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.launch
-import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
-import io.github.mangi.nexo.ui.components.NexoTextField as TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
-import org.json.JSONObject
 import java.util.UUID
+import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
+import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
+import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
+import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
+import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 
 private const val TAB_TEMPLATES = 0
 private const val TAB_BINDINGS = 1
 private const val TAB_TRANSFER = 2
 private const val TAB_GOVERNANCE = 3
 
+private const val FILTER_ALL = "all"
+private const val FILTER_AUTO = "auto"
+
 private sealed interface PromptPage {
     data object Library : PromptPage
     data class Editor(val template: PromptTemplate, val fromAudit: Boolean = false) : PromptPage
     data class Targets(val type: PromptScopeType) : PromptPage
     data class Picker(val target: PromptTarget) : PromptPage
-    data object ExportPicker : PromptPage
     data object Boundary : PromptPage
     data object Audit : PromptPage
     data object Preview : PromptPage
+    data object BehaviorLab : PromptPage
 }
 
 private data class PromptLibraryViewport(
@@ -128,10 +153,10 @@ private fun promptPageToWire(page: PromptPage): String = when (page) {
         .put("page", "picker")
         .put("target", page.target.toJson())
         .toString()
-    PromptPage.ExportPicker -> JSONObject().put("page", "export").toString()
     PromptPage.Boundary -> JSONObject().put("page", "boundary").toString()
     PromptPage.Audit -> JSONObject().put("page", "audit").toString()
     PromptPage.Preview -> JSONObject().put("page", "preview").toString()
+    PromptPage.BehaviorLab -> JSONObject().put("page", "behavior_lab").toString()
 }
 
 private fun promptPageFromWire(raw: String): PromptPage = runCatching {
@@ -141,7 +166,9 @@ private fun promptPageFromWire(raw: String): PromptPage = runCatching {
             val template = json.optString("template_id").takeIf(String::isNotBlank)
                 ?.let(PromptInjectionStore::template)
                 ?: json.optJSONObject("template")?.let(PromptTemplate::fromJson)
-            template?.let { PromptPage.Editor(it, fromAudit = json.optBoolean("fromAudit")) } ?: PromptPage.Library
+            template?.let {
+                PromptPage.Editor(it, fromAudit = json.optBoolean("fromAudit"))
+            } ?: PromptPage.Library
         }
         "targets" -> PromptScopeType.fromWire(json.optString("type"))
             ?.let(PromptPage::Targets)
@@ -150,10 +177,10 @@ private fun promptPageFromWire(raw: String): PromptPage = runCatching {
             ?.let(PromptTarget::fromJson)
             ?.let(PromptPage::Picker)
             ?: PromptPage.Library
-        "export" -> PromptPage.ExportPicker
         "boundary" -> PromptPage.Boundary
         "audit" -> PromptPage.Audit
         "preview" -> PromptPage.Preview
+        "behavior_lab" -> PromptPage.BehaviorLab
         else -> PromptPage.Library
     }
 }.getOrDefault(PromptPage.Library)
@@ -173,7 +200,6 @@ internal fun PromptInjectionScreen(
     val store = storeOverride ?: ownedStore
     var tab by rememberSaveable { mutableIntStateOf(TAB_TEMPLATES) }
     var page by rememberSaveable(saver = PromptPageSaver) { mutableStateOf<PromptPage>(PromptPage.Library) }
-    // Secondary pages replace the library composition; keep its scroll owners alive here.
     val templateListState = rememberLazyListState()
     val bindingsListState = rememberLazyListState()
     val transferListState = rememberLazyListState()
@@ -183,12 +209,14 @@ internal fun PromptInjectionScreen(
     var returnViewport by remember { mutableStateOf<PromptLibraryViewport?>(null) }
     val openFromLibrary: (PromptPage) -> Unit = { destination ->
         val currentState = libraryStates[tab]
-        returnViewport = PromptLibraryViewport(tab, currentState.firstVisibleItemIndex,
-            currentState.firstVisibleItemScrollOffset, currentState.layoutInfo.visibleItemsInfo.firstOrNull()?.key)
+        returnViewport = PromptLibraryViewport(
+            tab,
+            currentState.firstVisibleItemIndex,
+            currentState.firstVisibleItemScrollOffset,
+            currentState.layoutInfo.visibleItemsInfo.firstOrNull()?.key,
+        )
         page = destination
     }
-    // A newly attached LazyColumn can clamp its retained offset during its first measurement.
-    // Reapply the captured viewport once the library has attached and its first layout has run.
     LaunchedEffect(page, returnViewport) {
         val viewport = returnViewport
         if (page == PromptPage.Library && viewport != null) {
@@ -224,40 +252,49 @@ internal fun PromptInjectionScreen(
     }
 
     when (val current = page) {
-        PromptPage.Library -> libraryStateHolder.SaveableStateProvider("prompt-library") { PromptLibraryScaffold(
+        PromptPage.Library -> libraryStateHolder.SaveableStateProvider("prompt-library") {
+            PromptLibraryScaffold(
+                store = store,
+                tab = tab,
+                listState = when (tab) {
+                    TAB_BINDINGS -> bindingsListState
+                    TAB_TRANSFER -> transferListState
+                    TAB_GOVERNANCE -> governanceListState
+                    else -> templateListState
+                },
+                onTabChange = { tab = it },
+                onBack = onBack,
+                onEdit = { openFromLibrary(PromptPage.Editor(it)) },
+                onOpenTargets = { openFromLibrary(PromptPage.Targets(it)) },
+                onOpenGlobal = { openFromLibrary(PromptPage.Picker(PromptTarget.GLOBAL)) },
+                onOpenBoundary = { openFromLibrary(PromptPage.Boundary) },
+                onOpenAudit = { openFromLibrary(PromptPage.Audit) },
+                onOpenPreview = { openFromLibrary(PromptPage.Preview) },
+                onOpenBehaviorLab = { openFromLibrary(PromptPage.BehaviorLab) },
+                onOpenCharacters = onOpenCharacters,
+                topHeader = topHeader,
+            )
+        }
+        PromptPage.BehaviorLab -> PromptBehaviorLabScreen(
             store = store,
-            tab = tab,
-            listState = when (tab) {
-                TAB_BINDINGS -> bindingsListState
-                TAB_TRANSFER -> transferListState
-                TAB_GOVERNANCE -> governanceListState
-                else -> templateListState
-            },
-            onTabChange = { tab = it },
-            onBack = onBack,
-            onCreate = { openFromLibrary(PromptPage.Editor(newPromptTemplate())) },
-            onEdit = { openFromLibrary(PromptPage.Editor(it)) },
-            onOpenTargets = { openFromLibrary(PromptPage.Targets(it)) },
-            onOpenGlobal = { openFromLibrary(PromptPage.Picker(PromptTarget.GLOBAL)) },
-            onOpenExportPicker = { openFromLibrary(PromptPage.ExportPicker) },
-            onOpenBoundary = { openFromLibrary(PromptPage.Boundary) },
-            onOpenAudit = { openFromLibrary(PromptPage.Audit) },
-            onOpenPreview = { openFromLibrary(PromptPage.Preview) },
-            onOpenCharacters = onOpenCharacters,
-            topHeader = topHeader,
-        ) }
+            onBack = { page = PromptPage.Library },
+        )
         PromptPage.Boundary -> BoundaryToolsScreen(onBack = { page = PromptPage.Library })
-        PromptPage.Audit -> PromptAssemblyAuditScreen(store,
-            onEdit = { page = PromptPage.Editor(it, fromAudit = true) }, onBack = { page = PromptPage.Library })
+        PromptPage.Audit -> PromptAssemblyAuditScreen(
+            store = store,
+            onEdit = { page = PromptPage.Editor(it, fromAudit = true) },
+            onBack = { page = PromptPage.Library },
+        )
         PromptPage.Preview -> PromptAssemblyPreviewScreen(store, onBack = { page = PromptPage.Library })
         is PromptPage.Editor -> {
+            val backTarget = if (current.fromAudit) PromptPage.Audit else PromptPage.Library
             PromptTemplateEditorScreen(
                 template = current.template,
                 store = store,
-                onBack = { page = if (current.fromAudit) PromptPage.Audit else PromptPage.Library },
+                onBack = { page = backTarget },
                 onSaved = {
                     if (!current.fromAudit) tab = TAB_TEMPLATES
-                    page = if (current.fromAudit) PromptPage.Audit else PromptPage.Library
+                    page = backTarget
                 },
             )
         }
@@ -277,16 +314,10 @@ internal fun PromptInjectionScreen(
                 onBound = { finishPicker(current.target) },
             )
         }
-        PromptPage.ExportPicker -> {
-            PromptExportPickerScreen(
-                store = store,
-                onBack = { page = PromptPage.Library },
-                onExported = { page = PromptPage.Library },
-            )
-        }
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun PromptLibraryScaffold(
     store: PromptInjectionUiStore,
@@ -294,25 +325,48 @@ private fun PromptLibraryScaffold(
     listState: LazyListState,
     onTabChange: (Int) -> Unit,
     onBack: () -> Unit,
-    onCreate: () -> Unit,
     onEdit: (PromptTemplate) -> Unit,
     onOpenTargets: (PromptScopeType) -> Unit,
     onOpenGlobal: () -> Unit,
-    onOpenExportPicker: () -> Unit,
     onOpenBoundary: () -> Unit,
     onOpenAudit: () -> Unit,
     onOpenPreview: () -> Unit,
+    onOpenBehaviorLab: () -> Unit,
     onOpenCharacters: (() -> Unit)?,
     topHeader: (@Composable () -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
     val transferState = remember { PromptTransferPanelState() }
     var deleteTarget by remember { mutableStateOf<PromptTemplate?>(null) }
+    var exportTarget by remember { mutableStateOf<PromptTemplate?>(null) }
+    var showCreateSheet by remember { mutableStateOf(false) }
+    var pendingQuickImport by remember { mutableStateOf<PromptImportPreview?>(null) }
+
     val duplicateSuccess = stringResource(R.string.prompt_injection_duplicate_success)
     val deleteSuccess = stringResource(R.string.prompt_injection_delete_success)
     val saveFailed = stringResource(R.string.prompt_injection_save_failed)
     val deleteFailed = stringResource(R.string.prompt_injection_delete_failed)
+    val importFailed = stringResource(R.string.prompt_injection_import_failed)
+
+    val quickImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                when (val result = inspectPromptImportUri(context, uri)) {
+                    is PromptImportResult.Success -> pendingQuickImport = result.preview
+                    is PromptImportResult.Failure -> store.report(result.message.ifBlank { importFailed })
+                }
+            }
+        }
+    }
+
+    val usableModelGroups = remember(store.providers) {
+        UnifiedModelPickerCatalog.filterUsableGroups(store.providers)
+    }
 
     MiuixScaffoldPage(
         title = "指令注入",
@@ -335,12 +389,12 @@ private fun PromptLibraryScaffold(
         },
         actions = {
             if (tab == TAB_TEMPLATES) {
-                io.github.mangi.nexo.ui.components.NexoGlassIconButton(
-                    onClick = onCreate,
+                NexoGlassIconButton(
+                    onClick = { showCreateSheet = true },
                     size = 38.dp,
                     modifier = Modifier.padding(end = 6.dp),
                 ) {
-                    io.github.mangi.nexo.ui.components.NexoSculptedIcon(
+                    NexoSculptedIcon(
                         icon = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.prompt_injection_new),
                         tint = MiuixTheme.colorScheme.onSurface,
@@ -355,7 +409,7 @@ private fun PromptLibraryScaffold(
             Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 6.dp)) {
                 DetailListRow(
                     title = "真实工具边界",
-                    subtitle = "编辑全局结构化权限（亦可在「安全、权限与设备」直接进入）；与本轮、Agent 及审批策略取交集",
+                    subtitle = "编辑全局结构化权限；与本轮、Agent 及审批策略取交集",
                     icon = Icons.Rounded.Shield,
                     tone = NexoIconTone.RISK,
                     onClick = onOpenBoundary,
@@ -371,10 +425,18 @@ private fun PromptLibraryScaffold(
                 NexoHairlineDivider(startInset = 56.dp, endInset = 14.dp)
                 DetailListRow(
                     title = "组装预览",
-                    subtitle = "选择模型、范围对象与阶段，查看完整片段及省略原因，不调用模型",
+                    subtitle = "选择模型、范围对象与阶段，查看完整片段与真实协议 Wire JSON",
                     icon = Icons.Rounded.Visibility,
                     tone = NexoIconTone.TOOL,
                     onClick = onOpenPreview,
+                )
+                NexoHairlineDivider(startInset = 56.dp, endInset = 14.dp)
+                DetailListRow(
+                    title = "模型行为与鲁棒性实验室",
+                    subtitle = "隔离沙箱多模型 A/B 评测（间接工具注入、指令层级与记忆隔离）",
+                    icon = Icons.Rounded.Science,
+                    tone = NexoIconTone.MODEL,
+                    onClick = onOpenBehaviorLab,
                 )
             }
         }
@@ -396,9 +458,13 @@ private fun PromptLibraryScaffold(
             TAB_TEMPLATES -> templateLibraryItems(
                 store = store,
                 query = query,
+                selectedFilter = selectedFilter,
+                usableModelGroups = usableModelGroups,
                 onQueryChange = { query = it },
-                onCreate = onCreate,
+                onFilterChange = { selectedFilter = it },
+                onCreate = { showCreateSheet = true },
                 onEdit = onEdit,
+                onExport = { exportTarget = it },
                 onDuplicate = { template ->
                     scope.launch {
                         val duplicate = duplicateTemplate(template, store.config.templates)
@@ -424,12 +490,43 @@ private fun PromptLibraryScaffold(
                     store = store,
                     state = transferState,
                     scope = scope,
-                    onOpenExportPicker = onOpenExportPicker,
                 )
             }
             TAB_GOVERNANCE -> governanceItems(store)
         }
     }
+
+    PromptCreateTemplateSheet(
+        show = showCreateSheet,
+        onDismiss = { showCreateSheet = false },
+        onCreateTemplate = { draft -> onEdit(draft) },
+        onRequestImportFile = {
+            quickImportLauncher.launch(
+                arrayOf(
+                    "application/json",
+                    "application/zip",
+                    "application/x-zip-compressed",
+                    "application/octet-stream",
+                    "text/markdown",
+                    "text/plain",
+                    "text/*",
+                ),
+            )
+        },
+    )
+
+    PromptSingleExportSheet(
+        template = exportTarget,
+        onDismiss = { exportTarget = null },
+        onResult = { msg, _ -> store.report(msg) },
+    )
+
+    PromptImportConfirmDialog(
+        preview = pendingQuickImport,
+        store = store,
+        onDismiss = { pendingQuickImport = null },
+        onResult = { msg, _ -> store.report(msg) },
+    )
 
     deleteTarget?.let { template ->
         val bindingCount = store.bindingsFor(template.id).size
@@ -461,43 +558,83 @@ private fun PromptLibraryScaffold(
 private fun LazyListScope.templateLibraryItems(
     store: PromptInjectionUiStore,
     query: String,
+    selectedFilter: String,
+    usableModelGroups: List<io.github.mangi.nexo.ui.components.UnifiedModelPickerGroup>,
     onQueryChange: (String) -> Unit,
+    onFilterChange: (String) -> Unit,
     onCreate: () -> Unit,
     onEdit: (PromptTemplate) -> Unit,
+    onExport: (PromptTemplate) -> Unit,
     onDuplicate: (PromptTemplate) -> Unit,
     onToggle: (PromptTemplate, Boolean) -> Unit,
     onDelete: (PromptTemplate) -> Unit,
 ) {
-    val templates = store.config.templates
+    val allTemplates = store.config.templates
+    val templates = allTemplates
         .filter { template ->
-            query.isBlank() || template.name.contains(query, ignoreCase = true) ||
-                template.description.contains(query, ignoreCase = true)
+            val filterMatch = when (selectedFilter) {
+                FILTER_ALL -> true
+                FILTER_AUTO -> template.module.autoMatchModel
+                else -> template.module.family.equals(selectedFilter, ignoreCase = true)
+            }
+            val queryMatch = query.isBlank() ||
+                template.name.contains(query, ignoreCase = true) ||
+                template.description.contains(query, ignoreCase = true) ||
+                template.module.family.contains(query, ignoreCase = true) ||
+                template.module.targetModelPatterns.any { it.contains(query, ignoreCase = true) }
+            filterMatch && queryMatch
         }
         .sortedWith(compareByDescending<PromptTemplate> { it.updatedAt })
 
-    if (store.config.templates.isNotEmpty() || query.isNotBlank()) {
+    if (allTemplates.isNotEmpty() || query.isNotBlank()) {
         item(key = "prompt_search") {
             val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
-            TextField(
-                value = query,
-                onValueChange = { onQueryChange(it.take(120)) },
-                label = stringResource(R.string.prompt_injection_search_templates),
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
+            UnifiedModelSearchBar(
+                query = query,
+                onQueryChange = { onQueryChange(it.take(120)) },
+                placeholder = stringResource(R.string.prompt_injection_search_templates),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = pageHorizontal)
+                    .padding(top = 4.dp, bottom = 4.dp),
+            )
+        }
+        item(key = "prompt_family_filters") {
+            PromptFamilyFilterStrip(
+                templates = allTemplates,
+                selectedFilter = selectedFilter,
+                onSelect = onFilterChange,
             )
         }
     }
+
     if (templates.isNotEmpty()) {
         templates.forEach { template ->
             item(key = "prompt_template_${template.id}") {
+                val matchedModelCount = remember(template.module, usableModelGroups) {
+                    if (!template.module.autoMatchModel || template.module.targetModelPatterns.isEmpty()) {
+                        0
+                    } else {
+                        usableModelGroups.sumOf { group ->
+                            group.models.count { item ->
+                                ModelPatternMatcher.matches(
+                                    patterns = template.module.targetModelPatterns,
+                                    providerId = item.providerId,
+                                    providerSourceType = item.providerSourceType,
+                                    modelId = item.modelId,
+                                    displayName = item.displayName,
+                                )
+                            }
+                        }
+                    }
+                }
                 PromptTemplateCard(
                     template = template,
-                    boundLabels = store.bindingsFor(template.id).map { binding ->
-                        promptTargetLabel(store, binding.target, template.name)
-                    },
+                    boundCount = store.bindingsFor(template.id).size,
+                    matchedModelCount = matchedModelCount,
                     onToggle = { enabled -> onToggle(template, enabled) },
                     onEdit = { onEdit(template) },
+                    onExport = { onExport(template) },
                     onDuplicate = { onDuplicate(template) },
                     onDelete = { onDelete(template) },
                 )
@@ -516,12 +653,16 @@ private fun LazyListScope.templateLibraryItems(
     } else {
         item(key = "prompt_empty") {
             PromptEmptyState(
-                title = if (query.isBlank()) {
+                title = if (query.isBlank() && selectedFilter == FILTER_ALL) {
                     stringResource(R.string.prompt_injection_empty_title)
                 } else {
                     stringResource(R.string.prompt_injection_search_empty)
                 },
-                summary = stringResource(R.string.prompt_injection_empty_summary),
+                summary = if (selectedFilter == FILTER_ALL) {
+                    stringResource(R.string.prompt_injection_empty_summary)
+                } else {
+                    "当前筛选分组暂无行为方案，可切换分组或点右上角 + 新建/导入模组。"
+                },
                 icon = Icons.Rounded.Tune,
                 action = if (query.isBlank()) {
                     {
@@ -539,19 +680,73 @@ private fun LazyListScope.templateLibraryItems(
 }
 
 @Composable
+private fun PromptFamilyFilterStrip(
+    templates: List<PromptTemplate>,
+    selectedFilter: String,
+    onSelect: (String) -> Unit,
+) {
+    val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
+    val scheme = MiuixTheme.colorScheme
+    val chipShape = remember { smoothShape(10.dp) }
+    val autoCount = remember(templates) { templates.count { it.module.autoMatchModel } }
+    val pinnedFamilies = remember { setOf("claude", "gemini", "deepseek", "openai", "universal") }
+    val filterItems = remember(templates) {
+        buildList {
+            add(FILTER_ALL to "全部 (${templates.size})")
+            if (autoCount > 0) add(FILTER_AUTO to "自动匹配 ($autoCount)")
+            ModelPatternMatcher.FAMILIES.forEach { family ->
+                val count = templates.count { it.module.family.equals(family.id, ignoreCase = true) }
+                if (count > 0 || family.id in pinnedFamilies) {
+                    val label = if (count > 0) "${family.label} ($count)" else family.label
+                    add(family.id to label)
+                }
+            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = pageHorizontal, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        filterItems.forEach { (id, label) ->
+            val active = selectedFilter == id
+            Box(
+                modifier = Modifier
+                    .clip(chipShape)
+                    .background(if (active) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh)
+                    .clickable { onSelect(id) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) scheme.primary else scheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PromptLibraryHero(store: PromptInjectionUiStore) {
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val report = store.analyzeLibrary()
     val enabled = store.config.templates.count { it.enabled }
+    val autoModuleCount = store.config.templates.count { it.enabled && it.module.autoMatchModel }
     val issues = report.errors.size + report.warnings.size
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = pageHorizontal, vertical = 6.dp),
+            .padding(horizontal = pageHorizontal, vertical = 5.dp),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -560,19 +755,21 @@ private fun PromptLibraryHero(store: PromptInjectionUiStore) {
                 NexoIconTile(
                     icon = Icons.Rounded.Tune,
                     tone = NexoIconTone.AUTOMATION,
-                    size = 42.dp,
-                    glyphSize = 22.dp,
+                    size = 40.dp,
+                    glyphSize = 20.dp,
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "指令模板",
-                        style = MiuixTheme.textStyles.title3,
+                        "指令与模型模组",
+                        style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "集中配置系统、Developer、历史深度与前后置指令，按范围和阶段应用",
+                        "统一管理行为方案、按模型自动匹配模组与正则管线",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 NexoStatusPill(
@@ -592,9 +789,12 @@ private fun PromptLibraryHero(store: PromptInjectionUiStore) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TagChip("$enabled 个启用模板")
+                TagChip("$enabled 个启用")
+                if (autoModuleCount > 0) {
+                    TagChip("$autoModuleCount 个自动匹配", tone = TagChipTone.Emphasized)
+                }
                 TagChip("${store.boundScopeCount()} 个作用域")
-                TagChip(if (issues == 0) "结构检查通过" else "$issues 项检查")
+                TagChip(if (issues == 0) "结构正常" else "$issues 项提示")
             }
         }
     }
@@ -603,9 +803,11 @@ private fun PromptLibraryHero(store: PromptInjectionUiStore) {
 @Composable
 private fun PromptTemplateCard(
     template: PromptTemplate,
-    boundLabels: List<String>,
+    boundCount: Int,
+    matchedModelCount: Int,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    onExport: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -618,15 +820,15 @@ private fun PromptTemplateCard(
         onClick = onEdit,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 PromptIconBadge(
                     icon = Icons.Rounded.Layers,
                     tone = if (template.enabled) NexoIconTone.MODEL else NexoIconTone.DATA,
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = template.name.ifBlank {
                             stringResource(R.string.prompt_injection_untitled_template)
@@ -637,45 +839,82 @@ private fun PromptTemplateCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = template.blocks.firstOrNull { it.enabled }?.content?.take(160)
+                        text = template.blocks.firstOrNull { it.enabled }?.content?.take(140)
                             ?.takeIf(String::isNotBlank) ?: template.description.ifBlank {
                                 stringResource(R.string.prompt_injection_no_description)
                             },
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colors.onSurfaceVariantSummary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(checked = template.enabled, onCheckedChange = onToggle)
             }
+
+            val hasModuleBadges = template.module.family.isNotBlank() ||
+                template.module.autoMatchModel ||
+                template.module.regexRules.isNotEmpty() ||
+                template.rawMode
+            if (hasModuleBadges) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (template.module.family.isNotBlank()) {
+                        TagChip(ModelPatternMatcher.familyLabel(template.module.family), tone = TagChipTone.Emphasized)
+                    }
+                    if (template.module.autoMatchModel) {
+                        val matchText = if (matchedModelCount > 0) "自动匹配 · 命中 $matchedModelCount 模型" else "自动匹配模型"
+                        TagChip(matchText, tone = TagChipTone.Emphasized)
+                    }
+                    if (template.module.regexRules.isNotEmpty()) {
+                        TagChip("${template.module.regexRules.size} 条正则")
+                    }
+                    if (template.rawMode) {
+                        TagChip("原生直注")
+                    }
+                }
+            }
+
             val stages = remember(template.blocks) {
                 val enabled = template.blocks.filter { it.enabled }
-                if (enabled.isEmpty()) "没有启用的指令"
+                if (enabled.isEmpty()) "无启用块"
                 else if (enabled.any { it.stages.isEmpty() }) "所有阶段"
                 else enabled.flatMap { it.stages }.distinct().joinToString(" · ") { it.title }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    "$stages · ${template.blocks.size} 条指令 · ${boundLabels.size} 处应用",
+                    "$stages · ${template.blocks.size} 条指令 · $boundCount 处应用",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDuplicate) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.prompt_injection_duplicate))
+                IconButton(onClick = onExport, minWidth = 34.dp, minHeight = 34.dp) {
+                    Icon(
+                        imageVector = Icons.Rounded.Upload,
+                        contentDescription = "导出方案",
+                        tint = colors.onSurfaceVariantSummary,
+                    )
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = onDuplicate, minWidth = 34.dp, minHeight = 34.dp) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(R.string.prompt_injection_duplicate),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                }
+                IconButton(onClick = onDelete, minWidth = 34.dp, minHeight = 34.dp) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = stringResource(R.string.prompt_injection_delete),
-                        tint = MiuixTheme.colorScheme.error,
+                        tint = colors.error,
                     )
                 }
             }
@@ -685,6 +924,7 @@ private fun PromptTemplateCard(
 
 private fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
     val report = store.analyzeLibrary()
+    val selfCheck = PromptSelfCheckProbe.run(PromptInjectionStore.load())
     item(key = "prompt_governance_overview") {
         SmallTitle("指令治理")
         CardMaterialMetric(
@@ -695,8 +935,32 @@ private fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
                 else -> "结构正常"
             },
             summary = "检查空模板、重复绑定、失效绑定、权限绕过措辞和上下文预算风险。",
-            warning = report.errors.isNotEmpty() || report.warnings.isNotEmpty(),
+            hasError = report.errors.isNotEmpty(),
+            hasWarning = report.warnings.isNotEmpty(),
         )
+    }
+    item(key = "prompt_governance_self_check") {
+        val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
+        SmallTitle("自检断言探针（通过 ${selfCheck.passCount}/${selfCheck.items.size}）")
+        Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp)) {
+            selfCheck.items.forEachIndexed { idx, check ->
+                if (idx > 0) NexoHairlineDivider(startInset = 56.dp, endInset = 14.dp)
+                DetailListRow(
+                    title = check.title,
+                    subtitle = check.detail,
+                    icon = when (check.status) {
+                        PromptSelfCheckStatus.PASS -> Icons.Rounded.CheckCircle
+                        PromptSelfCheckStatus.WARN -> Icons.Rounded.WarningAmber
+                        PromptSelfCheckStatus.FAIL -> Icons.Rounded.ErrorOutline
+                    },
+                    tone = when (check.status) {
+                        PromptSelfCheckStatus.PASS -> NexoIconTone.SYSTEM
+                        PromptSelfCheckStatus.WARN -> NexoIconTone.AUTOMATION
+                        PromptSelfCheckStatus.FAIL -> NexoIconTone.RISK
+                    },
+                )
+            }
+        }
     }
     item(key = "prompt_governance_issues") {
         val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
@@ -708,7 +972,7 @@ private fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
             if (visible.isEmpty()) {
                 DetailListRow(
                     title = "未发现结构问题",
-                    subtitle = "指令将按全局、服务商、模型、项目、角色、会话和子 Agent 等作用域逐层装配。",
+                    subtitle = "指令将按全局、服务商、模型、角色、会话和子 Agent 等作用域逐层装配。",
                     icon = Icons.Rounded.CheckCircle,
                     tone = NexoIconTone.SYSTEM,
                 )
@@ -740,7 +1004,7 @@ private fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
     item(key = "prompt_governance_pipeline") {
         SmallTitle("装配顺序")
         PromptSectionNote(
-            "固定安全与工具合同 → 全局 → 服务商 → 模型 → 项目 → 会议室 → 角色 → 子 Agent → 自动化 → 会话 → 参与者 → 当前用户输入。" +
+            "固定安全与工具合同 → 全局 → 服务商 → 模型（含自动匹配模组）→ 会议室 → 角色 → 子 Agent → 自动化 → 会话 → 参与者 → 当前用户输入。" +
                 "越具体的范围只能调整表达和工作重点，不能增加 Root、文件、网络或工具权限。",
         )
     }
@@ -769,7 +1033,13 @@ private fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
 }
 
 @Composable
-private fun CardMaterialMetric(title: String, value: String, summary: String, warning: Boolean) {
+private fun CardMaterialMetric(
+    title: String,
+    value: String,
+    summary: String,
+    hasError: Boolean,
+    hasWarning: Boolean,
+) {
     val colors = MiuixTheme.colorScheme
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     Card(
@@ -783,7 +1053,11 @@ private fun CardMaterialMetric(title: String, value: String, summary: String, wa
             Text(
                 value,
                 style = MiuixTheme.textStyles.title3,
-                color = if (warning) colors.primary else colors.onSurface,
+                color = when {
+                    hasError -> StatusError
+                    hasWarning -> StatusWarning
+                    else -> colors.onSurface
+                },
                 fontWeight = FontWeight.SemiBold,
             )
             Text(summary, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
@@ -821,7 +1095,7 @@ private fun LazyListScope.bindingOverviewItems(
     item(key = "binding_priority") {
         Column {
             SmallTitle(stringResource(R.string.prompt_injection_priority_title))
-            PromptSectionNote("全局 → 服务商 → 模型 → 项目 → 会议 → 角色 → 子 Agent → 自动任务 → 会话 → 成员/主持。相同指令模板仅注入一次；具体范围优先分配完整指令块预算。明确替换或停用仅控制模板继承，当前用户要求和运行时合同仍优先；结构检查不能裁决自由文本的语义冲突。")
+            PromptSectionNote("全局 → 服务商 → 模型（含自动匹配模组）→ 会议 → 角色 → 子 Agent → 自动任务 → 会话 → 成员/主持。相同指令模板仅注入一次；具体范围优先分配完整指令块预算。")
         }
     }
     item(key = "binding_global") {
@@ -846,7 +1120,6 @@ private fun LazyListScope.bindingOverviewItems(
     val editableScopes = listOf(
         PromptScopeType.PROVIDER,
         PromptScopeType.MODEL,
-        PromptScopeType.PROJECT,
         PromptScopeType.CONVERSATION,
         PromptScopeType.SUBAGENT,
         PromptScopeType.MEETING,
@@ -868,7 +1141,6 @@ private fun LazyListScope.bindingOverviewItems(
                         subtitle = when (type) {
                             PromptScopeType.PROVIDER -> "作用于该服务商下的全部模型，优先级介于全局与单模型之间。"
                             PromptScopeType.MODEL -> stringResource(R.string.prompt_injection_scope_model_summary)
-                            PromptScopeType.PROJECT -> "绑定一个项目空间，对该项目下的请求生效。"
                             PromptScopeType.CONVERSATION -> stringResource(R.string.prompt_injection_scope_conversation_summary)
                             PromptScopeType.SUBAGENT -> stringResource(R.string.prompt_injection_scope_subagent_summary)
                             PromptScopeType.MEETING -> stringResource(R.string.prompt_injection_scope_meeting_summary)
@@ -887,13 +1159,6 @@ private fun LazyListScope.bindingOverviewItems(
         }
     }
 }
-
-private fun newPromptTemplate(): PromptTemplate = PromptTemplate(
-    name = "",
-    description = "",
-    blocks = listOf(PromptBlock(title = "", content = "", order = 0)),
-    source = "manual",
-)
 
 private fun duplicateTemplate(template: PromptTemplate, existing: List<PromptTemplate>): PromptTemplate {
     val baseName = template.name.ifBlank { "Prompt template" }

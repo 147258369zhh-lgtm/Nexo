@@ -326,6 +326,14 @@ internal class ConversationSearchArchiveStore(
         persistFallback = { persistConversations() },
     )
 
+    suspend fun importEtaBackup(input: InputStream, password: String? = null, onPhase: (String) -> Unit = {}): NexoBackupSummary = gateway.importEtaBackup(
+        input = input, password = password, onPhase = onPhase,
+        isLocallyBusy = { withContext(mainImmediateDispatcher) { isLocallyBusy() } },
+        pauseForRestore = { readPersister().pauseForRestore() },
+        resumeAfterRestore = { readPersister().resumeAfterRestore() },
+        loadMutex = readLoadMutex(), reloadAfterBackup = reloadAfterBackup,
+        persistFallback = { persistConversations() },
+    )
     private fun updatePaneState(next: ConversationPaneUiState) {
         conversationPaneState = next
         _paneState.value = next

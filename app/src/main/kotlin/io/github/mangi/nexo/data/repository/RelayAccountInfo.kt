@@ -2,6 +2,7 @@ package io.github.mangi.nexo.data.repository
 
 import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.mangi.nexo.data.model.ProviderAuthModes
+import io.github.mangi.nexo.data.model.ProviderEndpoint
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.ProviderTypes
@@ -37,21 +38,32 @@ internal object RelayAccountInfo {
         AgentHttpClient.client.newBuilder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(6, TimeUnit.SECONDS).build()
     }
-    fun supports(provider: ProviderSetting): Boolean = provider.sourceType == ProviderSourceTypes.CUSTOM &&
-        provider.runtimeProviderType == ProviderTypes.OPENAI_COMPATIBLE && provider.authMode == ProviderAuthModes.API_KEY
+    fun supports(provider: ProviderSetting): Boolean {
+        if (provider.authMode != ProviderAuthModes.API_KEY) return false
+        if (provider.runtimeProviderType != ProviderTypes.OPENAI_COMPATIBLE) return false
+        if (provider.sourceType == ProviderSourceTypes.CUSTOM) return true
+        val host = provider.baseUrl.trim().toHttpUrlOrNull()?.host?.lowercase().orEmpty()
+        return host.contains("aihubmix.com")
+    }
 
-    internal fun endpoints(base: String): List<HttpUrl> {
-        val url = base.trim().toHttpUrlOrNull() ?: return emptyList()
-        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return emptyList()
+    internal fun endpoints(base: String, allowInsecureHttp: Boolean = false): List<HttpUrl> {
+        val trimmed = base.trim()
+        val url = trimmed.toHttpUrlOrNull() ?: return emptyList()
+        val schemeOk = url.isHttps || (allowInsecureHttp && ProviderEndpoint.isLocalOrPrivate(trimmed))
+        if (!schemeOk || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return emptyList()
         val path = url.encodedPath.trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/responses")
             .removeSuffix("/models").removeSuffix("/v1")
-        return listOf("$path/v1/usage", "$path/api/usage/token/").map { url.newBuilder().encodedPath(it).build() }
+        return listOf(
+            "$path/v1/usage",
+            "$path/api/usage/token/",
+            "$path/v1/dashboard/billing/subscription",
+        ).map { url.newBuilder().encodedPath(it).build() }
     }
 
     suspend fun query(provider: ProviderSetting): Result {
-        val targets = endpoints(provider.baseUrl)
+        val targets = endpoints(provider.baseUrl, provider.allowInsecureHttp)
         if (!supports(provider) || !provider.isEnabled || provider.apiKey.isBlank() || targets.isEmpty()) {
-            return Result("未查询", note = "需要已启用的提供商、HTTPS 地址和 API Key")
+            return Result("未查询", note = "需要已启用的提供商、有效地址和 API Key")
         }
         var denied = false
         var unavailable = false
@@ -59,13 +71,48 @@ internal object RelayAccountInfo {
             val reply = read(url, provider.apiKey)
             denied = denied || reply.status in setOf(401, 403)
             unavailable = unavailable || reply.status == 0 || reply.status == 429 || reply.status >= 500
-            reply.json?.let { body -> parse(body, sub2 = index == 0)?.let { return it } }
+            val body = reply.json ?: continue
+            when (index) {
+                0 -> parse(body, sub2 = true)?.let { return it }
+                1 -> parse(body, sub2 = false)?.let { return it }
+                2 -> parseBillingSubscription(body, url, provider.apiKey)?.let { return it }
+            }
         }
         return Result("暂无站方用量", note = when {
             denied -> "站方拒绝当前 Key 查询；不代表推理也不可用"
             unavailable -> "站方接口暂不可用，请稍后重试"
-            else -> "未返回已知的 Sub2API 或 New API 用量格式"
+            else -> "未返回已知的 Sub2API / New API / One API 用量格式"
         })
+    }
+
+    private suspend fun parseBillingSubscription(subJson: JSONObject, subUrl: HttpUrl, apiKey: String): Result? {
+        val hardLimit = (subJson.opt("hard_limit_usd") as? Number)?.toDouble()
+            ?: (subJson.opt("system_hard_limit_usd") as? Number)?.toDouble()
+            ?: return null
+        if (!hardLimit.isFinite() || hardLimit < 0.0) return null
+        val usageUrl = subUrl.newBuilder()
+            .encodedPath(subUrl.encodedPath.removeSuffix("/subscription") + "/usage")
+            .build()
+        val usageJson = read(usageUrl, apiKey).json
+        val totalUsageCents = (usageJson?.opt("total_usage") as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 }
+        val totalUsageUsd = totalUsageCents?.div(100.0)
+        val remainingUsd = if (totalUsageUsd != null) (hardLimit - totalUsageUsd).coerceAtLeast(0.0) else null
+        val balances = buildList {
+            if (hardLimit >= 100_000_000.0) {
+                add(Field("Key 额度", "不限"))
+            } else {
+                remainingUsd?.let { formatBalanceMaxTwoDecimals(it.toString()) }
+                    ?.let { add(Field("账户剩余", "$$it USD")) }
+                formatBalanceMaxTwoDecimals(hardLimit.toString())
+                    ?.let { add(Field("总额度", "$$it USD")) }
+            }
+        }
+        val usage = buildList {
+            totalUsageUsd?.let { formatBalanceMaxTwoDecimals(it.toString()) }
+                ?.let { add(Field("累计已用", "$$it USD")) }
+        }
+        if (balances.isEmpty() && usage.isEmpty()) return null
+        return Result("One API / 中转站", balances, usage)
     }
 
     /** Formats balance/money numbers with at most 2 decimal places (HALF_UP, no trailing zeros). */

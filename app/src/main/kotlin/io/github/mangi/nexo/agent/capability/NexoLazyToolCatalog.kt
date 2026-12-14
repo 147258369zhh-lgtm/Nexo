@@ -325,9 +325,9 @@ internal object NexoToolDiscoveryCatalog {
     fun schemas(): JSONArray = JSONArray()
         .put(function(
             name = SEARCH,
-            description = "Search Nexo capabilities without loading their full schemas. Use short task keywords (e.g. linux, ubuntu, terminal, browser, plugin, miniapp, nexo_control, mail, drive, automation, files, screen, calendar). This does not execute or activate a tool.",
+            description = "Search Nexo capabilities without loading their full schemas. Use short task keywords (e.g. image, video, music, cloud_media, subagent, linux, ubuntu, terminal, browser, plugin, miniapp, nexo_control, mail, drive, automation, files, screen, calendar). This does not execute or activate a tool.",
             properties = JSONObject()
-                .put("query", string("Task keywords, for example: linux, browser, plugin, miniapp, mail, drive, automation, files, screen, calendar, terminal", minLength = 1))
+                .put("query", string("Task keywords, for example: image, video, music, subagent, linux, browser, plugin, miniapp, mail, drive, automation, files, screen, calendar, terminal", minLength = 1))
                 .put("limit", integer("Maximum results", 1, 20, default = 8)),
             required = arrayOf("query"),
         ))

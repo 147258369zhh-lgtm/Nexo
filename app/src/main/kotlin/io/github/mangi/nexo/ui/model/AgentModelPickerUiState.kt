@@ -12,6 +12,8 @@ import io.github.mangi.nexo.data.model.chatSelectionIssue
 import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.model.isMagpieModelCompatible
 import io.github.mangi.nexo.data.model.modelCatalogSource
+import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
+import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.provider.ProviderSourceRegistry
 import io.github.mangi.nexo.data.repository.ModelHealthKey
 import io.github.mangi.nexo.data.repository.ModelHealthRecord
@@ -47,6 +49,9 @@ internal data class AgentModelOptionUi(
     val source: String = "在线",
     val selectionIssue: String? = null,
     val health: ModelHealthRecord? = null,
+    val upstreamProviderId: String? = null,
+    val upstreamProviderName: String? = null,
+    val upstreamAccountCount: Int? = null,
 ) {
     val canSelect: Boolean get() = selectionIssue == null
     val catalogDetails: String get() = modelCatalogDetails(source, capabilities, modelHealthLabel(health), selectionIssue)
@@ -119,8 +124,15 @@ internal object AgentModelPickerProjector {
         )
     }
 
-    private fun ProviderSetting.toOption(model: Model, sourceType: String, health: ModelHealthRecord?): AgentModelOptionUi =
-        AgentModelOptionUi(
+    private fun ProviderSetting.toOption(model: Model, sourceType: String, health: ModelHealthRecord?): AgentModelOptionUi {
+        val showUpstream = usesMagpieGateway || usesEmbeddedMagpie || !model.upstreamProviderName.isNullOrBlank()
+        val resolvedUpstreamName = if (showUpstream) {
+            model.upstreamDisplayLabel()
+        } else {
+            model.externalRelayUpstreamLabel(name)
+        }
+        val resolvedUpstreamId = if (resolvedUpstreamName != null) model.effectiveUpstreamProviderId else null
+        return AgentModelOptionUi(
             id = model.id,
             providerId = id,
             providerName = name,
@@ -133,7 +145,11 @@ internal object AgentModelPickerProjector {
             source = modelCatalogSource(model),
             selectionIssue = chatSelectionIssue(model),
             health = health?.takeIf { it.wireModelId == model.modelId },
+            upstreamProviderId = resolvedUpstreamId,
+            upstreamProviderName = resolvedUpstreamName,
+            upstreamAccountCount = if (showUpstream) model.upstreamAccountCount else null,
         )
+    }
 }
 
 internal val AgentModelPickerUiState.modelCount: Int
@@ -145,7 +161,13 @@ internal fun AgentModelPickerUiState.filterGroups(query: String): List<AgentMode
     if (search.isEmpty) return providerGroups
     return providerGroups.mapNotNull { group ->
         val models = group.models.filter { model ->
-            search.matches(model.displayName, model.modelId, group.providerName)
+            search.matches(
+                model.displayName,
+                model.modelId,
+                group.providerName,
+                model.upstreamProviderName.orEmpty(),
+                model.upstreamProviderId.orEmpty(),
+            )
         }
         models.takeIf(List<*>::isNotEmpty)?.let { group.copy(models = it) }
     }
@@ -154,19 +176,24 @@ internal fun AgentModelPickerUiState.filterGroups(query: String): List<AgentMode
 internal fun latestContextUsage(
     messages: List<AgentChatMessageUi>,
     selectedModel: AgentModelOptionUi?,
+): AgentContextUsageUi = latestContextUsageForWindow(messages, selectedModel?.contextWindow)
+
+internal fun latestContextUsageForWindow(
+    messages: List<AgentChatMessageUi>,
+    contextWindow: Int?,
 ): AgentContextUsageUi {
     for (message in messages.asReversed()) {
         when (message) {
             is AgentMessageUi -> message.usage?.contextTokens?.let {
-                return AgentContextUsageUi(it, selectedModel?.contextWindow)
+                return AgentContextUsageUi(it, contextWindow)
             }
             is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-                return AgentContextUsageUi(null, selectedModel?.contextWindow)
+                return AgentContextUsageUi(null, contextWindow)
             }
             else -> Unit
         }
     }
-    return AgentContextUsageUi(null, selectedModel?.contextWindow)
+    return AgentContextUsageUi(null, contextWindow)
 }
 
 internal fun contextUsageProgress(contextTokens: Int?, contextWindow: Int?): Float? {

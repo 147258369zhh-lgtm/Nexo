@@ -95,11 +95,22 @@ internal class ChatAttachmentActions(
         if (uris.isEmpty()) return
         resolveAndAttachFileReferences {
             val gateway = AgentFileReferenceGateway(appContext, AndroidAgentLogger)
-            uris.map { uri ->
-                gateway.resolveDocumentUri(
-                    uri = Uri.parse(uri),
-                    expectedKind = AgentFileReferenceKind.File,
-                )
+            uris.map { raw ->
+                val parsed = Uri.parse(raw)
+                when {
+                    parsed.scheme == ContentResolver.SCHEME_FILE -> gateway.resolveAbsolutePath(
+                        rawPath = parsed.path.orEmpty(),
+                        expectedKind = AgentFileReferenceKind.File,
+                    )
+                    raw.startsWith('/') -> gateway.resolveAbsolutePath(
+                        rawPath = raw,
+                        expectedKind = AgentFileReferenceKind.File,
+                    )
+                    else -> gateway.resolveDocumentUri(
+                        uri = parsed,
+                        expectedKind = AgentFileReferenceKind.File,
+                    )
+                }
             }
         }
     }
@@ -298,7 +309,10 @@ internal class ChatAttachmentActions(
             AgentFileReferenceGateway.Error.RootUnavailable -> appContext.getString(R.string.state_ui_root_is_not_available_and_the_path_cannot_be_ver_fc4c81)
             AgentFileReferenceGateway.Error.AccessDenied -> appContext.getString(R.string.capability_import_denied)
             AgentFileReferenceGateway.Error.ImportFailed -> appContext.getString(R.string.capability_import_failed)
-            AgentFileReferenceGateway.Error.ImportTooLarge -> appContext.getString(R.string.capability_import_too_large)
+            AgentFileReferenceGateway.Error.ImportTooLarge -> appContext.getString(
+                R.string.capability_import_too_large,
+                io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().fileAttachmentMaxMb,
+            )
             AgentFileReferenceGateway.Error.ValidationTimedOut -> appContext.getString(R.string.state_ui_path_verification_timed_out_please_try_again_703687)
         }
 

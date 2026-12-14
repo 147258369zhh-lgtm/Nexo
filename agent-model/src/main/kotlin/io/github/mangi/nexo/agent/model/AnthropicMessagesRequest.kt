@@ -47,10 +47,12 @@ object AnthropicMessagesRequest {
                     },
                 )
                 "assistant" -> {
-                    val isInjectedPrefill = message.optBoolean("_nexo_prompt_injection")
+                    val kind = message.optString("_nexo_injection_kind")
+                    val isInjected = message.optBoolean("_nexo_prompt_injection")
+                    val isInjectedPrefill = isInjected && (kind.isEmpty() || kind == "prefill")
                     if (isInjectedPrefill && index != lastObjectIndex) continue
-                    val blocks = convertAssistantContent(message, index > currentTurnStart && !isInjectedPrefill)
-                    if (isInjectedPrefill) {
+                    val blocks = convertAssistantContent(message, index > currentTurnStart && !isInjected)
+                    if (isInjected) {
                         for (block in 0 until blocks.length()) blocks.optJSONObject(block)?.put(TRANSIENT_BLOCK, true)
                     }
                     appendTurn(anthropicMessages, "assistant", blocks, isPrefill = isInjectedPrefill)

@@ -1,10 +1,11 @@
 package io.github.mangi.nexo.ui.app
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.mangi.nexo.agent.model.LocalModelStartupCoordinator
+import io.github.mangi.nexo.agent.model.ChatHistoryPrivacy
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.application.model.CatalogLoadState
 import io.github.mangi.nexo.application.model.ModelCatalogSnapshot
@@ -69,9 +70,10 @@ internal class ModelToolSelectionStore(
     private val persistConversations: () -> Unit,
     private val reasoningCapabilitiesOf: (ProviderSetting, Model) -> ModelReasoningCapabilities? =
         RuntimeConfigRepository::reasoningCapabilities,
-    private val warmSelectedModel: suspend (String, String) -> Unit = { _, _ -> },
     private val persistWorkflowMode: suspend (String, WorkflowMode) -> Unit = { _, _ -> },
+    private val clearConversationContextWindowOverride: suspend (String) -> Unit = {},
     private val readPreference: (String) -> Boolean = ::agentBooleanForUi,
+    private val onSwitchNotice: (String) -> Unit = {},
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
@@ -152,11 +154,6 @@ internal class ModelToolSelectionStore(
         val effective = bound ?: providers.enabledModel(pickerState.selectedModel?.id)
         currentReasoningCapabilities = effective?.let { (provider, model) ->
             reasoningCapabilitiesOf(provider, model)
-        }
-        effective?.let { (provider, model) ->
-            scope.launch(ioDispatcher) {
-                runCatching { warmSelectedModel(provider.id, model.id) }
-            }
         }
         if (!current.isConversationLoaded) {
             syncFromActiveConversation(current)
@@ -258,7 +255,25 @@ internal class ModelToolSelectionStore(
         }
         updateCurrentConversation(current.copy(modelId = modelId), true)
         refreshConversationModel()
-        if (readSelectedConversationId() != null) persistConversations()
+        val chosenPair = providers.enabledModel(modelId)
+        val isEmbeddedLocal = chosenPair?.provider?.id in setOf(
+            "nexo-local-model-runtime-builtin",
+            "nexo-local-model-runtime-gguf",
+            "nexo-local-model-runtime-mnn",
+        )
+        if (!isEmbeddedLocal && current.history.isNotEmpty()) {
+            val omittedCount = current.history.size - ChatHistoryPrivacy.cloudHistory(current.history).size
+            if (omittedCount > 0) {
+                onSwitchNotice("已切换模型；当前会话有 $omittedCount 条仅本地隐私记录不会发给云端模型")
+            }
+        }
+        readSelectedConversationId()?.let { conversationId ->
+            // 临时切换会话模型时立即同步为新模型的上下文窗口，清除此前针对旧模型设置的会话覆盖值。
+            scope.launch(ioDispatcher) {
+                runCatching { clearConversationContextWindowOverride(conversationId) }
+            }
+            persistConversations()
+        }
     }
 
     fun resolveRunReasoningEffort(runModelId: String?, requestedEffort: ReasoningEffort): ReasoningEffort {
@@ -305,11 +320,15 @@ internal class ModelToolSelectionStore(
             updateConversation = updateConversation,
             replaceUnboundHomeState = replaceUnboundHomeState,
             persistConversations = persistConversations,
-            warmSelectedModel = { providerId, modelId ->
-                LocalModelStartupCoordinator.warmSelectedOnSwitch(appContext, providerId, modelId)
-            },
             persistWorkflowMode = { conversationId, mode ->
                 GoalPlanNotepadStore.get(appContext).setMode(conversationId, mode)
+            },
+            clearConversationContextWindowOverride = { conversationId ->
+                io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository
+                    .clearContextWindowOverrideIfPresent(appContext, conversationId)
+            },
+            onSwitchNotice = { notice ->
+                Toast.makeText(appContext, notice, Toast.LENGTH_LONG).show()
             },
         )
     }

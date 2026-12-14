@@ -133,4 +133,13 @@ class LinuxSourceSettingsTest {
             assertTrue(resolved.preferredUrls.isNotEmpty())
         }
     }
+
+    @Test fun chinaMirrorsForMavenGradleAndPythonUseVerifiedWorkingEndpoints() {
+        val mavenChina = LinuxSourceSettings.builtins(LinuxDistribution.UBUNTU, LinuxSourceSettings.MAVEN).first { it.id == "china" }
+        val gradleChina = LinuxSourceSettings.builtins(LinuxDistribution.UBUNTU, LinuxSourceSettings.GRADLE).first { it.id == "china" }
+        val pythonChina = LinuxSourceSettings.builtins(LinuxDistribution.UBUNTU, LinuxSourceSettings.PYTHON).first { it.id == "china" }
+        assertTrue(mavenChina.archiveUrl.contains("maven.aliyun.com"))
+        assertTrue(gradleChina.archiveUrl.contains("mirrors.huaweicloud.com/gradle"))
+        assertTrue(pythonChina.archiveUrl.contains("mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone"))
+    }
 }

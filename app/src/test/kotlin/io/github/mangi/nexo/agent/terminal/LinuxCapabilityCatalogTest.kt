@@ -210,4 +210,43 @@ class LinuxCapabilityCatalogTest {
             assertFalse("No bash [[ in probe for ${profile.id}", probe.contains("[["))
         }
     }
+
+    @Test fun mediaScientificAndPlaywrightProfilesAreValidForUbuntu2404() {
+        // MEDIA: ImageMagick 6 on Ubuntu 24.04 requires /usr/local/bin/magick shim + single-thread ffmpeg probe
+        val mediaSpec = LinuxCapabilityCatalog.MEDIA.spec(LinuxDistribution.UBUNTU)
+        assertNotNull(mediaSpec.setupScript)
+        assertTrue(mediaSpec.setupScript!!.contains("/usr/local/bin/magick"))
+        assertTrue(mediaSpec.setupScript!!.contains("/usr/bin/convert"))
+        assertTrue(mediaSpec.checks.any { it.command == "convert" })
+        assertTrue(mediaSpec.checks.any { it.command == "magick" })
+        assertTrue(linuxFfmpegTranscodeProbe().contains("-threads 1"))
+
+        // SCIENTIFIC: jupyterlab does not exist in Ubuntu 24.04 APT; installed via uv into /opt/nexo/scientific
+        val sciSpec = LinuxCapabilityCatalog.SCIENTIFIC.spec(LinuxDistribution.UBUNTU)
+        assertFalse("Ubuntu 24.04 has no APT package named jupyterlab", "jupyterlab" in sciSpec.packages)
+        assertTrue(sciSpec.packages.containsAll(listOf("python3", "python3-venv", "python3-numpy", "python3-pandas", "python3-scipy", "python3-matplotlib")))
+        assertEquals(ManagedLinuxTool.UV, sciSpec.managedTool)
+        assertNotNull(sciSpec.setupScript)
+        assertTrue(sciSpec.setupScript!!.contains("/opt/nexo/scientific"))
+        assertTrue(sciSpec.setupScript!!.contains("jupyterlab"))
+        assertTrue(sciSpec.setupScript!!.contains("ipykernel install --prefix "))
+        assertTrue(sciSpec.setupScript!!.contains("--name nexo-scientific"))
+        assertEquals(3, LinuxCapabilityCatalog.SCIENTIFIC.revision)
+        assertTrue(sciSpec.checks.any { it.command == "jupyter-lab" })
+        assertTrue(sciSpec.checks.any {
+            it.command == "/opt/nexo/scientific/bin/python" &&
+                it.versionCommand.contains("import numpy, pandas, scipy, matplotlib, ipykernel")
+        })
+        assertTrue(sciSpec.checks.any { it.versionCommand.contains("kernels/nexo-scientific/kernel.json") })
+
+        // PLAYWRIGHT: must not install Ubuntu 24.04 Snap stub 'chromium'; uses real lib*t64 deps + Playwright Chromium
+        val pwSpec = LinuxPlaywrightProfile.profile.spec(LinuxDistribution.UBUNTU)
+        assertFalse("Ubuntu 24.04 chromium APT package is a snap stub", "chromium" in pwSpec.packages)
+        assertTrue(pwSpec.packages.containsAll(listOf("libnss3", "libgbm1", "libasound2t64", "libatk1.0-0t64")))
+        assertNotNull(pwSpec.setupScript)
+        assertTrue(pwSpec.setupScript!!.contains("PLAYWRIGHT_DOWNLOAD_HOST=https://registry.npmmirror.com/-/binary/playwright"))
+        assertTrue(pwSpec.setupScript!!.contains("/usr/local/bin/chromium"))
+        assertTrue(pwSpec.setupScript!!.contains("--executable-path /usr/local/bin/chromium"))
+        assertTrue(pwSpec.checks.any { it.command == "node" && it.versionCommand.contains("/opt/nexo/playwright/smoke.cjs") })
+    }
 }

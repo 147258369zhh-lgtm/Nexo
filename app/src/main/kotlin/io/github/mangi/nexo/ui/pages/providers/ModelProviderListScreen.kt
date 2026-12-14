@@ -53,6 +53,7 @@ import io.github.mangi.nexo.application.model.CatalogLoadState
 import io.github.mangi.nexo.application.model.ModelRoleRouter
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.config.Prefs
+import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.EntryTextModelRole
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
@@ -63,7 +64,6 @@ import io.github.mangi.nexo.data.model.ProviderEndpoint
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.catalogCapabilities
-import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.model.isChatModel
 import io.github.mangi.nexo.data.model.isMagpieModelCompatible
 import io.github.mangi.nexo.data.model.modelCatalogSource
@@ -130,13 +130,32 @@ internal fun ModelProviderListScreen(
     val context = LocalContext.current.applicationContext
     val catalogSnapshot by remember { NexoModelCatalog.snapshot }.collectAsStateWithLifecycle()
     val providers = catalogSnapshot.displayProviders
+    val fullProviders = catalogSnapshot.providers
     val providerCredentialState = catalogSnapshot.credentialReady
     val connectionHealth = catalogSnapshot.providerHealth
     val modelHealth = catalogSnapshot.modelHealth
     val candidateSettings = catalogSnapshot.candidateSettings
     val modelRoleSettings = catalogSnapshot.roleSettings
+    val deletedBuiltInIds by remember {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.deletedBuiltInProviderIdsFlow()
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    val restorableBuiltIns = remember(deletedBuiltInIds, providers) {
+        val activeIds = providers.mapTo(hashSetOf()) { it.id }
+        io.github.mangi.nexo.data.provider.BuiltinProviders.PROVIDERS.filter {
+            it.id in deletedBuiltInIds && it.id !in activeIds
+        }
+    }
+    var showRestoreBuiltInsDialog by remember { mutableStateOf(false) }
+    val quotaSnapshots by io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
+    val refreshingQuotas by io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.isRefreshing.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) { ProviderConnectionHealthStore.observe(context) }
+    }
+    LaunchedEffect(fullProviders) {
+        val regularProviders = fullProviders.filterNot { it.usesMagpieGateway || it.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID }
+        if (regularProviders.isNotEmpty()) {
+            io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.refreshAll(context, regularProviders, force = false)
+        }
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val pageTab = selectedTab.coerceIn(0, 1)
@@ -258,13 +277,7 @@ internal fun ModelProviderListScreen(
         }.sortedByDescending { it.usesMagpieGateway || it.usesEmbeddedMagpie }
     }
     val usableProviders = remember(providers, providerCredentialState) {
-        providers.filter { provider ->
-            provider.isEnabled && provider.hasUsableConnection() && providerCredentialState[provider.id] == true
-        }.mapNotNull { provider ->
-            provider.models.filter { it.isEnabled && provider.isMagpieModelCompatible(it) }
-                .takeIf(List<Model>::isNotEmpty)
-                ?.let { FallbackProviderChoice(provider, it) }
-        }
+        resolveUsableFallbackProviders(providers, providerCredentialState)
     }
     val primary = catalogSnapshot.primaryChat?.let { FallbackModelSelection(it.provider, it.model) }
     val candidateRows = remember(candidateSettings.candidates, providers, providerCredentialState, candidateReliability, modelHealth) {
@@ -289,14 +302,7 @@ internal fun ModelProviderListScreen(
         }
     }
     val candidatePickerProviders = remember(usableProviders, candidateSettings.candidates) {
-        usableProviders.mapNotNull { choice ->
-            val selectedModelIds = candidateSettings.candidates
-                .filter { it.providerId == choice.provider.id }
-                .mapTo(mutableSetOf()) { it.modelId }
-            choice.models.filter { it.id !in selectedModelIds }
-                .takeIf(List<Model>::isNotEmpty)
-                ?.let { FallbackProviderChoice(choice.provider, it) }
-        }
+        resolveCandidatePickerProviders(usableProviders, candidateSettings.candidates)
     }
     val textRoleProviders = remember(usableProviders) {
         usableProviders.mapNotNull { choice ->
@@ -440,6 +446,7 @@ internal fun ModelProviderListScreen(
             onSelect = { provider, model ->
                 candidatePickerOpen = false
                 saveOrder(candidateSettings.candidates + ModelCandidateBinding(providerId = provider.id, modelId = model.id))
+                Toast.makeText(context, "已加入备用池：${model.displayName.ifBlank { model.modelId }}", Toast.LENGTH_SHORT).show()
             },
             onClear = { candidatePickerOpen = false },
         )
@@ -449,6 +456,9 @@ internal fun ModelProviderListScreen(
     val closeCandidates = { showCandidateModels = false }
     EntryBackHandler(enabled = showCandidateModels, onBack = closeCandidates)
     if (showCandidateModels) {
+        val remainingAddableCount = remember(candidatePickerProviders) {
+            candidatePickerProviders.sumOf { it.models.size }
+        }
         val canAdd = candidatePickerProviders.isNotEmpty() && !savingOrder &&
             candidateRows.size < ModelCandidateSettings.MAX_CANDIDATES
         GlobalModelOrderPage(
@@ -456,8 +466,34 @@ internal fun ModelProviderListScreen(
             providers = providers,
             candidateRows = candidateRows,
             canAdd = canAdd,
+            remainingAddableCount = remainingAddableCount,
             savingOrder = savingOrder,
-            onAddClick = { candidatePickerOpen = true },
+            onAddClick = {
+                when {
+                    candidateRows.size >= ModelCandidateSettings.MAX_CANDIDATES -> {
+                        Toast.makeText(
+                            context,
+                            "模型备用池最多支持 ${ModelCandidateSettings.MAX_CANDIDATES} 个模型，请先移除不需要的模型",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    textRoleProviders.isEmpty() -> {
+                        Toast.makeText(
+                            context,
+                            "暂无可用聊天模型，请先在服务商中配置连接并启用模型",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    candidatePickerProviders.isEmpty() -> {
+                        Toast.makeText(
+                            context,
+                            "所有可用聊天模型均已在备用池中",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    else -> candidatePickerOpen = true
+                }
+            },
             onSaveOrder = ::saveOrder,
             onBack = closeCandidates,
         )
@@ -531,6 +567,11 @@ internal fun ModelProviderListScreen(
                         title = stringResource(R.string.settings_auto_compaction),
                         prefKey = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
                     )
+                    ProviderRuntimeSwitch(
+                        title = "会话子智能体",
+                        summary = "长会话与复杂任务积极新建子智能体分担，优先从模型备用池选模",
+                        prefKey = Prefs.Keys.AGENT_SUBAGENT_ENABLED,
+                    )
                 }
             }
         }
@@ -572,9 +613,34 @@ internal fun ModelProviderListScreen(
                 }
             }
             item(key = "list_heading") {
-                SmallTitle(
-                    text = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = pageHorizontal),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        SmallTitle(
+                            text = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size),
+                        )
+                    }
+                    NexoCompactAction(
+                        text = if (refreshingQuotas) "查余额…" else "刷新余额",
+                        enabled = !refreshingQuotas && fullProviders.isNotEmpty(),
+                        onClick = {
+                            scope.launch {
+                                val regularProviders = fullProviders.filterNot {
+                                    it.usesMagpieGateway || it.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID
+                                }
+                                io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.refreshAll(
+                                    context = context,
+                                    providers = regularProviders,
+                                    force = true,
+                                )
+                            }
+                        },
+                    )
+                }
             }
             if (catalogSnapshot.loadState == CatalogLoadState.LOADING) {
                 item(key = "providers_loading") {
@@ -628,13 +694,15 @@ internal fun ModelProviderListScreen(
                             if (index > 0) {
                                 NexoHairlineDivider(startInset = 60.dp, endInset = 16.dp)
                             }
+                            val isGateway = provider.usesMagpieGateway || provider.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID
                             ProviderListItem(
                                 provider = provider,
                                 isSelected = provider.id == primary?.provider?.id,
                                 credentialsReady = providerCredentialState[provider.id] == true,
                                 health = connectionHealth[provider.id],
+                                quota = if (isGateway) null else quotaSnapshots[provider.id],
                                 onOpen = { onNavigate(AppRoute.ModelProviderDetail(provider.id)) },
-                                onDelete = if (!provider.isBuiltIn) ({ providerToDelete = provider }) else null,
+                                onDelete = { providerToDelete = provider },
                                 onSelect = {
                                     scope.launch {
                                         try {
@@ -687,6 +755,17 @@ internal fun ModelProviderListScreen(
                         leadingIcon = { ProviderBrandIcon("local-runtime") },
                         onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.LocalRuntime)) },
                     )
+                    if (restorableBuiltIns.isNotEmpty()) {
+                        NexoHairlineDivider(startInset = 60.dp, endInset = 16.dp)
+                        ProviderActionRow(
+                            title = "恢复已删除的内置服务商（${restorableBuiltIns.size}）",
+                            summary = restorableBuiltIns.take(3).joinToString(" · ") { it.name },
+                            leadingIcon = {
+                                NexoIconTile(Icons.Rounded.Refresh, tone = NexoIconTone.SYSTEM, size = 32.dp, glyphSize = 18.dp)
+                            },
+                            onClick = { showRestoreBuiltInsDialog = true },
+                        )
+                    }
                 }
             }
         }
@@ -715,6 +794,57 @@ internal fun ModelProviderListScreen(
                 }
             },
         )
+    }
+
+    if (showRestoreBuiltInsDialog && restorableBuiltIns.isNotEmpty()) {
+        OverlayDialog(
+            show = true,
+            title = "恢复已删除的内置服务商",
+            summary = "点击条目即可恢复对应内置预设，或一键全部恢复。",
+            onDismissRequest = { showRestoreBuiltInsDialog = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                restorableBuiltIns.forEach { preset ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    NexoModelCatalog.resetBuiltIn(preset.id)
+                                    Toast.makeText(context, "已恢复 ${preset.name}", Toast.LENGTH_SHORT).show()
+                                    if (restorableBuiltIns.size <= 1) showRestoreBuiltInsDialog = false
+                                }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ProviderIcon(preset)
+                        Text(
+                            text = preset.name,
+                            style = MiuixTheme.textStyles.body2,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TagChip("恢复", tone = TagChipTone.Emphasized)
+                    }
+                }
+                MiuixDialogActions(
+                    confirmText = "全部恢复",
+                    cancelText = "关闭",
+                    onCancel = { showRestoreBuiltInsDialog = false },
+                    onConfirm = {
+                        scope.launch {
+                            val count = io.github.mangi.nexo.data.repository.ProviderRepository.restoreAllDeletedBuiltIns()
+                            RuntimeConfigRepository.syncToRemotePreferences(NexoApp.serviceInstance)
+                            showRestoreBuiltInsDialog = false
+                            Toast.makeText(context, "已恢复 $count 个内置服务商", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+        }
     }
 
     if (providerToDelete != null) {
@@ -758,7 +888,8 @@ private fun FallbackModelPickerPage(
     var searchQuery by remember { mutableStateOf("") }
     val expandedByProvider = remember { mutableStateMapOf<String, Boolean>() }
     val choiceByProvider = remember(providers) { providers.associateBy { it.provider.id } }
-    val allGroups = remember(providers) {
+    val quotaSnapshots by io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
+    val allGroups = remember(providers, quotaSnapshots) {
         providers.map { choice ->
             val sourceType = io.github.mangi.nexo.data.provider.ProviderSourceRegistry.resolve(choice.provider)
             UnifiedModelPickerGroup(
@@ -766,7 +897,19 @@ private fun FallbackModelPickerPage(
                 providerName = choice.provider.name,
                 providerSourceType = sourceType,
                 providerLogoRes = providerBrandLogoRes(choice.provider),
+                balanceBadge = if (choice.provider.usesMagpieGateway || choice.provider.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID) {
+                    null
+                } else {
+                    quotaSnapshots[choice.provider.id]?.primaryLabel
+                },
                 models = choice.models.map { model ->
+                    val showUpstream = choice.provider.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID ||
+                        !model.upstreamProviderName.isNullOrBlank()
+                    val resolvedUpstreamName = if (showUpstream) {
+                        model.upstreamDisplayLabel()
+                    } else {
+                        model.externalRelayUpstreamLabel(choice.provider.name)
+                    }
                     UnifiedModelPickerItem(
                         id = model.id,
                         providerId = choice.provider.id,
@@ -778,6 +921,9 @@ private fun FallbackModelPickerPage(
                         supportsTools = model.supportsTools,
                         supportsVision = model.supportsVision,
                         supportsReasoning = model.supportsReasoning,
+                        upstreamProviderId = if (resolvedUpstreamName != null) model.effectiveUpstreamProviderId else null,
+                        upstreamProviderName = resolvedUpstreamName,
+                        upstreamAccountCount = if (showUpstream) model.upstreamAccountCount else null,
                     )
                 },
             )
@@ -928,12 +1074,14 @@ private fun ProviderListItem(
     isSelected: Boolean,
     credentialsReady: Boolean,
     health: ProviderHealthRecord?,
+    quota: io.github.mangi.nexo.agent.runtime.AccountQuotaSnapshot?,
     onOpen: () -> Unit,
     onDelete: (() -> Unit)?,
     onSelect: () -> Unit,
 ) {
     val activeModelId = provider.models.firstOrNull { it.isEnabled }?.id
     val currentHealth = health?.takeIf { it.modelId.isBlank() || activeModelId != null && it.modelId == activeModelId }
+    val balanceLabel = quota?.primaryLabel?.takeIf { it.isNotBlank() }
     ProviderListRow(
         name = provider.name,
         enabled = provider.isEnabled,
@@ -961,11 +1109,19 @@ private fun ProviderListItem(
         surface = { modifier, content -> Box(modifier) { content() } },
         icon = { ProviderIcon(provider) },
         selectedBadge = { TagChip(text = stringResource(R.string.ui_current_25e74d), tone = TagChipTone.Emphasized) },
+        balanceBadge = if (balanceLabel != null) {
+            {
+                TagChip(
+                    text = balanceLabel,
+                    tone = if (quota.lowWarning) TagChipTone.Emphasized else TagChipTone.Normal,
+                )
+            }
+        } else null,
     )
 }
 
 @Composable
-private fun ProviderRuntimeSwitch(title: String, prefKey: String) {
+private fun ProviderRuntimeSwitch(title: String, prefKey: String, summary: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var saving by remember(prefKey) { mutableStateOf(false) }
@@ -984,6 +1140,7 @@ private fun ProviderRuntimeSwitch(title: String, prefKey: String) {
     }
     SwitchPreference(
         title = title,
+        summary = summary,
         checked = checked,
         enabled = preferences != null && !saving,
         onCheckedChange = { enabled ->

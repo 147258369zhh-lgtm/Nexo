@@ -39,6 +39,7 @@ internal data class ProviderConfigDraft(
     val authMode: String = ProviderAuthModes.API_KEY,
     val vertexProject: String = "",
     val vertexLocation: String = VertexEndpoint.DEFAULT_LOCATION,
+    val allowInsecureHttp: Boolean = false,
 ) {
     companion object {
         fun from(provider: ProviderSetting): ProviderConfigDraft = ProviderConfigDraft(
@@ -49,6 +50,7 @@ internal data class ProviderConfigDraft(
             } else provider.baseUrl,
             apiKey = provider.apiKey,
             authMode = provider.authMode,
+            allowInsecureHttp = provider.allowInsecureHttp,
             systemPrompt = provider.systemPrompt.orEmpty(),
             isEnabled = provider.isEnabled,
             endpointMode = when (provider) {
@@ -81,6 +83,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             "vertexLocation" to draft.vertexLocation,
             "apiKey" to draft.apiKey,
             "authMode" to draft.authMode,
+            "allowInsecureHttp" to draft.allowInsecureHttp,
             "systemPrompt" to draft.systemPrompt,
             "isEnabled" to draft.isEnabled,
             "endpointMode" to draft.endpointMode,
@@ -99,6 +102,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             vertexLocation = state["vertexLocation"] as? String ?: VertexEndpoint.DEFAULT_LOCATION,
             apiKey = state.getValue("apiKey") as String,
             authMode = state["authMode"] as? String ?: ProviderAuthModes.API_KEY,
+            allowInsecureHttp = state["allowInsecureHttp"] as? Boolean ?: false,
             systemPrompt = state.getValue("systemPrompt") as String,
             isEnabled = state.getValue("isEnabled") as Boolean,
             endpointMode = state.getValue("endpointMode") as String,
@@ -120,6 +124,7 @@ internal fun buildUpdatedProvider(
     anthropicVersion: String,
     customHeaders: List<CustomHeader>,
     authMode: String = source.authMode,
+    allowInsecureHttp: Boolean = source.allowInsecureHttp,
 ): ProviderSetting {
     val prompt = systemPrompt.trim().takeIf { it.isNotBlank() }
     val profile = ProviderConnectionProfile.forAuthMode(authMode)
@@ -134,6 +139,7 @@ internal fun buildUpdatedProvider(
             isEnabled = isEnabled,
             endpointMode = profile?.endpointMode ?: endpointMode,
             hostedWebSearchEnabled = hostedWebSearchEnabled,
+            allowInsecureHttp = allowInsecureHttp,
         )
         is CustomProviderSetting -> source.copy(
             customHeaders = customHeaders.map { it.copy(name = it.name.trim()) },
@@ -145,6 +151,7 @@ internal fun buildUpdatedProvider(
             isEnabled = isEnabled,
             endpointMode = profile?.endpointMode ?: endpointMode,
             hostedWebSearchEnabled = hostedWebSearchEnabled,
+            allowInsecureHttp = allowInsecureHttp,
         )
         is GeminiProviderSetting -> source.copy(
             geminiEndpointMode = endpointMode,
@@ -156,6 +163,7 @@ internal fun buildUpdatedProvider(
             systemPrompt = prompt,
             isEnabled = isEnabled,
             hostedWebSearchEnabled = hostedWebSearchEnabled,
+            allowInsecureHttp = allowInsecureHttp,
         )
         is AnthropicProviderSetting -> source.copy(
             customHeaders = customHeaders.map { it.copy(name = it.name.trim()) },
@@ -165,6 +173,7 @@ internal fun buildUpdatedProvider(
             systemPrompt = prompt,
             isEnabled = isEnabled,
             anthropicVersion = anthropicVersion.trim().ifBlank { AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION },
+            allowInsecureHttp = allowInsecureHttp,
         )
     }
 }
@@ -181,6 +190,7 @@ internal fun ProviderConfigDraft.toProvider(source: ProviderSetting): ProviderSe
     anthropicVersion = anthropicVersion,
     customHeaders = headers.map { it.header },
     authMode = authMode,
+    allowInsecureHttp = allowInsecureHttp,
 )
 
 internal fun providerAccountAuthMode(provider: ProviderSetting): String? {
@@ -249,8 +259,22 @@ internal fun validateProviderDraft(context: android.content.Context, draft: Prov
             return context.getString(R.string.provider_magpie_key_required)
         }
         if (draft.headers.isNotEmpty()) return context.getString(R.string.provider_magpie_no_custom_fields)
+    } else if (draft.endpointMode != EmbeddedMagpieConnection.GATEWAY_MODE &&
+        !GeminiEndpointMode.isVertex(draft.endpointMode) &&
+        requiresExplicitHttpOptIn(base) &&
+        !draft.allowInsecureHttp
+    ) {
+        return "当前接口地址使用非本机 HTTP，请改用 HTTPS 或开启「允许此服务商使用 HTTP」"
     }
     return CustomHeaderFilter.validationError(draft.headers.map { it.header })
+}
+
+internal fun requiresExplicitHttpOptIn(value: String): Boolean {
+    val trimmed = value.trim()
+    val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("http", ignoreCase = true)) return false
+    val host = uri.host?.removeSurrounding("[", "]")?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
+    return host !in setOf("127.0.0.1", "localhost", "::1")
 }
 
 /** Local OpenAI-compatible services commonly expose model semantics that differ from cloud APIs. */

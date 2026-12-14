@@ -10,10 +10,10 @@ import sys
 import tarfile
 import zipfile
 
-REVISION = 'v0.1.5803'
+REVISION = 'v0.1.6224'
 GO_VERSION = 'go1.26.8'
 REPO = Path(__file__).resolve().parents[1]
-SOURCE_SHA = '5874c58a4c9aa2d525059a821a95926218fa7c6bc5f68f2c3bed37abed11a385'
+SOURCE_SHA = '46bac5892bd87a47f7e676021ff2c1a60ad360a617d8e2c37efdaae64b3d9672'
 GO_ARCHIVES = {
     'win32': ('windows-amd64.zip', 'b92c3b2adae85a11ba71fe7216daf0d84e82af4c8ab6c5625807f28622043a59'),
     'linux': ('linux-amd64.tar.gz', 'd0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b'),
@@ -88,6 +88,9 @@ def main():
     shutil.copyfile(bridge/'provider_nexo.go', prov/'provider_nexo.go')
     for cn_name in (
         'cn_accounts_nexo.go',
+        'cn_pool_nexo.go',
+        'cn_quota_nexo.go',
+        'cn_checkin_nexo.go',
         'cn_workbuddy_nexo.go',
         'cn_zcode_nexo.go',
         'cn_mimo_nexo.go',

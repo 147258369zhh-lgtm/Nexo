@@ -298,9 +298,22 @@ internal object ConversationExtensionRepository {
             .setKind(conversationId, kind, now)
     }
 
+    fun observeContextWindowOverride(context: Context, conversationId: String): Flow<Int?> =
+        ConversationExtensionDatabase.get(context).conversationExtensionDao()
+            .observeContextWindowOverride(conversationId)
+
     suspend fun contextWindowOverride(context: Context, conversationId: String): Int? =
         ConversationExtensionDatabase.get(context).conversationExtensionDao()
             .extension(conversationId)?.contextWindowOverride
+
+    suspend fun clearContextWindowOverrideIfPresent(
+        context: Context,
+        conversationId: String,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        ConversationExtensionDatabase.get(context).conversationExtensionDao()
+            .setContextWindowOverride(conversationId, null, now)
+    }
 
     suspend fun setContextWindowOverride(
         context: Context,

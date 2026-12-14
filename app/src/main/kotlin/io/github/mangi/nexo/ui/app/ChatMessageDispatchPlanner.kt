@@ -57,10 +57,18 @@ internal object ChatMessageDispatchPlanner {
                 source = image.uri,
             )
         }
+        val durableImageRefs = pendingImages.mapNotNull { image ->
+            listOf(image.dataUrl, image.uri).firstOrNull { candidate ->
+                candidate.isNotBlank() && !candidate.startsWith("data:", ignoreCase = true)
+            }
+        }.distinct().take(8)
         val userHistoryMessage = AgentModelClient.buildUserHistoryMessage(
             text = runtimePrompt,
             images = historyImages,
-        ).copy(messageId = userMessage.id)
+        ).copy(
+            messageId = userMessage.id,
+            imageRefs = durableImageRefs,
+        )
         val nextState = if (preserveCurrentDraft) {
             state.copy(
                 history = history,

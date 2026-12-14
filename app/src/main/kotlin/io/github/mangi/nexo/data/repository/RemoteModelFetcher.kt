@@ -58,8 +58,14 @@ internal object RemoteModelFetcher {
     suspend fun fetch(provider: ProviderSetting): Result<List<Model>> =
         fetchCatalog(provider).map(RemoteModelCatalog::models)
 
-    suspend fun fetchCatalog(provider: ProviderSetting): Result<RemoteModelCatalog> =
-        fetchCatalog(provider, ModelHttpTransport.httpsOnly(AgentHttpClient.client.newBuilder()).build(), StoredCredentials)
+    suspend fun fetchCatalog(provider: ProviderSetting): Result<RemoteModelCatalog> {
+        val client = if (provider.allowInsecureHttp) {
+            AgentHttpClient.client
+        } else {
+            ModelHttpTransport.httpsOnly(AgentHttpClient.client.newBuilder()).build()
+        }
+        return fetchCatalog(provider, client, StoredCredentials)
+    }
 
     internal suspend fun fetchCatalog(
         provider: ProviderSetting,
@@ -88,14 +94,17 @@ internal object RemoteModelFetcher {
                 val binding = profile?.let { credentials.binding(provider.id, provider.authMode) }
                 val musicPresets = OnlineMusicGeneration.catalog(provider)
                 val fetched = when {
-                    provider.usesMagpieGateway -> fetchMagpieGatewayModels(controller)
+                    provider.usesMagpieGateway -> OfficialModelCatalog.enrich(provider, fetchMagpieGatewayModels(controller))
                     musicPresets != null -> musicPresets
                     provider is GeminiProviderSetting && provider.geminiEndpointMode != "" ->
                         error("Vertex AI 请使用预设或手动添加模型 ID；验证请用「测试连接」。")
-                    provider is GeminiProviderSetting -> GeminiModelCatalog.fetch(
-                        provider, controller, maxBytes = MAX_CATALOG_BYTES,
-                    ) { request, maxBytes ->
-                        executeJson(request, provider, controller, client, credentials, maxBytes)
+                    provider is GeminiProviderSetting -> {
+                        val endpointClient = ModelHttpTransport.forEndpoint(client, provider.baseUrl, provider.allowInsecureHttp)
+                        GeminiModelCatalog.fetch(
+                            provider, controller, maxBytes = MAX_CATALOG_BYTES,
+                        ) { request, maxBytes ->
+                            executeJson(request, provider, controller, endpointClient, credentials, maxBytes)
+                        }
                     }
                     profile == null && provider is AnthropicProviderSetting -> fetchAnthropic(provider, controller, client, credentials)
                     else -> fetchOpenAiCompatible(provider, controller, client, credentials)
@@ -232,13 +241,16 @@ internal object RemoteModelFetcher {
             )
             .get()
             .build()
-        val endpointClient = if (profile == null) ModelHttpTransport.forEndpoint(client, baseUrl) else client
+        val endpointClient = if (profile == null) ModelHttpTransport.forEndpoint(client, baseUrl, provider.allowInsecureHttp) else client
         val body = executeJson(request, provider, controller, endpointClient, credentials)
         return when (profile) {
             ProviderConnectionProfile.OPENAI_CODEX -> parseCodexModels(body)
-            ProviderConnectionProfile.XAI_GROK -> parseGrokModels(body) { count ->
-                AndroidAgentLogger.info("Provider catalog skipped unsupported protocols: count=$count")
-            }
+            ProviderConnectionProfile.XAI_GROK -> OfficialModelCatalog.enrich(
+                provider,
+                parseGrokModels(body) { count ->
+                    AndroidAgentLogger.info("Provider catalog skipped unsupported protocols: count=$count")
+                },
+            )
             else -> OfficialModelCatalog.enrich(provider, parseOpenAiModels(body))
         }
     }
@@ -265,7 +277,8 @@ internal object RemoteModelFetcher {
             )
             .get()
             .build()
-        return OfficialModelCatalog.enrich(provider, executeJson(request, provider, controller, client, credentials).let(::parseAnthropicModels))
+        val endpointClient = ModelHttpTransport.forEndpoint(client, provider.baseUrl, provider.allowInsecureHttp)
+        return OfficialModelCatalog.enrich(provider, executeJson(request, provider, controller, endpointClient, credentials).let(::parseAnthropicModels))
     }
 
     private fun executeJson(
@@ -327,15 +340,17 @@ internal object RemoteModelFetcher {
             if (openAiImages) {
                 when {
                     // These are dedicated Images API models, including manually mislabelled relay rows.
-                    model.modelId.isDedicatedOpenAiImageModel() -> model.copy(outputModalities = listOf(Model.IMAGE_MODALITY))
+                    model.modelId.isDedicatedOpenAiImageModel() || isGenericDedicatedImageModel(model.modelId) ->
+                        model.copy(outputModalities = listOf(Model.IMAGE_MODALITY), toolCall = false, tryUnknownCapabilities = false)
                     model.outputModalities.any { it.equals(Model.IMAGE_MODALITY, ignoreCase = true) } -> model
                     isChatCapableModel(model) -> model
                     else -> null
                 }
             } else {
-                val nativeImage = isProviderImageModel(provider, source, model.modelId)
+                val nativeImage = isProviderImageModel(provider, source, model.modelId) || isGenericDedicatedImageModel(model.modelId)
                 when {
-                    nativeImage && source != ProviderSourceTypes.GEMINI -> model.copy(outputModalities = listOf(Model.IMAGE_MODALITY))
+                    nativeImage && source != ProviderSourceTypes.GEMINI ->
+                        model.copy(outputModalities = listOf(Model.IMAGE_MODALITY), toolCall = false, tryUnknownCapabilities = false)
                     nativeImage || isChatCapableModel(model) -> model
                     else -> null
                 }
@@ -358,6 +373,19 @@ internal object RemoteModelFetcher {
         }
     }
 
+    private fun isGenericDedicatedImageModel(modelId: String): Boolean {
+        val id = modelId.trim().lowercase()
+        return GENERIC_IMAGE_MODEL_MARKERS.any { marker ->
+            id == marker || id.startsWith("$marker-") || id.startsWith("$marker.") ||
+                id.contains("/$marker") || id.contains("-$marker")
+        }
+    }
+
+    private val GENERIC_IMAGE_MODEL_MARKERS = listOf(
+        "flux", "stable-diffusion", "sdxl", "sd3", "wanx", "hidream", "imagen",
+        "midjourney", "ideogram", "recraft", "kolors", "qwen-image", "seedream", "dall-e",
+    )
+
     private val NON_CHAT_MODEL_ID_MARKERS = listOf(
         // 语音识别
         "asr", "whisper", "paraformer", "sensevoice", "gummy",
@@ -379,18 +407,33 @@ internal object RemoteModelFetcher {
         val architecture = this["architecture"]?.jsonObjectOrNull()
         val supportedParameters = stringList("supported_parameters", "supportedParameters").orEmpty()
         val reasoningMetadata = this["reasoning"]?.jsonObjectOrNull()
+        val upstreamProvider = string("x_nexo_upstream_provider", "owned_by", "ownedBy")
+            ?.trim()?.takeUnless { it.isNullOrBlank() } ?: defaultOwnedBy
+        val upstreamDisplayName = string("x_nexo_upstream_display_name")?.trim()?.takeUnless { it.isBlank() }
+        val upstreamAccountCount = positiveInt("x_nexo_upstream_account_count")
+        val singlePin = string("x_nexo_upstream_account_pin")?.trim()?.takeIf { it.isNotBlank() }
+        val upstreamAccountPins = (this["x_nexo_upstream_accounts"]
+            ?.jsonArrayOrNull()
+            ?.mapNotNull { el -> el.jsonObjectOrNull()?.string("pin")?.trim()?.takeIf { it.isNotBlank() } }
+            .orEmpty() + listOfNotNull(singlePin))
+            .distinct()
         return Model(
             id = UUID.randomUUID().toString(),
             modelId = modelId,
             displayName = string("display_name", "displayName", "name")?.trim().takeUnless { it.isNullOrBlank() }
                 ?: modelId,
             source = ModelSource.REMOTE,
-            ownedBy = string("owned_by", "ownedBy")?.trim().takeUnless { it.isNullOrBlank() } ?: defaultOwnedBy,
+            ownedBy = upstreamProvider,
+            upstreamProviderName = upstreamDisplayName,
+            upstreamAccountCount = upstreamAccountCount,
+            upstreamAccountPins = upstreamAccountPins,
             contextWindow = listOfNotNull(
                 positiveInt("context_window", "contextWindow", "context_length", "contextLength",
-                    "context_limit", "contextLimit", "max_context_tokens"),
+                    "context_limit", "contextLimit", "max_context_tokens",
+                    "max_context_length", "maxContextLength", "max_model_len", "maxModelLen",
+                    "context_size", "contextSize"),
                 positiveInt("max_input_tokens", "maxInputTokens", "input_token_limit", "inputTokenLimit"),
-            ).minOrNull(),
+            ).maxOrNull(),
             inputModalities = inputModalities(architecture),
             outputModalities = stringList("output_modalities", "outputModalities")
                 ?: architecture?.stringList("output_modalities", "outputModalities")

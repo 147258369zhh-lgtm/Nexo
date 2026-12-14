@@ -17,6 +17,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal object OfficialModelCatalog {
     internal const val CURRENT_REVISION = 8
     private const val BAILIAN_MEDIA_REVISION = 8
+    private const val DEFAULT_FALLBACK_CONTEXT_WINDOW = 128_000
 
     // Published DashScope models with matching native media adapters, not account entitlements.
     // wan2.6-image is the image-only edit mode, not the interleaved text/image streaming API.
@@ -476,7 +477,15 @@ internal object OfficialModelCatalog {
     fun enrich(provider: ProviderSetting, models: List<Model>): List<Model> {
         val catalogId = catalogIdFor(provider)
         val catalogEnriched = enrich(catalogId, models)
-        if (provider is io.github.mangi.nexo.data.model.GeminiProviderSetting) return catalogEnriched
+        if (provider is io.github.mangi.nexo.data.model.GeminiProviderSetting) {
+            return catalogEnriched.map { model ->
+                if (!model.catalogAcceptsChat()) model
+                else model.copy(
+                    tryUnknownCapabilities = true,
+                    contextWindow = model.contextWindow ?: DEFAULT_FALLBACK_CONTEXT_WINDOW,
+                )
+            }
+        }
         val enriched = applyInferredDefaults(
             models = catalogEnriched,
             isLocal = ProviderEndpoint.isLocalOrPrivate(provider.baseUrl),
@@ -511,7 +520,12 @@ internal object OfficialModelCatalog {
         }
         return models.map { model ->
             val key = model.modelId.lowercase()
-            val (resolvedCatalogId, official) = scopedById?.get(key) ?: allOfficialById[key] ?: return@map model
+            val strippedKey = key.substringAfterLast('/', key).substringBefore(':')
+            val (resolvedCatalogId, official) = scopedById?.get(key)
+                ?: allOfficialById[key]
+                ?: scopedById?.get(strippedKey)
+                ?: allOfficialById[strippedKey]
+                ?: return@map model
             model.copy(
                 displayName = model.displayName
                     .takeUnless { it.isBlank() || it == model.modelId }
@@ -560,9 +574,11 @@ internal object OfficialModelCatalog {
                 model.outputModalities
             }
             model.copy(
-                contextWindow = model.contextWindow ?: inferred.contextWindow,
-                toolCall = model.toolCall ?: inferred.supportsTools,
+                contextWindow = model.contextWindow ?: inferred.contextWindow ?: DEFAULT_FALLBACK_CONTEXT_WINDOW,
+                toolCall = model.toolCall ?: inferred.supportsTools ?: true,
                 reasoning = model.reasoning ?: inferred.supportsReasoning,
+                structuredOutput = model.structuredOutput ?: true,
+                tryUnknownCapabilities = true,
                 attachment = resolvedAttachment,
                 inputModalities = resolvedInputModalities,
                 outputModalities = resolvedOutputModalities,

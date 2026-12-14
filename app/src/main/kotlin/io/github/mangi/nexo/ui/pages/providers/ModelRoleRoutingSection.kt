@@ -171,7 +171,7 @@ internal fun ModelRoleRoutingSection(
         )
         NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
         CoreRoleRow(
-            title = "故障备用链",
+            title = "模型备用池",
             value = if (eligibleFallbackCount > 0) "$eligibleFallbackCount 个可用" else "去配置",
             providerTag = null,
             mutedValue = eligibleFallbackCount == 0,

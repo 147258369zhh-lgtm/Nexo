@@ -496,6 +496,39 @@ class NexoFullBackupArchiveTest {
         }
     }
 
+    @Test
+    fun inspectAndImportHandlesPlaintextEtaJsonLargerThan64Bytes() = runBlocking {
+        val etaJson = """
+            {
+              "format": "eta-backup",
+              "schemaVersion": 3,
+              "exportedAt": 1700000000000,
+              "appVersion": "1.0.0",
+              "providers": [],
+              "conversations": [
+                {
+                  "id": "eta-conv-1",
+                  "title": "Eta 历史对话超过 64 字节测试",
+                  "thinkingEnabled": false,
+                  "createdAt": 1700000000000,
+                  "updatedAt": 1700000001000,
+                  "messages": []
+                }
+              ]
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        assertTrue(etaJson.size > 128)
+
+        val inspected = NexoFullBackupArchive.inspect(context, ByteArrayInputStream(etaJson))
+        assertTrue(inspected.legacySource)
+        assertFalse(inspected.encrypted)
+
+        val imported = NexoFullBackupArchive.import(context, ByteArrayInputStream(etaJson))
+        assertTrue(imported.legacySource)
+        val restored = NexoDatabase.get(context).conversationDao().conversationEntities()
+        assertTrue(restored.any { it.title == "Eta 历史对话超过 64 字节测试" })
+    }
+
     private fun archiveEntryNames(bytes: ByteArray): Set<String> = buildSet {
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {

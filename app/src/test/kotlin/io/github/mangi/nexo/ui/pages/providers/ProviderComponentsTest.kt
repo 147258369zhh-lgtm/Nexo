@@ -37,6 +37,18 @@ class ProviderComponentsTest {
     }
 
     @Test
+    fun insecureHttpOptInSurvivesDraftAndProviderUpdates() {
+        val provider = requireNotNull(BuiltinProviders.providerById(BuiltinProviders.OPENAI_ID))
+        val draft = ProviderConfigDraft.from(provider).copy(
+            baseUrl = "http://114.28.145.65:23333/v1",
+            allowInsecureHttp = true,
+        )
+        val saved = with(ProviderConfigDraftSaver) { SaverScope { true }.save(draft) }
+        assertEquals(draft, ProviderConfigDraftSaver.restore(requireNotNull(saved)))
+        assertEquals(true, draft.toProvider(provider).allowInsecureHttp)
+    }
+
+    @Test
     fun oauthDraftCannotChangeOfficialDestinationOrProtocol() {
         val provider = requireNotNull(BuiltinProviders.providerById(BuiltinProviders.OPENAI_ID))
         val draft = ProviderConfigDraft.from(provider).copy(

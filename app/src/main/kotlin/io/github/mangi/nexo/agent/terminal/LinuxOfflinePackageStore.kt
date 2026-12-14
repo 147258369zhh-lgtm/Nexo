@@ -38,7 +38,13 @@ internal object LinuxOfflinePackageStore {
     const val GUEST_STORE_PATH = "/nexo-pkg-store"
     private const val STORE_RELATIVE = "linux-environment/store"
 
-    fun storeDir(context: Context): File = File(context.applicationContext.filesDir, STORE_RELATIVE)
+    fun storeDir(context: Context): File {
+        val primary = File(context.applicationContext.filesDir, STORE_RELATIVE)
+        if (primary.exists() && (!primary.canRead() || !primary.canWrite())) {
+            return File(context.applicationContext.filesDir, "linux-environment/store-user")
+        }
+        return primary
+    }
     fun rootfsDir(context: Context): File = File(storeDir(context), "rootfs")
     fun toolsDir(context: Context): File = File(storeDir(context), "tools")
     fun fridaDir(context: Context): File = File(toolsDir(context), "frida")

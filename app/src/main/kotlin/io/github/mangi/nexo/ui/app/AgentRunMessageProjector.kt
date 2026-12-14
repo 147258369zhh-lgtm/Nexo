@@ -42,6 +42,7 @@ internal class AgentRunMessageProjector(
     private val runStartedAt = mutableMapOf<String, Long>()
     private val roundStartedAt = mutableMapOf<String, Long>()
     private val blockFirstTextAt = mutableMapOf<String, Long>()
+    private val roundUpstreamRoute = mutableMapOf<String, String>()
 
     data class ReplayProjection(val messages: List<AgentChatMessageUi>, val updateTimestamp: Boolean)
 
@@ -152,7 +153,20 @@ internal class AgentRunMessageProjector(
             )
         }
         is AgentEvent.ModelRetryScheduled -> scheduleModelRetry(runId, event, messages)
-        is AgentEvent.RunFailed -> failRunningTools(event.reason, finalizeText(runId, finalizeThinking(runId, finishAccessibilityWaiting(runId, messages))))
+        is AgentEvent.RunFailed -> {
+            val settled = failRunningTools(event.reason, finalizeText(runId, finalizeThinking(runId, finishAccessibilityWaiting(runId, messages))))
+            val failedId = "assistant-$runId-failed"
+            val hasFailureNotice = settled.any {
+                it is SystemNoticeMessageUi &&
+                    it.code == SystemNoticeCode.RuntimeFailed &&
+                    isAssistantMessageForRun(it.id, runId)
+            }
+            if (hasFailureNotice) settled else settled + SystemNoticeMessageUi(
+                id = failedId,
+                code = SystemNoticeCode.RuntimeFailed,
+                detail = event.reason.takeIf { it.isNotBlank() },
+            )
+        }
         is AgentEvent.AssistantReceived -> {
             val withThinking = if (event.reasoningContent.isBlank()) messages else
                 ensureCompletedThinking(runId, event.round, event.reasoningContent, messages)
@@ -175,8 +189,13 @@ internal class AgentRunMessageProjector(
             roundStartedAt["$runId:${event.round}"] = now
             messages
         }
+        is AgentEvent.ProviderResponseStarted -> {
+            event.formatUpstreamRouteLabel()?.let { label ->
+                roundUpstreamRoute["$runId:${event.round}"] = label
+            }
+            messages
+        }
         is AgentEvent.UserSupplementReceived,
-        is AgentEvent.ProviderResponseStarted,
         is AgentEvent.ToolImagesAttached,
         -> messages
     }
@@ -301,11 +320,25 @@ internal class AgentRunMessageProjector(
         runStartedAt.putIfAbsent(runId, now)
         roundStartedAt.putIfAbsent("$runId:$round", now)
         blockFirstTextAt.putIfAbsent(assistantId, now)
+        val route = roundUpstreamRoute["$runId:$round"]
         return appendVisibleDelta(runId, round, index, AgentEvent.AssistantBlockKind.TEXT, messages,
-            newMessage = { AgentMessageUi(assistantId, delta, isStreaming = true, renderMarkdown = false) },
+            newMessage = {
+                AgentMessageUi(
+                    id = assistantId,
+                    content = delta,
+                    isStreaming = true,
+                    renderMarkdown = false,
+                    upstreamRoute = route,
+                )
+            },
         ) { message ->
             (message as? AgentMessageUi)?.takeIf { it.id == assistantId }?.let {
-                it.copy(content = it.content + delta, isStreaming = true, renderMarkdown = false)
+                it.copy(
+                    content = it.content + delta,
+                    isStreaming = true,
+                    renderMarkdown = false,
+                    upstreamRoute = it.upstreamRoute ?: route,
+                )
             }
         }
     }
@@ -682,14 +715,15 @@ internal class AgentRunMessageProjector(
         runStartedAt.remove(runId)
         roundStartedAt.keys.removeAll { it.startsWith("$runId:") }
         blockFirstTextAt.keys.removeAll { isAssistantMessageForRun(it, runId) }
+        roundUpstreamRoute.keys.removeAll { it.startsWith("$runId:") }
     }
 
     private fun AgentMessageUi.finalizeWithTiming(runId: String, body: String): AgentMessageUi {
         val trimmed = body.trimEnd()
+        val round = id.assistantRound(runId)
         val (computedDuration, computedFirstText) = if (durationMs != null) {
             durationMs to firstTextMs
         } else {
-            val round = id.assistantRound(runId)
             val started = round?.let { roundStartedAt["$runId:$it"] } ?: runStartedAt[runId] ?: blockFirstTextAt[id]
             val now = nowElapsedRealtime()
             val dur = started?.let { (now - it).takeIf { elapsed -> elapsed > 0L } }
@@ -705,6 +739,7 @@ internal class AgentRunMessageProjector(
             renderMarkdown = true,
             durationMs = computedDuration,
             firstTextMs = computedFirstText,
+            upstreamRoute = upstreamRoute ?: round?.let { roundUpstreamRoute["$runId:$it"] },
         )
     }
 
@@ -892,14 +927,10 @@ internal class AgentRunMessageProjector(
         ): List<AgentChatMessageUi> {
             // A retry can succeed after an earlier terminal result had already rendered a
             // runtime-failure notice. A successful answer supersedes that stale notice.
-            val visibleMessages = if (notice == null) {
-                finishAccessibilityWaiting(runId, messages).filterNot { message ->
-                    message is SystemNoticeMessageUi &&
-                        message.code == SystemNoticeCode.RuntimeFailed &&
-                        isAssistantMessageForRun(message.id, runId)
-                }
-            } else {
-                finishAccessibilityWaiting(runId, messages)
+            val visibleMessages = finishAccessibilityWaiting(runId, messages).filterNot { message ->
+                message is SystemNoticeMessageUi &&
+                    message.code == SystemNoticeCode.RuntimeFailed &&
+                    isAssistantMessageForRun(message.id, runId)
             }
             val targetIndex = resultTargetIndex(runId, visibleMessages)
             if (targetIndex < 0) {

@@ -289,6 +289,21 @@ internal abstract class NexoCoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `model_providers` ADD COLUMN `allow_insecure_http` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `supports_image_editing` INTEGER")
+                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_provider_name` TEXT")
+                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_count` INTEGER")
+                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_pins_json` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         @Volatile
         private var instance: NexoCoreDatabase? = null
         @Volatile
@@ -316,7 +331,7 @@ internal abstract class NexoCoreDatabase : RoomDatabase() {
                     NexoCoreDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             installCoreTriggers(db)

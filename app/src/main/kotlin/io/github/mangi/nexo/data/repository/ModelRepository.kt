@@ -26,20 +26,23 @@ internal object ModelRepository {
 
     /** Automatic discovery only adds previously unknown models; existing user settings stay intact. */
     suspend fun addDiscoveredCatalog(catalog: RemoteModelCatalog): Int = withContext(Dispatchers.IO) {
-        val addedCount = ProviderRepository.mutationMutex.withLock {
+        val additions = ProviderRepository.mutationMutex.withLock {
             val provider = requireNotNull(ProviderRepository.providerById(catalog.connection.id))
             require(provider.authMode == ProviderAuthModes.API_KEY && catalog.matches(provider)) { "服务商连接已变更" }
             val existing = provider.models.mapTo(mutableSetOf()) { it.modelId.normalizedModelId() }
-            val additions = catalog.models.asSequence().filter { it.modelId.isNotBlank() }
+            val next = catalog.models.asSequence().filter { it.modelId.isNotBlank() }
                 .filter { existing.add(it.modelId.normalizedModelId()) }.take(500)
                 .mapIndexed { index, model -> model.withNewChatDefaults().copy(id = model.id.ifBlank(::newId), isBuiltIn = false,
                     source = if (catalog.publishedPresets) ModelSource.CATALOG else ModelSource.REMOTE,
                     contextWindowOverride = null, sortOrder = provider.models.size + index) }.toList()
-            if (additions.isNotEmpty()) ProviderRepository.replaceModels(provider.id, provider.models + additions)
-            additions.size
+            if (next.isNotEmpty()) ProviderRepository.replaceModels(provider.id, provider.models + next)
+            next
         }
-        if (addedCount > 0) ProviderRepository.repairSelection()
-        addedCount
+        if (additions.isNotEmpty()) {
+            ProviderRepository.repairSelection()
+            autoEnableConnectedMediaDefaults(catalog.connection.id, additions)
+        }
+        additions.size
     }
     fun modelsByProviderFlow(providerId: String): Flow<List<Model>> =
         allModelsByProviderFlow(providerId).map { models ->
@@ -79,7 +82,8 @@ internal object ModelRepository {
 
             val existing = models.firstOrNull { it.id == draft.id }
             val result = if (existing == null) {
-                draft.withNewChatDefaults().copy(
+                val provider = ProviderRepository.providerById(providerId)
+                val baseDraft = draft.copy(
                     id = draft.id.ifBlank(::newId),
                     modelId = modelId,
                     displayName = displayName,
@@ -87,6 +91,19 @@ internal object ModelRepository {
                     sortOrder = (models.maxOfOrNull { it.sortOrder } ?: -1) + 1,
                     source = draft.source,
                 )
+                val enriched = if (provider != null) {
+                    io.github.mangi.nexo.data.provider.OfficialModelCatalog.enrich(provider, listOf(baseDraft)).single()
+                } else baseDraft
+                val dedicated = io.github.mangi.nexo.data.model.DedicatedMediaKind.fromId(modelId)
+                val typed = if (dedicated != null && enriched.outputModalities == listOf(Model.TEXT_MODALITY)) {
+                    enriched.copy(
+                        inputModalities = dedicated.input,
+                        outputModalities = dedicated.output,
+                        toolCall = false,
+                        tryUnknownCapabilities = false,
+                    )
+                } else enriched
+                typed.withNewChatDefaults()
             } else {
                 draft.copy(
                     id = existing.id,
@@ -112,28 +129,124 @@ internal object ModelRepository {
             result
         }
         if (shouldRepair) ProviderRepository.repairSelection()
+        autoEnableConnectedMediaDefaults(providerId, listOf(saved))
         return saved
     }
 
+    private suspend fun autoEnableConnectedMediaDefaults(providerId: String, models: List<Model>) {
+        val enabled = models.filter { it.isEnabled }
+        if (enabled.isEmpty()) return
+        val firstVideo = enabled.firstOrNull { m ->
+            m.outputModalities.any { it.equals("video", ignoreCase = true) } ||
+                io.github.mangi.nexo.data.model.DedicatedMediaKind.fromId(m.modelId) == io.github.mangi.nexo.data.model.DedicatedMediaKind.VIDEO
+        }
+        val firstMusic = enabled.firstOrNull { m ->
+            m.outputModalities.any { it.equals("music", ignoreCase = true) } ||
+                io.github.mangi.nexo.data.model.DedicatedMediaKind.fromId(m.modelId) == io.github.mangi.nexo.data.model.DedicatedMediaKind.MUSIC
+        }
+        if (firstVideo == null && firstMusic == null) return
+        runCatching {
+            io.github.mangi.nexo.data.datastore.SettingsDataStore.updateCloudToolsSettings { current ->
+                var next = current.copy(enabled = true)
+                if (firstVideo != null && next.defaultVideoGeneration == null) {
+                    next = next.copy(defaultVideoGeneration = io.github.mangi.nexo.data.model.VideoModelBinding(providerId, firstVideo.id))
+                }
+                if (firstMusic != null && next.defaultMusicGeneration == null) {
+                    next = next.copy(defaultMusicGeneration = io.github.mangi.nexo.data.model.ImageModelBinding(providerId, firstMusic.id))
+                }
+                next
+            }
+        }
+    }
+
     suspend fun deleteModel(providerId: String, modelId: String) {
+        val removedIds = mutableSetOf<String>()
         ProviderRepository.mutationMutex.withLock {
-            ProviderRepository.replaceModels(
-                providerId,
-                currentModels(providerId).filterNot { it.id == modelId },
-            )
+            val existing = currentModels(providerId)
+            val key = modelId.trim()
+            val byId = existing.filter { it.id == key }
+            val targets = if (byId.isNotEmpty()) {
+                byId
+            } else {
+                existing.filter { it.modelId.equals(key, ignoreCase = true) }
+            }
+            targets.forEach { removedIds += it.id }
+            if (removedIds.isNotEmpty()) {
+                ProviderRepository.replaceModels(
+                    providerId,
+                    existing.filterNot { it.id in removedIds },
+                )
+            }
+        }
+        if (removedIds.isNotEmpty()) {
+            pruneRemovedModelBindings(providerId, removedIds)
         }
         ProviderRepository.repairSelection()
     }
 
     suspend fun deleteModels(providerId: String, modelIds: Set<String>) {
         if (modelIds.isEmpty()) return
+        val normalizedKeys = modelIds.mapTo(mutableSetOf()) { it.trim().lowercase() }
+        val removedIds = mutableSetOf<String>()
         ProviderRepository.mutationMutex.withLock {
-            ProviderRepository.replaceModels(
-                providerId,
-                currentModels(providerId).filterNot { it.id in modelIds },
-            )
+            val existing = currentModels(providerId)
+            val targets = existing.filter { m ->
+                m.id in modelIds || m.modelId.trim().lowercase() in normalizedKeys
+            }
+            targets.forEach { removedIds += it.id }
+            if (removedIds.isNotEmpty()) {
+                ProviderRepository.replaceModels(
+                    providerId,
+                    existing.filterNot { it.id in removedIds },
+                )
+            }
+        }
+        if (removedIds.isNotEmpty()) {
+            pruneRemovedModelBindings(providerId, removedIds)
         }
         ProviderRepository.repairSelection()
+    }
+
+    private suspend fun pruneRemovedModelBindings(providerId: String, removedModelIds: Set<String>) {
+        runCatching {
+            val current = io.github.mangi.nexo.data.datastore.SettingsDataStore.modelCandidateSettings()
+            val filtered = current.candidates.filterNot { it.providerId == providerId && it.modelId in removedModelIds }
+            if (filtered != current.candidates) {
+                io.github.mangi.nexo.data.datastore.SettingsDataStore.setModelCandidateSettings(
+                    current.copy(candidates = filtered).normalized(),
+                )
+            }
+        }
+        runCatching {
+            val r = io.github.mangi.nexo.data.datastore.SettingsDataStore.modelRoleSettings()
+            fun dropIfRemoved(modelId: String?, pid: String?): Boolean =
+                modelId != null && modelId in removedModelIds && (pid == null || pid == providerId)
+            val cleaned = r.copy(
+                auxiliaryModelId = r.auxiliaryModelId.takeUnless { dropIfRemoved(it, r.auxiliaryProviderId) },
+                auxiliaryProviderId = r.auxiliaryProviderId.takeUnless { dropIfRemoved(r.auxiliaryModelId, it) },
+                compactionModelId = r.compactionModelId.takeUnless { dropIfRemoved(it, r.compactionProviderId) },
+                compactionProviderId = r.compactionProviderId.takeUnless { dropIfRemoved(r.compactionModelId, it) },
+                memoryModelId = r.memoryModelId.takeUnless { dropIfRemoved(it, r.memoryProviderId) },
+                memoryProviderId = r.memoryProviderId.takeUnless { dropIfRemoved(r.memoryModelId, it) },
+                learningModelId = r.learningModelId.takeUnless { dropIfRemoved(it, r.learningProviderId) },
+                learningProviderId = r.learningProviderId.takeUnless { dropIfRemoved(r.learningModelId, it) },
+                transcriptModelId = r.transcriptModelId.takeUnless { dropIfRemoved(it, r.transcriptProviderId) },
+                transcriptProviderId = r.transcriptProviderId.takeUnless { dropIfRemoved(r.transcriptModelId, it) },
+                promptOptimizationModelId = r.promptOptimizationModelId.takeUnless { dropIfRemoved(it, r.promptOptimizationProviderId) },
+                promptOptimizationProviderId = r.promptOptimizationProviderId.takeUnless { dropIfRemoved(r.promptOptimizationModelId, it) },
+                notebookModelId = r.notebookModelId.takeUnless { dropIfRemoved(it, r.notebookProviderId) },
+                notebookProviderId = r.notebookProviderId.takeUnless { dropIfRemoved(r.notebookModelId, it) },
+                appManagerModelId = r.appManagerModelId.takeUnless { dropIfRemoved(it, r.appManagerProviderId) },
+                appManagerProviderId = r.appManagerProviderId.takeUnless { dropIfRemoved(r.appManagerModelId, it) },
+                floatingAssistantModelId = r.floatingAssistantModelId.takeUnless { dropIfRemoved(it, r.floatingAssistantProviderId) },
+                floatingAssistantProviderId = r.floatingAssistantProviderId.takeUnless { dropIfRemoved(r.floatingAssistantModelId, it) },
+                visionFallbackModelId = r.visionFallbackModelId.takeUnless { dropIfRemoved(it, r.visionFallbackProviderId) },
+                visionFallbackProviderId = r.visionFallbackProviderId.takeUnless { dropIfRemoved(r.visionFallbackModelId, it) },
+            ).normalized()
+            if (cleaned != r) {
+                io.github.mangi.nexo.data.datastore.SettingsDataStore.setModelRoleSettings(cleaned)
+            }
+        }
     }
 
     /** 拉取结果里尚未添加到该服务商的模型；聚合平台动辄上百个，由用户挑选后再加入。 */

@@ -34,6 +34,7 @@ internal object AgentRunRequestBundleCodec {
     private const val KEY_BASE_URL = "base_url"
     private const val KEY_API_KEY = "api_key"
     private const val KEY_AUTH_MODE = "auth_mode"
+    private const val KEY_ALLOW_INSECURE_HTTP = "allow_insecure_http"
     private const val KEY_MODEL = "model"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
     private const val KEY_CONTEXT_WINDOW = "context_window"
@@ -150,6 +151,7 @@ internal object AgentRunRequestBundleCodec {
         putString(KEY_PROVIDER_SOURCE_TYPE, request.config.providerSourceType)
         putString(KEY_BASE_URL, request.config.baseUrl)
         putString(KEY_AUTH_MODE, request.config.authMode)
+        putBoolean(KEY_ALLOW_INSECURE_HTTP, request.config.allowInsecureHttp)
         putString(KEY_API_KEY, request.config.apiKey.takeIf { request.config.authMode == ProviderAuthModes.API_KEY }.orEmpty())
         putString(KEY_MODEL, request.config.model)
         putString(KEY_MODEL_DISPLAY_NAME, request.config.modelDisplayName)
@@ -346,6 +348,7 @@ internal object AgentRunRequestBundleCodec {
                 bundle.getString(KEY_AUTH_MODE, ProviderAuthModes.API_KEY) == ProviderAuthModes.API_KEY
             }.orEmpty(),
             authMode = bundle.getString(KEY_AUTH_MODE) ?: ProviderAuthModes.API_KEY,
+            allowInsecureHttp = bundle.getBoolean(KEY_ALLOW_INSECURE_HTTP, false),
             model = bundle.getString(KEY_MODEL).orEmpty(),
             modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
             contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),

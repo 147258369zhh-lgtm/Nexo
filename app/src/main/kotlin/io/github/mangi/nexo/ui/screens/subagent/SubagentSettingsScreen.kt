@@ -681,16 +681,18 @@ internal fun SubagentSettingsScreen(
                         .padding(bottom = 12.dp),
                 ) {
                     SwitchPreference(
-                        title = "启用子 Agent",
+                        title = "会话子智能体",
+                        summary = "长会话与复杂任务自动新建子智能体分担（默认开启，也可在「模型策略与推理 → 默认推理与运行」中切换）",
                         checked = subagentEnabled,
                         enabled = agentPrefs != null,
                         onCheckedChange = { checked ->
-                            val targetPrefs = agentPrefs ?: return@SwitchPreference
-                            if (targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()) {
-                                subagentEnabled = checked
-                                Prefs.reconcileAgentPreferences(NexoApp.serviceInstance)
-                                scope.launch {
-                                    RuntimeConfigRepository.syncToRemotePreferences(NexoApp.serviceInstance)
+                            if (agentPrefs == null) return@SwitchPreference
+                            scope.launch {
+                                runCatching {
+                                    io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
+                                        .get(context)
+                                        .setRuntimePreferenceFromUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked)
+                                    subagentEnabled = checked
                                 }
                             }
                         },
@@ -712,8 +714,8 @@ internal fun SubagentSettingsScreen(
                         onClick = { navigator?.invoke(AppRoute.MeetingSettings) },
                     )
                     SwitchPreference(
-                        title = "故障备用链",
-                        summary = "需先在模型设置开启",
+                        title = "优先从模型备用池选模",
+                        summary = "未指定专属模型时自动从「模型策略与推理 → 模型备用池」选取合适模型",
                         checked = subagentSettings.candidateRoutingEnabled,
                         enabled = subagentEnabled,
                         onCheckedChange = { enabled ->

@@ -15,9 +15,8 @@ internal enum class LocalModelLaunchDecision {
 }
 
 /**
- * Decides what a finished download or import should do with a local artifact. Loading the model
- * requires either an explicit "download and start" action or the user's auto-connect and
- * auto-start settings; attaching without starting only adds the model to the picker.
+ * Decide whether a finished download should load a text runtime.
+ * Only an explicit user action starts the model.
  */
 internal fun localModelLaunchDecision(
     startAfterDownload: Boolean,
@@ -30,9 +29,5 @@ internal fun localModelLaunchDecision(
     }
     if (startAfterDownload) return LocalModelLaunchDecision.START
     if (!settings.autoConnect) return LocalModelLaunchDecision.NONE
-    return if (settings.autoStart) {
-        LocalModelLaunchDecision.START
-    } else {
-        LocalModelLaunchDecision.REGISTER_ONLY
-    }
+    return LocalModelLaunchDecision.REGISTER_ONLY
 }

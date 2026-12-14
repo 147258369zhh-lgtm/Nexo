@@ -259,8 +259,8 @@ internal fun ConversationSidePaneScaffold(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (down.position.x > edgeWidthPx) return@awaitEachGesture
-                        // 顶部 40% 专用于会话/会议室切换，统一列表只响应底部 60%。
-                        if (down.position.y < size.height * 0.40f) return@awaitEachGesture
+                        // 顶部区域专用于会话/会议室切换，统一列表响应下方侧栏区。
+                        if (down.position.y < size.height * HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION) return@awaitEachGesture
                         val velocityTracker = VelocityTracker()
                         velocityTracker.addPosition(down.uptimeMillis, down.position)
                         val slop = viewConfiguration.touchSlop

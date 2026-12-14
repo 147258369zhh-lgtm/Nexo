@@ -336,6 +336,7 @@ private fun Modifier.nexoAccentButtonSurface(
                 val cr = CornerRadius(radiusPx)
                 val strokePx = borderWidthDp.toPx()
                 val halfStroke = strokePx * 0.5f
+                val strokeCr = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f))
                 val strokeTopLeft = Offset(halfStroke, halfStroke)
                 val strokeSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
                 val strokeStyle = Stroke(width = strokePx)
@@ -346,7 +347,7 @@ private fun Modifier.nexoAccentButtonSurface(
                         brush = rimBrush,
                         topLeft = strokeTopLeft,
                         size = strokeSize,
-                        cornerRadius = cr,
+                        cornerRadius = strokeCr,
                         style = strokeStyle,
                     )
                 }
@@ -396,7 +397,7 @@ internal fun NexoTextField(
     val focused by interaction.collectIsFocusedAsState()
     val tokens = LocalNexoDesignTokens.current
     val resolvedCorner = resolveNexoFieldCornerRadius(cornerRadius, tokens.cornerRadiusScale, LocalAppearanceSettings.current.inputCornerScale)
-    val innerColors = if (tokens.skin.isGlass) colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent) else colors
+    val innerColors = colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent)
     val fieldContent: @Composable (Modifier) -> Unit = { boxModifier ->
         Box(modifier = boxModifier.nexoFieldSurface(cornerRadius = resolvedCorner, focused = focused, scaleCorner = false)) {
             TextField(
@@ -448,7 +449,7 @@ internal fun NexoTextField(
     val focused by interaction.collectIsFocusedAsState()
     val tokens = LocalNexoDesignTokens.current
     val resolvedCorner = resolveNexoFieldCornerRadius(cornerRadius, tokens.cornerRadiusScale, LocalAppearanceSettings.current.inputCornerScale)
-    val innerColors = if (tokens.skin.isGlass) colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent) else colors
+    val innerColors = colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent)
     Box(modifier = modifier.nexoFieldSurface(cornerRadius = resolvedCorner, focused = focused, scaleCorner = false)) {
         TextField(
             value = value,
@@ -508,7 +509,7 @@ internal fun NexoTextField(
     val focused by interaction.collectIsFocusedAsState()
     val tokens = LocalNexoDesignTokens.current
     val resolvedCorner = resolveNexoFieldCornerRadius(cornerRadius, tokens.cornerRadiusScale, LocalAppearanceSettings.current.inputCornerScale)
-    val innerColors = if (tokens.skin.isGlass) colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent) else colors
+    val innerColors = colors.copy(backgroundColor = Color.Transparent, borderColor = Color.Transparent)
     Box(modifier = modifier.nexoFieldSurface(cornerRadius = resolvedCorner, focused = focused, scaleCorner = false)) {
         TextField(
             state = state,

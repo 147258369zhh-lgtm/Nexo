@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -492,7 +493,13 @@ private fun MiniChatLivePreviewBody(
                 if (appearance.chatShowReplyMetrics) {
                     Text(
                         text = "1.2s · 48 tok/s",
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.5.sp),
+                        style = MiuixTheme.textStyles.footnote2.copy(
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.SansSerif,
+                            fontFeatureSettings = "tnum",
+                            letterSpacing = (-0.25).sp,
+                            textGeometricTransform = TextGeometricTransform(scaleX = 0.85f),
+                        ),
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                     )

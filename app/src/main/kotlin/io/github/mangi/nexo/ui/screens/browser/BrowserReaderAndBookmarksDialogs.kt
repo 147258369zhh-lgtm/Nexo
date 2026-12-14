@@ -93,11 +93,11 @@ internal fun BrowserOmniboxSuggestions(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = if (item.isBookmark) Icons.Rounded.Bookmark else Icons.Rounded.FindInPage,
-                    contentDescription = null,
-                    tint = if (item.isBookmark) colors.primary else colors.onSurfaceVariantSummary,
-                    modifier = Modifier.size(16.dp),
+                BrowserSiteFavicon(
+                    url = item.url,
+                    title = item.title,
+                    size = 24.dp,
+                    cornerRadius = 6.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
@@ -382,8 +382,14 @@ internal fun BrowserBookmarksHistoryDialog(
                                         }
                                         .padding(horizontal = 8.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    BrowserSiteFavicon(
+                                        url = bm.url,
+                                        title = bm.title,
+                                        size = 28.dp,
+                                        cornerRadius = 8.dp,
+                                    )
                                     Column(Modifier.weight(1f)) {
                                         Text(bm.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(bm.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -408,7 +414,7 @@ internal fun BrowserBookmarksHistoryDialog(
                             Text("暂无浏览历史", style = MiuixTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
                         } else {
                             items.take(80).forEach { entry ->
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(smoothShape(10.dp))
@@ -417,9 +423,19 @@ internal fun BrowserBookmarksHistoryDialog(
                                             onOpenUrl(entry.url)
                                         }
                                         .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text(entry.title, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(entry.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BrowserSiteFavicon(
+                                        url = entry.url,
+                                        title = entry.title,
+                                        size = 26.dp,
+                                        cornerRadius = 7.dp,
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(entry.title, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(entry.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }

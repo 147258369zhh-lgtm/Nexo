@@ -97,4 +97,79 @@ class SettingsSearchCatalogTest {
         assertTrue(filterSettingsSearchEntries(entries, "").isEmpty())
         assertTrue(filterSettingsSearchEntries(entries, "   ").isEmpty())
     }
+
+    @Test
+    fun naturalChineseNoSpaceAndFeatureModuleQueriesFindExpectedRoutes() {
+        assertTrue(
+            "本地模型 should match LocalModels",
+            filterSettingsSearchEntries(entries, "本地模型").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.LocalModels
+            },
+        )
+        assertTrue(
+            "定时任务 should match TaskCenter",
+            filterSettingsSearchEntries(entries, "定时任务").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.TaskCenter
+            },
+        )
+        assertTrue(
+            "MCP服务 (without space) should match McpServers",
+            filterSettingsSearchEntries(entries, "MCP服务").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.McpServers
+            },
+        )
+        assertTrue(
+            "Linux环境 (without space) should match LinuxEnvironment",
+            filterSettingsSearchEntries(entries, "Linux环境").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.LinuxEnvironment
+            },
+        )
+        assertTrue(
+            "Tailscale should match TailscaleNetwork",
+            filterSettingsSearchEntries(entries, "Tailscale").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.TailscaleNetwork
+            },
+        )
+        assertTrue(
+            "模型备用池 should match ModelProviders",
+            filterSettingsSearchEntries(entries, "模型备用池").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.ModelProviders
+            },
+        )
+        assertTrue(
+            "生图模型 should match CloudToolsSettings",
+            filterSettingsSearchEntries(entries, "生图模型").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.CloudToolsSettings
+            },
+        )
+        assertTrue(
+            "视频模型 should match CloudToolsSettings",
+            filterSettingsSearchEntries(entries, "视频模型").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.CloudToolsSettings
+            },
+        )
+        assertTrue(
+            "虚拟屏幕 should match ToolsAndDevices",
+            filterSettingsSearchEntries(entries, "虚拟屏幕").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.ToolsAndDevices
+            },
+        )
+        val toolPermRoute = filterSettingsSearchEntries(entries, "工具权限")
+            .mapNotNull { it.target as? SettingsSearchTarget.Route }
+            .firstOrNull { it.route == AppRoute.Permissions }
+        assertTrue("工具权限 should target Permissions tools tab", toolPermRoute != null)
+        assertEquals(SettingsNavigationHints.PERMISSIONS_TAB_TOOLS, toolPermRoute!!.permissionsTab)
+        assertTrue(
+            "软件管家 should match AppControlCenter",
+            filterSettingsSearchEntries(entries, "软件管家").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.AppControlCenter
+            },
+        )
+        assertTrue(
+            "Token速度 should match AgentMetrics",
+            filterSettingsSearchEntries(entries, "Token速度").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.AgentMetrics
+            },
+        )
+    }
 }

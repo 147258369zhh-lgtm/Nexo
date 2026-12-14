@@ -38,7 +38,10 @@ internal object InstallerShellRunner {
                     environment = environment,
                     linuxRootfsPath = linuxRootfsPath,
                     linuxBackend = if (environment.isLinux) resolvedBackend else null,
-                ) ?: return@runInterruptible InstallerCommandResult(exitCode = -1, output = "")
+                ) ?: return@runInterruptible InstallerCommandResult(
+                    exitCode = -1,
+                    output = supervisor.lastStartFailureDetail.orEmpty(),
+                )
                 val output = InstallerOutputCapture()
                 val reader = thread(name = "nexo-linux-installer-output", isDaemon = true) {
                     runCatching {

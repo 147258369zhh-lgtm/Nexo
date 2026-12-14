@@ -65,6 +65,7 @@ internal fun ComposerPopup(
     maxHeight: Dp,
     onDismiss: () -> Unit,
     width: Dp = ChatInputPopupWidth,
+    alignment: PopupPositionProvider.Align = PopupPositionProvider.Align.TopStart,
     opaqueSurface: Boolean = false,
     anchorTopPxProvider: (() -> Int)? = null,
     maxHeightProvider: (() -> Dp)? = null,
@@ -101,7 +102,7 @@ internal fun ComposerPopup(
         WindowListPopup(
             show = effectiveShow,
             popupPositionProvider = provider,
-            alignment = PopupPositionProvider.Align.TopStart,
+            alignment = alignment,
             enableWindowDim = false,
             onDismissRequest = onDismiss,
             onDismissFinished = {

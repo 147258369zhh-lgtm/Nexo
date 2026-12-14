@@ -54,6 +54,9 @@ internal interface ProviderDao {
     @Query("SELECT * FROM provider_models WHERE provider_id = :providerId ORDER BY sort_order ASC")
     suspend fun models(providerId: String): List<ProviderModelEntity>
 
+    @Query("SELECT id FROM provider_models")
+    suspend fun allModelRowIds(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProvider(provider: ProviderEntity)
 

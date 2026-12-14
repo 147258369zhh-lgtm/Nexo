@@ -25,7 +25,10 @@ import org.json.JSONObject
 
 /** Explicit, anonymous download. Never shares browser sessions, credentials, cookies or model HTTP clients. */
 internal object AgentMediaDownloadTool {
-    private const val MAX_BYTES = 32L * 1024 * 1024
+    private fun maxDownloadMb(): Int {
+        val limits = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
+        return maxOf(limits.browserDownloadMaxMb, limits.fileAttachmentMaxMb).coerceAtLeast(32)
+    }
     private val client by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build() }
@@ -35,8 +38,10 @@ internal object AgentMediaDownloadTool {
         val controller = RuntimeInvocationScope.controller ?: error("RUN_CONTEXT_REQUIRED")
         val owner = controller.executionIdentity ?: error("RUN_CONTEXT_REQUIRED")
         val startUrl = WebHttpTransport.validateUrl(args.getString("url"))
+        val maxMb = maxDownloadMb()
+        val maxBytes = maxMb.toLong() * 1024L * 1024L
         val budget = args.optLong("max_bytes", 8L * 1024 * 1024)
-        require(budget in 1..MAX_BYTES) { "max_bytes 必须在 1 字节到 32 MiB 之间" }
+        require(budget in 1..maxBytes) { "max_bytes 必须在 1 字节到 $maxMb MiB 之间" }
         val expectedHash = args.optString("expected_sha256").lowercase().takeIf(String::isNotBlank)
         require(expectedHash == null || expectedHash.matches(Regex("[a-f0-9]{64}"))) { "expected_sha256 无效" }
         val root = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile

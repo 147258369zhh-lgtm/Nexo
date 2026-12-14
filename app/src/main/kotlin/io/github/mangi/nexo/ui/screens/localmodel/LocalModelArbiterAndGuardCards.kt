@@ -244,13 +244,6 @@ internal fun LocalRuntimePolicyCard(
                 checked = settings.autoConnect,
                 onCheckedChange = { enabled -> onSettings { it.copy(autoConnect = enabled) } },
             )
-            NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
-            SwitchPreference(
-                title = stringResource(R.string.local_models_runtime_auto_start),
-                checked = settings.autoStart,
-                onCheckedChange = { enabled -> onSettings { it.copy(autoStart = enabled) } },
-            )
-            NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
         }
         OverlayDropdownPreference(
             title = stringResource(R.string.local_models_runtime_idle),

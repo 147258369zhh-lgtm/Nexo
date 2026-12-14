@@ -22,6 +22,10 @@ class HomeSwipeGesturePolicyTest {
             HomeSwipeGestureAction.OpenInsights,
             HomeSwipeGesturePolicy.classify(900f, 1_000f, -90f, 72f, startY = 700f, height = 1_000f),
         )
+        assertEquals(
+            HomeSwipeGestureAction.OpenInsights,
+            HomeSwipeGesturePolicy.classify(640f, 1_000f, -90f, 72f, startY = 300f, height = 1_000f),
+        )
     }
 
     @Test

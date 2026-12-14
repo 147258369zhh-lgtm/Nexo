@@ -90,6 +90,32 @@ class RemoteModelCatalogHttpTest {
     }
 
     @Test
+    fun optedInHttpV1ProviderCanFetchModelsFromAnExternalEndpoint() = runBlocking {
+        val provider = provider(ProviderAuthModes.API_KEY).copy(
+            baseUrl = "http://127.0.0.1:1/v1",
+            apiKey = "api-fixture",
+            allowInsecureHttp = true,
+        )
+        val noOAuth = object : RemoteModelFetcher.Credentials {
+            override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("unexpected OAuth binding")
+            override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("unexpected OAuth state")
+            override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String =
+                error("unexpected OAuth token")
+        }
+        withServer(listOf(200 to """{"data":[{"id":"api-chat","name":"API 模型"}]}""")) { url, seen ->
+            val configured = provider.copy(
+                baseUrl = url.removeSuffix("/models"),
+                apiKey = "api-fixture",
+                allowInsecureHttp = true,
+            )
+            val result = RemoteModelFetcher.fetchCatalog(configured, OkHttpClient(), noOAuth).getOrThrow()
+            assertEquals("api-chat", result.models.single().modelId)
+            assertEquals("Bearer api-fixture", seen.single().authorization)
+            assertTrue(seen.single().target.contains("/v1/models"))
+        }
+    }
+
+    @Test
     fun accountChangeDuringHttpResponseRejectsTheCatalog() = runBlocking {
         val provider = provider(ProviderAuthModes.XAI_GROK)
         val credentials = FixtureCredentials(provider.id, provider.authMode)
@@ -137,7 +163,7 @@ class RemoteModelCatalogHttpTest {
     }
 
     private data class SeenRequest(
-        val authorization: String?, val tokenAuth: String?, val accept: String?, val accountId: String?, val originator: String?,
+        val target: String, val authorization: String?, val tokenAuth: String?, val accept: String?, val accountId: String?, val originator: String?,
     )
 
     private suspend fun withServer(
@@ -147,8 +173,9 @@ class RemoteModelCatalogHttpTest {
         val seen = Collections.synchronizedList(mutableListOf<SeenRequest>())
         val calls = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/models") { exchange ->
+        server.createContext("/v1/models") { exchange ->
             seen += SeenRequest(
+                exchange.requestURI.toString(),
                 exchange.requestHeaders.getFirst("Authorization"),
                 exchange.requestHeaders.getFirst("X-XAI-Token-Auth"),
                 exchange.requestHeaders.getFirst("Accept"),
@@ -164,7 +191,7 @@ class RemoteModelCatalogHttpTest {
         }
         server.start()
         try {
-            block("http://127.0.0.1:${server.address.port}/models", seen)
+            block("http://127.0.0.1:${server.address.port}/v1/models", seen)
         } finally {
             server.stop(0)
         }

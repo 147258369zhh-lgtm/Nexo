@@ -13,6 +13,20 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class AgentMetricsProjectionTest {
+    @Test fun builtinLocalProvidersAreClassifiedAndDisplayedAsLocal() {
+        val providers = listOf(
+            "nexo-local-model-runtime-builtin" to "本地模型 · LiteRT-LM",
+            "nexo-local-model-runtime-gguf" to "本地模型 · GGUF",
+            "nexo-local-model-runtime-mnn" to "本地模型 · MNN",
+        )
+        providers.forEach { (id, label) ->
+            assertTrue(isBuiltInLocalMetricProvider(id))
+            assertEquals(label, metricProviderDisplayName(id, mapOf(id to "在线模型服务商")))
+        }
+        assertFalse(isBuiltInLocalMetricProvider("openai-compatible"))
+        assertEquals("在线模型服务商", metricProviderDisplayName("openai-compatible", mapOf("openai-compatible" to "在线模型服务商")))
+    }
+
     @Test fun allConfiguredStationsAreSelectableWithoutAnyRunHistory() {
         val stations = (1..6).map {
             CustomProviderSetting("station-$it", "Station", "https://station-$it.example/v1", apiKey = "test-only",

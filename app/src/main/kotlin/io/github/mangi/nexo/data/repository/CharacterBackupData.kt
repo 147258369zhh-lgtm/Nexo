@@ -142,6 +142,18 @@ internal object CharacterBackupTransfer {
         data.assets.forEach { CharacterMemoryRepository.replaceAll(context, it.characterId, it.memoryMd) }
     }
 
+    fun mergeMemories(context: Context, data: CharacterBackupData) {
+        data.assets.forEach { asset ->
+            val incoming = asset.memoryMd.trim()
+            if (incoming.isBlank()) return@forEach
+            val existing = CharacterMemoryRepository.snapshot(context, asset.characterId).content.trim()
+            val merged = mergeBackupMarkdownMemory(existing, incoming)
+            if (merged != existing) {
+                CharacterMemoryRepository.replaceAll(context, asset.characterId, merged)
+            }
+        }
+    }
+
     fun remapConversation(row: ConversationEntity, avatarPaths: Map<String, String>): ConversationEntity {
         val binding = binding(row) ?: return row
         return row.copy(roleplayJson = json.encodeToString(binding.copy(avatarPath = avatarPaths[binding.characterId])))

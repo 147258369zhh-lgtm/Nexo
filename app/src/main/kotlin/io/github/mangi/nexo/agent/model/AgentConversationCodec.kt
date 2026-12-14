@@ -70,6 +70,12 @@ internal object AgentConversationCodec {
                 if (message.toolCallsJson.isNotBlank()) {
                     target.put("tool_calls", JSONTokener(message.toolCallsJson).nextValue())
                 }
+                if (message.imageRefs.isNotEmpty()) {
+                    target.put("_nexo_image_refs", JSONArray(message.imageRefs))
+                }
+                if (message.sourceModelKey.isNotBlank()) {
+                    target.put("_nexo_source_model", message.sourceModelKey)
+                }
             }
 
     fun fromJsonObject(message: JSONObject): AgentModelClient.ConversationMessage {
@@ -101,6 +107,12 @@ internal object AgentConversationCodec {
             toolCallId = message.optString("tool_call_id"),
             reasoningContent = message.optString("reasoning_content"),
             toolCallsJson = message.optJSONArray("tool_calls")?.toString().orEmpty(),
+            imageRefs = message.optJSONArray("_nexo_image_refs")?.let { refs ->
+                (0 until refs.length()).mapNotNull { idx ->
+                    (refs.opt(idx) as? String)?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("data:", true) }
+                }.distinct().take(8)
+            }.orEmpty(),
+            sourceModelKey = message.optString("_nexo_source_model"),
         )
     }
 
@@ -319,6 +331,12 @@ internal object AgentConversationCodec {
             toolCallId = message.toolCallId,
             reasoningContent = OtpPlaceholderVault.Default.redactForPersistence(message.reasoningContent),
             toolCallsJson = OtpPlaceholderVault.Default.redactForPersistence(message.toolCallsJson),
+            imageRefs = message.imageRefs
+                .map(String::trim)
+                .filter { it.isNotEmpty() && !it.startsWith("data:", ignoreCase = true) }
+                .distinct()
+                .take(8),
+            sourceModelKey = message.sourceModelKey.trim().take(256),
         )
 
     private fun sanitizeContentJson(raw: String): String {

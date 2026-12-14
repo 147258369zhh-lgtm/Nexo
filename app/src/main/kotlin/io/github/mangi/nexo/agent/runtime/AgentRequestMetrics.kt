@@ -56,7 +56,18 @@ internal class AgentRequestLedger(
             )).let { true }
             is AgentEvent.ProviderResponseStarted -> update(event.round) { open ->
                 val now = elapsed()
+                val routeLabel = event.formatUpstreamRouteLabel()
+                val enrichedName = if (
+                    routeLabel != null &&
+                    open.request.providerId == io.github.mangi.nexo.data.model.EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID &&
+                    !open.request.name.contains(routeLabel)
+                ) {
+                    "${open.request.name} · $routeLabel".filterNot(Char::isISOControl).take(128)
+                } else {
+                    open.request.name
+                }
                 open.request = open.request.copy(
+                    name = enrichedName,
                     httpCode = event.httpCode.takeIf { it in 100..599 },
                     responseMs = (now - open.request.startedElapsedMs).coerceAtLeast(0L),
                 )

@@ -52,10 +52,13 @@ internal object AgentHttpClient {
             val existing = cachedModelClientPair
             if (existing != null && existing.first == timeoutSec) return existing.second
             val built = if (timeoutSec.toLong() * 1_000L == AgentModelFailure.MODEL_READ_TIMEOUT_MS) {
-                baseModelClient
+                baseModelClient.newBuilder()
+                    .callTimeout(maxOf(timeoutSec.toLong() * 3L, 360L), TimeUnit.SECONDS)
+                    .build()
             } else {
                 baseModelClient.newBuilder()
                     .readTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
+                    .callTimeout(maxOf(timeoutSec.toLong() * 3L, 360L), TimeUnit.SECONDS)
                     .build()
             }
             cachedModelClientPair = timeoutSec to built

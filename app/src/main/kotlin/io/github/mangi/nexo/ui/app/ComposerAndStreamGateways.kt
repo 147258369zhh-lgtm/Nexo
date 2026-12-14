@@ -28,6 +28,7 @@ import io.github.mangi.nexo.data.repository.ConversationAttachmentDrafts
 import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.data.repository.ConversationDraft
 import io.github.mangi.nexo.data.repository.ConversationDraftRepository
+import io.github.mangi.nexo.data.repository.EtaBackupMigration
 import io.github.mangi.nexo.data.repository.NexoBackupOperations
 import io.github.mangi.nexo.data.repository.NexoBackupOptions
 import io.github.mangi.nexo.data.repository.NexoBackupProgress
@@ -266,6 +267,8 @@ internal class AndroidComposerDraftGateway(
 
 internal interface StreamRuntimeGateway {
     suspend fun cancelRun(runId: String)
+    suspend fun controlRun(runId: String, command: String): Boolean = false
+    fun queryActiveRuns(): AgentRuntimeClient.ActiveRunsQuery = AgentRuntimeClient.ActiveRunsQuery.Unavailable
     fun ackResult(runId: String): Boolean
     suspend fun saveOwnerGoal(conversationId: String, runId: String?, edit: OwnerGoalEdit)
     suspend fun generateAutoTitle(
@@ -286,6 +289,12 @@ internal class AndroidStreamRuntimeGateway(
     override suspend fun cancelRun(runId: String) {
         AgentRuntimeClient(appContext, AndroidAgentLogger).cancelRun(runId)
     }
+
+    override suspend fun controlRun(runId: String, command: String): Boolean =
+        runInterruptible(Dispatchers.IO) { AgentRuntimeClient(appContext, AndroidAgentLogger).controlRun(runId, command) }
+
+    override fun queryActiveRuns(): AgentRuntimeClient.ActiveRunsQuery =
+        AgentRuntimeClient(appContext, AndroidAgentLogger).queryActiveRuns()
 
     override fun ackResult(runId: String): Boolean =
         AgentRuntimeClient(appContext, AndroidAgentLogger).ackResult(runId)
@@ -344,7 +353,17 @@ internal interface SearchArchiveGateway {
         reloadAfterBackup: suspend () -> Unit,
         persistFallback: suspend () -> Unit,
     ): NexoBackupSummary
-}
+    suspend fun importEtaBackup(
+        input: InputStream,
+        password: String?,
+        onPhase: (String) -> Unit,
+        isLocallyBusy: suspend () -> Boolean,
+        pauseForRestore: () -> Job?,
+        resumeAfterRestore: () -> Unit,
+        loadMutex: Mutex,
+        reloadAfterBackup: suspend () -> Unit,
+        persistFallback: suspend () -> Unit,
+    ): NexoBackupSummary}
 
 internal class AndroidSearchArchiveGateway(
     private val appContext: Context,
@@ -490,7 +509,50 @@ internal class AndroidSearchArchiveGateway(
             if (!imported) withContext(Dispatchers.Main.immediate + NonCancellable) { persistFallback() }
         }
     }
-}
+
+    override suspend fun importEtaBackup(
+        input: InputStream,
+        password: String?,
+        onPhase: (String) -> Unit,
+        isLocallyBusy: suspend () -> Boolean,
+        pauseForRestore: () -> Job?,
+        resumeAfterRestore: () -> Unit,
+        loadMutex: Mutex,
+        reloadAfterBackup: suspend () -> Unit,
+        persistFallback: suspend () -> Unit,
+    ): NexoBackupSummary = NexoBackupOperations.exclusive(backup = true) {
+        NexoBackupOperations.requireIdle(appContext)
+        onPhase("checking_runtime")
+        if (isLocallyBusy()) throw IllegalStateException("请先停止正在运行的 Agent 任务")
+        when (val active = withContext(Dispatchers.IO) { AgentRuntimeClient(appContext, AndroidAgentLogger).queryActiveRuns() }) {
+            is AgentRuntimeClient.ActiveRunsQuery.Known -> if (active.runIds.isNotEmpty()) throw IllegalStateException("请先停止正在运行的 Agent 任务")
+            AgentRuntimeClient.ActiveRunsQuery.Unavailable -> throw IllegalStateException("无法确认 Agent Runtime 状态，请稍后重试")
+        }
+        val pendingPersistence = pauseForRestore()
+        var imported = false
+        var reloaded = false
+        try {
+            pendingPersistence?.join()
+            loadMutex.withLock {
+                try {
+                    val summary = EtaBackupMigration.import(appContext, input, password,
+                        onCommitted = { imported = true }, onPhase = onPhase)
+                    reloadAfterBackup()
+                    reloaded = true
+                    summary
+                } catch (failure: Throwable) {
+                    if (imported && !reloaded) try {
+                        withContext(NonCancellable) { reloadAfterBackup() }
+                        reloaded = true
+                    } catch (reloadFailure: Throwable) { failure.addSuppressed(reloadFailure) }
+                    throw failure
+                }
+            }
+        } finally {
+            if (!imported || reloaded) resumeAfterRestore()
+            if (!imported) withContext(Dispatchers.Main.immediate + NonCancellable) { persistFallback() }
+        }
+    }}
 
 internal object ConversationMessageRevisionBuilder {
     fun buildRoleplayEditState(homeState: AgentChatHomeUiState, messageId: String): AgentChatHomeUiState? {

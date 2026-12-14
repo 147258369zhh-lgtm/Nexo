@@ -59,6 +59,7 @@ class NexoDatabaseMigrationTest {
                 hostedWebSearchEnabled = false,
                 anthropicVersion = "",
                 authMode = ProviderAuthModes.API_KEY,
+                allowInsecureHttp = true,
             ),
         )
         db.providerDao().upsertModels(
@@ -101,6 +102,7 @@ class NexoDatabaseMigrationTest {
         val reopened = NexoDatabase.get(context)
         val provider = reopened.providerDao().providers().single()
         assertEquals("enc:v1:ciphertext", provider.provider.apiKeyCiphertext)
+        assertTrue(provider.provider.allowInsecureHttp)
         assertEquals(1, provider.models.size)
 
         val message = reopened.conversationDao().messagesPage("c-1", 10, 0).single()
@@ -115,6 +117,7 @@ class NexoDatabaseMigrationTest {
         }
         assertTrue("api_key_ciphertext" in columns)
         assertFalse("api_key" in columns)
+        assertTrue("allow_insecure_http" in columns)
     }
 
     @Test
@@ -196,5 +199,71 @@ class NexoDatabaseMigrationTest {
             helper.close()
             dbFile.delete()
         }
+    }
+
+    @Test
+    fun migration5To6AddsUpstreamRouteColumnsAndPersistsMultiAccountMetadata() = runBlocking(Dispatchers.IO) {
+        val db = NexoCoreDatabase.get(context)
+        db.providerDao().upsertProvider(
+            ProviderEntity(
+                id = "magpie-1",
+                type = "openai_compatible",
+                name = "Nexo Gateway",
+                baseUrl = "http://127.0.0.1:4141/v1",
+                apiKeyCiphertext = "enc:v1:k",
+                isEnabled = true,
+                isBuiltIn = false,
+                sortOrder = 0,
+                systemPrompt = null,
+                customHeadersJson = "[]",
+                customBodyJson = "[]",
+                createdAt = 100L,
+                endpointMode = "chat_completions",
+                hostedWebSearchEnabled = false,
+                anthropicVersion = "",
+                authMode = ProviderAuthModes.API_KEY,
+                allowInsecureHttp = true,
+            ),
+        )
+        db.providerDao().upsertModels(
+            listOf(
+                ProviderModelEntity(
+                    id = "magpie-1::workbuddy@acctA/claude-sonnet",
+                    providerId = "magpie-1",
+                    modelId = "workbuddy@acctA/claude-sonnet",
+                    displayName = "Claude Sonnet",
+                    isEnabled = true,
+                    isBuiltIn = false,
+                    sortOrder = 0,
+                    ownedBy = "workbuddy",
+                    contextWindow = 200_000,
+                    contextWindowOverride = null,
+                    inputModalitiesJson = "[\"text\"]",
+                    outputModalitiesJson = "[\"text\"]",
+                    attachment = null,
+                    toolCall = true,
+                    tryUnknownCapabilities = false,
+                    reasoning = true,
+                    reasoningOverride = null,
+                    structuredOutput = null,
+                    supportsTemperature = null,
+                    customHeadersJson = "[]",
+                    customBodyJson = "[]",
+                    source = ModelSource.REMOTE.name,
+                    createdAt = 100L,
+                    supportsImageEditing = false,
+                    upstreamProviderName = "WorkBuddy 国内 · 账号A",
+                    upstreamAccountCount = 2,
+                    upstreamAccountPinsJson = "[\"acctA\",\"acctB\"]",
+                ),
+            ),
+        )
+
+        DatabaseRegistry.closeAllForTests(context)
+        val reopened = NexoCoreDatabase.get(context)
+        val storedModel = reopened.providerDao().providers().single().toDomain().models.single()
+        assertEquals("WorkBuddy 国内 · 账号A", storedModel.upstreamProviderName)
+        assertEquals(2, storedModel.upstreamAccountCount)
+        assertEquals(listOf("acctA", "acctB"), storedModel.upstreamAccountPins)
     }
 }

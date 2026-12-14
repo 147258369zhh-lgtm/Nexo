@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ import io.github.mangi.nexo.ui.app.AgentAppTheme
 import io.github.mangi.nexo.ui.components.MiuixBackButton
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
+import io.github.mangi.nexo.ui.components.OfflineWebLibInterceptor
 import io.github.mangi.nexo.ui.components.nexoPageAtmosphere
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import io.github.mangi.nexo.ui.screens.browser.AgentBrowserActivity
@@ -96,6 +98,48 @@ open class NexoWebArtworkActivity : ComponentActivity() {
         val source by produceState("", bundle.id) {
             value = withContext(Dispatchers.IO) { bundle.source.readText(Charsets.UTF_8).let { if (it.length > 96_000) it.take(96_000) + "\n\n… 完整源码可通过保存作品查看" else it } }
         }
+        val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { destination ->
+            val currentView = webView
+            if (destination != null && currentView != null && currentView.width > 0 && currentView.height > 0) {
+                busy = true
+                val position = IntArray(2).also(currentView::getLocationInWindow)
+                val w = currentView.width.coerceAtMost(2160)
+                val h = currentView.height.coerceAtMost(3840)
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                try {
+                    PixelCopy.request(
+                        window,
+                        Rect(position[0], position[1], position[0] + currentView.width, position[1] + currentView.height),
+                        bitmap,
+                        { result ->
+                            if (result == PixelCopy.SUCCESS) {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val saved = runCatching {
+                                        contentResolver.openOutputStream(destination)?.use { out ->
+                                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                        } ?: error("无法打开输出文件")
+                                    }.isSuccess
+                                    bitmap.recycle()
+                                    withContext(Dispatchers.Main) {
+                                        busy = false
+                                        toast(if (saved) "PNG 截图已保存" else "截图保存失败")
+                                    }
+                                }
+                            } else {
+                                bitmap.recycle()
+                                busy = false
+                                toast("截图捕获失败")
+                            }
+                        },
+                        Handler(Looper.getMainLooper()),
+                    )
+                } catch (_: Exception) {
+                    bitmap.recycle()
+                    busy = false
+                    toast("截图捕获失败")
+                }
+            }
+        }
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
             if (destination != null) lifecycleScope.launch {
                 busy = true
@@ -125,6 +169,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                 Text(bundle.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = if (bundle.entry.endsWith(".html", true)) MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Normal) else MiuixTheme.textStyles.headline2)
                 NexoCompactAction(text = if (showSource) "预览" else "源码", onClick = { showSource = !showSource })
+                NexoCompactAction(text = "", icon = Icons.Rounded.PhotoCamera, modifier = Modifier.semantics { contentDescription = "保存PNG截图" }, enabled = !busy && !showSource, onClick = { savePng.launch("Nexo-截图-${bundle.id.take(10)}.png") })
                 NexoCompactAction(text = "", icon = Icons.Rounded.Download, modifier = Modifier.semantics { contentDescription = "保存完整作品" }, enabled = !busy, onClick = { save.launch("Nexo-作品-${bundle.id.take(10)}.zip") })
                 NexoCompactAction(text = "", icon = Icons.Rounded.Share, modifier = Modifier.semantics { contentDescription = "分享作品" }, enabled = !busy, onClick = {
                     lifecycleScope.launch {
@@ -211,6 +256,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                         ), file.inputStream())
                         }.getOrElse { denied() }
                     }
+                    OfflineWebLibInterceptor.interceptIfBundled(this@NexoWebArtworkActivity, request)?.let { return it }
                     return if (uri.scheme in setOf("https", "data", "blob")) null else denied()
                 }
                 override fun onPageFinished(view: WebView, url: String) { view.postDelayed({ capture(view, bundle) }, 900) }

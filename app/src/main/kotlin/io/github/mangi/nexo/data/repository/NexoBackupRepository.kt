@@ -110,6 +110,28 @@ internal data class NexoBackupSummary(
     val excludedLocalModelBytes: Long = 0L,
 )
 
+internal enum class NexoBackupImportMode {
+    REPLACE,
+    MERGE,
+}
+
+internal fun mergeBackupMarkdownMemory(existing: String, incoming: String, maxBytes: Int = 512 * 1024): String {
+    val cur = existing.trim()
+    val add = incoming.trim()
+    if (add.isBlank()) return cur
+    if (cur.isBlank()) return add
+    if (cur.contains(add)) return cur
+    val separator = "\n\n<!-- Eta 导入记忆 -->\n\n"
+    val combined = cur + separator + add
+    if (combined.toByteArray(Charsets.UTF_8).size <= maxBytes) return combined
+    val remaining = (maxBytes - (cur + separator).toByteArray(Charsets.UTF_8).size).coerceAtLeast(0)
+    if (remaining < 32) return cur
+    val trimmedAdd = add.toByteArray(Charsets.UTF_8).copyOf(remaining).toString(Charsets.UTF_8)
+        .dropLastWhile { it == '\uFFFD' }
+        .trimEnd()
+    return if (trimmedAdd.isBlank()) cur else cur + separator + trimmedAdd
+}
+
 internal class NexoBackupException(message: String, cause: Throwable? = null) :
     IllegalArgumentException(message, cause)
 
@@ -263,7 +285,9 @@ internal object NexoBackupRepository {
         forgetCredentials: (String) -> Unit = ProviderCredentialRepository::forget,
         onPhase: (String) -> Unit = {},
         providerKeyCipher: ProviderApiKeyCipher = ProviderApiKeyCipher(context),
+        importMode: NexoBackupImportMode = NexoBackupImportMode.REPLACE,
     ): NexoBackupSummary = withContext(Dispatchers.IO) {
+        val mergeMode = importMode == NexoBackupImportMode.MERGE
         var phase: String by kotlin.properties.Delegates.observable("stage_import") { _, _, value -> onPhase(value) }
         onPhase(phase)
         try {
@@ -292,9 +316,13 @@ internal object NexoBackupRepository {
                 phase = "restore_assets"
                 val avatarPaths = document.roleplay?.let { CharacterBackupTransfer.restoreAssets(appContext, it) }.orEmpty()
                 val cancellation = currentCoroutineContext()
-                val oauthProviders = document.providers.map { it.provider }
-                    .filter { ProviderAuthModes.isOAuth(it.authMode) }
-                val credentialIds = document.providers.mapTo(linkedSetOf()) { it.provider.id }
+                val oauthProviders = mutableListOf<ProviderEntity>()
+                val credentialIds = linkedSetOf<String>()
+                if (!mergeMode) {
+                    oauthProviders += document.providers.map { it.provider }
+                        .filter { ProviderAuthModes.isOAuth(it.authMode) }
+                    credentialIds += document.providers.map { it.provider.id }
+                }
                 // 显式检查原任务取消，使 Room 提交到凭据清理之间不留下被取消打断的空隙。
                 withContext(NonCancellable) {
                     var memoryWriteStarted = false
@@ -304,70 +332,119 @@ internal object NexoBackupRepository {
                             cancellation.ensureActive()
                             phase = "restore_providers"
                             if (restoreModels) {
-                            credentialIds += database.providerDao().providers().map { it.provider.id }
-                            database.providerDao().replaceAll(providerSeeds)
+                                if (mergeMode) {
+                                    mergeProviders(
+                                        database = database,
+                                        backupProviders = document.providers,
+                                        providerKeyCipher = providerKeyCipher,
+                                        importedOAuthProviders = oauthProviders,
+                                        importedCredentialIds = credentialIds,
+                                    )
+                                } else {
+                                    credentialIds += database.providerDao().providers().map { it.provider.id }
+                                    database.providerDao().replaceAll(providerSeeds)
+                                }
                             }
                             val dao = database.conversationDao()
                             if (restoreChats) {
-                            phase = "clear_conversations"
-                            dao.deleteMessages()
-                            dao.deleteContextCheckpoints()
-                            dao.deleteConversations()
-                            dao.deleteState()
-                            phase = "restore_conversations"
-                            staged.conversations { row ->
-                                cancellation.ensureActive()
-                                dao.insertConversations(listOf(CharacterBackupTransfer.remapConversation(row, avatarPaths)))
-                            }
-                            phase = "restore_messages"
-                            staged.messages {
-                                cancellation.ensureActive()
-                                dao.insertMessages(listOf(it))
-                            }
-                            phase = "restore_checkpoints"
-                            staged.checkpoints {
-                                cancellation.ensureActive()
-                                dao.insertContextCheckpoints(listOf(it))
-                            }
-                            document.conversationState?.let { dao.insertState(it) }
-                            phase = "restore_branches"
-                            staged.branches { cancellation.ensureActive(); dao.insertBranch(it) }
-                            staged.origins { cancellation.ensureActive(); dao.insertMessageOrigin(it) }
-                            staged.setups {
-                                cancellation.ensureActive()
-                                // 换代次以免复用目标设备旧回执；已经放弃的继承不能因导入重新启用。
-                                val abandoned = it.completionMode == "current_settings"
-                                dao.insertBranchSetup(it.copy(setupId = java.util.UUID.randomUUID().toString(),
-                                    completedAt = it.completedAt.takeIf { abandoned },
-                                    completionMode = it.completionMode.takeIf { abandoned }, errorCode = null))
-                            }
-                            phase = "restore_roleplay"
-                            document.roleplay?.let { roleplay ->
-                                database.characterDao().replaceAll(
-                                    roleplay.characters.map { it.copy(avatarPath = avatarPaths[it.id]) }, roleplay.persona,
-                                )
-                            }
+                                if (mergeMode) {
+                                    mergeConversationsAndRoleplay(
+                                        database = database,
+                                        staged = staged,
+                                        document = document,
+                                        avatarPaths = avatarPaths,
+                                        cancellation = cancellation,
+                                        onPhase = { phase = it },
+                                    )
+                                } else {
+                                    phase = "clear_conversations"
+                                    dao.deleteMessages()
+                                    dao.deleteContextCheckpoints()
+                                    dao.deleteConversations()
+                                    dao.deleteState()
+                                    phase = "restore_conversations"
+                                    staged.conversations { row ->
+                                        cancellation.ensureActive()
+                                        dao.insertConversations(listOf(CharacterBackupTransfer.remapConversation(row, avatarPaths)))
+                                    }
+                                    phase = "restore_messages"
+                                    staged.messages {
+                                        cancellation.ensureActive()
+                                        dao.insertMessages(listOf(it))
+                                    }
+                                    phase = "restore_checkpoints"
+                                    staged.checkpoints {
+                                        cancellation.ensureActive()
+                                        dao.insertContextCheckpoints(listOf(it))
+                                    }
+                                    document.conversationState?.let { dao.insertState(it) }
+                                    phase = "restore_branches"
+                                    staged.branches { cancellation.ensureActive(); dao.insertBranch(it) }
+                                    staged.origins { cancellation.ensureActive(); dao.insertMessageOrigin(it) }
+                                    staged.setups {
+                                        cancellation.ensureActive()
+                                        // 换代次以免复用目标设备旧回执；已经放弃的继承不能因导入重新启用。
+                                        val abandoned = it.completionMode == "current_settings"
+                                        dao.insertBranchSetup(it.copy(setupId = java.util.UUID.randomUUID().toString(),
+                                            completedAt = it.completedAt.takeIf { abandoned },
+                                            completionMode = it.completionMode.takeIf { abandoned }, errorCode = null))
+                                    }
+                                    phase = "restore_roleplay"
+                                    document.roleplay?.let { roleplay ->
+                                        database.characterDao().replaceAll(
+                                            roleplay.characters.map { it.copy(avatarPath = avatarPaths[it.id]) }, roleplay.persona,
+                                        )
+                                    }
+                                }
                             }
                             phase = "restore_memory"
                             cancellation.ensureActive()
                             if (restoreMemory) {
-                            memoryWriteStarted = true
-                            AgentMemoryRepository.replaceAll(document.memoryMd)
-                            AgentMemoryRepository.clearScopedScopes()
-                            document.memoryScopes.forEach { scoped ->
-                                val scope = AgentMemoryScope.fromPath(scoped.type, scoped.id)
-                                    ?: throw NexoBackupException("备份中的记忆作用域无效")
-                                AgentMemoryRepository.replaceAll(scope, scoped.content)
-                            }
-                            checkNotNull(memoryDatabase).withTransaction {
-                                memoryDatabase.memoryDao().clearEntries()
-                                memoryDatabase.memoryDao().clearJobs()
-                                document.memoryEntries.forEach { memoryDatabase.memoryDao().insert(it) }
-                            }
+                                memoryWriteStarted = true
+                                if (mergeMode) {
+                                    val mergedGlobal = mergeBackupMarkdownMemory(previousMemory.orEmpty(), document.memoryMd)
+                                    if (mergedGlobal != previousMemory.orEmpty()) {
+                                        AgentMemoryRepository.replaceAll(mergedGlobal)
+                                    }
+                                    document.memoryScopes.forEach { scoped ->
+                                        val scope = AgentMemoryScope.fromPath(scoped.type, scoped.id)
+                                            ?: throw NexoBackupException("备份中的记忆作用域无效")
+                                        val currentScopeContent = previousMemoryScopes[scope.key]?.second.orEmpty()
+                                        val mergedScope = mergeBackupMarkdownMemory(currentScopeContent, scoped.content)
+                                        if (mergedScope != currentScopeContent) {
+                                            AgentMemoryRepository.replaceAll(scope, mergedScope)
+                                        }
+                                    }
+                                    val existingEntryIds = previousEntries.mapTo(hashSetOf()) { it.id }
+                                    checkNotNull(memoryDatabase).withTransaction {
+                                        document.memoryEntries.forEach { entry ->
+                                            if (entry.id !in existingEntryIds) {
+                                                memoryDatabase.memoryDao().insert(entry)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    AgentMemoryRepository.replaceAll(document.memoryMd)
+                                    AgentMemoryRepository.clearScopedScopes()
+                                    document.memoryScopes.forEach { scoped ->
+                                        val scope = AgentMemoryScope.fromPath(scoped.type, scoped.id)
+                                            ?: throw NexoBackupException("备份中的记忆作用域无效")
+                                        AgentMemoryRepository.replaceAll(scope, scoped.content)
+                                    }
+                                    checkNotNull(memoryDatabase).withTransaction {
+                                        memoryDatabase.memoryDao().clearEntries()
+                                        memoryDatabase.memoryDao().clearJobs()
+                                        document.memoryEntries.forEach { memoryDatabase.memoryDao().insert(it) }
+                                    }
+                                }
                             }
                             if (restoreChats) document.roleplay?.let {
                                 roleMemoryWriteStarted = true
-                                CharacterBackupTransfer.restoreMemories(appContext, it)
+                                if (mergeMode) {
+                                    CharacterBackupTransfer.mergeMemories(appContext, it)
+                                } else {
+                                    CharacterBackupTransfer.restoreMemories(appContext, it)
+                                }
                             }
                             cancellation.ensureActive()
                         }
@@ -400,28 +477,30 @@ internal object NexoBackupRepository {
                         throw failure
                     }
                     onCommitted()
-                    // Replaced conversations cannot resume the previous conversation's tool requests.
-                    if (restoreChats) NexoBackupFileTree.delete(java.io.File(appContext.noBackupFilesDir, "mcp-continuations"))
-                    try {
-                        phase = "clear_local_drafts"
-                        // Logical JSON does not contain UI drafts. Never attach old local input to
-                        // an imported identity; complete private archives restore their own prefs.
-                        if (restoreChats) {
+                    // 覆盖恢复时清理旧会话草稿与待续请求；合并导入保留当前设备未发送的本地草稿。
+                    if (restoreChats && !mergeMode) {
+                        NexoBackupFileTree.delete(java.io.File(appContext.noBackupFilesDir, "mcp-continuations"))
+                        try {
+                            phase = "clear_local_drafts"
+                            // Logical JSON does not contain UI drafts. Never attach old local input to
+                            // an imported identity; complete private archives restore their own prefs.
                             ConversationDraftRepository.get(appContext).clearAll().await()
                             ConversationAttachmentDrafts.get(appContext).clearAll().await()
+                        } catch (failure: Exception) {
+                            throw IllegalStateException("数据已导入，但本地草稿清理未完成，请重启后检查草稿。", failure)
                         }
-                    } catch (failure: Exception) {
-                        throw IllegalStateException("数据已导入，但本地草稿清理未完成，请重启后检查草稿。", failure)
                     }
                     try {
                         phase = "clear_provider_credentials"
-                        if (restoreModels) credentialIds.forEach(forgetCredentials)
+                        if (restoreModels && credentialIds.isNotEmpty()) credentialIds.forEach(forgetCredentials)
                         phase = "activate_provider_connections"
-                        database.withTransaction {
-                            oauthProviders.forEach { provider ->
-                                check(database.providerDao().activateRestoredOAuthProvider(
-                                    provider.id, provider.authMode, provider.isEnabled,
-                                ) == 1)
+                        if (oauthProviders.isNotEmpty()) {
+                            database.withTransaction {
+                                oauthProviders.forEach { provider ->
+                                    check(database.providerDao().activateRestoredOAuthProvider(
+                                        provider.id, provider.authMode, provider.isEnabled,
+                                    ) == 1)
+                                }
                             }
                         }
                     } catch (failure: Exception) {
@@ -433,11 +512,20 @@ internal object NexoBackupRepository {
                     try {
                         phase = "restore_settings"
                         if (restoreModels) {
-                            SettingsDataStore.setSelection(document.selectedProviderId, document.selectedModelId)
-                            SettingsDataStore.setOfficialModelCatalogRevision(document.catalogRevision)
-                            document.modelRoles?.let { SettingsDataStore.setModelRoleSettings(it.normalized()) }
-                            ProviderRepository.ensureBuiltInsMerged()
-                            ProviderRepository.repairSelection()
+                            if (mergeMode) {
+                                val currentSettings = SettingsDataStore.settings()
+                                if (currentSettings.selectedProviderId.isNullOrBlank() || currentSettings.selectedModelId.isNullOrBlank()) {
+                                    SettingsDataStore.setSelection(document.selectedProviderId, document.selectedModelId)
+                                }
+                                ProviderRepository.ensureBuiltInsMerged()
+                                ProviderRepository.repairSelection()
+                            } else {
+                                SettingsDataStore.setSelection(document.selectedProviderId, document.selectedModelId)
+                                SettingsDataStore.setOfficialModelCatalogRevision(document.catalogRevision)
+                                document.modelRoles?.let { SettingsDataStore.setModelRoleSettings(it.normalized()) }
+                                ProviderRepository.ensureBuiltInsMerged()
+                                ProviderRepository.repairSelection()
+                            }
                         }
                     } catch (failure: Exception) {
                         throw IllegalStateException("数据已导入，但默认模型设置未完全恢复，请重新选择服务商和模型。", failure)
@@ -448,6 +536,163 @@ internal object NexoBackupRepository {
         } catch (failure: Throwable) {
             logFailure("import", phase, failure)
             throw failure
+        }
+    }
+
+    private suspend fun mergeProviders(
+        database: NexoDatabase,
+        backupProviders: List<NexoBackupProvider>,
+        providerKeyCipher: ProviderApiKeyCipher,
+        importedOAuthProviders: MutableList<ProviderEntity>,
+        importedCredentialIds: MutableSet<String>,
+    ) {
+        val providerDao = database.providerDao()
+        val existingProviders = providerDao.providers()
+        val existingById = existingProviders.associateBy { it.provider.id }
+        val usedModelRowIds = providerDao.allModelRowIds().toMutableSet()
+        var nextProviderSort = (existingProviders.maxOfOrNull { it.provider.sortOrder } ?: -1) + 1
+
+        fun allocateUniqueModelRows(targetProviderId: String, models: List<ProviderModelEntity>): List<ProviderModelEntity> =
+            models.map { model ->
+                val safeRowId = if (usedModelRowIds.add(model.id)) {
+                    model.id
+                } else {
+                    var candidate = java.util.UUID.randomUUID().toString()
+                    while (!usedModelRowIds.add(candidate)) {
+                        candidate = java.util.UUID.randomUUID().toString()
+                    }
+                    candidate
+                }
+                model.copy(id = safeRowId, providerId = targetProviderId)
+            }
+
+        for (backup in backupProviders) {
+            val existing = existingById[backup.provider.id]
+            if (existing != null) {
+                // 保留现有 Nexo 提供商配置与凭据；仅当当前未配置 API Key 时补填导入的明文 Key。
+                val existingHasKey = existing.provider.apiKeyCiphertext.isNotBlank() || existing.provider.apiKey.isNotBlank()
+                if (!existingHasKey &&
+                    existing.provider.authMode == ProviderAuthModes.API_KEY &&
+                    backup.provider.authMode == ProviderAuthModes.API_KEY &&
+                    backup.provider.apiKey.isNotBlank()
+                ) {
+                    val encrypted = providerKeyCipher.encrypt(existing.provider.id, backup.provider.apiKey)
+                    if (encrypted.isNotBlank()) {
+                        providerDao.setApiKeyCiphertext(existing.provider.id, encrypted)
+                    }
+                }
+                val remappedModels = allocateUniqueModelRows(existing.provider.id, backup.models)
+                providerDao.appendModelsIfAbsent(existing.provider.id, remappedModels)
+            } else {
+                val restoredProvider = backup.provider
+                    .forDatabaseRestore(providerKeyCipher)
+                    .copy(sortOrder = nextProviderSort++)
+                if (ProviderAuthModes.isOAuth(backup.provider.authMode)) {
+                    importedOAuthProviders += backup.provider
+                    importedCredentialIds += backup.provider.id
+                }
+                providerDao.upsertProvider(restoredProvider)
+                val remappedModels = allocateUniqueModelRows(restoredProvider.id, backup.models)
+                if (remappedModels.isNotEmpty()) {
+                    providerDao.upsertModels(remappedModels)
+                }
+            }
+        }
+    }
+
+    private suspend fun mergeConversationsAndRoleplay(
+        database: NexoDatabase,
+        staged: NexoBackupJsonStreams.StagedDocument,
+        document: NexoBackupDocument,
+        avatarPaths: Map<String, String>,
+        cancellation: kotlin.coroutines.CoroutineContext,
+        onPhase: (String) -> Unit,
+    ) {
+        val dao = database.conversationDao()
+        val existingConversationIds = dao.conversationIdentities().mapTo(hashSetOf()) { it.id }
+        val existingMessageIds = dao.allMessageIds().toHashSet()
+        val importedConversationIds = hashSetOf<String>()
+        val remappedMessageIds = hashMapOf<String, String>()
+
+        onPhase("restore_conversations")
+        staged.conversations { row ->
+            cancellation.ensureActive()
+            if (row.id !in existingConversationIds) {
+                dao.insertConversations(listOf(CharacterBackupTransfer.remapConversation(row, avatarPaths)))
+                importedConversationIds += row.id
+                existingConversationIds += row.id
+            }
+        }
+        onPhase("restore_messages")
+        staged.messages { msg ->
+            cancellation.ensureActive()
+            if (msg.conversationId in importedConversationIds) {
+                val safeId = if (existingMessageIds.add(msg.id)) {
+                    msg.id
+                } else {
+                    var candidate = java.util.UUID.randomUUID().toString()
+                    while (!existingMessageIds.add(candidate)) {
+                        candidate = java.util.UUID.randomUUID().toString()
+                    }
+                    remappedMessageIds[msg.id] = candidate
+                    candidate
+                }
+                dao.insertMessages(listOf(if (safeId == msg.id) msg else msg.copy(id = safeId)))
+            }
+        }
+        onPhase("restore_checkpoints")
+        staged.checkpoints { checkpoint ->
+            cancellation.ensureActive()
+            if (checkpoint.conversationId in importedConversationIds) {
+                dao.insertContextCheckpoints(listOf(checkpoint))
+            }
+        }
+        if (dao.state() == null) {
+            document.conversationState?.takeIf {
+                it.selectedConversationId.isBlank() || it.selectedConversationId in existingConversationIds
+            }?.let { dao.insertState(it) }
+        }
+        onPhase("restore_branches")
+        staged.branches { branch ->
+            cancellation.ensureActive()
+            if (branch.conversationId in importedConversationIds) {
+                dao.insertBranch(branch)
+            }
+        }
+        staged.origins { origin ->
+            cancellation.ensureActive()
+            if (origin.conversationId in importedConversationIds) {
+                val mappedMessageId = remappedMessageIds[origin.messageId] ?: origin.messageId
+                dao.insertMessageOrigin(if (mappedMessageId == origin.messageId) origin else origin.copy(messageId = mappedMessageId))
+            }
+        }
+        staged.setups { setup ->
+            cancellation.ensureActive()
+            if (setup.conversationId in importedConversationIds) {
+                val abandoned = setup.completionMode == "current_settings"
+                dao.insertBranchSetup(
+                    setup.copy(
+                        setupId = java.util.UUID.randomUUID().toString(),
+                        completedAt = setup.completedAt.takeIf { abandoned },
+                        completionMode = setup.completionMode.takeIf { abandoned },
+                        errorCode = null,
+                    ),
+                )
+            }
+        }
+        onPhase("restore_roleplay")
+        document.roleplay?.let { roleplay ->
+            val characterDao = database.characterDao()
+            val existingCharIds = characterDao.characterRows().mapTo(hashSetOf()) { it.id }
+            roleplay.characters.forEach { character ->
+                if (character.id !in existingCharIds) {
+                    characterDao.upsertCharacter(character.copy(avatarPath = avatarPaths[character.id]))
+                    existingCharIds += character.id
+                }
+            }
+            if (characterDao.personaRow() == null) {
+                roleplay.persona?.let { characterDao.upsertPersona(it) }
+            }
         }
     }
 

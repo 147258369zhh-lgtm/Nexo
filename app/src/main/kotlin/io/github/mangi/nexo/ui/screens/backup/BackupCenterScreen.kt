@@ -55,6 +55,7 @@ internal fun DataBackupScreen(
     onBack: () -> Unit,
     onExport: suspend (OutputStream, String?, (NexoBackupProgress) -> Unit, NexoBackupOptions) -> NexoBackupSummary,
     onImport: suspend (InputStream, String?, (String) -> Unit) -> NexoBackupSummary,
+    onImportEta: suspend (InputStream, String?, (String) -> Unit) -> NexoBackupSummary,
     model: BackupViewModel = viewModel(),
 ) {
     val app = context.applicationContext
@@ -76,6 +77,7 @@ internal fun DataBackupScreen(
     var backupDirectoryGranted by remember { mutableStateOf(false) }
     var exportDialog by vm.exportDialogState
     var importUri by vm.importUriState
+    var etaImport by remember { mutableStateOf(false) }
     var importDialog by vm.importDialogState
     var autoPasswordDialog by remember { mutableStateOf(false) }
     var autoEncrypted by remember { mutableStateOf(AutoBackupPassword.configured(app)) }
@@ -184,7 +186,10 @@ internal fun DataBackupScreen(
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { importUri = uri; password = ""; preview = null; importSha256 = null; importDialog = true }
+        if (uri != null) { etaImport = false; importUri = uri; password = ""; preview = null; importSha256 = null; importDialog = true }
+    }
+    val etaImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { etaImport = true; importUri = uri; password = ""; preview = null; importSha256 = null; importDialog = true }
     }
     val directoryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) try {
@@ -351,12 +356,17 @@ internal fun DataBackupScreen(
                 }
             }
 
-            if (importDialog) WindowDialog(
-                show = true,
-                title = if (preview == null) "校验备份" else if (preview?.inspectionOnly == true) "查看备份" else "确认恢复",
-                onDismissRequest = { importDialog = false; password = ""; preview = null },
-            ) {
+            if (importDialog) {
                 val inspected = preview
+                val effectiveEtaMerge = etaImport || inspected?.legacySource == true
+                WindowDialog(
+                    show = true,
+                    title = if (inspected == null) "校验备份"
+                    else if (inspected.inspectionOnly) "查看备份"
+                    else if (effectiveEtaMerge) "确认合并导入"
+                    else "确认恢复",
+                    onDismissRequest = { importDialog = false; password = ""; preview = null },
+                ) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (inspected == null) {
                         Text("先校验清单与 SHA-256，通过后再确认恢复。", style = MiuixTheme.textStyles.footnote1)
@@ -389,10 +399,19 @@ internal fun DataBackupScreen(
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        SmallTitle("恢复影响")
+                        if (effectiveEtaMerge && inspected.fullArchive) {
+                            Text(
+                                "完整包已校验。此迁移会合并导入逻辑备份中的模型配置、会话、角色与记忆，Eta 私有应用文件不会覆盖 Nexo 数据。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        SmallTitle(if (effectiveEtaMerge) "合并方式" else "恢复影响")
                         Text(
                             if (inspected.inspectionOnly) {
                                 "仅可查看，不可恢复。"
+                            } else if (effectiveEtaMerge) {
+                                "合并导入 Eta 的模型、会话、角色与记忆，完整保留 Nexo 现有的会话、模型与配置，不覆盖已有数据，无需重启。"
                             } else if (inspected.fullArchive) {
                                 "仅替换备份内模块，保留 Linux 镜像与本地模型；完成后需重启。"
                             } else {
@@ -403,17 +422,18 @@ internal fun DataBackupScreen(
                     }
                 }
                 MiuixDialogActions(
-                    confirmText = if (inspected == null) "开始校验" else "恢复数据",
+                    confirmText = if (inspected == null) "开始校验" else if (effectiveEtaMerge) "合并导入" else "恢复数据",
                     cancelText = "取消",
                     confirmEnabled = inspected?.inspectionOnly != true,
-                    destructive = inspected != null,
+                    destructive = inspected != null && !effectiveEtaMerge,
                     onCancel = { importDialog = false; password = ""; preview = null },
                     onConfirm = {
                         val uri = importUri ?: return@MiuixDialogActions
                         importDialog = false
                         if (inspected == null) vm.start(BackupOperation.INSPECT) { progress ->
                             preview = NexoBackupDocumentImport.read(app, uri, progress, onSnapshot = { importSha256 = it }) {
-                                NexoFullBackupArchive.inspect(
+                                if (etaImport) EtaBackupMigration.inspect(app, it, password.takeIf(String::isNotEmpty))
+                                else NexoFullBackupArchive.inspect(
                                     context = app,
                                     input = it,
                                     password = password.takeIf(String::isNotEmpty),
@@ -428,7 +448,7 @@ internal fun DataBackupScreen(
                             vm.start(BackupOperation.IMPORT) { update ->
                                 checkNotNull(inspectedHash) { "预览信息已失效，请重新选择备份" }
                                 val summary = NexoBackupDocumentImport.read(app, uri, update, expectedSha256 = inspectedHash) { input ->
-                                    onImport(input, secret) { update(NexoBackupProgress(it)) }
+                                    if (effectiveEtaMerge) onImportEta(input, secret) { update(NexoBackupProgress(it)) } else onImport(input, secret) { update(NexoBackupProgress(it)) }
                                 }
                                 vm.pendingRestart = summary.restartRequired
                                 formatBackupImportResult(summary)
@@ -436,6 +456,7 @@ internal fun DataBackupScreen(
                         }
                     },
                 )
+            }
             }
         },
     ) {
@@ -473,7 +494,7 @@ internal fun DataBackupScreen(
             }
             EtaMigrationGuideCard(
                 enabled = !busy && !pending,
-                onOpenImport = { importLauncher.launch(arrayOf("*/*")) },
+                onOpenImport = { etaImportLauncher.launch(arrayOf("*/*")) },
             )
         }
         if (selectedTab == 0) item(key = "switch_phone_modules") {

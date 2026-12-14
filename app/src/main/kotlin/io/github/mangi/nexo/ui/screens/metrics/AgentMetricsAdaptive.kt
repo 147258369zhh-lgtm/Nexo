@@ -17,11 +17,27 @@ import java.time.temporal.ChronoUnit
 internal fun metricKnownSum(metrics: List<AgentRunMetrics>, field: (AgentRunMetrics) -> Long?): Long? =
     metrics.mapNotNull(field).takeIf { it.isNotEmpty() }?.sum()
 
+internal data class MetricBucketModelSpeed(
+    val providerId: String,
+    val modelId: String,
+    val modelName: String,
+    val runs: Int,
+    val outputTokens: Long,
+    val durationMs: Long,
+    val tokensPerSec: Double,
+) {
+    val displayName: String get() = modelName.ifBlank { modelId }.ifBlank { "未知模型" }
+}
+
 internal data class MetricTimelineBucket(
     val start: LocalDateTime, val endExclusive: LocalDateTime, val runs: Int,
     val input: Long?, val output: Long?, val tokens: Long?, val incomplete: Boolean,
     val displayLabel: String = "",
     val activeWithoutSample: Boolean = false,
+    val tokensPerSec: Double? = null,
+    val peakTokensPerSec: Double? = null,
+    val durationMs: Long = 0L,
+    val models: List<MetricBucketModelSpeed> = emptyList(),
 ) {
     val label: String get() = if(displayLabel.isNotBlank()) displayLabel else if (start.toLocalDate() == endExclusive.minusNanos(1).toLocalDate()) {
         if (start.toLocalTime() != java.time.LocalTime.MIDNIGHT || endExclusive.hour != 0) "%02d时".format(start.hour)
@@ -38,6 +54,8 @@ internal fun adaptiveMetricTimeline(
     records: List<MetricRun>,
     usages: Map<String, List<AgentRunMetrics>> = emptyMap(),
     zone: ZoneId = ZoneId.systemDefault(),
+    requestDurationByRun: Map<String, Long> = emptyMap(),
+    modelsByRun: Map<String, List<MetricModel>> = emptyMap(),
 ): MetricTimeline {
     val dated = records.mapNotNull { run -> AgentMetricsTime.known(run.startedAt)?.let {
         Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() to run
@@ -105,6 +123,108 @@ internal fun adaptiveMetricTimeline(
             if (furthestEnd?.let { end.isAfter(it) } != false) furthestEnd = end
         }
         val continuing = furthestEnd?.isAfter(boundary) == true
+        val speedSamples = if (runs.isEmpty()) emptyList() else runs.mapNotNull { run ->
+            val runOut = metricKnownSum(usages[run.recordId] ?: listOf(run.metrics)) {
+                it.billableOutputTokens ?: it.outputTokens
+            }?.takeIf { it > 0L } ?: return@mapNotNull null
+            val runDurMs = requestDurationByRun[run.recordId]?.takeIf { it > 0L }
+                ?: run.durationMs.takeIf { it > 0L }
+                ?: return@mapNotNull null
+            Triple(run, runOut, runDurMs)
+        }
+        val bucketDurationMs = speedSamples.sumOf { it.third }
+        val bucketTokensPerSec = speedSamples.takeIf { it.isNotEmpty() }?.let { pairs ->
+            val totalOut = pairs.sumOf { it.second }
+            val totalMs = pairs.sumOf { it.third }
+            if (totalMs > 0L) totalOut * 1000.0 / totalMs else null
+        }
+        val bucketPeakTokensPerSec = speedSamples.takeIf { it.isNotEmpty() }?.maxOf { (_, out, dur) ->
+            out * 1000.0 / dur
+        }
+        val bucketModelSpeeds = if (speedSamples.isEmpty()) {
+            emptyList()
+        } else {
+            data class ModelAccum(
+                val providerId: String,
+                val modelId: String,
+                var modelName: String,
+                val runIds: MutableSet<String> = linkedSetOf(),
+                var outputTokens: Long = 0L,
+                var durationMs: Long = 0L,
+            )
+            val accum = linkedMapOf<Pair<String, String>, ModelAccum>()
+            fun addSlice(providerId: String, modelId: String, modelName: String, runId: String, out: Long, durMs: Long) {
+                if (out <= 0L || durMs <= 0L) return
+                val key = providerId to modelId
+                val entry = accum.getOrPut(key) {
+                    ModelAccum(providerId = providerId, modelId = modelId, modelName = modelName)
+                }
+                if (entry.modelName.isBlank() && modelName.isNotBlank()) entry.modelName = modelName
+                entry.runIds += runId
+                entry.outputTokens += out
+                entry.durationMs += durMs
+            }
+            for ((run, runOut, runDurMs) in speedSamples) {
+                val runModels = modelsByRun[run.recordId].orEmpty()
+                if (runModels.isEmpty()) {
+                    addSlice(
+                        providerId = run.providerId,
+                        modelId = run.modelId,
+                        modelName = run.modelName.ifBlank { run.modelId },
+                        runId = run.recordId,
+                        out = runOut,
+                        durMs = runDurMs,
+                    )
+                } else {
+                    val withOutput = runModels.mapNotNull { m ->
+                        val mOut = (m.metrics.billableOutputTokens ?: m.metrics.outputTokens)?.takeIf { it > 0L }
+                            ?: return@mapNotNull null
+                        m to mOut
+                    }
+                    val sumOut = withOutput.sumOf { it.second }
+                    if (withOutput.isNotEmpty() && sumOut > 0L) {
+                        for ((m, mOut) in withOutput) {
+                            val shareMs = (runDurMs.toDouble() * mOut.toDouble() / sumOut.toDouble())
+                                .toLong()
+                                .coerceAtLeast(1L)
+                            addSlice(
+                                providerId = m.providerId,
+                                modelId = m.modelId,
+                                modelName = m.name.ifBlank { m.modelId },
+                                runId = run.recordId,
+                                out = mOut,
+                                durMs = shareMs,
+                            )
+                        }
+                    } else {
+                        val primary = runModels.first()
+                        addSlice(
+                            providerId = primary.providerId,
+                            modelId = primary.modelId,
+                            modelName = primary.name.ifBlank { primary.modelId },
+                            runId = run.recordId,
+                            out = runOut,
+                            durMs = runDurMs,
+                        )
+                    }
+                }
+            }
+            accum.values.mapNotNull { item ->
+                if (item.durationMs <= 0L) return@mapNotNull null
+                MetricBucketModelSpeed(
+                    providerId = item.providerId,
+                    modelId = item.modelId,
+                    modelName = item.modelName.ifBlank { item.modelId },
+                    runs = item.runIds.size,
+                    outputTokens = item.outputTokens,
+                    durationMs = item.durationMs,
+                    tokensPerSec = item.outputTokens * 1000.0 / item.durationMs,
+                )
+            }.sortedWith(
+                compareByDescending<MetricBucketModelSpeed> { it.outputTokens }
+                    .thenByDescending { it.tokensPerSec },
+            )
+        }
         MetricTimelineBucket(boundary, next(boundary), runs.size,
             if(runs.isEmpty()) null else metricKnownSum(samples, ::metricReportedInput),
             if(runs.isEmpty()) null else metricKnownSum(samples) { it.billableOutputTokens ?: it.outputTokens },
@@ -115,7 +235,13 @@ internal fun adaptiveMetricTimeline(
                 mode == 6 -> boundary.format(java.time.format.DateTimeFormatter.ofPattern("yy/MM"))
                 mode == 5 && earliest.year != latest.year -> boundary.format(java.time.format.DateTimeFormatter.ofPattern("yy/M/d"))
                 else -> ""
-            }, activeWithoutSample = continuing && runs.isEmpty())
+            },
+            activeWithoutSample = continuing && runs.isEmpty(),
+            tokensPerSec = bucketTokensPerSec,
+            peakTokensPerSec = bucketPeakTokensPerSec,
+            durationMs = bucketDurationMs,
+            models = bucketModelSpeeds,
+        )
     }
     return MetricTimeline(when(mode) {
         0 -> "按分钟"; 1 -> "每 5 分钟"; 2 -> "每 30 分钟"; 3 -> "按小时"
@@ -309,8 +435,10 @@ internal fun bucketSliceTimeline(
     startMs: Long,
     endMs: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    requestDurationByRun: Map<String, Long> = emptyMap(),
+    modelsByRun: Map<String, List<MetricModel>> = emptyMap(),
 ): MetricTimeline {
     val sliced = records.filter { metricRunStartedInWindow(it, startMs, endMs) }
     if (sliced.isEmpty()) return MetricTimeline("该时段无记录", emptyList())
-    return adaptiveMetricTimeline(sliced, usages, zone)
+    return adaptiveMetricTimeline(sliced, usages, zone, requestDurationByRun, modelsByRun)
 }

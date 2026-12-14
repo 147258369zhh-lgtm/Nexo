@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.mangi.nexo.data.model.AppearanceAccentColor
@@ -61,6 +62,8 @@ internal object SettingsDataStore {
     private val AUTOMATION_MODEL_SETTINGS = stringPreferencesKey("automation_model_settings_v1")
     private val MODEL_ROLE_SETTINGS = stringPreferencesKey("model_role_settings_v1")
     private val AGENT_PERMISSION_MODE = stringPreferencesKey("agent_permission_mode_v1")
+    private val DELETED_BUILTIN_PROVIDER_IDS = stringSetPreferencesKey("deleted_builtin_provider_ids_v1")
+    private val BUILTINS_SEEDED = booleanPreferencesKey("builtins_seeded_v1")
     private val speechJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -546,6 +549,53 @@ internal object SettingsDataStore {
             val key = stringPreferencesKey("linux_backend.$distribution")
             if (backend == null) preferences.remove(key) else preferences[key] = backend
         }
+    }
+
+    fun deletedBuiltInProviderIdsFlow(): Flow<Set<String>> {
+        ensureInitialized()
+        return dataStore.data
+            .catch { cause -> if (cause is IOException) emit(emptyPreferences()) else throw cause }
+            .map { prefs -> prefs[DELETED_BUILTIN_PROVIDER_IDS].orEmpty() }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+    }
+
+    suspend fun deletedBuiltInProviderIds(): Set<String> = deletedBuiltInProviderIdsFlow().first()
+
+    suspend fun markBuiltInProviderDeleted(id: String) {
+        if (id.isBlank()) return
+        ensureInitialized()
+        dataStore.edit { prefs ->
+            prefs[DELETED_BUILTIN_PROVIDER_IDS] = prefs[DELETED_BUILTIN_PROVIDER_IDS].orEmpty() + id
+            prefs[BUILTINS_SEEDED] = true
+        }
+    }
+
+    suspend fun clearDeletedBuiltInProvider(id: String) {
+        if (id.isBlank()) return
+        ensureInitialized()
+        dataStore.edit { prefs ->
+            val next = prefs[DELETED_BUILTIN_PROVIDER_IDS].orEmpty() - id
+            if (next.isEmpty()) prefs.remove(DELETED_BUILTIN_PROVIDER_IDS) else prefs[DELETED_BUILTIN_PROVIDER_IDS] = next
+        }
+    }
+
+    suspend fun clearAllDeletedBuiltInProviders() {
+        ensureInitialized()
+        dataStore.edit { prefs -> prefs.remove(DELETED_BUILTIN_PROVIDER_IDS) }
+    }
+
+    suspend fun isBuiltInsSeeded(): Boolean {
+        ensureInitialized()
+        return dataStore.data
+            .catch { cause -> if (cause is IOException) emit(emptyPreferences()) else throw cause }
+            .map { prefs -> prefs[BUILTINS_SEEDED] == true || prefs[DELETED_BUILTIN_PROVIDER_IDS]?.isNotEmpty() == true }
+            .first()
+    }
+
+    suspend fun markBuiltInsSeeded() {
+        ensureInitialized()
+        dataStore.edit { prefs -> prefs[BUILTINS_SEEDED] = true }
     }
 
     fun appearanceSettingsFlow(): Flow<AppearanceSettings> {

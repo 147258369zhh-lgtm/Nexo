@@ -25,15 +25,37 @@ internal object ModelHttpTransport {
     fun httpsOnly(builder: OkHttpClient.Builder): OkHttpClient.Builder =
         builder.connectionSpecs(tls).followSslRedirects(false)
 
-    fun forEndpoint(client: OkHttpClient, endpoint: String): OkHttpClient {
+    fun forEndpoint(client: OkHttpClient, endpoint: String, allowInsecureHttp: Boolean = false): OkHttpClient {
         val url = endpoint.toHttpUrlOrNull() ?: return client
         if (url.isHttps) return client
+        if (allowInsecureHttp) {
+            require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
+                "HTTP model endpoint must not contain credentials, query, or fragment"
+            }
+            return configuredCleartext(client.newBuilder(), url).build()
+        }
         if (isTailnetHttp(url)) {
             return tailnetCleartext(client.newBuilder(), url.host, url.port).build()
         }
-        require(isLoopbackHttp(url)) { "非本机模型服务必须使用 HTTPS" }
+        require(isLoopbackHttp(url)) {
+            "非本机模型服务必须使用 HTTPS；如需使用明文 HTTP，请在服务商设置中开启「允许此服务商使用 HTTP」"
+        }
         return loopback(client.newBuilder(), url.host, url.port).build()
     }
+
+    private fun configuredCleartext(builder: OkHttpClient.Builder, endpoint: HttpUrl): OkHttpClient.Builder =
+        builder.connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                val requestUrl = chain.request().url
+                if (requestUrl.isHttps || requestUrl.username.isNotEmpty() || requestUrl.password.isNotEmpty() ||
+                    requestUrl.host != endpoint.host || requestUrl.port != endpoint.port
+                ) {
+                    throw IOException("Outside explicitly allowed HTTP model endpoint")
+                }
+                chain.proceed(chain.request())
+            }
 
     fun tailnetCleartext(builder: OkHttpClient.Builder, host: String, port: Int): OkHttpClient.Builder {
         val normalizedHost = NexoNetworkProxyProvider.normalizeHost(host)

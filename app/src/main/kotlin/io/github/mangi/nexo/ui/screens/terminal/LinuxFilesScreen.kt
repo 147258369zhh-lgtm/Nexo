@@ -122,8 +122,10 @@ internal fun LinuxFilesScreen(
             val hostFile = withContext(Dispatchers.IO) {
                 val candidate = java.io.File(dir, path.trimStart('/')).canonicalFile
                 val rootCanon = dir.canonicalFile
+                val maxPreviewBytes = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
+                    .fileAttachmentMaxMb.toLong().coerceAtLeast(32L) * 1024L * 1024L
                 if (candidate.toPath().startsWith(rootCanon.toPath()) && candidate.isFile && candidate.canRead() &&
-                    candidate.length() in 1L..(32L * 1024 * 1024)
+                    candidate.length() in 1L..maxPreviewBytes
                 ) {
                     candidate
                 } else null

@@ -102,17 +102,22 @@ class RemoteModelReconciliationTest {
 
     @Test
     fun codexRemoteWindowReplacesThePublicApiPresetButPreservesCustomConfiguration() {
-        val preset = model("preset", "gpt-6.1-sol", ModelSource.CATALOG)
-            .copy(contextWindow = 1_050_000, contextWindowOverride = 1_050_000)
-        val fetched = model("remote", preset.modelId, ModelSource.REMOTE).copy(contextWindow = 272_000)
+        val defaultPreset = model("preset", "gpt-6.1-sol", ModelSource.CATALOG)
+            .copy(contextWindow = 1_050_000, contextWindowOverride = null)
+        val fetched = model("remote", defaultPreset.modelId, ModelSource.REMOTE).copy(contextWindow = 272_000)
         val adopted = setOf(fetched.modelId)
-        val synchronized = reconcileRemoteModels(listOf(preset), listOf(fetched), adopted, ProviderAuthModes.OPENAI_CHATGPT)
+        val synchronized = reconcileRemoteModels(listOf(defaultPreset), listOf(fetched), adopted, ProviderAuthModes.OPENAI_CHATGPT)
         assertEquals(272_000, synchronized.models.single().effectiveContextWindow)
-        assertEquals(1_050_000, synchronized.models.single().contextWindowOverride)
-        assertEquals(preset.id, synchronized.models.single().id)
-        val custom = preset.copy(contextWindowOverride = 64_000)
-        val configured = reconcileRemoteModels(listOf(custom), listOf(fetched), adopted, ProviderAuthModes.OPENAI_CHATGPT)
-        assertEquals(64_000, configured.models.single().effectiveContextWindow)
+        assertEquals(null, synchronized.models.single().contextWindowOverride)
+        assertEquals(defaultPreset.id, synchronized.models.single().id)
+        // 用户在提供商侧显式手动覆盖的上下文窗口（无论调高到 1M 还是调低到 64K）都必须优先于远端识别值生效。
+        val raised = defaultPreset.copy(contextWindowOverride = 1_050_000)
+        val raisedSync = reconcileRemoteModels(listOf(raised), listOf(fetched), adopted, ProviderAuthModes.OPENAI_CHATGPT)
+        assertEquals(1_050_000, raisedSync.models.single().effectiveContextWindow)
+        assertEquals(1_050_000, raisedSync.models.single().contextWindowOverride)
+        val lowered = defaultPreset.copy(contextWindowOverride = 64_000)
+        val loweredSync = reconcileRemoteModels(listOf(lowered), listOf(fetched), adopted, ProviderAuthModes.OPENAI_CHATGPT)
+        assertEquals(64_000, loweredSync.models.single().effectiveContextWindow)
     }
 
     @Test
@@ -147,6 +152,19 @@ class RemoteModelReconciliationTest {
 
         assertFalse(merged.result.applied)
         assertSame(existing, merged.models)
+    }
+
+    @Test
+    fun remoteSyncPreservesCustomDisplayNameWhileUpdatingUnmodifiedNames() {
+        val renamed = Model(id = "local-1", modelId = "glm-5.3", displayName = "我的主力模型", source = ModelSource.REMOTE)
+        val defaultNamed = Model(id = "local-2", modelId = "deepseek-v4", displayName = "deepseek-v4", source = ModelSource.REMOTE)
+        val fetched = listOf(
+            Model(id = "r-1", modelId = "glm-5.3", displayName = "GLM 5.3 Official", source = ModelSource.REMOTE),
+            Model(id = "r-2", modelId = "deepseek-v4", displayName = "DeepSeek V4", source = ModelSource.REMOTE),
+        )
+        val merged = reconcileRemoteModels(listOf(renamed, defaultNamed), fetched, setOf("glm-5.3", "deepseek-v4"), ProviderAuthModes.API_KEY)
+        assertEquals("我的主力模型", merged.models.first { it.id == "local-1" }.displayName)
+        assertEquals("DeepSeek V4", merged.models.first { it.id == "local-2" }.displayName)
     }
 
     private fun model(id: String, modelId: String, source: ModelSource) =

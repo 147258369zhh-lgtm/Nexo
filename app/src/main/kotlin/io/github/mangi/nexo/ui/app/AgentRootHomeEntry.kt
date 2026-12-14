@@ -59,10 +59,16 @@ internal fun NavEntryBuilder.registerHomeDestination(
         insightArtifactPreview?.let { id ->
             SubjectArtifactPreview(id) { insightArtifactPreview = null }
         }
+        val homeGestureAppearance = LocalAppearanceSettings.current.normalized()
+        val homeModeSwipeEnabled = homeGestureAppearance.homeModeSwipeEnabled
         ConversationInsightsPaneScaffold(
             subjectKey = if (insightMeetingRoomId.isNotBlank()) "meeting:$insightMeetingRoomId" else "chat:$insightConversationId",
-            enabled = controller.backStack.lastOrNull() == AppRoute.Home && !controller.conversationPaneOpen &&
-                (insightMeetingRoomId.isNotBlank() || insightConversationId.isNotBlank()),
+            enabled = controller.backStack.lastOrNull() == AppRoute.Home && !controller.conversationPaneOpen,
+            topDeadZoneFraction = if (homeModeSwipeEnabled) {
+                HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION
+            } else {
+                HomeSwipeGesturePolicy.INSIGHTS_NO_MODE_SWITCH_TOP_FRACTION
+            },
             paneContent = { dismiss ->
                 ConversationInsightsScreen(
                     conversationId = insightConversationId,
@@ -73,8 +79,6 @@ internal fun NavEntryBuilder.registerHomeDestination(
                 )
             },
         ) { insightPaneActive ->
-            val homeGestureAppearance = LocalAppearanceSettings.current.normalized()
-            val homeModeSwipeEnabled = homeGestureAppearance.homeModeSwipeEnabled
             val insightSwipeThreshold = with(LocalDensity.current) {
                 homeGestureAppearance.homeModeSwipeThresholdDp.dp.toPx()
             }
@@ -107,7 +111,7 @@ internal fun NavEntryBuilder.registerHomeDestination(
                             val gestureStartX = down.position.x
                             val gestureStartY = down.position.y
                             // Lower gestures belong exclusively to the two continuous side panes.
-                            if (gestureStartY >= size.height * 0.40f) return@awaitEachGesture
+                            if (gestureStartY >= size.height * HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION) return@awaitEachGesture
                             val slop = viewConfiguration.touchSlop
                             var gestureDistance = 0f
                             var acquired = false
@@ -224,6 +228,8 @@ internal fun NavEntryBuilder.registerHomeDestination(
                                 requestExecutionNotifications()
                                 agentState.submitComposerMessage(text, interrupt, settled)
                             },
+                            isRunPaused = agentState.isCurrentRunPaused(),
+                            onToggleRunPause = { agentState.setCurrentRunPaused(!agentState.isCurrentRunPaused()) },
                             conversationLoadFailed = agentState.conversationLoadFailed,
                             historyLoadState = agentState.historyLoadState,
                             isDrawerOpen = controller.conversationPaneOpen || insightPaneActive,

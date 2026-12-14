@@ -211,10 +211,17 @@ internal fun ConversationInsightsScreen(
             // Keep subject insights resilient if local metrics table is empty.
         }
     }
+    LaunchedEffect(subjectId, type, tab, refresh) {
+        if (subjectId.isBlank()) return@LaunchedEffect
+        if (tab == 2) {
+            io.github.mangi.nexo.data.repository.WorkspaceArtifactStore(context).notifyExternalRefresh()
+        }
+    }
     LaunchedEffect(subjectId, type, refresh) {
         if (subjectId.isBlank()) return@LaunchedEffect
         fileLoading = true
         try {
+            io.github.mangi.nexo.data.repository.WorkspaceArtifactStore(context).notifyExternalRefresh()
             SubjectFilesRepository.observeFiles(context, type, subjectId).collectLatest {
                 files = it
                 fileLoading = false

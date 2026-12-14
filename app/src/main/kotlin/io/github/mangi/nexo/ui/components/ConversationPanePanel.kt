@@ -101,6 +101,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
@@ -184,6 +185,7 @@ private fun Modifier.conversationRowSurface(
     rim: Color,
     selected: Boolean = false,
     isSwiping: Boolean = false,
+    borderWidth: Dp = 0.5.dp,
 ): Modifier {
     val tokens = LocalNexoDesignTokens.current
     val skin = tokens.skin
@@ -204,9 +206,16 @@ private fun Modifier.conversationRowSurface(
     return this
         .nexoTactileBounce(pressedScale = 0.968f, label = "conv-row-classic")
         .then(opaqueBacking)
-        .background(color, rowShape)
-        .then(if (tokens.borderIntensity > 0.02f) Modifier.border(0.5.dp, rim.copy(alpha = (rim.alpha * tokens.borderIntensity).coerceIn(0f, 1f)), rowShape) else Modifier)
         .clip(rowShape)
+        .background(color, rowShape)
+        .then(
+            if (selected || tokens.borderIntensity > 0.02f) {
+                val effectiveAlpha = if (selected) rim.alpha else (rim.alpha * tokens.borderIntensity).coerceIn(0f, 1f)
+                Modifier.border(borderWidth, rim.copy(alpha = effectiveAlpha), rowShape)
+            } else {
+                Modifier
+            },
+        )
 }
 
 @Composable
@@ -877,11 +886,15 @@ private fun MeetingRoomPaneRow(
             },
         ),
     ) {
+        val cornerScale = LocalNexoDesignTokens.current.cornerRadiusScale
+        val rowCornerShape = remember(cornerScale) {
+            smoothShape(ConversationPanelMetrics.RowCornerRadius.scaledNexoCorner(cornerScale))
+        }
         ConversationSwipeUnderlay(
             swipeOffsetProvider = { swipeOffset },
             pinThresholdPx = pinThresholdPx,
             deleteThresholdPx = deleteThresholdPx,
-            shape = ConversationRowShape,
+            shape = rowCornerShape,
             pinIcon = Icons.Outlined.PushPin,
             deleteIcon = Icons.Outlined.Delete,
             pinLabel = if (room.pinnedAt == null) "置顶会议室" else "取消置顶",
@@ -1266,14 +1279,22 @@ private fun PaneActionButton(
 private fun Modifier.paneFolderSurface(destination: PaneDropDestination): Modifier {
     val colors = MiuixTheme.colorScheme
     val active = LocalPaneDrag.current?.hovered == destination
+    val fill = if (active) {
+        colors.primaryContainer
+    } else if (colors.background.luminance() > .5f) {
+        conversationPaneRowColor()
+    } else {
+        colors.surfaceContainer
+    }
+    val rim = if (active) colors.primary else colors.outline.copy(alpha = .24f)
+    // 复用 conversationRowSurface 的单一缩放圆角与单一描边，彻底消除文件夹双层圆角不吻合与极细曲线分层。
     return paneDropTarget(destination)
-        .conversationRowSurface(if (active) colors.primaryContainer else if (colors.background.luminance() > .5f) {
-            conversationPaneRowColor()
-        } else colors.surfaceContainer,
-            colors.outline.copy(alpha = .24f))
-        .border(if (active) 1.2.dp else .5.dp,
-            if (active) colors.primary else colors.outline.copy(alpha = .24f), ConversationRowShape)
-        .clip(ConversationRowShape)
+        .conversationRowSurface(
+            color = fill,
+            rim = rim,
+            selected = active,
+            borderWidth = if (active) 1.2.dp else 0.5.dp,
+        )
 }
 
 @Composable
@@ -1633,11 +1654,15 @@ internal fun ConversationTextRow(
                 )
             }),
     ) {
+        val cornerScale = LocalNexoDesignTokens.current.cornerRadiusScale
+        val rowCornerShape = remember(cornerScale) {
+            smoothShape(ConversationPanelMetrics.RowCornerRadius.scaledNexoCorner(cornerScale))
+        }
         ConversationSwipeUnderlay(
             swipeOffsetProvider = { swipeOffset },
             pinThresholdPx = pinThresholdPx,
             deleteThresholdPx = maxDeletePx,
-            shape = ConversationRowShape,
+            shape = rowCornerShape,
             pinIcon = Icons.Outlined.PushPin,
             deleteIcon = Icons.Outlined.Delete,
             pinLabel = pinLabel,

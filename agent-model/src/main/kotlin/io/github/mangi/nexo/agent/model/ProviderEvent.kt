@@ -12,7 +12,11 @@ sealed interface ProviderEvent {
     data object RequestStarted : ProviderEvent
 
     data class ResponseHeaders(
-        val httpCode: Int
+        val httpCode: Int,
+        val upstreamProvider: String? = null,
+        val upstreamAccount: String? = null,
+        val upstreamModel: String? = null,
+        val routeFallback: String? = null,
     ) : ProviderEvent
 
     data class BlockStart(

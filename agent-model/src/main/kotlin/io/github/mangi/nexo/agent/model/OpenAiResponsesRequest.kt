@@ -59,8 +59,10 @@ object OpenAiResponsesRequest {
                         .put("output", message.optString("content")),
                 )
                 "assistant" -> {
-                    val isInjected = message.optBoolean("_nexo_prompt_injection")
-                    if (!isInjected || index == lastObjectIndex) {
+                    val kind = message.optString("_nexo_injection_kind")
+                    val isInjectedPrefill = message.optBoolean("_nexo_prompt_injection") &&
+                        (kind.isEmpty() || kind == "prefill")
+                    if (!isInjectedPrefill || index == lastObjectIndex) {
                         appendAssistantInput(input, message)
                     }
                 }

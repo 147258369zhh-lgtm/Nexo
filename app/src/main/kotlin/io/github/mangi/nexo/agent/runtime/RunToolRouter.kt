@@ -319,6 +319,8 @@ internal class RunToolRouter(
                     memoryEnabled = env.memoryEnabled,
                     hasMemoryScopes = env.memoryScopes.isNotEmpty(),
                     trustedMemoryTurn = env.trustedMemoryTurn,
+                    subagentAllowed = subagentAllowed(),
+                    cloudMediaReady = runHosts.isAvailable("cloud_media"),
                 )
             },
         )
@@ -342,13 +344,18 @@ internal class RunToolRouter(
             val owner = requireNotNull(RuntimeInvocationScope.controller)
             val childRunId = requireNotNull(owner.executionIdentity).runId.value
             executionAudit.executeSuspend(childRunId, owner, call) { onDispatch ->
-                if (call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
-                    onDispatch(call, "conversation-history")
-                    historyTool.execute(call)
-                } else {
-                    val arguments = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
-                    onDispatch(call, runHosts.hostId(call.name, arguments).value)
-                    routingExecutor.execute(call)
+                when {
+                    call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null -> {
+                        onDispatch(call, "conversation-history"); historyTool.execute(call)
+                    }
+                    call.name == "memory_search" && env.roleplayContext == null && env.memoryEnabled -> {
+                        onDispatch(call, "memory"); env.memorySearch.execute(call)
+                    }
+                    else -> {
+                        val arguments = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
+                        onDispatch(call, runHosts.hostId(call.name, arguments).value)
+                        routingExecutor.execute(call)
+                    }
                 }
             }
         },
@@ -368,7 +375,10 @@ internal class RunToolRouter(
             if (env.roleplayContext != null) AgentMemoryContext.DISABLED
             else TaskMemoryContextLoader.build(appContext, env.memoryScopes, query, window)
         },
-        mcpTools = externalTools,
+        mcpTools = JSONArray().apply {
+            for (i in 0 until externalTools.length()) put(externalTools.get(i))
+            if (env.memoryToolAvailable("memory_search")) put(MemorySearchTool.schema())
+        },
         executionContext = localExecutor.terminalExecutionContext,
         metricsScope = session.telemetry?.scope,
         inheritedToolPolicy = currentRunToolPolicy(),
@@ -377,6 +387,16 @@ internal class RunToolRouter(
         toolAvailable = runHosts::isAvailable,
         allowHighRiskTools = request.handoff?.source != "a2a",
         extensionsFactory = { _, _, _ -> AgentRunExtensions.NONE },
+        registeredSchema = runHosts::modelSchema,
+        fallbackConfigsProvider = { cfg ->
+            RuntimeConfigRepository.orderedFallbackConfigs(
+                cfg, io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest(
+                    purpose = io.github.mangi.nexo.data.model.ModelCandidatePurpose.SUBAGENT,
+                    estimatedInputTokens = 0,
+                    requiredTools = cfg.supportsTools,
+                ),
+            )
+        },
         onProgress = onEvent,
     )
 
@@ -571,11 +591,19 @@ internal class RunToolRouter(
             memoryEnabled: Boolean,
             hasMemoryScopes: Boolean,
             trustedMemoryTurn: Boolean,
+            subagentAllowed: Boolean = false,
+            cloudMediaReady: Boolean = false,
         ): Set<String> = buildSet {
             if (mode == RunMode.SIMPLE) return@buildSet
+            if (subagentAllowed) { add("subagent"); add("subagent_profile") }
+            if (cloudMediaReady) add("cloud_media")
             if (hasInstalledSkills) add("skills_read")
             if (hasWorkflowPolicy || hasMeeting) {
                 add("request_user_input")
+            }
+            if (hasMeeting) {
+                addAll(listOf("read_file", "list_directory", "grep_files", "glob_files", "stat_file",
+                    "web_search", "fetch_url", "get_current_context", "knowledge_search"))
             }
             when (mode) {
                 RunMode.PLAN -> {

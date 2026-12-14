@@ -2,8 +2,11 @@ package io.github.mangi.nexo.ui.app
 
 import android.content.Context
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -62,13 +65,20 @@ internal object ComposeRuntimeOverlayViewFactory : RuntimeOverlayViewFactory {
         val returnToBackground = { bindings.onReturnToBackground(controlRunId, snapshot) }
         val completeIntervention = { bindings.onCompleteIntervention(controlRunId, snapshot) }
         if (bindings.fullPreview() && snapshot.visible) {
-            VirtualDisplayStageSection(snapshot, displaySessions, MiuixTheme.colorScheme.primary, paused, pending,
-                expandedPreview = true, preview = preview, onPause = pauseRun,
-                onResume = { bindings.onResumeFullPreview(canPause, snapshot) },
-                onTakeOver = takeover, onResumeAuto = resume, onTogglePreview = { bindings.onPreview(false) },
-                onMove = move, onRetry = retry, onSelectSession = selectDisplay, onGesture = bindings.onGesture,
-                onReturnToBackground = returnToBackground, onCompleteIntervention = completeIntervention,
-                modifier = Modifier.fillMaxSize().padding(4.dp), onStop = stopRun, canPause = canPause)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                VirtualDisplayStageSection(snapshot, displaySessions, MiuixTheme.colorScheme.primary, paused, pending,
+                    expandedPreview = true, preview = preview, onPause = pauseRun,
+                    onResume = { bindings.onResumeFullPreview(canPause, snapshot) },
+                    onTakeOver = takeover, onResumeAuto = resume, onTogglePreview = { bindings.onPreview(false) },
+                    onMove = move, onRetry = retry, onSelectSession = selectDisplay, onGesture = bindings.onGesture,
+                    onReturnToBackground = returnToBackground, onCompleteIntervention = completeIntervention,
+                    modifier = Modifier.fillMaxSize(), onStop = stopRun, canPause = canPause)
+            }
             return@createView
         }
         val compact = bindings.compactState()
@@ -125,7 +135,7 @@ internal object ComposeRuntimeOverlayViewFactory : RuntimeOverlayViewFactory {
             setContent {
                 val appearance by AppearanceSettingsRepository.settingsFlow().collectAsStateWithLifecycle(initialValue = AppearanceSettings())
                 RuntimeThemeHost.Content(appearance = appearance) {
-                    CompositionLocalProvider(LocalSquircleEnabled provides true) {
+                    CompositionLocalProvider(LocalSquircleEnabled provides false) {
                         content()
                     }
                 }

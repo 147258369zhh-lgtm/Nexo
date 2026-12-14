@@ -135,7 +135,17 @@ internal fun ProviderConnectionFields(
                 } else if (!vertex) {
                     TextField(
                         value = maskGatewayDisplayUrl(draft.baseUrl),
-                        onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
+                        onValueChange = { updatedUrl ->
+                            val autoEnableHttp = !draft.allowInsecureHttp &&
+                                !requiresExplicitHttpOptIn(draft.baseUrl) &&
+                                requiresExplicitHttpOptIn(updatedUrl)
+                            onDraftChange(
+                                draft.copy(
+                                    baseUrl = updatedUrl,
+                                    allowInsecureHttp = draft.allowInsecureHttp || autoEnableHttp,
+                                ),
+                            )
+                        },
                         label = "Base URL",
                         singleLine = true,
                         enabled = enabled,
@@ -165,6 +175,24 @@ internal fun ProviderConnectionFields(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val needsHttpOptIn = !vertex && draft.endpointMode != EmbeddedMagpieConnection.MODE &&
+                    requiresExplicitHttpOptIn(draft.baseUrl)
+                if (!vertex && draft.endpointMode != EmbeddedMagpieConnection.MODE) {
+                    SwitchPreference(
+                        title = "允许此服务商使用 HTTP",
+                        summary = when {
+                            needsHttpOptIn && draft.allowInsecureHttp ->
+                                "检测到明文 HTTP 地址，已为此服务商开启 HTTP 访问；API Key 和对话内容将以明文传输，可随时关闭。"
+                            needsHttpOptIn ->
+                                "当前地址为非本机 HTTP，开启后才可拉取模型和发起请求（HTTP 会明文传输 API Key 和对话内容）。"
+                            else ->
+                                "仅用于此服务商的模型目录和推理请求。HTTP 会以明文传输 API Key 和对话内容。"
+                        },
+                        checked = draft.allowInsecureHttp,
+                        enabled = enabled,
+                        onCheckedChange = { onDraftChange(draft.copy(allowInsecureHttp = it)) },
+                    )
+                }
                 if (localService) {
                     Text(
                         text = "手机本机服务使用 127.0.0.1；电脑或局域网服务填写对应 IP。连接失败时先确认服务监听地址与端口。",

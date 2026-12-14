@@ -363,10 +363,40 @@ internal object RuntimeDirectMediaActions {
             artifactName = artifacts.firstOrNull()?.name, effectUnknown = effectUnknown, artifacts = artifacts, failureCode = code,
             mediaTraceLabel = MediaRunTrace.label(call.name, result.copy(content = receipt.toString(), artifacts = artifacts)),
         ))
-        return AgentRuntimeWire.RunResult(
+        val runResult = AgentRuntimeWire.RunResult(
             request.runId, ok, receipt.toString(),
             error = if (ok) null else directMediaErrorMessage(command, code, taskId, effectUnknown),
             operation = request.operation, failureCode = code,
+        )
+        return if (ok) {
+            runResult.copy(transcript = directMediaTranscript(request.runId, runResult, artifacts))
+        } else {
+            runResult
+        }
+    }
+
+    private fun directMediaTranscript(
+        runId: String,
+        result: AgentRuntimeWire.RunResult,
+        artifacts: List<RunArtifactReference>,
+    ): List<AgentModelClient.ConversationMessage> {
+        val summary = displayResult(result).ifBlank { "媒体操作已完成。" }
+        val artifactLines = if (artifacts.isEmpty()) "" else {
+            "\n产物列表：" + artifacts.joinToString("；") { "${it.name} (${it.mediaType}, artifact_id=${it.id})" }
+        }
+        val imageRefs = artifacts
+            .filter { it.mediaType?.startsWith("image/", ignoreCase = true) == true }
+            .map { "artifact://${it.id}" }
+            .distinct()
+            .take(8)
+        return listOf(
+            AgentModelClient.ConversationMessage(
+                role = "assistant",
+                content = "$summary$artifactLines",
+                messageId = "assistant-$runId",
+                historyRunId = runId,
+                imageRefs = imageRefs,
+            ),
         )
     }
 
@@ -424,21 +454,13 @@ internal object RuntimeDirectMediaActions {
             artifactName = artifacts.firstOrNull()?.name, effectUnknown = effectUnknown, artifacts = artifacts, failureCode = code,
             mediaTraceLabel = MediaRunTrace.label(call.name, result.copy(content = receipt.toString(), artifacts = artifacts))))
         // Once a receipt exists, preserve it even if stop arrived after the provider settled.
-        return AgentRuntimeWire.RunResult(request.runId, ok, receipt.toString(),
-            error = if (ok) null else when {
-                taskId != null -> "媒体任务未能确认完成。请查询原任务，不要重新提交。任务 ID：$taskId"
-                effectUnknown || code == "request_id_conflict" -> "媒体请求结果未确认；请先核对原请求，不要重新提交。"
-                code == "media_task_not_found_in_current_subject" -> "当前会话中没有这个媒体任务；没有重新提交生成请求。"
-                command.operation in queryOperations -> "媒体任务查询未完成；没有重新提交生成请求。"
-                code == "cloud_credentials_missing" -> "此媒体能力未配置服务商凭据，未提交请求。"
-                code in setOf("cloud_operation_disabled", "cloud_tools_disabled") -> "此媒体能力已停用，未提交请求。"
-                code == "DIRECT_MEDIA_SUBJECT_UNAVAILABLE" -> "媒体请求所属会话不可用，未提交请求。"
-                code == "direct_video_model_changed" -> "视频模型配置已变更，未提交请求。"
-                code in setOf("music_model_not_configured", "music_model_not_selected") -> "默认音乐模型不可用或已变更，未提交请求。"
-                code == "DIRECT_SPEECH_ROUTE_CHANGED" -> "配音服务已变更，未提交请求。"
-                code?.startsWith("SPEECH_") == true -> "配音未完成，请检查所选服务与音色。"
-                code == "image_model_not_found" -> "指定的图片模型不可用，未提交请求。"
-                else -> "媒体操作未完成。"
-            }, operation = request.operation, failureCode = code)
+        val runResult = AgentRuntimeWire.RunResult(request.runId, ok, receipt.toString(),
+            error = if (ok) null else directMediaErrorMessage(command, code, taskId, effectUnknown),
+            operation = request.operation, failureCode = code)
+        return if (ok) {
+            runResult.copy(transcript = directMediaTranscript(request.runId, runResult, artifacts))
+        } else {
+            runResult
+        }
     }
 }

@@ -37,6 +37,7 @@ internal object ProviderSourceTypes {
     const val STEPFUN = "stepfun"
     const val SILICONFLOW = "siliconflow"
     const val OPENROUTER = "openrouter"
+    const val TENCENT_TOKENHUB = "tencent_tokenhub"
 }
 
 @Serializable
@@ -56,6 +57,8 @@ sealed interface ProviderSetting {
     val customBody: List<CustomBody>
     val createdAt: Long
     val hostedWebSearchEnabled: Boolean
+        get() = false
+    val allowInsecureHttp: Boolean
         get() = false
 }
 
@@ -78,6 +81,7 @@ data class OpenAiCompatibleProviderSetting(
     val endpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
     override val hostedWebSearchEnabled: Boolean = false,
     override val authMode: String = ProviderAuthModes.API_KEY,
+    override val allowInsecureHttp: Boolean = false,
 ) : ProviderSetting
 
 @Serializable
@@ -98,6 +102,7 @@ data class AnthropicProviderSetting(
     override val createdAt: Long = System.currentTimeMillis(),
     val anthropicVersion: String = DEFAULT_ANTHROPIC_VERSION,
     override val authMode: String = ProviderAuthModes.API_KEY,
+    override val allowInsecureHttp: Boolean = false,
 ) : ProviderSetting {
     companion object {
         const val DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
@@ -122,6 +127,7 @@ data class GeminiProviderSetting(
     override val createdAt: Long = System.currentTimeMillis(),
     override val hostedWebSearchEnabled: Boolean = false,
     val geminiEndpointMode: String = GeminiEndpointMode.AI_STUDIO,
+    override val allowInsecureHttp: Boolean = false,
 ) : ProviderSetting {
     override val authMode: String get() = ProviderAuthModes.API_KEY
 
@@ -149,6 +155,7 @@ data class CustomProviderSetting(
     val endpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
     override val hostedWebSearchEnabled: Boolean = false,
     override val authMode: String = ProviderAuthModes.API_KEY,
+    override val allowInsecureHttp: Boolean = false,
 ) : ProviderSetting
 
 internal val ProviderSetting.runtimeProviderType: String

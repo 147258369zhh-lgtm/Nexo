@@ -1,16 +1,17 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
-import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,22 +27,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.agent.prompt.PromptInheritance
 import io.github.mangi.nexo.agent.prompt.PromptScopeType
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
-import io.github.mangi.nexo.agent.prompt.PromptInheritance
-import io.github.mangi.nexo.ui.components.NexoChoiceChip
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
+import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
+import io.github.mangi.nexo.ui.components.UnifiedBrandAvatar
+import io.github.mangi.nexo.ui.components.UnifiedCollapsedModelPickerContent
+import io.github.mangi.nexo.ui.components.UnifiedModelPickerCatalog
+import io.github.mangi.nexo.ui.components.UnifiedModelSearchBar
+import io.github.mangi.nexo.ui.components.providerBrandLogoRes
+import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import kotlinx.coroutines.launch
-import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
-import io.github.mangi.nexo.ui.components.NexoTextField as TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
+import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
+import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 
 @Composable
@@ -51,6 +57,10 @@ internal fun PromptScopeTargetsScreen(
     onBack: () -> Unit,
     onPick: (PromptTarget) -> Unit,
 ) {
+    if (type == PromptScopeType.MODEL) {
+        PromptModelScopeTargetsScreen(store = store, onBack = onBack, onPick = onPick)
+        return
+    }
     val scope = rememberCoroutineScope()
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     var query by rememberSaveable(type) { mutableStateOf("") }
@@ -91,13 +101,13 @@ internal fun PromptScopeTargetsScreen(
         }
         if (allTargets.size > 6) {
             item(key = "scope_targets_search") {
-                TextField(
-                    value = query,
-                    onValueChange = { query = it.take(120) },
-                    label = stringResource(R.string.prompt_injection_search_targets),
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
+                UnifiedModelSearchBar(
+                    query = query,
+                    onQueryChange = { query = it.take(120) },
+                    placeholder = stringResource(R.string.prompt_injection_search_targets),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = pageHorizontal, vertical = 4.dp),
                 )
             }
         }
@@ -122,7 +132,7 @@ internal fun PromptScopeTargetsScreen(
                         onClick = { onPick(target.target) },
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
@@ -130,7 +140,7 @@ internal fun PromptScopeTargetsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 PromptIconBadge(type.icon(), tone = type.iconTone())
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = target.title.ifBlank { target.target.primaryId },
                                         style = MiuixTheme.textStyles.body1,
@@ -141,7 +151,7 @@ internal fun PromptScopeTargetsScreen(
                                     target.detail.takeIf(String::isNotBlank)?.let { detail ->
                                         Text(
                                             text = detail,
-                                            style = MiuixTheme.textStyles.body2,
+                                            style = MiuixTheme.textStyles.footnote1,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -157,7 +167,7 @@ internal fun PromptScopeTargetsScreen(
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (binding != null) {
                                     PromptPill(
@@ -209,6 +219,182 @@ internal fun PromptScopeTargetsScreen(
     }
 }
 
+/**
+ * Clean collapsed-provider model binding screen for [PromptScopeType.MODEL].
+ * Shows existing bindings (including disabled/orphaned targets so they remain removable)
+ * above the unified ColorOS-style collapsed-provider picker.
+ */
+@Composable
+private fun PromptModelScopeTargetsScreen(
+    store: PromptInjectionUiStore,
+    onBack: () -> Unit,
+    onPick: (PromptTarget) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
+    val groups = remember(store.providers) { UnifiedModelPickerCatalog.filterUsableGroups(store.providers) }
+    val usableModelCount = remember(groups) { groups.sumOf { it.models.size } }
+    val providerById = remember(store.providers) { store.providers.associateBy { it.id } }
+    val boundTargets = remember(store.config.bindings, store.providers) {
+        store.targets(PromptScopeType.MODEL).filter { store.bindingFor(it.target) != null }
+    }
+    val autoModules = remember(store.config.templates) {
+        store.config.templates.filter { it.enabled && it.module.autoMatchModel }
+    }
+    val unbindSuccess = stringResource(R.string.prompt_injection_unbind_success)
+    val unbindFailed = stringResource(R.string.prompt_injection_unbind_failed)
+
+    EntryBackHandler { onBack() }
+    MiuixScaffoldPage(
+        title = PromptScopeType.MODEL.titleText(),
+        onBack = onBack,
+    ) {
+        item(key = "model_scope_summary") {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 6.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.prompt_injection_scope_count, usableModelCount, boundTargets.size),
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (autoModules.isNotEmpty()) {
+                            "按服务商折叠展示可用模型，点击即可绑定或替换方案；另有 ${autoModules.size} 个自动匹配模组会在对话时按规则叠加生效。"
+                        } else {
+                            "按服务商折叠展示可用模型，点击任意模型即可为其单独绑定行为方案。"
+                        },
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+
+        if (boundTargets.isNotEmpty()) {
+            item(key = "model_scope_bound_title") {
+                SmallTitle("已绑定模型（${boundTargets.size}）")
+            }
+            boundTargets.forEach { target ->
+                item(key = "model_scope_bound_${target.target.key}") {
+                    val binding = store.bindingFor(target.target)
+                    val template = store.template(binding?.templateId)
+                    val provider = providerById[target.target.primaryId]
+                    val logoRes = remember(provider) { provider?.let(::providerBrandLogoRes) }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
+                        onClick = { onPick(target.target) },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                UnifiedBrandAvatar(
+                                    logoRes = logoRes,
+                                    fallbackIcon = Icons.Rounded.Dns,
+                                    tint = MiuixTheme.colorScheme.primary,
+                                    size = 32.dp,
+                                    cornerRadius = 9.dp,
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = target.title.ifBlank { target.target.secondaryId },
+                                        style = MiuixTheme.textStyles.body1,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = target.detail.ifBlank { provider?.name ?: target.target.primaryId },
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                PromptPill(
+                                    text = stringResource(
+                                        R.string.prompt_injection_bound_to,
+                                        template?.name ?: stringResource(R.string.prompt_injection_missing_template),
+                                    ),
+                                    tone = PromptPillTone.Accent,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (!target.enabled) {
+                                    PromptPill(
+                                        text = stringResource(R.string.prompt_injection_target_disabled),
+                                        tone = PromptPillTone.Warning,
+                                    )
+                                }
+                                TextButton(
+                                    text = stringResource(R.string.prompt_injection_unbind),
+                                    onClick = {
+                                        scope.launch {
+                                            store.report(
+                                                if (store.unbind(target.target)) unbindSuccess else unbindFailed,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "model_scope_picker_title") {
+            SmallTitle("选择模型绑定方案")
+        }
+        if (groups.isEmpty()) {
+            item(key = "model_scope_empty") {
+                PromptEmptyState(
+                    title = "暂无可用模型",
+                    summary = "请先在模型提供商中配置并启用至少一个服务商和模型。",
+                    icon = PromptScopeType.MODEL.icon(),
+                )
+            }
+        } else {
+            item(key = "model_scope_picker") {
+                UnifiedCollapsedModelPickerContent(
+                    groups = groups,
+                    selectedProviderId = null,
+                    selectedModelId = null,
+                    onSelect = { item ->
+                        onPick(PromptTarget.model(item.providerId, item.modelId))
+                    },
+                    searchPlaceholder = "搜索服务商、上游路线或模型",
+                    emptyMessage = "未找到匹配的可用模型",
+                    horizontalPadding = pageHorizontal,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp, max = 580.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PromptScopePickerScreen(
     target: PromptTarget,
@@ -220,7 +406,9 @@ internal fun PromptScopePickerScreen(
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val currentBinding = store.bindingFor(target)
     val currentTemplate = store.template(currentBinding?.templateId)
-    var inheritanceName by rememberSaveable(target.key) { mutableStateOf(currentBinding?.inheritance?.name ?: PromptInheritance.APPEND.name) }
+    var inheritanceName by rememberSaveable(target.key) {
+        mutableStateOf(currentBinding?.inheritance?.name ?: PromptInheritance.APPEND.name)
+    }
     val inheritance = PromptInheritance.fromWire(inheritanceName)
     val targetLabel = promptTargetLabel(store, target, target.primaryId)
     var pendingReplacement by remember { mutableStateOf<Pair<PromptTemplate, PromptTemplate>?>(null) }
@@ -260,23 +448,39 @@ internal fun PromptScopePickerScreen(
                         label = stringResource(R.string.prompt_injection_target),
                         value = targetLabel,
                     )
-                    if (currentTemplate != null) {
-                        PromptKeyValueRow(
-                            label = stringResource(R.string.prompt_injection_current_binding),
-                            value = currentTemplate.name,
-                        )
-                    } else {
-                        PromptKeyValueRow(
-                            label = stringResource(R.string.prompt_injection_current_binding),
-                            value = stringResource(R.string.prompt_injection_unbound),
-                        )
-                    }
+                    PromptKeyValueRow(
+                        label = stringResource(R.string.prompt_injection_current_binding),
+                        value = currentTemplate?.name ?: stringResource(R.string.prompt_injection_unbound),
+                    )
                     Text(
                         text = stringResource(R.string.prompt_injection_picker_note),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
+            }
+        }
+        item(key = "picker_inheritance") {
+            val entries = PromptInheritance.entries
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                NexoSettingsDropdownPreference(
+                    title = "继承方式",
+                    summary = "仅控制模板叠加方式，不会削弱角色卡或真实工具权限边界",
+                    items = entries.map { it.title },
+                    selectedIndex = entries.indexOf(inheritance).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        val mode = entries.getOrNull(idx) ?: return@NexoSettingsDropdownPreference
+                        inheritanceName = mode.name
+                        currentBinding?.let { binding ->
+                            scope.launch {
+                                store.report(if (store.bind(binding.templateId, target, mode)) "继承方式已应用" else bindFailed)
+                            }
+                        }
+                    },
+                )
             }
         }
         if (currentBinding != null) {
@@ -292,22 +496,6 @@ internal fun PromptScopePickerScreen(
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp),
                 )
-            }
-        }
-        item(key = "picker_inheritance") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("继承方式", style = MiuixTheme.textStyles.body1)
-                Text("仅控制指令模板继承；不会移除运行时合同、角色卡或真实权限边界。", style = MiuixTheme.textStyles.footnote1)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PromptInheritance.entries.forEach { mode ->
-                        NexoChoiceChip(text = mode.title, selected = mode == inheritance, onClick = {
-                            inheritanceName = mode.name
-                            currentBinding?.let { binding -> scope.launch {
-                                store.report(if (store.bind(binding.templateId, target, mode)) "继承方式已应用" else bindFailed)
-                            } }
-                        })
-                    }
-                }
             }
         }
         if (templates.isEmpty()) {
@@ -336,18 +524,18 @@ internal fun PromptScopePickerScreen(
                         },
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
                                 PromptIconBadge(
                                     icon = Icons.Rounded.CheckCircle,
                                     tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = template.name.ifBlank {
                                             stringResource(R.string.prompt_injection_untitled_template)
@@ -360,7 +548,7 @@ internal fun PromptScopePickerScreen(
                                     template.description.takeIf(String::isNotBlank)?.let { description ->
                                         Text(
                                             text = description,
-                                            style = MiuixTheme.textStyles.body2,
+                                            style = MiuixTheme.textStyles.footnote1,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,

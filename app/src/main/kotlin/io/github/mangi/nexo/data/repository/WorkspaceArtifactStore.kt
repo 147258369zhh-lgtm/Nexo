@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
 import android.content.Context
+import android.os.Build
+import android.os.FileObserver
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import java.io.File
 import android.util.JsonWriter
@@ -18,8 +20,12 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.merge
 
 /**
  * Small, append-safe index for files produced by a run.  The file itself remains the source of
@@ -74,6 +80,46 @@ internal class WorkspaceArtifactStore(context: Context) {
     private fun snapshot(): ArtifactSnapshot = synchronized(lock) { read() }
 
     fun changes(): StateFlow<Long> = changeSignal
+
+    fun notifyExternalRefresh() {
+        synchronized(lock) { cached = null }
+        changeSignal.value += 1
+    }
+
+    /** Watches both in-process mutations and cross-process atomic replacements of the artifact index. */
+    fun observeChanges(): Flow<Long> {
+        val targetName = file.name
+        val parentDir = filesDir
+        val diskWatcher = callbackFlow {
+            trySend(changeSignal.value)
+            val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE or FileObserver.DELETE
+            val observer = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    object : FileObserver(parentDir, mask) {
+                        override fun onEvent(event: Int, path: String?) {
+                            if (path == null || path == targetName) {
+                                synchronized(lock) { cached = null }
+                                trySend(System.nanoTime())
+                            }
+                        }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    object : FileObserver(parentDir.absolutePath, mask) {
+                        override fun onEvent(event: Int, path: String?) {
+                            if (path == null || path == targetName) {
+                                synchronized(lock) { cached = null }
+                                trySend(System.nanoTime())
+                            }
+                        }
+                    }
+                }
+            }.getOrNull()
+            runCatching { observer?.startWatching() }
+            awaitClose { runCatching { observer?.stopWatching() } }
+        }
+        return merge(changeSignal, diskWatcher)
+    }
 
     fun record(
         runId: String,

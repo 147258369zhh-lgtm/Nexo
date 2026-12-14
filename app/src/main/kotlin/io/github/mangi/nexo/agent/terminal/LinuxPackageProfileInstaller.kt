@@ -202,14 +202,17 @@ internal class LinuxPackageProfileInstaller(
     private fun snapshotItems(profileId: String): List<String> = when (profileId) {
         "python" -> listOf("opt/nexo/python", "usr/local/bin/python*")
         "python_dev" -> listOf("opt/nexo/uv-tools", "usr/local/bin/pytest", "usr/local/bin/py.test", "usr/local/bin/ruff")
+        "media" -> listOf("usr/local/bin/magick")
+        "scientific" -> listOf("opt/nexo/scientific", "usr/local/bin/jupyter*", "opt/nexo/venv")
         "duckdb" -> listOf("opt/nexo/duckdb", "usr/local/bin/nexo-duckdb-python")
         "office_modern" -> listOf("opt/nexo/typst", "usr/local/bin/typst", "opt/nexo/venv")
         "media_pro" -> listOf("opt/nexo/venv", "usr/local/bin/yt-dlp", "usr/local/bin/gallery-dl")
         "data_modern" -> listOf("opt/nexo/venv", "usr/local/bin/nexo-duckdb", "usr/local/bin/duckdb")
         "dev_cli" -> listOf("opt/nexo/venv", "usr/local/bin/sqlite-utils", "usr/local/bin/datasette")
+        "ai_web_service" -> listOf("opt/nexo/venv", "usr/local/bin/uvicorn", "usr/local/bin/jupyter-lab")
         "node_dev" -> listOf("usr/local/lib/node_modules/pnpm", "usr/local/lib/node_modules/typescript", "usr/local/bin/pn*", "usr/local/bin/tsc", "usr/local/bin/tsserver")
         "kimi" -> listOf("usr/local/lib/node_modules/@moonshot-ai", "usr/local/bin/kimi")
-        "playwright_browser" -> listOf("opt/nexo/playwright", "usr/local/bin/nexo-playwright-mcp")
+        "playwright_browser" -> listOf("opt/nexo/playwright", "opt/nexo/playwright-browsers", "usr/local/bin/chromium", "usr/local/bin/nexo-playwright-mcp")
         else -> emptyList()
     }
 
@@ -224,10 +227,20 @@ internal class LinuxPackageProfileInstaller(
     )
 
     private fun packageInstallScript(spec: LinuxPackageSpec, force: Boolean, repair: Boolean, offlineOnly: Boolean = false): String {
-        val sources = LinuxSourceSettings.ordered(context, distribution, LinuxSourceSettings.APT)
-        val script = UbuntuEnvironmentInstaller.aptMirrorScript(
-            sources.filter { it.kind == LinuxSourceSettings.APT }.map { DebianAptMirror(it.id, it.archiveUrl, it.securityUrl ?: it.archiveUrl) },
-        )
+        val selectedId = LinuxSourceSettings.selectedId(context, distribution, LinuxSourceSettings.APT)
+        val ordered = LinuxSourceSettings.ordered(context, distribution, LinuxSourceSettings.APT)
+            .filter { it.kind == LinuxSourceSettings.APT }
+        val mirrors = if (selectedId == "overseas") {
+            ordered.map { DebianAptMirror(it.id, it.archiveUrl, it.securityUrl ?: it.archiveUrl) }
+        } else {
+            val custom = ordered.filter { it.id.startsWith("source-") }
+                .map { DebianAptMirror(it.id, it.archiveUrl, it.securityUrl ?: it.archiveUrl) }
+            val builtin = UbuntuEnvironmentScripts.defaultAptMirrors()
+            val domestic = builtin.filterNot { it.id == "official" }
+            val official = builtin.filter { it.id == "official" }
+            (custom + domestic + official).distinctBy { it.id }
+        }
+        val script = UbuntuEnvironmentInstaller.aptMirrorScript(mirrors)
         return linuxPackageInstallScript(distribution, spec.packages, force, script, repair, offlineOnly)
     }
 
@@ -245,7 +258,10 @@ internal class LinuxPackageProfileInstaller(
             if (offlineOnly) {
                 return cacheEnv + "set -e\nUV_OFFLINE=1 sh -e -c " + shellQuote(script) + "\n"
             }
-            val mirrors = LinuxSourceSettings.sourceUrls(context, distribution, LinuxSourceSettings.PYTHON)
+            val mirrors = (LinuxSourceSettings.sourceUrls(context, distribution, LinuxSourceSettings.PYTHON) + listOf(
+                "https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone",
+                "https://gh-proxy.com/https://github.com/astral-sh/python-build-standalone/releases/download",
+            )).distinct()
             return buildString {
                 append(cacheEnv)
                 append("set -e\nfor nexo_source in ").append(mirrors.joinToString(" ") { shellQuote(it) }).append("; do\n")
@@ -253,8 +269,8 @@ internal class LinuxPackageProfileInstaller(
                 append("unset UV_PYTHON_INSTALL_MIRROR\n").append(script).append('\n')
             }
         }
-        val npm = target.id in setOf("kimi", "node_dev")
-        val pypi = target.id in setOf("python_dev", "duckdb", "office_modern", "media_pro", "data_modern", "dev_cli")
+        val npm = target.id in setOf("kimi", "node_dev", "playwright_browser")
+        val pypi = target.id in setOf("python_dev", "duckdb", "office_modern", "media_pro", "data_modern", "dev_cli", "ai_web_service", "scientific")
         val kind = if (npm) LinuxSourceSettings.NPM else if (pypi) LinuxSourceSettings.PYPI else null
         if (kind == null) return cacheEnv + "set -e\n$script"
         val action = if (target.id == "kimi") "npm install -g --prefix /usr/local @moonshot-ai/kimi-code@latest" else script
@@ -262,7 +278,11 @@ internal class LinuxPackageProfileInstaller(
             return if (npm) cacheEnv + "set -e\nnpm_config_offline=true sh -e -c " + shellQuote(action) + "\n"
             else cacheEnv + "set -e\nUV_OFFLINE=1 sh -e -c " + shellQuote(action) + "\n"
         }
-        val defaults = if (npm) listOf("https://registry.npmmirror.com", "https://registry.npmjs.org") else listOf("https://pypi.tuna.tsinghua.edu.cn/simple", "https://pypi.org/simple")
+        val defaults = if (npm) {
+            listOf("https://registry.npmmirror.com", "https://registry.npmjs.org")
+        } else {
+            listOf("https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.aliyun.com/pypi/simple", "https://pypi.org/simple")
+        }
         val urls = (LinuxSourceSettings.sourceUrls(context, distribution, kind) + defaults).distinct()
         val variable = if (npm) "npm_config_registry" else "UV_DEFAULT_INDEX"
         return buildString {

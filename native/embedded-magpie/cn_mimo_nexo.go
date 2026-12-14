@@ -562,9 +562,10 @@ func mimoRewriteModel(body []byte, mapped map[string]string) []byte {
 func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 	active := records[0]
 	return Provider{
-		ID:   NexoMiMoID,
-		Name: "小米 MiMo",
-		Chat: "https://nexo-cn.local/" + NexoMiMoID + "/v1",
+		ID:           NexoMiMoID,
+		Name:         "小米 MiMo",
+		Chat:         "https://nexo-cn.local/" + NexoMiMoID + "/v1",
+		ReplyHeaders: nexoCNReplyHeaders,
 		Account: &Account{
 			Agent:  NexoMiMoID,
 			User:   active.User,
@@ -579,11 +580,18 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 					rawBody, _ = io.ReadAll(io.LimitReader(req.Body, 16<<20))
 					_ = req.Body.Close()
 				}
+				reqModel := cnExtractRequestModel(rawBody)
 				body := mimoRewriteModel(rawBody, map[string]string{"mimo-auto": "mimo-pro"})
 				client := cnHTTPClient(180 * time.Second)
+				hint := nexoRequestHintFrom(req.Context())
+				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoMiMoID, listEnabledNexoCNRecords(NexoMiMoID))
+				if pinned && len(candidates) == 0 {
+					return cnErrorResponse(http.StatusBadRequest, "Xiaomi MiMo pinned account not found: "+hint.AccountPin), nil
+				}
 				var lastRes *http.Response
 				var lastErr error
-				for _, rec := range listEnabledNexoCNRecords(NexoMiMoID) {
+				fallbackReason := ""
+				for idx, rec := range candidates {
 					var a nexoMiMoAuth
 					if json.Unmarshal(rec.Auth, &a) != nil || a.PassToken == "" {
 						continue
@@ -591,15 +599,22 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 					if a.Base == "" {
 						a.Base = nexoMiMoHosts["SGP"]
 					}
+					release, inFlightNow := cnPoolAcquire(rec)
 					a, err := refreshNexoMiMoIfNeeded(req.Context(), a, rec.User, false)
 					if err != nil {
+						release()
 						lastErr = err
+						if idx == 0 && fallbackReason == "" {
+							fallbackReason = "failover:auth_refresh"
+						}
 						continue
 					}
+					handled := false
 					for attempt := 0; attempt < 2; attempt++ {
 						targetURL := strings.TrimRight(a.Base, "/") + "/route/chat/completions"
 						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
 						if err != nil {
+							release()
 							return nil, err
 						}
 						upReq.Header = req.Header.Clone()
@@ -649,10 +664,19 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 												delete(nexoMiMoTPCache, a.UserID)
 												nexoMiMoTPMu.Unlock()
 											}
-											return tpRes, nil
+											if idx == 0 {
+												fallbackReason = ""
+											}
+											cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
+											handled = true
+											return cnWrapResponseWithPool(tpRes, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
 										}
 									}
 								}
+							}
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+							if idx == 0 && fallbackReason == "" {
+								fallbackReason = "failover:http_403"
 							}
 							lastRes = &http.Response{
 								StatusCode: res.StatusCode,
@@ -662,7 +686,30 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 							}
 							break
 						}
-						return res, nil
+						if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable {
+							errBytes, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+							res.Body.Close()
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+							if idx == 0 && fallbackReason == "" {
+								fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
+							}
+							lastRes = &http.Response{
+								StatusCode: res.StatusCode,
+								Status:     res.Status,
+								Header:     res.Header.Clone(),
+								Body:       io.NopCloser(bytes.NewReader(errBytes)),
+							}
+							break
+						}
+						if idx == 0 {
+							fallbackReason = ""
+						}
+						cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
+						handled = true
+						return cnWrapResponseWithPool(res, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
+					}
+					if !handled {
+						release()
 					}
 				}
 				if lastRes != nil {

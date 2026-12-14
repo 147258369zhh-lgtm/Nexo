@@ -25,41 +25,75 @@ internal object ModelSettingsControlProvider : NexoControlProvider {
             "reasoningCapabilitiesOverride" -> JSONObject().put("type", JSONArray(listOf("object", "null")))
             else -> JSONObject().put("type", JSONArray(listOf("boolean", "null")))
         }) }
-        return listOf(NexoControlRegistration(
-            info = NexoControlCapabilityInfo("settings.model.configure", "模型参数", "模型", "修改已有模型的上下文、思考、工具和多模态能力；密钥仍由原模型设置管理",
-                NexoControlDanger.WRITE, JSONObject().put("type", "object").put("properties", JSONObject()
-                    .put("providerId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
-                    .put("modelId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
-                    .put("value", JSONObject().put("type", "object").put("properties", properties).put("additionalProperties", false)))
-                    .put("required", JSONArray(listOf("providerId", "modelId", "value"))).put("additionalProperties", false), false),
-            snapshot = { _, parameters -> snapshot(parameters) },
-            rollback = { _, before ->
-                val providerId = before.getString("providerId")
-                val id = before.getString("modelId")
-                if (!before.getBoolean("exists")) ModelRepository.deleteModel(providerId, id)
-                else {
-                    val current = requireNotNull(model(providerId, id)) { "MODEL_NOT_FOUND" }
-                    check(privateHash(current) == before.getString("privateConfigHash")) { "MODEL_PRIVATE_CONFIG_CHANGED" }
-                    ModelRepository.saveModel(providerId, codec.decodeFromString<Model>(before.getJSONObject("model").toString())
-                        .copy(customHeaders = current.customHeaders, customBody = current.customBody))
-                }
-                snapshot(JSONObject().put("providerId", providerId).put("modelId", id))
-            },
-            execute = { _, parameters ->
-                val providerId = parameters.getString("providerId")
-                val current = requireNotNull(model(providerId, parameters.getString("modelId"))) { "MODEL_NOT_FOUND" }
-                val patch = parameters.getJSONObject("value")
-                require(patch.keys().asSequence().all { it in publicFields }) { "MODEL_PARAMETER_UNSUPPORTED" }
-                val next = JSONObject(codec.encodeToString(current))
-                patch.keys().forEach { next.put(it, patch.get(it)) }
-                val saved = ModelRepository.saveModel(providerId, codec.decodeFromString<Model>(next.toString()))
-                publicModel(saved)
-            },
-        ))
+        return listOf(
+            NexoControlRegistration(
+                info = NexoControlCapabilityInfo("settings.model.configure", "模型参数", "模型", "修改已有模型的上下文、思考、工具和多模态能力；密钥仍由原模型设置管理",
+                    NexoControlDanger.WRITE, JSONObject().put("type", "object").put("properties", JSONObject()
+                        .put("providerId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
+                        .put("modelId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
+                        .put("value", JSONObject().put("type", "object").put("properties", properties).put("additionalProperties", false)))
+                        .put("required", JSONArray(listOf("providerId", "modelId", "value"))).put("additionalProperties", false), false),
+                snapshot = { _, parameters -> snapshot(parameters) },
+                rollback = { _, before ->
+                    val providerId = before.getString("providerId")
+                    val id = before.getString("modelId")
+                    if (!before.getBoolean("exists")) ModelRepository.deleteModel(providerId, id)
+                    else {
+                        val current = requireNotNull(model(providerId, id)) { "MODEL_NOT_FOUND" }
+                        check(privateHash(current) == before.getString("privateConfigHash")) { "MODEL_PRIVATE_CONFIG_CHANGED" }
+                        ModelRepository.saveModel(providerId, codec.decodeFromString<Model>(before.getJSONObject("model").toString())
+                            .copy(customHeaders = current.customHeaders, customBody = current.customBody))
+                    }
+                    snapshot(JSONObject().put("providerId", providerId).put("modelId", id))
+                },
+                execute = { _, parameters ->
+                    val providerId = parameters.getString("providerId")
+                    val current = requireNotNull(model(providerId, parameters.getString("modelId"))) { "MODEL_NOT_FOUND" }
+                    val patch = parameters.getJSONObject("value")
+                    require(patch.keys().asSequence().all { it in publicFields }) { "MODEL_PARAMETER_UNSUPPORTED" }
+                    val next = JSONObject(codec.encodeToString(current))
+                    patch.keys().forEach { next.put(it, patch.get(it)) }
+                    val saved = ModelRepository.saveModel(providerId, codec.decodeFromString<Model>(next.toString()))
+                    publicModel(saved)
+                },
+            ),
+            NexoControlRegistration(
+                info = NexoControlCapabilityInfo("settings.model.delete", "删除模型", "模型", "按内部 ID 或模型标识移除提供商下不再需要的模型",
+                    NexoControlDanger.WRITE, JSONObject().put("type", "object").put("properties", JSONObject()
+                        .put("providerId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
+                        .put("modelId", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256)))
+                        .put("required", JSONArray(listOf("providerId", "modelId"))).put("additionalProperties", false), false),
+                snapshot = { _, parameters -> snapshot(parameters) },
+                rollback = { _, before ->
+                    val providerId = before.getString("providerId")
+                    val id = before.getString("modelId")
+                    if (before.getBoolean("exists") && before.has("model")) {
+                        ModelRepository.saveModel(providerId, codec.decodeFromString<Model>(before.getJSONObject("model").toString()))
+                    }
+                    snapshot(JSONObject().put("providerId", providerId).put("modelId", id))
+                },
+                execute = { _, parameters ->
+                    val providerId = parameters.getString("providerId")
+                    val current = requireNotNull(model(providerId, parameters.getString("modelId"))) { "MODEL_NOT_FOUND" }
+                    ModelRepository.deleteModel(providerId, current.id)
+                    JSONObject()
+                        .put("providerId", providerId)
+                        .put("deletedId", current.id)
+                        .put("deletedModelId", current.modelId)
+                        .put("deleted", true)
+                },
+            ),
+        )
     }
 
-    internal suspend fun model(providerId: String, id: String): Model? =
-        requireNotNull(ProviderRepository.providerById(providerId)) { "PROVIDER_NOT_FOUND" }.models.singleOrNull { it.id == id }
+    internal suspend fun model(providerId: String, id: String): Model? {
+        val provider = requireNotNull(ProviderRepository.providerById(providerId)) { "PROVIDER_NOT_FOUND" }
+        val key = id.trim()
+        provider.models.singleOrNull { it.id == key }?.let { return it }
+        val wireMatches = provider.models.filter { it.modelId.equals(key, ignoreCase = true) }
+        if (wireMatches.size > 1) error("AMBIGUOUS_MODEL_ID")
+        return wireMatches.singleOrNull()
+    }
 
     internal suspend fun uiParameters(providerId: String, draft: Model): JSONObject {
         val before = model(providerId, draft.id)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Face
@@ -25,9 +27,11 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,7 +54,6 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.accessibility.AccessibilityConnectionStatus
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2ScreenEntry
-import io.github.mangi.nexo.agent.plugin2.Plugin2UiSlots
 import io.github.mangi.nexo.agent.terminal.DebianEnvironmentState
 import io.github.mangi.nexo.agent.terminal.LinuxDistribution
 import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentSettingsRepository
@@ -79,6 +84,7 @@ import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.StatusWarning
 import io.github.mangi.nexo.ui.navigation.AppRoute
+import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.ui.navigation.SettingsNavigationHints
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +93,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -122,16 +129,9 @@ internal fun SettingsScreen(
     context: Context,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
-    settingsTakeover: Plugin2ScreenEntry? = null,
+    @Suppress("UNUSED_PARAMETER") settingsTakeover: Plugin2ScreenEntry? = null,
 ) {
-    if (settingsTakeover != null) {
-        MiuixScaffoldPage(title = settingsTakeover.screen.title.resolve(), compactTitle = true, onBack = onBack) {
-            item(key = "settings_plugin_takeover", contentType = "plugin_takeover") {
-                io.github.mangi.nexo.ui.screens.plugin2.Plugin2DslScreen(entry = settingsTakeover)
-            }
-        }
-        return
-    }
+    // 扩展中心的插件仅归属「扩展中心」，禁止接管或注入设置首页。
 
     val appContext = context.applicationContext
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
@@ -224,8 +224,21 @@ internal fun SettingsScreen(
 
     // ── 搜索状态与记忆化索引 ─────────────────────────────────────────────
     val homeList = rememberLazyListState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     val searchingSettings = settingsQuery.isNotBlank()
+
+    EntryBackHandler(enabled = searchingSettings) {
+        settingsQuery = ""
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    LaunchedEffect(settingsQuery) {
+        if (settingsQuery.isNotBlank()) {
+            homeList.scrollToItem(0)
+        }
+    }
 
     val resSkills = stringResource(R.string.route_skills)
     val resMcp = stringResource(R.string.route_mcp_servers)
@@ -258,6 +271,8 @@ internal fun SettingsScreen(
     }
 
     fun dispatchSearchTarget(target: SettingsSearchTarget) {
+        focusManager.clearFocus()
+        keyboardController?.hide()
         when (target) {
             is SettingsSearchTarget.Route -> {
                 target.permissionsTab?.let(SettingsNavigationHints::requestPermissionsTab)
@@ -279,10 +294,36 @@ internal fun SettingsScreen(
                 InputField(
                     query = settingsQuery,
                     onQueryChange = { settingsQuery = it },
-                    onSearch = {},
+                    onSearch = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    },
                     expanded = false,
                     onExpandedChange = {},
                     label = stringResource(R.string.settings_find_label),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.settings_find_label),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .padding(start = 12.dp, end = 6.dp)
+                                .size(18.dp),
+                        )
+                    },
+                    trailingIcon = if (settingsQuery.isNotEmpty()) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除搜索",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier
+                                    .clickable { settingsQuery = "" }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .size(18.dp),
+                            )
+                        }
+                    } else null,
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 )
             }
@@ -298,6 +339,7 @@ internal fun SettingsScreen(
                 )
             }
             if (matchingSettings.isNotEmpty()) item(key = "settings_search_results", contentType = "settings_search_results") {
+                SettingsSectionHeader("找到 ${matchingSettings.size} 个功能模块")
                 SettingsGroupCard {
                     matchingSettings.forEach { entry ->
                         key(entry.group, entry.title) {
@@ -383,10 +425,6 @@ internal fun SettingsScreen(
                     onClick = { onNavigate(AppRoute.AgentMetrics) },
                 )
             }
-            io.github.mangi.nexo.ui.screens.plugin2.Plugin2SettingsSlotRows(
-                slot = Plugin2UiSlots.SETTINGS_GENERAL,
-                onNavigate = onNavigate,
-            )
         }
 
         // ── 3. 安全、系统与环境 ────────────────────────────────────────────

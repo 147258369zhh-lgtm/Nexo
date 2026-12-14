@@ -49,6 +49,16 @@
       "hasReferences": false,
       "hasAssets": false,
       "hasEvals": false
+    },
+    {
+      "id": "nexo-doctor",
+      "name": "Nexo Doctor",
+      "description": "Nexo 内置运行态自检诊断技能：排查模型重试失败、网关多号路由/签到异常、提示词协议冲突、工具边界与 Linux 环境健康度。",
+      "assetPath": "builtin_skills/nexo-doctor",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false
     }
   ]
 }

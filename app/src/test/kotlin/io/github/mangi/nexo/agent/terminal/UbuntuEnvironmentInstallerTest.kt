@@ -149,4 +149,36 @@ class UbuntuEnvironmentInstallerTest {
             assertEquals("POSIX sh -n failed for sharedRootfsOwnershipScript:\n$stderr", 0, proc.waitFor())
         }
     }
+
+    @Test
+    fun hardlinkFallbackRecoversWhenLinkSyscallIsDeniedAndDeleteTreeNoFollowRemovesNestedFiles() {
+        val dir = temporaryFolder.newFolder("hardlink-fallback")
+        val src = File(dir, "usr/bin/perl").apply {
+            parentFile!!.mkdirs()
+            writeText("#!/bin/sh\necho ok\n")
+            setExecutable(true, true)
+        }
+        val target = File(dir, "usr/bin/perl5.38.2")
+
+        RootlessLinuxInstaller.createHardlinkOrFallback(target, src) { _, _ ->
+            throw java.nio.file.AccessDeniedException("link(2) blocked by SELinux")
+        }
+
+        assertTrue(target.exists())
+        assertEquals(src.readText(), target.readText())
+
+        assertTrue(RootlessLinuxInstaller.deleteTreeNoFollow(dir))
+        assertFalse(dir.exists())
+    }
+
+    @Test
+    fun aptScriptConfiguresJavaToolOptionsCacheStartAndUvFallback() {
+        val aptScript = UbuntuEnvironmentInstaller.aptMirrorScript()
+        assertTrue(aptScript.contains("JAVA_TOOL_OPTIONS"))
+        assertTrue(aptScript.contains("APT::Cache-Start=100000000"))
+
+        val uvScript = UbuntuEnvironmentInstaller.uvGlobalVenvBootstrapScript()
+        assertTrue(uvScript.contains("https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone"))
+        assertTrue(uvScript.contains("--python /usr/bin/python3"))
+    }
 }

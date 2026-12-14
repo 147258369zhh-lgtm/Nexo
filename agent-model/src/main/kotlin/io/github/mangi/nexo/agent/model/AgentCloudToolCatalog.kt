@@ -111,7 +111,8 @@ object AgentCloudToolCatalog {
 
     private fun mediaSchema(): JSONObject {
         val properties = commonProperties(mediaOperations.keys)
-            .put("provider_id", text(256, "image_generate/image_edit 可选的供应商 ID；存在多个匹配的图片模型时与 model 一起指定。"))
+            .put("provider_id", text(256, "image_generate/image_edit/video_generate/music_generate 可选的供应商 ID；与 model 或 model_id 搭配可直接指定已接入的媒体模型。"))
+            .put("model_id", text(256, "可选的本地模型行 ID；用于 video_generate 等需要区分同名模型的媒体调用。"))
             .put("prompt", text(8000, "生成/编辑/理解必填。图片 Wan 最多 2000、Qwen 4000；图生视频 1500、文生视频 5000；视频理解 8000 字符。"))
             .put("text", text(10_000, "speech_synthesize 必填；最多 10000 计费字符，汉字按两个字符计。"))
             .put("image_path", inputReference("image_edit 的已授权图片，或 video_generate 图生视频的起始图片；也可使用 path。"))

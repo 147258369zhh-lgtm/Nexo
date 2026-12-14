@@ -154,6 +154,7 @@ class SwitchPhoneBackupScannerDetailsTest {
                 onBack = {},
                 onExport = { _, _, _, _ -> error("unused") },
                 onImport = { _, _, _ -> error("unused") },
+                onImportEta = { _, _, _ -> error("unused") },
             )
         }.use { panel ->
             panel.await { "手动备份" in panel.texts() }

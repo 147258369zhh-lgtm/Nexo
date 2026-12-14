@@ -149,6 +149,7 @@ internal object AgentModelClient {
         extensions: AgentRunExtensions = AgentRunExtensions.NONE,
         maxParallelAgents: Int = io.github.mangi.nexo.data.model.SubagentSettings.DEFAULT_MAX_PARALLEL_AGENTS,
         captureModelMedia: (Int, List<ToolFile>) -> List<io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference> = { _, _ -> emptyList() },
+        hydrateHistoricalImage: ((String) -> String?)? = null,
         onEvent: (AgentEvent) -> Unit = {},
     ): ModelResponse.Text = kotlinx.coroutines.runBlocking(io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope.coroutineContext(runController)) {
         completeSuspend(
@@ -194,6 +195,7 @@ internal object AgentModelClient {
             extensions = extensions,
             maxParallelAgents = maxParallelAgents,
             captureModelMedia = captureModelMedia,
+            hydrateHistoricalImage = hydrateHistoricalImage,
             onEvent = onEvent,
         )
     }
@@ -243,6 +245,7 @@ internal object AgentModelClient {
         extensions: AgentRunExtensions = AgentRunExtensions.NONE,
         maxParallelAgents: Int = io.github.mangi.nexo.data.model.SubagentSettings.DEFAULT_MAX_PARALLEL_AGENTS,
         captureModelMedia: (Int, List<ToolFile>) -> List<io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference> = { _, _ -> emptyList() },
+        hydrateHistoricalImage: ((String) -> String?)? = null,
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         val embedded = ProviderClientFactory.isEmbeddedClient(config, provider)
@@ -300,8 +303,9 @@ internal object AgentModelClient {
         val prompt = if (compactOnly || rewriteReply || textOnlyFallback) prompt else extensions.input(prompt, images.size)
         // 这里已经拿到本次请求最终生效的模型；提示词注入在本次 complete 内只解析一次，
         // 主模型、备用模型与子 Agent 各自用自己实际生效的配置冻结同一份结果。
+        val turnCount = projectedHistory.count { it.role == "user" && !it.contextSummary } + 1
         val promptInjection = if (compactOnly) ResolvedPromptInjection()
-        else resolvePromptInjection(config, promptScope, roleplayContext)
+        else resolvePromptInjection(config, promptScope, roleplayContext, prompt, turnCount)
         require(initialRound > 0)
         val initialCapabilities = capabilitiesProvider()
         val initial = AgentPromptBuilder.buildInitialMessages(
@@ -319,6 +323,7 @@ internal object AgentModelClient {
             workflowModeInstruction = workflowModeInstruction,
             resumeToolResult = resumeToolResult,
             simpleChat = simpleChat,
+            hydrateHistoricalImage = hydrateHistoricalImage,
         )
         val messages = initial.messages
         val systemCount = initial.systemCount
@@ -382,7 +387,7 @@ internal object AgentModelClient {
             else extensions.prepare(messages, systemCount, toolsFor(initialCapabilities))
         val auditedProvider = object : SuspendingAgentProviderClient, AgentProviderClient by provider {
             override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
-                val projected = AgentPromptBuilder.forRequest(request)
+                val projected = AgentPromptBuilder.forRequest(request, promptInjection)
                 if (!compactOnly) runCatching {
                     io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore.record(operationId, promptScope, projected, promptInjection)
                 }
@@ -394,7 +399,7 @@ internal object AgentModelClient {
             }
 
             override suspend fun completeSuspend(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
-                val projected = AgentPromptBuilder.forRequest(request)
+                val projected = AgentPromptBuilder.forRequest(request, promptInjection)
                 if (!compactOnly) runCatching {
                     io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore.record(operationId, promptScope, projected, promptInjection)
                 }
@@ -548,6 +553,7 @@ internal object AgentModelClient {
             },
             compactionConfig = if (embedded && runController.isOnDeviceOnly) config else compactionConfig,
             compactionProvider = if (embedded && runController.isOnDeviceOnly) provider else effectiveCompactionProvider,
+            promptInjection = promptInjection,
         )
         val result = try {
             budgetGuard.watch(runController).use {
@@ -591,6 +597,8 @@ internal object AgentModelClient {
         config: ModelConfig,
         scope: PromptRunScope,
         roleplay: RoleplayRunContext?,
+        latestUserText: String = "",
+        turnCount: Int = 1,
     ): ResolvedPromptInjection =
         runCatching {
             PromptInjectionStore.resolve(
@@ -601,6 +609,8 @@ internal object AgentModelClient {
                     roleplay?.userName ?: "用户",
                     roleplay?.userDescription.orEmpty(),
                 ),
+                latestUserText = latestUserText,
+                turnCount = turnCount,
             )
         }.onSuccess { resolved ->
             if (resolved.skippedScopes.isNotEmpty()) {
@@ -697,6 +707,7 @@ internal object AgentModelClient {
         /** True if this run started in the shared order, not at a dedicated selection. */
         val fromGlobalModelOrder: Boolean = false,
         val supportsStructuredOutput: Boolean = false,
+        val allowInsecureHttp: Boolean = false,
     ) {
         fun isEmbeddedLocalTextModel(): Boolean = providerId in setOf(
             "nexo-local-model-runtime-builtin",
@@ -750,6 +761,8 @@ internal object AgentModelClient {
         val sourcePluginIds: Set<String> = emptySet(),
         val sourcePluginRequestIds: Set<String> = emptySet(),
         @SerialName("_nexo_boundary_sensitive") val boundarySensitive: Boolean? = null,
+        @SerialName("_nexo_image_refs") val imageRefs: List<String> = emptyList(),
+        @SerialName("_nexo_source_model") val sourceModelKey: String = "",
     )
 
     fun interface ToolExecutor {

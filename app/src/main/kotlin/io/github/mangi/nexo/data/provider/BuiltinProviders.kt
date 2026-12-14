@@ -24,6 +24,7 @@ internal object BuiltinProviders {
     const val OPENROUTER_ID = "builtin-openrouter"
     const val XAI_ID = "builtin-xai"
     const val GEMINI_ID = "builtin-gemini"
+    const val TENCENT_TOKENHUB_ID = "builtin-tencent-tokenhub"
 
     val PROVIDERS: List<ProviderSetting> = listOf(
         OpenAiCompatibleProviderSetting(
@@ -131,6 +132,15 @@ internal object BuiltinProviders {
             name = "Gemini",
             isBuiltIn = true,
             sortOrder = 11,
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
+        ),
+        OpenAiCompatibleProviderSetting(
+            id = TENCENT_TOKENHUB_ID,
+            name = "腾讯混元 TokenHub",
+            baseUrl = "https://tokenhub.tencentmaas.com/v1",
+            sourceType = ProviderSourceTypes.TENCENT_TOKENHUB,
+            isBuiltIn = true,
+            sortOrder = 12,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
     )

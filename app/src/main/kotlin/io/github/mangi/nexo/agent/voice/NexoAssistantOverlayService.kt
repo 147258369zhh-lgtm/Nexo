@@ -171,7 +171,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             },
         )
     }
-    private val conversationKey = "nexo_assistant_${UUID.randomUUID()}"
+    private var conversationKey = "nexo_assistant_${UUID.randomUUID()}"
     private var conversationHistory = emptyList<AgentModelClient.ConversationMessage>()
 
     private var windowManager: WindowManager? = null
@@ -370,6 +370,8 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
         removeWindow()
         val generation = ++entryGeneration
         presentedEntryGeneration = -1L
+        conversationKey = "nexo_assistant_${UUID.randomUUID()}"
+        conversationHistory = emptyList()
         entryInputPending = true; entryEntranceComplete = false; entryContentReady = false
         inputFocusRequestKey = -1; inputText = ""; uiState = NexoVoiceUiState()
         hiddenForForegroundOperation = false; handoffInProgress = false; handoffExitRequested = false
@@ -575,6 +577,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             title = "NexoAssistantOverlay"
         }
         runCatching { wm.addView(view, params) }.onFailure { throwable ->
+            runCatching { surface.disposeComposition() }
             AndroidAgentLogger.warnThrottled("nexo_assistant_overlay_add_failed") {
                 "Nexo assistant overlay addView failed: type=${throwable.javaClass.simpleName}"
             }

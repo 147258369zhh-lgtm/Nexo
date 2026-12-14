@@ -2,6 +2,8 @@ package io.github.mangi.nexo.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -27,9 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -37,10 +42,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.model.AgentModelPickerUiState
@@ -70,26 +77,71 @@ internal fun AgentModelPickerButton(
     LaunchedEffect(enabled) {
         if (!enabled) showSheet = false
     }
-    val currentModel = selected?.displayName ?: stringResource(R.string.model_not_selected)
+    val currentModel = selected?.let { opt ->
+        listOfNotNull(opt.upstreamProviderName, opt.displayName).joinToString(" · ")
+    } ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
+    val upstreamTag = selected?.upstreamProviderName?.takeIf { it.isNotBlank() }
     Box(modifier = modifier) {
-        NexoGlassIconButton(
-            onClick = {
-                sheetSession += 1
-                showSheet = true
-            },
-            enabled = enabled,
-            size = ComposerActionButtonSize,
-            elevated = false,
-            modifier = Modifier.semantics {
-                contentDescription = switchModelDescription
-            },
-        ) {
-            ModelBrandMark(
-                modelId = selected?.modelId,
-                sourceType = selected?.providerSourceType,
-                size = ComposerActionGlyphSize,
-            )
+        if (upstreamTag != null) {
+            val pillInteraction = rememberNexoInteractionSource()
+            val themeTokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
+            val dark = MiuixTheme.colorScheme.surface.luminance() < 0.42f
+            val pillShape = smoothShape(ComposerActionButtonSize / 2)
+            Row(
+                modifier = Modifier
+                    .height(ComposerActionButtonSize)
+                    .clip(pillShape)
+                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.09f else 0.055f), pillShape)
+                    .border(themeTokens.border.hairlineWidth, themeTokens.border.hairlineColor, pillShape)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = pillInteraction,
+                        indication = nexoRippleIndication(),
+                        onClick = {
+                            sheetSession += 1
+                            showSheet = true
+                        },
+                    )
+                    .padding(start = 7.dp, end = 9.dp)
+                    .semantics { contentDescription = switchModelDescription },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                ModelBrandMark(
+                    modelId = selected.modelId,
+                    sourceType = selected.providerSourceType,
+                    size = ComposerActionGlyphSize - 2.dp,
+                )
+                Text(
+                    text = upstreamTag,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 84.dp),
+                )
+            }
+        } else {
+            NexoGlassIconButton(
+                onClick = {
+                    sheetSession += 1
+                    showSheet = true
+                },
+                enabled = enabled,
+                size = ComposerActionButtonSize,
+                elevated = false,
+                modifier = Modifier.semantics {
+                    contentDescription = switchModelDescription
+                },
+            ) {
+                ModelBrandMark(
+                    modelId = selected?.modelId,
+                    sourceType = selected?.providerSourceType,
+                    size = ComposerActionGlyphSize,
+                )
+            }
         }
 
         val tokens = LocalNexoDesignTokens.current
@@ -124,8 +176,16 @@ private fun ModelSheetContent(
     onDismiss: () -> Unit,
     onModelSelected: (String) -> Unit,
 ) {
-    val unifiedGroups = remember(state.providerGroups) {
-        UnifiedModelPickerCatalog.fromAgentPickerGroups(state.providerGroups)
+    val quotaSnapshots by io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
+    val unifiedGroups = remember(state.providerGroups, quotaSnapshots) {
+        UnifiedModelPickerCatalog.fromAgentPickerGroups(state.providerGroups).map { group ->
+            val badge = if (group.providerId == io.github.mangi.nexo.data.model.EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID) {
+                null
+            } else {
+                quotaSnapshots[group.providerId]?.primaryLabel
+            }
+            if (badge != null) group.copy(balanceBadge = badge) else group
+        }
     }
     val select = rememberConfirmedSelection(onModelSelected)
     val selectedProviderId = select.pendingProviderId ?: state.selectedModel?.providerId
@@ -173,8 +233,9 @@ private fun ModelSheetContent(
                     style = MiuixTheme.textStyles.title3,
                 )
                 Text(
-                    text = state.selectedModel?.let { "${it.providerName} · ${it.displayName}" }
-                        ?: stringResource(R.string.model_not_selected),
+                    text = state.selectedModel?.let {
+                        listOfNotNull(it.providerName, it.upstreamProviderName, it.displayName).joinToString(" · ")
+                    } ?: stringResource(R.string.model_not_selected),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,

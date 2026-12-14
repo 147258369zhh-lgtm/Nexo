@@ -3,6 +3,7 @@
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.mangi.nexo.data.model.ProviderAuthModes
+import io.github.mangi.nexo.data.model.ProviderEndpoint
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.repository.CommunityCatalogRepository
 import io.github.mangi.nexo.data.repository.RelayAccountInfo
@@ -62,21 +63,40 @@ internal object UpstreamAccountBillingClient {
 
     private val MILLION = BigDecimal("1000000")
 
-    fun supportsBalanceQuery(provider: ProviderSetting): Boolean {
-        if (!provider.isEnabled || provider.apiKey.isBlank() || provider.authMode != ProviderAuthModes.API_KEY) {
+    fun supportsBalanceQuery(provider: ProviderSetting, context: Context? = null): Boolean {
+        if (!provider.isEnabled || provider.authMode != ProviderAuthModes.API_KEY) {
             return false
         }
-        val url = provider.baseUrl.trim().toHttpUrlOrNull() ?: return false
-        if (!url.isHttps) return false
+        val customCfg = context?.let { CustomBalanceConfigStore.get(it, provider.id) }
+        if (customCfg != null && CustomBalanceConfigStore.isAllowedUrl(customCfg.url, provider.allowInsecureHttp)) {
+            return customCfg.token.isNotBlank() || provider.apiKey.isNotBlank()
+        }
+        if (provider.apiKey.isBlank()) return false
+        val trimmed = provider.baseUrl.trim()
+        val url = trimmed.toHttpUrlOrNull() ?: return false
+        val schemeOk = url.isHttps || (provider.allowInsecureHttp && ProviderEndpoint.isLocalOrPrivate(trimmed))
+        if (!schemeOk) return false
         val host = url.host.lowercase()
-        return host.contains("openrouter.ai") ||
-            host.contains("deepseek.com") ||
-            RelayAccountInfo.supports(provider)
+        return isKnownBalanceHost(host) || RelayAccountInfo.supports(provider)
     }
 
-    suspend fun queryBalance(provider: ProviderSetting): BalanceSnapshot = withContext(Dispatchers.IO) {
-        val url = provider.baseUrl.trim().toHttpUrlOrNull()
-        if (!provider.isEnabled || provider.apiKey.isBlank() || url == null || !url.isHttps) {
+    private fun isKnownBalanceHost(host: String): Boolean =
+        host.contains("openrouter.ai") ||
+            host.contains("deepseek.com") ||
+            host.contains("moonshot.cn") ||
+            host.contains("moonshot.ai") ||
+            host.contains("siliconflow.cn") ||
+            host.contains("siliconflow.com") ||
+            host.contains("stepfun.com") ||
+            host.contains("stepfun.ai") ||
+            host.contains("xiaomimimo.com") ||
+            host.contains("ai-gateway.vercel.sh") ||
+            host.contains("bigmodel.cn") ||
+            host.contains("api.z.ai") ||
+            host.contains("aihubmix.com")
+
+    suspend fun queryBalance(provider: ProviderSetting, context: Context? = null): BalanceSnapshot = withContext(Dispatchers.IO) {
+        if (!provider.isEnabled) {
             return@withContext BalanceSnapshot(
                 providerId = provider.id,
                 providerName = provider.name,
@@ -84,13 +104,37 @@ internal object UpstreamAccountBillingClient {
                 primaryBalance = null,
                 secondaryMetric = null,
                 fields = emptyList(),
-                note = "需要已启用提供商、HTTPS 地址与 API Key",
+                note = "服务商已停用",
+            )
+        }
+        val customCfg = context?.let { CustomBalanceConfigStore.get(it, provider.id) }
+        if (customCfg != null && customCfg.isConfigured) {
+            return@withContext queryCustomBalance(provider, customCfg)
+        }
+        val trimmed = provider.baseUrl.trim()
+        val url = trimmed.toHttpUrlOrNull()
+        val schemeOk = url != null && (url.isHttps || (provider.allowInsecureHttp && ProviderEndpoint.isLocalOrPrivate(trimmed)))
+        if (provider.apiKey.isBlank() || url == null || !schemeOk) {
+            return@withContext BalanceSnapshot(
+                providerId = provider.id,
+                providerName = provider.name,
+                source = "未查询",
+                primaryBalance = null,
+                secondaryMetric = null,
+                fields = emptyList(),
+                note = "需要已启用提供商、有效地址与 API Key",
             )
         }
         val host = url.host.lowercase()
         when {
             host.contains("openrouter.ai") -> queryOpenRouterBalance(provider, url)
             host.contains("deepseek.com") -> queryDeepSeekBalance(provider, url)
+            host.contains("moonshot.cn") || host.contains("moonshot.ai") -> queryMoonshotBalance(provider, url, host)
+            host.contains("siliconflow.cn") || host.contains("siliconflow.com") -> querySiliconFlowBalance(provider, url, host)
+            host.contains("stepfun.com") || host.contains("stepfun.ai") -> queryStepFunBalance(provider, url, host)
+            host.contains("xiaomimimo.com") -> queryMiMoBalance(provider, url)
+            host.contains("ai-gateway.vercel.sh") -> queryVercelGatewayBalance(provider, url)
+            host.contains("bigmodel.cn") || host.contains("api.z.ai") -> queryZhipuBalance(provider, url, host)
             RelayAccountInfo.supports(provider) -> queryRelayBalance(provider)
             else -> BalanceSnapshot(
                 providerId = provider.id,
@@ -99,7 +143,7 @@ internal object UpstreamAccountBillingClient {
                 primaryBalance = null,
                 secondaryMetric = null,
                 fields = emptyList(),
-                note = "当前服务商未公开余额 API，仍可使用本地单价估算",
+                note = "可在服务商配置中填写自定义余额接口与 JSONPath",
             )
         }
     }
@@ -170,6 +214,12 @@ internal object UpstreamAccountBillingClient {
     }
 
     private suspend fun queryOpenRouterBalance(provider: ProviderSetting, base: HttpUrl): BalanceSnapshot {
+        // Prefer /api/v1/credits for account-wide remaining credit balance, then fall back to /api/v1/auth/key.
+        val creditsUrl = base.newBuilder().encodedPath("/api/v1/credits").query(null).fragment(null).build()
+        val creditsReply = httpGet(creditsUrl, provider.apiKey)
+        if (creditsReply.code in 200..299 && !creditsReply.body.isNullOrBlank()) {
+            parseOpenRouterCredits(provider.id, provider.name, creditsReply.body)?.let { return it }
+        }
         val target = base.newBuilder().encodedPath("/api/v1/auth/key").query(null).fragment(null).build()
         val reply = httpGet(target, provider.apiKey)
         val root = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -217,6 +267,285 @@ internal object UpstreamAccountBillingClient {
             fields = fields,
         )
     }
+
+    internal fun parseOpenRouterCredits(providerId: String, providerName: String, body: String): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: root
+        val totalRaw = data.opt("total_credits")?.toString()?.toBigDecimalOrNull() ?: return null
+        val usedRaw = data.opt("total_usage")?.toString()?.toBigDecimalOrNull() ?: BigDecimal.ZERO
+        val remainingRaw = totalRaw.subtract(usedRaw).max(BigDecimal.ZERO)
+        val remaining = RelayAccountInfo.formatBalanceMaxTwoDecimals(remainingRaw.toPlainString()) ?: return null
+        val total = RelayAccountInfo.formatBalanceMaxTwoDecimals(totalRaw.toPlainString())
+        val used = RelayAccountInfo.formatBalanceMaxTwoDecimals(usedRaw.toPlainString())
+        val fields = buildList {
+            add(RelayAccountInfo.Field("账户剩余", "$$remaining USD"))
+            total?.let { add(RelayAccountInfo.Field("累计充值", "$$it USD")) }
+            used?.let { add(RelayAccountInfo.Field("累计已用", "$$it USD")) }
+        }
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = "OpenRouter · Credits",
+            primaryBalance = "$$remaining USD",
+            secondaryMetric = used?.let { "已用 $$it / 总计 $$total" },
+            fields = fields,
+        )
+    }
+
+    private suspend fun queryMoonshotBalance(provider: ProviderSetting, base: HttpUrl, host: String): BalanceSnapshot {
+        val target = base.newBuilder().encodedPath("/v1/users/me/balance").query(null).fragment(null).build()
+        val reply = httpGet(target, provider.apiKey)
+        val currency = if (host.endsWith(".ai")) "USD" else "CNY"
+        if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+            parseMoonshotBalance(provider.id, provider.name, reply.body, currency)?.let { return it }
+        }
+        return errorSnapshot(provider, "Moonshot / Kimi", reply.code)
+    }
+
+    internal fun parseMoonshotBalance(
+        providerId: String,
+        providerName: String,
+        body: String,
+        currency: String = "CNY",
+    ): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: root
+        val available = data.optDecimal("available_balance") ?: return null
+        val cash = data.optDecimal("cash_balance")
+        val voucher = data.optDecimal("voucher_balance")
+        val symbol = if (currency == "USD") "$" else "¥"
+        val fields = buildList {
+            add(RelayAccountInfo.Field("可用余额", "$symbol$available $currency"))
+            cash?.let { add(RelayAccountInfo.Field("现金余额", "$symbol$it $currency")) }
+            voucher?.let { add(RelayAccountInfo.Field("代金券余额", "$symbol$it $currency")) }
+        }
+        val secondary = listOfNotNull(
+            cash?.let { "现金 $symbol$it" },
+            voucher?.takeIf { it != "0" }?.let { "代金券 $symbol$it" },
+        ).joinToString(" · ").takeIf { it.isNotBlank() }
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = "Moonshot · 官方余额",
+            primaryBalance = "$symbol$available $currency",
+            secondaryMetric = secondary,
+            fields = fields,
+        )
+    }
+
+    private suspend fun querySiliconFlowBalance(provider: ProviderSetting, base: HttpUrl, host: String): BalanceSnapshot {
+        val target = base.newBuilder().encodedPath("/v1/user/info").query(null).fragment(null).build()
+        val reply = httpGet(target, provider.apiKey)
+        val currency = if (host.endsWith(".com")) "USD" else "CNY"
+        if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+            parseSiliconFlowBalance(provider.id, provider.name, reply.body, currency)?.let { return it }
+        }
+        return errorSnapshot(provider, "SiliconFlow", reply.code)
+    }
+
+    internal fun parseSiliconFlowBalance(
+        providerId: String,
+        providerName: String,
+        body: String,
+        currency: String = "CNY",
+    ): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: root
+        val total = data.optDecimal("totalBalance")
+            ?: data.optDecimal("total_balance")
+            ?: data.optDecimal("balance")
+            ?: return null
+        val charge = data.optDecimal("chargeBalance") ?: data.optDecimal("charge_balance")
+        val gift = data.optDecimal("balance")?.takeIf { it != total }
+        val symbol = if (currency == "USD") "$" else "¥"
+        val fields = buildList {
+            add(RelayAccountInfo.Field("总余额", "$symbol$total $currency"))
+            charge?.let { add(RelayAccountInfo.Field("充值余额", "$symbol$it $currency")) }
+            gift?.let { add(RelayAccountInfo.Field("赠送余额", "$symbol$it $currency")) }
+        }
+        val secondary = listOfNotNull(
+            charge?.let { "充值 $symbol$it" },
+            gift?.let { "赠送 $symbol$it" },
+        ).joinToString(" · ").takeIf { it.isNotBlank() }
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = "硅基流动 · 官方余额",
+            primaryBalance = "$symbol$total $currency",
+            secondaryMetric = secondary,
+            fields = fields,
+        )
+    }
+
+    private suspend fun queryStepFunBalance(provider: ProviderSetting, base: HttpUrl, host: String): BalanceSnapshot {
+        val currency = if (host.endsWith(".ai")) "USD" else "CNY"
+        val symbol = if (currency == "USD") "$" else "¥"
+        val paths = listOf("/v1/billing/balance", "/v1/accounts")
+        var lastCode = 0
+        for (path in paths) {
+            val target = base.newBuilder().encodedPath(path).query(null).fragment(null).build()
+            val reply = httpGet(target, provider.apiKey)
+            lastCode = reply.code
+            if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+                parseGenericBalance(provider.id, provider.name, reply.body, "阶跃星辰 · 官方余额", symbol, currency)?.let { return it }
+            }
+        }
+        return errorSnapshot(provider, "阶跃星辰", lastCode)
+    }
+
+    private suspend fun queryMiMoBalance(provider: ProviderSetting, base: HttpUrl): BalanceSnapshot {
+        val paths = listOf("/v1/platform/balance", "/v1/user/balance")
+        var lastCode = 0
+        for (path in paths) {
+            val target = base.newBuilder().encodedPath(path).query(null).fragment(null).build()
+            val reply = httpGet(target, provider.apiKey)
+            lastCode = reply.code
+            if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+                parseGenericBalance(provider.id, provider.name, reply.body, "小米 MiMo · 官方余额", "¥", "CNY")?.let { return it }
+            }
+        }
+        return errorSnapshot(provider, "小米 MiMo", lastCode)
+    }
+
+    private suspend fun queryVercelGatewayBalance(provider: ProviderSetting, base: HttpUrl): BalanceSnapshot {
+        val target = base.newBuilder().encodedPath("/v1/credits").query(null).fragment(null).build()
+        val reply = httpGet(target, provider.apiKey)
+        if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+            parseVercelCredits(provider.id, provider.name, reply.body)?.let { return it }
+        }
+        return errorSnapshot(provider, "Vercel AI Gateway", reply.code)
+    }
+
+    internal fun parseVercelCredits(providerId: String, providerName: String, body: String): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: root
+        val balance = data.optDecimal("balance") ?: data.optDecimal("remaining") ?: return null
+        val used = data.optDecimal("total_used") ?: data.optDecimal("used")
+        val fields = buildList {
+            add(RelayAccountInfo.Field("剩余额度", "$$balance USD"))
+            used?.let { add(RelayAccountInfo.Field("累计已用", "$$it USD")) }
+        }
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = "Vercel AI Gateway",
+            primaryBalance = "$$balance USD",
+            secondaryMetric = used?.let { "已用 $$it USD" },
+            fields = fields,
+        )
+    }
+
+    private suspend fun queryZhipuBalance(provider: ProviderSetting, base: HttpUrl, host: String): BalanceSnapshot {
+        val currency = if (host.contains("z.ai")) "USD" else "CNY"
+        val symbol = if (currency == "USD") "$" else "¥"
+        val paths = listOf("/api/monitor/usage/quota/limit", "/api/paas/v4/billing/balance")
+        var lastCode = 0
+        for (path in paths) {
+            val target = base.newBuilder().encodedPath(path).query(null).fragment(null).build()
+            val reply = httpGet(target, provider.apiKey)
+            lastCode = reply.code
+            if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+                parseGenericBalance(provider.id, provider.name, reply.body, "智谱 · 额度查询", symbol, currency)?.let { return it }
+            }
+        }
+        return errorSnapshot(provider, "智谱 / Z.ai", lastCode)
+    }
+
+    private suspend fun queryCustomBalance(provider: ProviderSetting, config: CustomBalanceConfig): BalanceSnapshot {
+        if (!CustomBalanceConfigStore.isAllowedUrl(config.url, provider.allowInsecureHttp)) {
+            return BalanceSnapshot(
+                providerId = provider.id,
+                providerName = provider.name,
+                source = "自定义余额接口",
+                primaryBalance = null,
+                secondaryMetric = null,
+                fields = emptyList(),
+                note = "自定义余额 URL 需为 HTTPS（或已允许局域网 HTTP）",
+            )
+        }
+        val target = config.url.trim().toHttpUrlOrNull() ?: return errorSnapshot(provider, "自定义余额接口", 0)
+        val bearer = config.token.ifBlank { provider.apiKey }
+        val reply = httpGet(target, bearer)
+        if (reply.code !in 200..299 || reply.body.isNullOrBlank()) {
+            return errorSnapshot(provider, "自定义余额接口", reply.code)
+        }
+        return parseCustomBalance(provider.id, provider.name, reply.body, config)
+            ?: BalanceSnapshot(
+                providerId = provider.id,
+                providerName = provider.name,
+                source = "自定义余额接口",
+                primaryBalance = null,
+                secondaryMetric = null,
+                fields = emptyList(),
+                note = "未按路径 ${config.jsonPath} 提取到数值",
+            )
+    }
+
+    internal fun parseCustomBalance(
+        providerId: String,
+        providerName: String,
+        body: String,
+        config: CustomBalanceConfig,
+    ): BalanceSnapshot? {
+        val root: Any = runCatching {
+            val trimmed = body.trim()
+            if (trimmed.startsWith("[")) org.json.JSONArray(trimmed) else JSONObject(trimmed)
+        }.getOrNull() ?: return null
+        val extracted = CustomBalanceConfigStore.extractJsonPath(root, config.jsonPath) ?: return null
+        val formattedNumber = RelayAccountInfo.formatBalanceMaxTwoDecimals(extracted) ?: extracted
+        val primary = if (config.unit.isNotBlank()) "$formattedNumber ${config.unit}" else formattedNumber
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = "自定义余额接口",
+            primaryBalance = primary,
+            secondaryMetric = config.jsonPath,
+            fields = listOf(RelayAccountInfo.Field("余额", primary)),
+        )
+    }
+
+    internal fun parseGenericBalance(
+        providerId: String,
+        providerName: String,
+        body: String,
+        source: String,
+        symbol: String,
+        currency: String,
+    ): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: root
+        val raw = data.optDecimal("available_balance")
+            ?: data.optDecimal("total_balance")
+            ?: data.optDecimal("balance")
+            ?: data.optDecimal("remaining")
+            ?: data.optDecimal("remain_quota")
+            ?: return null
+        val formatted = "$symbol$raw $currency"
+        return BalanceSnapshot(
+            providerId = providerId,
+            providerName = providerName,
+            source = source,
+            primaryBalance = formatted,
+            secondaryMetric = null,
+            fields = listOf(RelayAccountInfo.Field("余额", formatted)),
+        )
+    }
+
+    private fun errorSnapshot(provider: ProviderSetting, source: String, code: Int): BalanceSnapshot =
+        BalanceSnapshot(
+            providerId = provider.id,
+            providerName = provider.name,
+            source = source,
+            primaryBalance = null,
+            secondaryMetric = null,
+            fields = emptyList(),
+            note = when (code) {
+                401, 403 -> "$source 拒绝当前 Key 查询余额（HTTP $code）"
+                404 -> "$source 未开放该余额接口（HTTP 404）"
+                0 -> "网络不可达或请求超时"
+                else -> "$source 余额查询失败（HTTP $code）"
+            },
+        )
 
     private suspend fun queryDeepSeekBalance(provider: ProviderSetting, base: HttpUrl): BalanceSnapshot {
         val target = base.newBuilder().encodedPath("/user/balance").query(null).fragment(null).build()

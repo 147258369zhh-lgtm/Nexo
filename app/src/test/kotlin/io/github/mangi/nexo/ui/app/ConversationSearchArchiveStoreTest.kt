@@ -245,6 +245,17 @@ class ConversationSearchArchiveStoreTest {
             isLocallyBusy: suspend () -> Boolean,
             awaitPendingSaves: suspend () -> Unit,
         ): NexoBackupSummary = error("unused")
+        override suspend fun importEtaBackup(
+            input: InputStream,
+            password: String?,
+            onPhase: (String) -> Unit,
+            isLocallyBusy: suspend () -> Boolean,
+            pauseForRestore: () -> Job?,
+            resumeAfterRestore: () -> Unit,
+            loadMutex: Mutex,
+            reloadAfterBackup: suspend () -> Unit,
+            persistFallback: suspend () -> Unit,
+        ): NexoBackupSummary = error("unused")
         override suspend fun importBackup(
             input: InputStream,
             password: String?,

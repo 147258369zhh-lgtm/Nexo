@@ -290,49 +290,39 @@ internal fun NexoGlassBackdrop(
                     startY = 0f,
                     endY = (safeH * 0.38f).coerceAtLeast(1f),
                 )
-                val outerW = 0.5.dp.toPx()
-                val innerW = (if (clear) 0.68.dp else 0.62.dp).toPx()
-                val inset = outerW + innerW * 0.5f
-                val innerCr = CornerRadius((radiusPx - inset).coerceAtLeast(0f))
+                val strokeW = ((if (clear) 0.72f else 0.65f) * borderScale.coerceIn(0.6f, 1.35f)).dp.toPx()
+                val halfStroke = strokeW * 0.5f
+                val strokeCr = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f))
                 val rimBrush = if (scaledCorner > 0.dp && borderScale > 0.02f) {
                     Brush.linearGradient(
-                        listOf(rimLightTop, rimLightMid, rimLightBottom),
+                        listOf(rimLightTop, outerHairline, rimLightBottom),
                         start = Offset.Zero,
                         end = Offset(safeW, safeH),
                     )
                 } else {
                     null
                 }
-                val outerTopLeft = Offset(outerW * 0.5f, outerW * 0.5f)
-                val outerSize = Size((size.width - outerW).coerceAtLeast(0f), (size.height - outerW).coerceAtLeast(0f))
-                val outerStroke = Stroke(width = outerW)
-                val innerTopLeft = Offset(inset, inset)
-                val innerSize = Size((size.width - inset * 2f).coerceAtLeast(0f), (size.height - inset * 2f).coerceAtLeast(0f))
-                val innerStroke = Stroke(width = innerW)
+                val strokeTopLeft = Offset(halfStroke, halfStroke)
+                val strokeSize = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f))
+                val strokeStyle = Stroke(width = strokeW)
                 onDrawWithContent {
                     drawContent()
                     drawRoundRect(sheenBrush, cornerRadius = cr)
                     if (rimBrush != null) {
-                        drawRoundRect(
-                            color = outerHairline,
-                            topLeft = outerTopLeft,
-                            size = outerSize,
-                            cornerRadius = cr,
-                            style = outerStroke,
-                        )
+                        // 单层精确内缩圆角描边：外沿严格贴合 clip 曲线，消除双层细线分离错位。
                         drawRoundRect(
                             brush = rimBrush,
-                            topLeft = innerTopLeft,
-                            size = innerSize,
-                            cornerRadius = innerCr,
-                            style = innerStroke,
+                            topLeft = strokeTopLeft,
+                            size = strokeSize,
+                            cornerRadius = strokeCr,
+                            style = strokeStyle,
                         )
                     }
                 }
             }
         } else {
-            val fallbackBase = (effectiveAlpha + if (clear) 0.36f else 0.24f).coerceIn(0.16f, 0.95f)
-            val staticTop = (if (dark) Color(0xFF1D2028) else Color.White).copy(alpha = (fallbackBase + if (dark) 0.06f else 0.08f).coerceAtMost(0.97f))
+            val fallbackBase = (effectiveAlpha + if (clear) 0.10f else 0.12f).coerceIn(0.14f, 0.88f)
+            val staticTop = (if (dark) Color(0xFF1D2028) else Color.White).copy(alpha = (fallbackBase + if (dark) 0.05f else 0.06f).coerceAtMost(0.92f))
             val staticBot = (if (dark) Color(0xFF12141B) else Color(0xFFF4F5F8)).copy(alpha = fallbackBase)
             Modifier
                 .clip(shape)
@@ -347,33 +337,27 @@ internal fun NexoGlassBackdrop(
                     )
                     val radiusPx = scaledCorner.toPx().coerceAtMost(size.minDimension * 0.5f)
                     val cr = CornerRadius(radiusPx)
-                    val outerW = 0.5.dp.toPx()
-                    val innerW = 0.65.dp.toPx()
-                    val inset = outerW + innerW * 0.5f
-                    val innerCr = CornerRadius((radiusPx - inset).coerceAtLeast(0f))
-                    val outerTopLeft = Offset(outerW * 0.5f, outerW * 0.5f)
-                    val outerSize = Size((size.width - outerW).coerceAtLeast(0f), (size.height - outerW).coerceAtLeast(0f))
-                    val outerStroke = Stroke(width = outerW)
-                    val innerTopLeft = Offset(inset, inset)
-                    val innerSize = Size((size.width - inset * 2f).coerceAtLeast(0f), (size.height - inset * 2f).coerceAtLeast(0f))
-                    val innerStroke = Stroke(width = innerW)
+                    val strokeW = (0.68f * borderScale.coerceIn(0.6f, 1.35f)).dp.toPx()
+                    val halfStroke = strokeW * 0.5f
+                    val strokeCr = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f))
+                    val strokeTopLeft = Offset(halfStroke, halfStroke)
+                    val strokeSize = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f))
+                    val strokeStyle = Stroke(width = strokeW)
+                    val unifiedRimBrush = Brush.linearGradient(
+                        listOf(rimLightTop, outerHairline, rimLightBottom),
+                        start = Offset.Zero,
+                        end = Offset(safeW, safeH),
+                    )
                     onDrawWithContent {
                         drawRoundRect(fillBrush, cornerRadius = cr)
                         drawContent()
                         if (scaledCorner > 0.dp && borderScale > 0.02f) {
                             drawRoundRect(
-                                color = outerHairline,
-                                topLeft = outerTopLeft,
-                                size = outerSize,
-                                cornerRadius = cr,
-                                style = outerStroke,
-                            )
-                            drawRoundRect(
-                                brush = rimBrush,
-                                topLeft = innerTopLeft,
-                                size = innerSize,
-                                cornerRadius = innerCr,
-                                style = innerStroke,
+                                brush = unifiedRimBrush,
+                                topLeft = strokeTopLeft,
+                                size = strokeSize,
+                                cornerRadius = strokeCr,
+                                style = strokeStyle,
                             )
                         }
                     }
@@ -482,24 +466,15 @@ internal fun Modifier.nexoGlassSurface(
                 )
                 .clip(shape)
                 .drawWithCache {
-                    val safeH = size.height.coerceAtLeast(1f)
                     val faceBrush = Brush.verticalGradient(listOf(topFill, botFill))
                     val radiusPx = scaledRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
                     val cr = CornerRadius(radiusPx)
                     val outerPx = (themeTokens.border.hairlineWidth.value * borderMul.coerceIn(0.6f, 1.35f)).dp.toPx()
-                    val bevelInsetPx = outerPx + 0.35.dp.toPx()
-                    val innerCr = CornerRadius((radiusPx - bevelInsetPx).coerceAtLeast(0f))
-                    val topBevelBrush = Brush.verticalGradient(
-                        listOf(topBevel, Color.Transparent),
-                        startY = 0f,
-                        endY = (safeH * 0.28f).coerceAtLeast(1f),
-                    )
-                    val outerTopLeft = Offset(outerPx * 0.5f, outerPx * 0.5f)
+                    val halfOuter = outerPx * 0.5f
+                    val outerCr = CornerRadius((radiusPx - halfOuter).coerceAtLeast(0f))
+                    val outerTopLeft = Offset(halfOuter, halfOuter)
                     val outerSize = Size((size.width - outerPx).coerceAtLeast(0f), (size.height - outerPx).coerceAtLeast(0f))
                     val outerStroke = Stroke(width = outerPx)
-                    val bevelTopLeft = Offset(bevelInsetPx, bevelInsetPx)
-                    val bevelSize = Size((size.width - bevelInsetPx * 2f).coerceAtLeast(0f), (size.height - bevelInsetPx * 2f).coerceAtLeast(0f))
-                    val bevelStroke = Stroke(width = 0.45.dp.toPx())
                     onDrawWithContent {
                         drawRoundRect(faceBrush, cornerRadius = cr)
                         drawContent()
@@ -508,17 +483,8 @@ internal fun Modifier.nexoGlassSurface(
                                 color = outerColor,
                                 topLeft = outerTopLeft,
                                 size = outerSize,
-                                cornerRadius = cr,
+                                cornerRadius = outerCr,
                                 style = outerStroke,
-                            )
-                        }
-                        if (topBevel.alpha > 0.01f && !selected) {
-                            drawRoundRect(
-                                brush = topBevelBrush,
-                                topLeft = bevelTopLeft,
-                                size = bevelSize,
-                                cornerRadius = innerCr,
-                                style = bevelStroke,
                             )
                         }
                     }
@@ -591,23 +557,20 @@ internal fun Modifier.nexoGlassSurface(
                     endY = (safeH * 0.36f).coerceAtLeast(1f),
                 )
                 val specularStroke = Brush.linearGradient(
-                    listOf(rimTop, rimMid, rimBot),
+                    listOf(rimTop, outerHairline, rimBot),
                     start = Offset.Zero,
                     end = Offset(safeW, safeH),
                 )
                 val radiusPx = scaledRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
                 val cr = CornerRadius(radiusPx)
                 val strokeScale = borderMul.coerceIn(0.55f, 1.35f)
-                val outerPx = (themeTokens.border.hairlineWidth.value * strokeScale).dp.toPx()
-                val innerPx = (themeTokens.glass.specularWidth.value * strokeScale).dp.toPx().coerceAtMost(0.85.dp.toPx())
-                val insetPx = outerPx + innerPx * 0.5f
-                val innerCr = CornerRadius((radiusPx - insetPx).coerceAtLeast(0f))
-                val outerTopLeft = Offset(outerPx * 0.5f, outerPx * 0.5f)
-                val outerSize = Size((size.width - outerPx).coerceAtLeast(0f), (size.height - outerPx).coerceAtLeast(0f))
-                val outerStroke = Stroke(width = outerPx)
-                val innerTopLeft = Offset(insetPx, insetPx)
-                val innerSize = Size((size.width - insetPx * 2f).coerceAtLeast(0f), (size.height - insetPx * 2f).coerceAtLeast(0f))
-                val innerStroke = Stroke(width = innerPx)
+                val strokePx = (maxOf(themeTokens.border.hairlineWidth.value, themeTokens.glass.specularWidth.value) * strokeScale)
+                    .dp.toPx().coerceAtMost(0.90.dp.toPx())
+                val halfStroke = strokePx * 0.5f
+                val strokeCr = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f))
+                val strokeTopLeft = Offset(halfStroke, halfStroke)
+                val strokeSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+                val strokeStyle = Stroke(width = strokePx)
                 onDrawWithContent {
                     if (canvasUnderlay.alpha > 0f) drawRoundRect(canvasUnderlay, cornerRadius = cr)
                     drawRoundRect(diagonalGlass, cornerRadius = cr)
@@ -616,18 +579,11 @@ internal fun Modifier.nexoGlassSurface(
                     drawContent()
                     if (borderMul > 0.02f) {
                         drawRoundRect(
-                            color = outerHairline,
-                            topLeft = outerTopLeft,
-                            size = outerSize,
-                            cornerRadius = cr,
-                            style = outerStroke,
-                        )
-                        drawRoundRect(
                             brush = specularStroke,
-                            topLeft = innerTopLeft,
-                            size = innerSize,
-                            cornerRadius = innerCr,
-                            style = innerStroke,
+                            topLeft = strokeTopLeft,
+                            size = strokeSize,
+                            cornerRadius = strokeCr,
+                            style = strokeStyle,
                         )
                     }
                 }
@@ -766,22 +722,22 @@ internal fun Modifier.nexoControlSurface(
                     end = Offset(safeW * 0.85f, safeH),
                 )
                 val rim = Brush.linearGradient(
-                    listOf(innerRimTop, innerRimMid, innerRimBot),
+                    listOf(
+                        if (glass && !selected) innerRimTop else outerHairline,
+                        outerHairline,
+                        if (glass && !selected) innerRimBot else outerHairline,
+                    ),
                     start = Offset.Zero,
                     end = Offset(safeW, safeH),
                 )
                 val radiusPx = scaledRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
                 val cr = CornerRadius(radiusPx)
-                val outerPx = 0.5.dp.toPx()
-                val innerPx = (if (glass && elevated) 0.55.dp else 0.45.dp).toPx()
-                val insetPx = outerPx + innerPx * 0.5f
-                val innerCr = CornerRadius((radiusPx - insetPx).coerceAtLeast(0f))
-                val outerTopLeft = Offset(outerPx * 0.5f, outerPx * 0.5f)
-                val outerSize = Size((size.width - outerPx).coerceAtLeast(0f), (size.height - outerPx).coerceAtLeast(0f))
-                val outerStroke = Stroke(width = outerPx)
-                val innerTopLeft = Offset(insetPx, insetPx)
-                val innerSize = Size((size.width - insetPx * 2f).coerceAtLeast(0f), (size.height - insetPx * 2f).coerceAtLeast(0f))
-                val innerStroke = Stroke(width = innerPx)
+                val strokePx = (if (selected) 0.75.dp else if (glass && elevated) 0.65.dp else 0.55.dp).toPx()
+                val halfStroke = strokePx * 0.5f
+                val strokeCr = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f))
+                val strokeTopLeft = Offset(halfStroke, halfStroke)
+                val strokeSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+                val strokeStyle = Stroke(width = strokePx)
                 onDrawWithContent {
                     drawRoundRect(face, cornerRadius = cr)
                     if (pressWash != Color.Transparent) {
@@ -789,22 +745,14 @@ internal fun Modifier.nexoControlSurface(
                     }
                     drawContent()
                     if (borderMul > 0.02f || selected) {
+                        // 按钮单层精确贴合描边，消除双环细线分层与圆角处无法吻合的问题。
                         drawRoundRect(
-                            color = outerHairline,
-                            topLeft = outerTopLeft,
-                            size = outerSize,
-                            cornerRadius = cr,
-                            style = outerStroke,
+                            brush = rim,
+                            topLeft = strokeTopLeft,
+                            size = strokeSize,
+                            cornerRadius = strokeCr,
+                            style = strokeStyle,
                         )
-                        if (glass || dark) {
-                            drawRoundRect(
-                                brush = rim,
-                                topLeft = innerTopLeft,
-                                size = innerSize,
-                                cornerRadius = innerCr,
-                                style = innerStroke,
-                            )
-                        }
                     }
                 }
             }
@@ -872,6 +820,7 @@ internal fun NexoGlassIconButton(
             cornerRadius = cornerRadius, accent = accent, elevated = true,
             selected = selected, pressed = false,
             shadowElevation = if (enabled) shadowElevation else 0.dp,
+            scaleCorner = false,
         )
     } else {
         Modifier.nexoEmbeddedIconSurface(
@@ -882,7 +831,7 @@ internal fun NexoGlassIconButton(
         modifier = modifier
             .size(size)
             .nexoPressScale(interactionSource = interaction, enabled = enabled, pressedScale = 0.90f, label = "glass-icon-btn")
-            .then(surfaceMod).clip(remember(cornerRadius) { smoothShape(cornerRadius) })
+            .then(surfaceMod)
             .clickable(
                 interactionSource = interaction, indication = nexoRippleIndication(), enabled = enabled,
                 role = androidx.compose.ui.semantics.Role.Button, onClick = onClick,

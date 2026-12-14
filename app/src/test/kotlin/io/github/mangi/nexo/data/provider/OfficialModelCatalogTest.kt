@@ -15,6 +15,14 @@ class OfficialModelCatalogTest {
         assertTrue(model.contextWindow!! > 0)
         assertEquals(model.contextWindow, model.effectiveContextWindow)
         assertEquals(64_000, model.copy(contextWindowOverride = 64_000).effectiveContextWindow)
+        // 用户在模型提供商中全局上调上下文（例如 131K -> 1M）必须生效，不被自动识别上限截断。
+        val misdetected = Model(id = "relay-1", modelId = "deepseek-v4-pro", displayName = "DeepSeek", contextWindow = 131_072)
+        assertEquals(1_000_000, misdetected.copy(contextWindowOverride = 1_000_000).effectiveContextWindow)
+        val prefixed = OfficialModelCatalog.enrich(
+            null,
+            listOf(Model(id = "relay-2", modelId = "deepseek/deepseek-v4-pro", displayName = "deepseek/deepseek-v4-pro")),
+        ).single()
+        assertEquals(1_048_576, prefixed.contextWindow)
     }
 
     @Test

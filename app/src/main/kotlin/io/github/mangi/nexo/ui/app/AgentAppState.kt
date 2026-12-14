@@ -298,6 +298,8 @@ internal class AgentAppState(
         onPhase: (String) -> Unit = {},
     ): NexoBackupSummary = searchArchiveStore.importBackup(input, password, onPhase)
 
+    suspend fun importEtaBackup(input: InputStream, password: String? = null, onPhase: (String) -> Unit = {}): NexoBackupSummary =
+        searchArchiveStore.importEtaBackup(input, password, onPhase)
     suspend fun openAssistantConversation(conversationKey: String): Boolean =
         searchArchiveStore.openAssistantConversation(conversationKey)
 
@@ -394,6 +396,9 @@ internal class AgentAppState(
     fun compactCurrentContext(selection: IntRange? = null, selections: List<IntRange> = emptyList()) =
         streamStore.compactCurrentContext(selection, selections)
     fun stopCurrentRun() = streamStore.stopCurrentRun()
+    fun currentRunPhase() = streamStore.currentRunPhase()
+    fun isCurrentRunPaused() = currentRunPhase() == io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunPhase.Paused
+    fun setCurrentRunPaused(paused: Boolean) = streamStore.setCurrentRunPaused(paused)
 
     // --- Preserved reflection seams for AgentAppStateConversationLoadingTest ---
     private fun setConversationStreaming(runId: String, isStreaming: Boolean) =

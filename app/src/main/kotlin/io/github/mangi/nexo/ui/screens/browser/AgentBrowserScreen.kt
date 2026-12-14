@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,7 +106,9 @@ internal fun AgentBrowserScreen(
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
     var addBookmarkTitle by remember { mutableStateOf("") }
     var addBookmarkUrl by remember { mutableStateOf("https://") }
-    var pendingDeleteBookmark by remember { mutableStateOf<BrowserBookmark?>(null) }
+    var editingBookmark by remember { mutableStateOf<BrowserBookmark?>(null) }
+    var editBookmarkTitle by remember { mutableStateOf("") }
+    var editBookmarkUrl by remember { mutableStateOf("") }
 
     var showFindBar by remember(session) { mutableStateOf(false) }
     var findQuery by remember(session) { mutableStateOf("") }
@@ -113,6 +116,17 @@ internal fun AgentBrowserScreen(
     var findTotalMatches by remember(session) { mutableIntStateOf(0) }
     var readerContent by remember(session) { mutableStateOf<BrowserReaderContent?>(null) }
     var longPressTarget by remember(session) { mutableStateOf<BrowserHitTarget?>(null) }
+
+    DisposableEffect(context) {
+        val appCtx = context.applicationContext
+        val previous = AgentBrowserSession.onFaviconReceived
+        AgentBrowserSession.onFaviconReceived = { url, host, icon ->
+            BrowserFaviconStore.saveFromWebView(appCtx, url, host, icon)
+        }
+        onDispose {
+            AgentBrowserSession.onFaviconReceived = previous
+        }
+    }
 
     LaunchedEffect(context) {
         library = withContext(Dispatchers.IO) { BrowserBookmarksStore.load(context) }
@@ -301,6 +315,7 @@ internal fun AgentBrowserScreen(
             focused = addressFocused,
             onFocusChange = { addressFocused = it },
             actionPending = actionPending,
+            showStartPageChrome = showStartPage,
             onExit = onBack,
             onGo = ::navigate,
             onBack = { session.goBackFromUser() },
@@ -364,32 +379,34 @@ internal fun AgentBrowserScreen(
                 launchBrowserAction { session.resetFromUser() }
             },
         )
-        if (suggestions.isNotEmpty()) {
+        if (!showStartPage && suggestions.isNotEmpty()) {
             BrowserOmniboxSuggestions(
                 suggestions = suggestions,
                 onSelect = ::openResolvedUrl,
             )
         }
-        BrowserTabStrip(
-            snapshot = snapshot,
-            actionPending = actionPending,
-            showDebugTelemetry = showDebugTelemetry,
-            onSelectTab = { tabId ->
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.switchTab(tabId) }
-            },
-            onNewTab = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.createTab(context.applicationContext) }
-            },
-            onCloseTab = { tabId ->
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.closeTab(tabId) }
-            },
-        )
+        if (snapshot.tabs.size > 1) {
+            BrowserTabStrip(
+                snapshot = snapshot,
+                actionPending = actionPending,
+                showDebugTelemetry = showDebugTelemetry,
+                onSelectTab = { tabId ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    launchBrowserAction { session.switchTab(tabId) }
+                },
+                onNewTab = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    launchBrowserAction { session.createTab(context.applicationContext) }
+                },
+                onCloseTab = { tabId ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    launchBrowserAction { session.closeTab(tabId) }
+                },
+            )
+        }
         if (showFindBar && isHttpPage) {
             BrowserFindInPageBar(
                 query = findQuery,
@@ -469,13 +486,15 @@ internal fun AgentBrowserScreen(
                 ) {
                     BrowserStartPage(
                         library = library,
-                        searchEngineLabel = searchEngine.label,
+                        searchEngine = searchEngine,
+                        address = address,
+                        onAddressChange = { address = it },
+                        onFocusChange = { addressFocused = it },
+                        addressFocusRequester = addressFocusRequester,
+                        suggestions = suggestions,
                         adBlockEnabled = adBlockEnabled,
                         darkWebEnabled = darkWebEnabled,
-                        onFocusSearch = {
-                            runCatching { addressFocusRequester.requestFocus() }
-                            keyboard?.show()
-                        },
+                        onGo = ::navigate,
                         onChooseSearchEngine = { showSearchEngineDialog = true },
                         onOpenUrl = ::openResolvedUrl,
                         onAddBookmark = {
@@ -483,7 +502,11 @@ internal fun AgentBrowserScreen(
                             addBookmarkUrl = "https://"
                             showAddBookmarkDialog = true
                         },
-                        onRemoveBookmark = { pendingDeleteBookmark = it },
+                        onManageBookmark = { bm ->
+                            editingBookmark = bm
+                            editBookmarkTitle = bm.title
+                            editBookmarkUrl = bm.url
+                        },
                         onOpenBookmarksHistory = { showBookmarksDialog = true },
                         onScanQr = onScanQr,
                         onToggleAdBlock = {
@@ -612,24 +635,44 @@ internal fun AgentBrowserScreen(
         }
     }
 
-    pendingDeleteBookmark?.let { bm ->
+    editingBookmark?.let { bm ->
         WindowDialog(
             show = true,
-            title = "移除快捷方式",
-            summary = "确定从快速访问中移除「${bm.title}」吗？",
-            onDismissRequest = { pendingDeleteBookmark = null },
+            title = "管理快捷方式",
+            onDismissRequest = { editingBookmark = null },
         ) {
-            MiuixDialogActions(
-                confirmText = "移除",
-                destructive = true,
-                onCancel = { pendingDeleteBookmark = null },
-                onConfirm = {
-                    pendingDeleteBookmark = null
-                    scope.launch {
-                        library = withContext(Dispatchers.IO) { BrowserBookmarksStore.removeBookmark(context, bm.url) }
-                    }
-                },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextField(value = editBookmarkTitle, onValueChange = { editBookmarkTitle = it }, label = "名称", singleLine = true)
+                TextField(value = editBookmarkUrl, onValueChange = { editBookmarkUrl = it }, label = "网址 (https://...)", singleLine = true)
+                MiuixDialogActions(
+                    confirmText = "保存修改",
+                    cancelText = stringResource(R.string.action_cancel),
+                    confirmEnabled = editBookmarkUrl.trim().startsWith("http"),
+                    onCancel = { editingBookmark = null },
+                    onConfirm = {
+                        val nextUrl = editBookmarkUrl.trim()
+                        val nextTitle = editBookmarkTitle.trim()
+                        editingBookmark = null
+                        scope.launch {
+                            library = withContext(Dispatchers.IO) {
+                                BrowserBookmarksStore.updateBookmark(context, bm.url, nextUrl, nextTitle)
+                            }
+                            Toast.makeText(context, "已更新快捷方式", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+                NexoCompactAction(
+                    text = "移除此快捷方式",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        editingBookmark = null
+                        scope.launch {
+                            library = withContext(Dispatchers.IO) { BrowserBookmarksStore.removeBookmark(context, bm.url) }
+                            Toast.makeText(context, "已移除快捷方式", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
         }
     }
 

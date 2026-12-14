@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -123,6 +124,7 @@ internal fun AgentAttachmentPickerButton(
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
     onAttachFilePath: (String) -> Unit,
+    onPasteClipboard: (() -> Unit)? = null,
     onInsertText: (String) -> Unit = {},
     onRemoveReference: (String, String) -> Unit = { _, _ -> },
     onOpenMcp: (() -> Unit)? = null,
@@ -213,6 +215,7 @@ internal fun AgentAttachmentPickerButton(
                     onFile = { showPopup = false; filePicker.launch(arrayOf("*/*")) },
                     onFolder = { showPopup = false; folderPicker.launch(null) },
                     onPath = { showPopup = false; pathInput = ""; showPathDialog = true },
+                    onPasteClipboard = onPasteClipboard?.let { paste -> { showPopup = false; paste() } },
                     onMcp = if (onOpenMcp != null) ({ popupSection = AttachmentPopupSection.MCP }) else null,
                     onTools = onOpenTools?.let { open -> { showPopup = false; open() } },
                     onSkills = if (showSkillPicker) ({ popupSection = AttachmentPopupSection.SKILLS }) else null,
@@ -361,6 +364,7 @@ private fun AttachmentPopupMain(
     onFile: () -> Unit,
     onFolder: () -> Unit,
     onPath: () -> Unit,
+    onPasteClipboard: (() -> Unit)?,
     onMcp: (() -> Unit)?,
     onTools: (() -> Unit)?,
     onSkills: (() -> Unit)?,
@@ -397,6 +401,9 @@ private fun AttachmentPopupMain(
             ) {
                 AttachmentQuickTile("文件夹", Icons.Rounded.FolderOpen, NexoIconTone.MEMORY.accent, onFolder, Modifier.weight(1f))
                 AttachmentQuickTile("路径", Icons.Rounded.Link, NexoIconTone.SYSTEM.accent, onPath, Modifier.weight(1f))
+            }
+            if (onPasteClipboard != null) {
+                AttachmentQuickTile("粘贴剪贴板", Icons.Rounded.ContentPaste, NexoIconTone.AUTOMATION.accent, onPasteClipboard, Modifier.fillMaxWidth())
             }
         }
         val hasExtensions = onDirectMedia != null || onKnowledgeBase != null || onMcp != null || onSkills != null

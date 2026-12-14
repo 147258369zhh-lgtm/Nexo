@@ -14,6 +14,7 @@ import io.github.mangi.nexo.agent.model.AutomaticTitleGenerator
 import io.github.mangi.nexo.agent.model.AuxiliaryHistoryPrivacy
 import io.github.mangi.nexo.agent.model.ChatHistoryPrivacy
 import io.github.mangi.nexo.agent.model.ContextBudgetPolicy
+import io.github.mangi.nexo.agent.model.ConversationContextWindowPolicy
 import io.github.mangi.nexo.agent.model.LongMessagePromptOptimization
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
@@ -36,6 +37,7 @@ import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.model.ModelCandidatePurpose
 import io.github.mangi.nexo.data.model.ModelRoleSettings
 import io.github.mangi.nexo.data.model.ReasoningEffort
+import io.github.mangi.nexo.data.repository.ToolBoundaryPreferencesStore
 import io.github.mangi.nexo.data.repository.CharacterRepository
 import io.github.mangi.nexo.data.repository.ConversationBranchSetupCoordinator
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -93,7 +95,9 @@ internal class ConversationRunLauncher(
         val conversationId = originalId ?: newConversationId()
         val request = try {
             RuntimeDirectMediaActions.request(action, prompt, ConversationSubject.chat(conversationId)).copy(
-                onDeviceOnly = LongMessagePromptOptimization.requiresLocalProcessing(prompt),
+                onDeviceOnly = ToolBoundaryPreferencesStore.processingScope(appContext) ==
+                    ToolBoundaryPreferencesStore.ProcessingScope.LOCAL_ONLY ||
+                    LongMessagePromptOptimization.requiresLocalProcessing(prompt),
             )
         } catch (_: IllegalArgumentException) {
             Toast.makeText(appContext, "媒体请求超出可提交范围。", Toast.LENGTH_SHORT).show()
@@ -175,7 +179,10 @@ internal class ConversationRunLauncher(
         val originalText = params.promptOptimizationSource ?: userHistoryMessage
             ?.takeIf { operation == AgentRuntimeWire.OP_CHAT }
             ?.let { AgentFileReferencePromptCodec.parse(prompt).request }
-        if (params.inheritedOnDeviceOnly || directMediaRequest?.onDeviceOnly == true ||
+        val localBoundaryApplies = operation != AgentRuntimeWire.OP_COMPACT &&
+            ToolBoundaryPreferencesStore.processingScope(appContext) == ToolBoundaryPreferencesStore.ProcessingScope.LOCAL_ONLY
+        if (localBoundaryApplies ||
+            params.inheritedOnDeviceOnly || directMediaRequest?.onDeviceOnly == true ||
             originalText?.let(LongMessagePromptOptimization::requiresLocalProcessing) == true
         ) {
             submissionController.requireOnDeviceProcessing()
@@ -368,12 +375,9 @@ internal class ConversationRunLauncher(
                 return@prepare
             }
             val conversationContextOverride = ConversationExtensionRepository.contextWindowOverride(appContext, conversationId)
-            val effectiveConfig = config.let { base ->
-                conversationContextOverride?.let { requested ->
-                    val ceiling = base.knownContextWindow ?: base.contextWindow
-                    base.copy(contextWindow = ceiling?.let { minOf(it, requested) } ?: requested)
-                } ?: base
-            }
+            val effectiveConfig = config.copy(
+                contextWindow = ConversationContextWindowPolicy.effective(config.knownContextWindow, conversationContextOverride),
+            )
             var optimizedPrompt = if (operation == AgentRuntimeWire.OP_CHAT &&
                 state.workflowMode in setOf(WorkflowMode.CHAT, WorkflowMode.SIMPLE) && state.roleplay == null
             ) {

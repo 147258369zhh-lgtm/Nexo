@@ -68,7 +68,7 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
     MiuixScaffoldPage(title = stringResource(R.string.metrics_detail_title), onBack = onBack, overlay = {
         inspectedModel?.let { model -> WindowDialog(show = true, title = model.name.ifBlank { model.modelId }, onDismissRequest = { inspectedModel = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${model.providerId} · ${model.modelId}", style = MiuixTheme.textStyles.footnote1)
+                Text("${metricProviderDisplayName(model.providerId)} · ${model.modelId}", style = MiuixTheme.textStyles.footnote1)
                 Text(metricCostLabel(AgentTokenCostEstimator.estimate(model.metrics, model.price), model.recordId), style = MiuixTheme.textStyles.body2)
                 Text("${model.metrics.requestAttempts} 次请求 · ${model.metrics.retries} 次重试", style = MiuixTheme.textStyles.body2)
                 model.price?.let { price ->
@@ -92,7 +92,11 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
                 request = request,
                 localSample = localSamples.firstOrNull { it.requestId == request.requestId }
                     ?: localSamples.firstOrNull { it.metrics.modelId.equals(request.modelId, ignoreCase = true) }
-                    ?: localSamples.takeIf { request.providerId.startsWith("local", ignoreCase = true) }?.firstOrNull(),
+                    ?: localSamples.firstOrNull {
+                        isBuiltInLocalMetricProvider(request.providerId) &&
+                            it.providerId == request.providerId &&
+                            it.metrics.modelId.equals(request.modelId, ignoreCase = true)
+                    },
             )
             NexoCompactAction("关闭", onClick = { inspectedRequest = null })
         } }

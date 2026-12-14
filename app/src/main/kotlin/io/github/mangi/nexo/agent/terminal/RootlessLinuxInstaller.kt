@@ -36,14 +36,21 @@ internal object RootlessLinuxInstaller {
                     require(entry.size >= 0 && entry.size <= MAX_EXPANDED_BYTES - bytes) { "归档展开大小超限" }
                     bytes += entry.size
                     when {
-                        entry.isDirectory -> require(target.mkdirs() || target.isDirectory)
+                        entry.isDirectory -> {
+                            require(target.mkdirs() || target.isDirectory)
+                            target.setReadable(true, true)
+                            target.setWritable(true, true)
+                            if (!target.setExecutable(true, false)) target.setExecutable(true, true)
+                        }
                         entry.isSymbolicLink || entry.isLink -> links += Triple(target, entry.linkName, entry.isLink)
                         entry.isFile -> {
                             require(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
                             require(!Files.isSymbolicLink(target.toPath()))
-                            val available = root.usableSpace
-                            if (available > 0 && entry.size + 16L * 1024 * 1024 > available) {
-                                throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "存储空间不足，请清理内部存储后重试")
+                            if (entries % 64 == 1 || entry.size >= 1024L * 1024L) {
+                                val available = root.usableSpace
+                                if (available > 0 && entry.size + 16L * 1024 * 1024 > available) {
+                                    throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "存储空间不足，请清理内部存储后重试")
+                                }
                             }
                             target.outputStream().use { output ->
                                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -57,7 +64,7 @@ internal object RootlessLinuxInstaller {
                                 }
                             }
                             require(target.setReadable(true, true) && target.setWritable(true, true))
-                            if (entry.mode and 0b001001001 != 0) require(target.setExecutable(true, false))
+                            if (entry.mode and 0b001001001 != 0) require(target.setExecutable(true, false) || target.setExecutable(true, true))
                         }
                         entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO -> Unit
                         else -> throw IOException("不支持的归档条目")
@@ -77,7 +84,7 @@ internal object RootlessLinuxInstaller {
                 if (!source.isFile || Files.isSymbolicLink(source.toPath())) continue
                 require(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
                 require(!Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) { "重复归档路径" }
-                Files.createLink(target.toPath(), source.toPath())
+                createHardlinkOrFallback(target, source)
                 iterator.remove()
                 resolved = true
             }
@@ -121,7 +128,7 @@ internal object RootlessLinuxInstaller {
             if (!staging.parentFile!!.mkdirs() && !staging.parentFile!!.isDirectory) throw RootlessInstallFailure("INSTALL_DIRECTORY_UNAVAILABLE", "无法创建环境目录，请检查内部存储")
             val available = staging.parentFile!!.usableSpace
             if (available in 1 until 512L * 1024 * 1024) throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "安装 Linux 至少需要 512 MB 可用内部存储，请清理后重试")
-            if (staging.exists() && !staging.deleteRecursively()) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Nexo 后重试")
+            if (Files.exists(staging.toPath(), LinkOption.NOFOLLOW_LINKS) && !deleteTreeNoFollow(staging)) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Nexo 后重试")
             val isXz = archive.name.endsWith(".tar.xz", ignoreCase = true)
             val stripComponents = if (distribution == LinuxDistribution.DEBIAN && isXz) 1 else 0
             extract(archive, staging, xz = isXz, stripComponents = stripComponents)
@@ -166,15 +173,98 @@ internal object RootlessLinuxInstaller {
                 identity = "user",
                 linuxBackend = LinuxExecutionBackend.PROOT,
             )
-            if (result.exitCode != 0) throw RootlessInstallFailure("PROOT_START_FAILED", "免 Root Linux 无法启动（退出码 ${result.exitCode}），请确认使用受支持的 64 位设备并重试")
+            if (result.exitCode != 0) {
+                val tail = result.output.trim().takeLast(240).takeIf(String::isNotBlank)
+                val baseMsg = "免 Root Linux（PRoot）启动校验失败（退出码 ${result.exitCode}）"
+                throw RootlessInstallFailure(
+                    "PROOT_START_FAILED",
+                    if (tail != null) "$baseMsg：$tail" else "$baseMsg，请确认设备架构支持 PRoot 或尝试切换到 Root chroot 模式",
+                )
+            }
             File(staging, LinuxEnvironmentPaths.READY_MARKER).writeText(
                 "version=${artifact.version}\ndistribution=${distribution.wireName}\nsha256=${artifact.sha256}\nbackend=proot\n",
             )
-            if (rootfs.exists()) throw RootlessInstallFailure("ENVIRONMENT_ALREADY_EXISTS", "已保留原环境目录，无法覆盖；请先导出所需文件再处理未完成的环境")
+            if (Files.exists(rootfs.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                if (LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath)) {
+                    throw RootlessInstallFailure("ENVIRONMENT_ALREADY_EXISTS", "已保留原环境目录，无法覆盖；请先导出所需文件再处理未完成的环境")
+                }
+                if (!deleteTreeNoFollow(rootfs)) {
+                    throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成的环境目录，请重启应用后重试")
+                }
+            }
             if (!staging.renameTo(rootfs)) throw RootlessInstallFailure("ENVIRONMENT_ACTIVATION_FAILED", "无法启用新环境，请检查内部存储空间后重试")
             return true
         } finally {
-            if (staging.exists()) staging.deleteRecursively()
+            if (Files.exists(staging.toPath(), LinkOption.NOFOLLOW_LINKS)) deleteTreeNoFollow(staging)
+        }
+    }
+
+    internal fun createHardlinkOrFallback(
+        target: File,
+        source: File,
+        linkAction: (java.nio.file.Path, java.nio.file.Path) -> Unit = { dst, src -> Files.createLink(dst, src) },
+    ) {
+        val linked = try {
+            linkAction(target.toPath(), source.toPath())
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (linked) return
+
+        val symlinked = try {
+            val relative = target.parentFile!!.toPath().relativize(source.toPath())
+            Files.createSymbolicLink(target.toPath(), relative)
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (symlinked) return
+
+        source.copyTo(target, overwrite = false)
+        require(target.setReadable(true, true) && target.setWritable(true, true))
+        if (source.canExecute()) {
+            require(target.setExecutable(true, false) || target.setExecutable(true, true))
+        }
+    }
+
+    internal fun deleteTreeNoFollow(target: File): Boolean {
+        val path = target.toPath()
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return true
+        return try {
+            if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    Files.deleteIfExists(path)
+                } catch (_: java.nio.file.AccessDeniedException) {
+                    target.parentFile?.setWritable(true, true)
+                    Files.deleteIfExists(path)
+                }
+                true
+            } else {
+                target.setReadable(true, true)
+                target.setWritable(true, true)
+                target.setExecutable(true, true)
+                var allDeleted = true
+                Files.newDirectoryStream(path).use { stream ->
+                    for (child in stream) {
+                        if (!deleteTreeNoFollow(child.toFile())) allDeleted = false
+                    }
+                }
+                if (allDeleted) Files.deleteIfExists(path)
+                !Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
     }
 

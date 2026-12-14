@@ -36,7 +36,7 @@
     <string name="capability_optional_root">可選的增強權限</string>
     <string name="capability_import_denied">沒有權限讀取此路徑，請選擇檔案匯入或授權共用目錄</string>
     <string name="capability_import_failed">檔案匯入失敗，請重試</string>
-    <string name="capability_import_too_large">檔案超過 32 MiB，無法匯入</string>
+    <string name="capability_import_too_large">檔案超過 %1$d MiB，無法匯入</string>
     <string name="capability_provider_created">已建立並設為目前的模型服務商</string>
     <string name="capability_provider_saved">已儲存並設為目前的模型服務商</string>
     <string name="capability_linux_backend">執行方式</string>
@@ -73,7 +73,7 @@
     <string name="capability_location_access_required">授權位置存取權後可用</string>
     <string name="capability_coloros_required">適用於 ColorOS</string>
     <plurals name="capability_workspace_partial_import">
-        <item quantity="other">已匯入 %1$d 個檔案，其餘檔案無法讀取或超過 32 MiB</item>
+        <item quantity="other">已匯入 %1$d 個檔案，其餘檔案無法讀取或超過 %2$d MiB</item>
     </plurals>
     <string name="capability_workspace_public_granted">已授權，終端可存取公共目錄</string>
     <string name="capability_workspace_parent">返回上層目錄</string>

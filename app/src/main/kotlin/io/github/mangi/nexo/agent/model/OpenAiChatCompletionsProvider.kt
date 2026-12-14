@@ -57,13 +57,30 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         val client = when {
             relay != null -> EmbeddedMagpieProcess.client(request.purpose, relay)
             daemon != null -> EmbeddedMagpieDaemon.modelHttpClient(request.purpose, daemon)
-            else -> ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), url)
+            else -> ModelHttpTransport.forEndpoint(AgentHttpClient.modelClient(request.purpose), url, config.allowInsecureHttp)
         }
         val localLoopback = relay != null || daemon != null
         val headers = OpenAiChatCompletionsClient.headers(relay?.capability ?: daemon?.capability ?: config.apiKey) { builder ->
-            if (!localLoopback) ProviderRequestHeaders.mergeInto(
-                builder, config.baseUrl, config.customHeaders, request.sessionId, config.authMode, config.model,
-            )
+            if (!localLoopback) {
+                ProviderRequestHeaders.mergeInto(
+                    builder, config.baseUrl, config.customHeaders, request.sessionId, config.authMode, config.model,
+                )
+            } else if (daemon != null) {
+                request.sessionId?.trim()?.takeIf { it.isNotBlank() }?.let { sessionId ->
+                    builder.set("X-Magpie-Session", sessionId)
+                }
+                config.customHeaders.forEach { header ->
+                    val name = header.name.trim()
+                    val value = header.value.trim()
+                    if (value.isNotBlank() && (
+                            name.equals("X-Nexo-Account", ignoreCase = true) ||
+                                name.equals("X-Magpie-Account", ignoreCase = true)
+                            )
+                    ) {
+                        builder.set(name, value)
+                    }
+                }
+            }
         }
 
         val requestJsonObject = request.purpose == ProviderRequestPurpose.SKILL_REVIEW &&
@@ -152,10 +169,12 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 )
             }
             val transportFailure = outcome.exceptionOrNull()
+            val isTimeout = AgentModelFailure.transport(transportFailure as? Exception ?: Exception())?.code == "MODEL_TIMEOUT"
             if (
                 transportFailure != null &&
                 request.purpose.allowsAutomaticRetry &&
                 relay == null &&
+                !(daemon != null && isTimeout) &&
                 !transportFallback &&
                 candidate.optBoolean("stream", true) &&
                 !responseOutputStarted &&
@@ -216,6 +235,38 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         val mentionsTools = listOf("tool", "function", "tool_choice").any(lower::contains)
         val mentionsReasoning = listOf("reasoning", "thinking", "enable_thinking").any(lower::contains)
         val mentionsStreamOptions = "stream_options" in lower || "include_usage" in lower
+        val mentionsRoleOrPrefix = listOf("developer", "prefix", "prefill", "assistant", "role").any(lower::contains)
+        val mentionsThinkingSignature = listOf(
+            "thinking_signature_invalid",
+            "invalid `signature` in `thinking",
+            "invalid signature in thinking",
+            "block is bound to a different conversation",
+            "\"internal_code\":11159",
+            "\"internal_code\":\"11159\"",
+        ).any(lower::contains) || ("signature" in lower && "thinking" in lower)
+
+        if (mentionsThinkingSignature) {
+            payload.optJSONArray("messages")?.let { msgs ->
+                for (i in 0 until msgs.length()) {
+                    val msg = msgs.optJSONObject(i) ?: continue
+                    if (msg.optString("role") != "assistant") continue
+                    msg.remove("reasoning_content")
+                    msg.remove("reasoning")
+                    msg.remove("thinking")
+                    val contentArr = msg.optJSONArray("content")
+                    if (contentArr != null) {
+                        val kept = JSONArray()
+                        for (j in 0 until contentArr.length()) {
+                            val block = contentArr.optJSONObject(j)
+                            val bType = block?.optString("type").orEmpty().lowercase()
+                            if (bType == "thinking" || bType == "redacted_thinking") continue
+                            kept.put(contentArr.opt(j))
+                        }
+                        if (kept.length() > 0) msg.put("content", kept)
+                    }
+                }
+            }
+        }
 
         // These fields are optional in Chat Completions and are the most frequent source of
         // incompatibility. Keep tools unless the server specifically points at them.
@@ -225,6 +276,24 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         }
         if (mentionsStreamOptions || !mentionsReasoning && !mentionsTools) {
             payload.remove("stream_options")
+        }
+        if (mentionsRoleOrPrefix) {
+            payload.optJSONArray("messages")?.let { msgs ->
+                for (i in 0 until msgs.length()) {
+                    val msg = msgs.optJSONObject(i) ?: continue
+                    if (msg.optString("role") == "developer") msg.put("role", "system")
+                    if (msg.has("prefix")) msg.remove("prefix")
+                }
+                if (msgs.length() > 0 && ("prefill" in lower || "last message" in lower || "assistant" in lower)) {
+                    val last = msgs.optJSONObject(msgs.length() - 1)
+                    if (last?.optString("role") == "assistant" && !last.has("tool_calls")) {
+                        val prefill = last.optString("content").trim()
+                        if (prefill.isNotEmpty()) {
+                            last.put("role", "user").put("content", "请以如下开头直接续写回复正文：\n$prefill")
+                        }
+                    }
+                }
+            }
         }
         if (mentionsTools) {
             // Keep the function declarations on the compatibility retry.  Dropping the
