@@ -5,6 +5,8 @@ import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.fork.jobs.NexoJobKernel
 import io.github.mangi.nexo.fork.tasks.AgentScheduleRule
+import io.github.mangi.nexo.fork.tasks.AutomationDelivery
+import io.github.mangi.nexo.fork.tasks.AutomationResultNotificationManager
 import io.github.mangi.nexo.fork.tasks.AgentTaskBackgroundExecutor
 import io.github.mangi.nexo.fork.tasks.AgentTaskCoordinator
 import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
@@ -113,16 +115,19 @@ internal object AutomationTaskActions {
     suspend fun continueInChat(context: Context, runId: String): ContinueInChatResult? =
         TaskExecutionTrace.continueInChat(context.applicationContext, runId)
 
-    private fun coordinator(context: Context): AgentTaskCoordinator =
-        AgentTaskCoordinator(
-            AgentTaskDatabase.get(context).agentTaskDao(), DefaultAgentTaskRunner(context),
+    private fun coordinator(context: Context): AgentTaskCoordinator {
+        val dao = AgentTaskDatabase.get(context).agentTaskDao()
+        return AgentTaskCoordinator(
+            dao, DefaultAgentTaskRunner(context),
             runtimeCanceller = AgentTaskRuntimeCanceller(AgentRuntimeClient(context, AndroidAgentLogger)::cancelRun),
             remoteCanceller = AgentTaskRemoteCanceller { agentId, remoteTaskId -> cancelRemoteA2ATask(context, agentId, remoteTaskId) },
             resultStore = AgentTaskResultStore(context),
             jobKernel = NexoJobKernel.forContext(context) { agentId, remoteTaskId ->
                 cancelRemoteA2ATask(context, agentId, remoteTaskId)
             },
+            delivery = AutomationDelivery(dao, AutomationResultNotificationManager(context.applicationContext)),
         )
+    }
 
     private fun repository(context: Context) = AutomationRepository(AgentTaskDatabase.get(context))
 }

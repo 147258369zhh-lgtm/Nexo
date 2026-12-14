@@ -370,7 +370,7 @@ internal object AgentModelClient {
                 localWebSearch = !config.usesHostedWebSearch,
                 cloudTools = cloudToolsEnabled,
             )
-            return ModelToolPublication.candidates(
+            val published = ModelToolPublication.candidates(
                 built = fullTools,
                 additional = additionalTools,
                 discover = useLazyDiscovery && !runController.isOnDeviceOnly,
@@ -382,6 +382,21 @@ internal object AgentModelClient {
                     io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().filterSchemas(schemas, discoveryNames)
                 },
             )
+            // 纯 AI 自动任务的自作用域工具不受全局工具边界白名单影响；它们只会随该次运行注入 additionalTools。
+            for (i in 0 until additionalTools.length()) {
+                val schema = additionalTools.optJSONObject(i) ?: continue
+                val name = schema.optJSONObject("function")?.optString("name").orEmpty()
+                if (name !in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES) continue
+                var present = false
+                for (j in 0 until published.length()) {
+                    if (published.optJSONObject(j)?.optJSONObject("function")?.optString("name") == name) {
+                        present = true
+                        break
+                    }
+                }
+                if (!present) published.put(JSONObject(schema.toString()))
+            }
+            return published
         }
         val tools = if (simpleChat || compactOnly || rewriteReply || textOnlyFallback) toolsFor(initialCapabilities)
             else extensions.prepare(messages, systemCount, toolsFor(initialCapabilities))
@@ -514,7 +529,9 @@ internal object AgentModelClient {
             // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
             // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
             toolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (!io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().allowsPublished(call.name, discoveryNames)) {
+                if (call.name !in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES &&
+                    !io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().allowsPublished(call.name, discoveryNames)
+                ) {
                     return@ToolExecutor ToolResult(io.github.mangi.nexo.agent.tool.ToolCapabilityDenial
                         .from("GLOBAL_TOOL_BOUNDARY_DENIED").toJson().toString())
                 }

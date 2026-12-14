@@ -194,6 +194,8 @@ internal fun AgentRootLifecycleEffects(
     onRequestedConversationOpened: () -> Unit,
     requestedArchivedConversation: ArchivedConversationRequest?,
     onArchivedConversationOpened: () -> Unit,
+    requestedScheduledTaskId: String? = null,
+    onScheduledTaskOpened: () -> Unit = {},
     sharedContent: IncomingShareRequest?,
     onSharedContentAccepted: () -> Unit,
     openNotebook: Boolean,
@@ -259,6 +261,16 @@ internal fun AgentRootLifecycleEffects(
             controller.navigator.popToHome()
         }
         onArchivedConversationOpened()
+    }
+
+    LaunchedEffect(requestedScheduledTaskId) {
+        val taskId = requestedScheduledTaskId ?: return@LaunchedEffect
+        controller.exitMeetingToChat()
+        controller.conversationPaneOpen = false
+        controller.taskToOpen = taskId
+        controller.navigator.popToHome()
+        controller.pushRoute(AppRoute.TaskCenter)
+        onScheduledTaskOpened()
     }
 
     LaunchedEffect(assistantConversationKey) {

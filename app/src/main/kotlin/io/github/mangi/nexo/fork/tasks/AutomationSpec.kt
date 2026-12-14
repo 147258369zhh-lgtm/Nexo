@@ -319,10 +319,35 @@ internal data class WorkflowStep(val id: String, val kind: WorkflowStepKind, val
     }
 }
 
+/** 纯 AI 自动任务跑完后的通知方式。旧任务缺少该字段时默认每次通知。 */
+internal enum class AutomationDeliveryMode(val wire: String, val label: String) {
+    ALWAYS("always", "每次都通知"),
+    ON_CHANGE("on_change", "仅在变化时通知"),
+    SILENT("silent", "静默归档，不通知");
+
+    companion object {
+        fun fromWire(raw: String?): AutomationDeliveryMode? =
+            entries.firstOrNull { it.wire == raw?.trim()?.lowercase() }
+    }
+}
+
+/** 纯 AI 自动任务结果的归档位置。旧任务缺少该字段时默认每次独立归档。 */
+internal enum class AutomationSessionMode(val wire: String, val label: String) {
+    ISOLATED("isolated", "每次独立归档"),
+    DEDICATED("dedicated", "写入任务专属对话");
+
+    companion object {
+        fun fromWire(raw: String?): AutomationSessionMode? =
+            entries.firstOrNull { it.wire == raw?.trim()?.lowercase() }
+    }
+}
+
 internal data class AutomationSpec(val steps: List<WorkflowStep> = emptyList(), val condition: AutomationCondition = AutomationCondition(),
     val timeoutSeconds: Int = 540, val allowedTools: List<String>? = null, val disallowedTools: List<String> = emptyList(), val projectId: String? = null,
     val maxEventRunsPerDay: Int = 20, val quietProgress: Boolean = false,
-    val memorySubject: String? = null) {
+    val memorySubject: String? = null,
+    val deliveryMode: AutomationDeliveryMode = AutomationDeliveryMode.ALWAYS,
+    val sessionMode: AutomationSessionMode = AutomationSessionMode.ISOLATED) {
     fun isPureDeterministic(): Boolean = steps.isNotEmpty() && steps.all { it.kind.isDeterministic }
     fun requiresModel(): Boolean = steps.isEmpty() || steps.any { !it.kind.isDeterministic }
 
@@ -372,6 +397,7 @@ internal data class AutomationSpec(val steps: List<WorkflowStep> = emptyList(), 
         .put("disallowedTools", JSONArray(disallowedTools)).put("projectId", projectId ?: JSONObject.NULL)
         .put("memorySubject", memorySubject ?: JSONObject.NULL)
         .put("maxEventRunsPerDay", maxEventRunsPerDay).put("quietProgress", quietProgress)
+        .put("deliveryMode", deliveryMode.wire).put("sessionMode", sessionMode.wire)
         .put("allowedTools", allowedTools?.let(::JSONArray) ?: JSONObject.NULL).toString()
     companion object {
         fun subjectTarget(key: String?): io.github.zhh_lgtm.nexo.memory.AgentMemoryScope? {
@@ -387,11 +413,20 @@ internal data class AutomationSpec(val steps: List<WorkflowStep> = emptyList(), 
             val array = j.getJSONArray("steps")
             val allow = j.optJSONArray("allowedTools")
             val deny = j.optJSONArray("disallowedTools")
+            val deliveryRaw = j.optString("deliveryMode").takeIf { it.isNotBlank() && it != "null" }
+            val sessionRaw = j.optString("sessionMode").takeIf { it.isNotBlank() && it != "null" }
+            val deliveryMode = deliveryRaw?.let { raw ->
+                requireNotNull(AutomationDeliveryMode.fromWire(raw)) { "不支持的通知方式：$raw" }
+            } ?: AutomationDeliveryMode.ALWAYS
+            val sessionMode = sessionRaw?.let { raw ->
+                requireNotNull(AutomationSessionMode.fromWire(raw)) { "不支持的输出位置：$raw" }
+            } ?: AutomationSessionMode.ISOLATED
             return AutomationSpec((0 until array.length()).map { WorkflowStep.parse(array.getJSONObject(it)) },
                 AutomationCondition.parse(j.getJSONObject("condition")), j.getInt("timeoutSeconds"),
                 allow?.let { (0 until it.length()).map(it::getString) }, deny?.let { (0 until it.length()).map(it::getString) }.orEmpty(),
                 j.optString("projectId").takeIf { it.isNotBlank() && it != "null" }, j.optInt("maxEventRunsPerDay", 20), quietProgress = j.opt("quietProgress") == true,
-                memorySubject = j.optString("memorySubject").takeIf { it.isNotBlank() && it != "null" }).also { it.validate() }
+                memorySubject = j.optString("memorySubject").takeIf { it.isNotBlank() && it != "null" },
+                deliveryMode = deliveryMode, sessionMode = sessionMode).also { it.validate() }
         }
     }
 }

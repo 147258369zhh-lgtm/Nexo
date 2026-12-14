@@ -119,6 +119,9 @@ internal class AgentLocalTools(
     private val guiControl: GuiControlCoordinator.RunControl? = null,
     browserSession: AgentBrowserSession? = null,
     private val automationWritesAllowed: () -> Boolean = { true },
+    /** 纯 AI 自动任务运行时的运行时 runId；仅在该运行内暴露自作用域工具。 */
+    private val scheduledTaskRuntimeRunId: String = "",
+    private val updateScheduledTaskMemo: (suspend (String) -> Boolean)? = null,
     private val projectWorkspace: io.github.mangi.nexo.fork.projects.ProjectWorkspace? = null,
     attachedAndroidPaths: Set<String> = emptySet(),
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
@@ -518,6 +521,34 @@ internal class AgentLocalTools(
         name == "cloud_document" && args.optString("operation") == "ocr" &&
             args.optString("input_source") == "current_screen"
 
+    private suspend fun executeScheduledSelfTool(name: String, args: JSONObject): String {
+        val runId = scheduledTaskRuntimeRunId
+        if (runId.isBlank()) return errorResult("TOOL_NOT_AVAILABLE", "该工具仅在自动任务运行期间可用")
+        return when (name) {
+            io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.REPORT_TOOL -> {
+                val outcome = io.github.mangi.nexo.fork.tasks.ScheduledTaskReportOutcome.fromWire(args.optString("outcome"))
+                    ?: return errorResult("INVALID_ARGUMENT", "outcome 必须是 deliver 或 no_change")
+                val summary = args.optString("summary").trim()
+                if (summary.length > io.github.mangi.nexo.fork.tasks.ScheduledTaskContext.MAX_REPORT_SUMMARY_CHARS) {
+                    return errorResult("INVALID_ARGUMENT", "summary 不能超过 300 字")
+                }
+                io.github.mangi.nexo.fork.tasks.ScheduledTaskRunReportRegistry.record(runId, outcome, summary)
+                JSONObject().put("ok", true).put("outcome", outcome.wire).toString()
+            }
+            io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.UPDATE_MEMO_TOOL -> {
+                val content = args.optString("content")
+                if (content.length > io.github.mangi.nexo.fork.tasks.ScheduledTaskContext.MAX_MEMO_CHARS) {
+                    return errorResult("INVALID_ARGUMENT", "content 不能超过 16000 字")
+                }
+                val updater = updateScheduledTaskMemo
+                    ?: return errorResult("TOOL_NOT_AVAILABLE", "当前任务不支持更新记事本")
+                if (!updater(content)) return errorResult("TOOL_NOT_AVAILABLE", "任务不存在或已删除，记事本未保存")
+                JSONObject().put("ok", true).put("chars", content.length).toString()
+            }
+            else -> errorResult("UNKNOWN_TOOL", "未知工具：$name")
+        }
+    }
+
     private suspend fun executeLocal(
         toolCall: AgentModelClient.ToolCall,
         guiGeneration: Long?,
@@ -566,7 +597,10 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            if (!OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)) {
+            // 自作用域工具（上报结论/更新小记事本）只在纯 AI 自动任务运行内由自身上下文校验，不受 on-device 边界限制。
+            if (!io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.isSelfTool(toolCall.name) &&
+                !OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)
+            ) {
                 return@runCatching textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
             }
             when (toolCall.name) {
@@ -649,6 +683,8 @@ internal class AgentLocalTools(
                     textResult(create())
                 }
                 "automation_manage" -> textResult(io.github.mangi.nexo.fork.tasks.AgentAutomationTools.execute(context, args, automationWritesAllowed()))
+                in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES ->
+                    textResult(executeScheduledSelfTool(toolCall.name, args))
                 "nexo_control" -> textResult(io.github.mangi.nexo.agent.control.NexoAppControlTool.execute(context, args))
                 "plugin" -> io.github.mangi.nexo.agent.plugin2.Plugin2AgentTool.executeResult(context, args, preparedGitHubPlugins)
                 "connector_call" -> textResult(io.github.mangi.nexo.agent.connector.ConnectorTool.execute(context, args).toString())

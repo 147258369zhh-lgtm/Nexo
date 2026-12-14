@@ -246,6 +246,7 @@ internal object NexoToolEffectClassifier {
         "make_directory", "copy_file", "move_file", "skills_prepare_runtime",
         "schedule_create", "schedule_pause", "schedule_delete", "set_alarm", "set_timer",
         "goal_manage", "plan_manage", "notepad_manage", "knowledge_table_upsert",
+        "scheduled_task_report", "scheduled_task_update_memo",
     )
     private val idempotentWrite = setOf("set_volume", "set_device_state")
     private val external = setOf(

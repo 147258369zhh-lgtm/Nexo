@@ -21,6 +21,7 @@ import io.github.mangi.nexo.agent.plugin2.Plugin2AgentTool
 import io.github.mangi.nexo.agent.runtime.AgentBoundaryStore
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
+import io.github.mangi.nexo.agent.runtime.AgentExternalArchivePayload
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.agent.runtime.RunDataBoundary
@@ -81,6 +82,16 @@ internal object NexoExecutionGate {
         }
         if (System.currentTimeMillis() >= grantExpiresAt) {
             return CapabilityAuthorization.Denied("GRANT_EXPIRED", "本次任务授权已过期")
+        }
+        // 纯 AI 自动任务的自作用域工具（上报结论/更新任务记事本）只写本次运行自身，免审批直接放行。
+        val selfToolHandoff = request.handoff
+        if (toolName in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES &&
+            selfToolHandoff != null &&
+            selfToolHandoff.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE &&
+            AgentExternalArchivePayload.from(selfToolHandoff.payload)?.adapterPayload
+                ?.let(io.github.mangi.nexo.fork.tasks.ScheduledTaskRunContext::fromAdapterPayload) != null
+        ) {
+            return CapabilityAuthorization.Allowed
         }
         if (!request.toolPolicy.isAllowed(toolName) ||
             controller.approvalPolicy?.toolPolicy?.isAllowed(toolName) == false ||

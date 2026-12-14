@@ -18,6 +18,7 @@ internal data class MainActivityLaunchRequests(
     val assistantConversationKey: String? = null,
     val conversationId: String? = null,
     val archivedConversation: ArchivedConversationRequest? = null,
+    val scheduledTaskId: String? = null,
     val sharedContent: IncomingShareRequest? = null,
     val speechSettings: Boolean = false,
     val terminal: Boolean = false,
@@ -43,6 +44,9 @@ internal data class MainActivityLaunchRequests(
                 } else null,
             )
         }
+        MainActivity.ACTION_OPEN_SCHEDULED_TASK_DETAIL -> copy(
+            scheduledTaskId = intent.nonBlankExtra(MainActivity.EXTRA_SCHEDULED_TASK_ID),
+        )
         NexoAssistantOverlayService.ACTION_OPEN_CONVERSATION -> copy(
             assistantConversationKey = intent.nonBlankExtra(NexoAssistantOverlayService.EXTRA_CONVERSATION_KEY),
         )
@@ -62,6 +66,7 @@ internal data class MainActivityLaunchRequests(
             putString("conversation_id", conversationId)
             putString("archive_source", archivedConversation?.source)
             putString("archive_conversation_key", archivedConversation?.conversationKey)
+            putString("scheduled_task_id", scheduledTaskId)
             sharedContent?.let { share ->
                 putStringArrayList("share_uris", ArrayList(share.uris))
                 putString("share_mime_type", share.mimeType)
@@ -94,6 +99,7 @@ internal data class MainActivityLaunchRequests(
                 archivedConversation = if (source != null && key != null) {
                     ArchivedConversationRequest(source, key)
                 } else null,
+                scheduledTaskId = saved.getString("scheduled_task_id"),
                 sharedContent = if (shareUris.isNotEmpty() || shareText != null) {
                     IncomingShareRequest(
                         uris = shareUris,

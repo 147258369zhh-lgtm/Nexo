@@ -93,6 +93,11 @@ open class MainActivity : ComponentActivity() {
                             launchRequests = launchRequests.copy(archivedConversation = null)
                             intent?.action = null
                         },
+                        requestedScheduledTaskId = launchRequests.scheduledTaskId,
+                        onScheduledTaskOpened = {
+                            launchRequests = launchRequests.copy(scheduledTaskId = null)
+                            intent?.action = null
+                        },
                         sharedContent = launchRequests.sharedContent,
                         onSharedContentAccepted = {
                             launchRequests = launchRequests.copy(sharedContent = null)
@@ -240,5 +245,7 @@ open class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_ARCHIVED_CONVERSATION = NexoUiContract.ACTION_OPEN_ARCHIVED_CONVERSATION
         const val EXTRA_HANDOFF_SOURCE = NexoUiContract.EXTRA_HANDOFF_SOURCE
         const val EXTRA_CONVERSATION_KEY = NexoUiContract.EXTRA_CONVERSATION_KEY
+        const val ACTION_OPEN_SCHEDULED_TASK_DETAIL = NexoUiContract.ACTION_OPEN_SCHEDULED_TASK_DETAIL
+        const val EXTRA_SCHEDULED_TASK_ID = NexoUiContract.EXTRA_SCHEDULED_TASK_ID
     }
 }
