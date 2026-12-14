@@ -125,11 +125,7 @@ internal class RunToolRouter(
         privilegedFallbackAvailable = ::privilegedFallbackAvailable,
     )
 
-    private val scheduledSelfContext: io.github.mangi.nexo.fork.tasks.ScheduledTaskRunContext? =
-        request.handoff?.takeIf { it.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE }
-            ?.let { AgentExternalArchivePayload.from(it.payload) }
-            ?.adapterPayload
-            ?.let(io.github.mangi.nexo.fork.tasks.ScheduledTaskRunContext::fromAdapterPayload)
+    private val scheduledSelfContext = scheduledTaskRunContextFromHandoff(request.handoff)
 
     val localExecutor = AgentLocalTools(
         context = appContext,
@@ -139,14 +135,7 @@ internal class RunToolRouter(
         browserSession = appBrowserSessions.get(browserKey),
         guiControl = guiRun,
         automationWritesAllowed = { request.handoff?.source != "scheduled_task" },
-        scheduledTaskRuntimeRunId = scheduledSelfContext?.let { request.runId }.orEmpty(),
-        updateScheduledTaskMemo = scheduledSelfContext?.let { context ->
-            val update: suspend (String) -> Boolean = { content ->
-                io.github.mangi.nexo.fork.tasks.AgentTaskDatabase.get(appContext)
-                    .agentTaskDao().updateDefinitionMemo(context.taskId, content) > 0
-            }
-            update
-        },
+        scheduledTaskToolScope = scheduledTaskToolScope(appContext, scheduledSelfContext, request.runId),
         browserToolsEnabled = { request.config.browserTools && currentPermissions().browserTools },
         terminalToolsEnabled = { request.config.terminalTools && currentPermissions().terminalTools },
         deviceDirectToolsEnabled = { request.config.deviceDirectTools && currentPermissions().deviceDirectTools },
@@ -275,10 +264,7 @@ internal class RunToolRouter(
                 ),
             )
         }
-        if (scheduledSelfContext != null) {
-            val selfTools = io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.schemas()
-            for (i in 0 until selfTools.length()) tools.put(selfTools.getJSONObject(i))
-        }
+        appendScheduledTaskSelfToolSchemas(tools, scheduledSelfContext)
     }
 
     private val additionalToolSchemas: Map<String, JSONObject> = buildMap {
@@ -288,23 +274,15 @@ internal class RunToolRouter(
         }
     }
 
-    fun currentRunToolPolicy(controller: AgentRunController = RuntimeInvocationScope.controller ?: runController): AgentToolPolicy {
-        val base = OnDeviceToolBoundary.restrict(
-            request.toolPolicy.intersect(env.approvalPolicy.toolPolicy).intersect(env.learningIsolation)
-                .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED),
-            controller,
+    fun currentRunToolPolicy(controller: AgentRunController = RuntimeInvocationScope.controller ?: runController): AgentToolPolicy =
+        scheduledTaskSelfToolPolicy(
+            OnDeviceToolBoundary.restrict(
+                request.toolPolicy.intersect(env.approvalPolicy.toolPolicy).intersect(env.learningIsolation)
+                    .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED),
+                controller,
+            ),
+            scheduledSelfContext,
         )
-        if (scheduledSelfContext == null) return base
-        // 纯 AI 自动任务运行期：隐藏任务管理工具，自作用域工具不受任务 allowedTools 白名单和普通边界过滤影响。
-        val selfTools = io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools
-        val hidden = listOf("automation_manage", "schedule_*", "task_*", "tasks_*")
-        return AgentToolPolicy(
-            allowedTools = base.allowedTools?.let { (it + selfTools.NAMES).distinct() },
-            disallowedTools = (base.disallowedTools + hidden)
-                .filterNot(selfTools::isSelfTool)
-                .distinct(),
-        )
-    }
 
     fun modelToolAvailable(name: String): Boolean {
         if (env.simpleChatMode) return false
