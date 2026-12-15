@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
-import io.github.mangi.nexo.agent.tool.AgentToolPolicy
+import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
 import io.github.mangi.nexo.fork.tasks.ScheduledTaskContext
 import io.github.mangi.nexo.fork.tasks.ScheduledTaskReportOutcome
