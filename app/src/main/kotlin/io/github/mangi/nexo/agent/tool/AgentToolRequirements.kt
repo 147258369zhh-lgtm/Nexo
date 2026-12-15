@@ -41,7 +41,6 @@ internal object AgentToolRequirements {
             "skills_inspect_github", "skills_install_from_github",
             "schedule_create", "schedule_list", "schedule_pause", "schedule_delete",
             "automation_manage",
-            "scheduled_task_report", "scheduled_task_update_memo",
             "nexo_control",
             "plugin",
             "connector_call",
