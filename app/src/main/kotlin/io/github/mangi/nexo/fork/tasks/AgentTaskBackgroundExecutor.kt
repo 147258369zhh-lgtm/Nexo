@@ -36,6 +36,10 @@ internal object AgentTaskBackgroundExecutor {
                     jobKernel = NexoJobKernel.forContext(appContext) { agentId, remoteTaskId ->
                         cancelRemoteA2ATask(appContext, agentId, remoteTaskId)
                     },
+                    delivery = AutomationDelivery(
+                        AgentTaskDatabase.get(appContext).agentTaskDao(),
+                        AutomationResultNotificationManager(appContext),
+                    ),
                 )
                 coroutineScope {
                     coordinator.resumeWaiting(runId, continuationInput.trim()) {

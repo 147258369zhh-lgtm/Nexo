@@ -125,6 +125,8 @@ internal class RunToolRouter(
         privilegedFallbackAvailable = ::privilegedFallbackAvailable,
     )
 
+    private val scheduledSelfContext = scheduledTaskRunContextFromHandoff(request.handoff)
+
     val localExecutor = AgentLocalTools(
         context = appContext,
         logger = AndroidAgentLogger,
@@ -133,6 +135,7 @@ internal class RunToolRouter(
         browserSession = appBrowserSessions.get(browserKey),
         guiControl = guiRun,
         automationWritesAllowed = { request.handoff?.source != "scheduled_task" },
+        scheduledTaskToolScope = scheduledTaskToolScope(appContext, scheduledSelfContext, request.runId),
         browserToolsEnabled = { request.config.browserTools && currentPermissions().browserTools },
         terminalToolsEnabled = { request.config.terminalTools && currentPermissions().terminalTools },
         deviceDirectToolsEnabled = { request.config.deviceDirectTools && currentPermissions().deviceDirectTools },
@@ -261,6 +264,7 @@ internal class RunToolRouter(
                 ),
             )
         }
+        appendScheduledTaskSelfToolSchemas(tools, scheduledSelfContext)
     }
 
     private val additionalToolSchemas: Map<String, JSONObject> = buildMap {
@@ -271,10 +275,13 @@ internal class RunToolRouter(
     }
 
     fun currentRunToolPolicy(controller: AgentRunController = RuntimeInvocationScope.controller ?: runController): AgentToolPolicy =
-        OnDeviceToolBoundary.restrict(
-            request.toolPolicy.intersect(env.approvalPolicy.toolPolicy).intersect(env.learningIsolation)
-                .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED),
-            controller,
+        scheduledTaskSelfToolPolicy(
+            OnDeviceToolBoundary.restrict(
+                request.toolPolicy.intersect(env.approvalPolicy.toolPolicy).intersect(env.learningIsolation)
+                    .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED),
+                controller,
+            ),
+            scheduledSelfContext,
         )
 
     fun modelToolAvailable(name: String): Boolean {

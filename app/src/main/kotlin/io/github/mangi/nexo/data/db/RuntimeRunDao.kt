@@ -42,6 +42,13 @@ internal interface RuntimeRunDao : ChunkedTextDao {
     suspend fun ownedResult(runId: String, owner: String): RuntimeResultEntity? =
         ownedResultRow(runId, owner)?.let { restoreRuntimeResult(it) }
 
+    /** 自动任务运行的 handoff_payload 为外部归档负载，需按 source 取回后再匹配任务定义 ID。 */
+    @Query("SELECT * FROM runtime_results WHERE run_id = :runId AND handoff_source = 'scheduled_task'")
+    suspend fun scheduledResultRows(runId: String): List<RuntimeResultEntity>
+
+    @Transaction
+    suspend fun restoreResult(row: RuntimeResultEntity): RuntimeResultEntity = restoreRuntimeResult(row)
+
     @Query("SELECT EXISTS(SELECT 1 FROM runtime_inflight_runs WHERE run_id = :runId)")
     suspend fun hasInFlightRun(runId: String): Boolean
 

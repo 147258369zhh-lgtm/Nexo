@@ -78,6 +78,7 @@ internal open class AgentTaskWorker(
                 jobKernel = NexoJobKernel.forContext(applicationContext) { agentId, remoteTaskId ->
                     cancelRemoteA2ATask(applicationContext, agentId, remoteTaskId)
                 },
+                delivery = AutomationDelivery(dao, AutomationResultNotificationManager(applicationContext)),
             )
             val summary = coroutineScope {
                 coordinator.tick(maxRuns = maxConcurrentRuns) {

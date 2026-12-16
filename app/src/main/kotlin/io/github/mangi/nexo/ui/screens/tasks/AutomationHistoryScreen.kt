@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.mangi.nexo.fork.tasks.AutomationDeliveryState
 import android.content.Context
 import android.os.FileObserver
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,10 @@ internal fun scheduleLabel(kind: AgentScheduleKind): String = when (kind) {
     AgentScheduleKind.WEEKLY -> "每周"
     AgentScheduleKind.MONTHLY -> "每月"
 }
+
+/** 纯 AI 任务结果的交付状态文案；未结算或不适用时返回 null。 */
+internal fun taskDeliveryLabel(run: AgentTaskRunEntity): String? =
+    AutomationDeliveryState.label(run.deliveryState).takeIf { it.isNotBlank() }
 
 internal fun taskStateLabel(state: AgentTaskState): String = when (state) {
     AgentTaskState.SUCCEEDED -> "已完成"
@@ -214,7 +219,12 @@ internal fun AutomationHistoryScreen(run: AgentTaskRunEntity, onBack: () -> Unit
             val state = current ?: run
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("执行结果 · ${taskStateLabel(state.state)}", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    val delivery = taskDeliveryLabel(state)
+                    Text(
+                        "执行结果 · ${taskStateLabel(state.state)}" + (delivery?.let { " · $it" } ?: ""),
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         automationTime(state.createdAt),
                         style = MiuixTheme.textStyles.footnote2,

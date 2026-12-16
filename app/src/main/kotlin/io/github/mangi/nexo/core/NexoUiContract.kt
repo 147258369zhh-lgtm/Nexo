@@ -12,6 +12,8 @@ internal object NexoUiContract {
     const val ACTION_OPEN_ARCHIVED_CONVERSATION = "io.github.zhh_lgtm.nexo.action.OPEN_ARCHIVED_CONVERSATION"
     const val EXTRA_HANDOFF_SOURCE = "io.github.zhh_lgtm.nexo.extra.HANDOFF_SOURCE"
     const val EXTRA_CONVERSATION_KEY = "io.github.zhh_lgtm.nexo.extra.CONVERSATION_KEY"
+    const val ACTION_OPEN_SCHEDULED_TASK_DETAIL = "io.github.zhh_lgtm.nexo.action.OPEN_SCHEDULED_TASK_DETAIL"
+    const val EXTRA_SCHEDULED_TASK_ID = "io.github.zhh_lgtm.nexo.extra.SCHEDULED_TASK_ID"
 
     fun launchIntent(context: Context, action: String? = null): Intent {
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)

@@ -52,6 +52,7 @@ internal class AgentTaskCoordinator(
     private val runTimeoutMillis: Long = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().automationRunTimeoutMinutes.toLong() * 60_000L,
     private val resultStore: AgentTaskResultStore? = null,
     private val jobKernel: NexoJobKernel? = null,
+    private val delivery: AutomationDelivery? = null,
 ) {
     init {
         require(maxAttempts > 0)
@@ -71,6 +72,7 @@ internal class AgentTaskCoordinator(
             dao.expireA2AWaits(clock())
             val recoveryNow = clock()
             val recovery = recoverStaleExecutions(recoveryNow)
+            runCatching { delivery?.deliverPendingAlerts() }
             val reconciledRemoteRuns = recoverA2ADispatchReceipts()
             val materialization = dao.materializeDueSchedules(
                 now = clock(),
@@ -219,8 +221,16 @@ internal class AgentTaskCoordinator(
         if (!dao.recoverReceipt(runId, definitionId, receipt.ok, receipt.runId, receipt.content, errorCode, errorMessage, now, owner)) {
             return null
         }
-        return if (receipt.ok) AgentTaskExecutionResult.Succeeded(receipt.runId, receipt.content, receipt.runId)
+        val outcome = if (receipt.ok) AgentTaskExecutionResult.Succeeded(receipt.runId, receipt.content, receipt.runId)
         else AgentTaskExecutionResult.Failed(errorCode, errorMessage, runtimeResultId = receipt.runId)
+        if (delivery != null) {
+            if (outcome is AgentTaskExecutionResult.Succeeded) {
+                delivery.onSucceeded(runId, receipt.runId, outcome)
+            } else if (outcome is AgentTaskExecutionResult.Failed) {
+                delivery.onFailed(runId, receipt.runId, errorCode, errorMessage, retryQueued = false)
+            }
+        }
+        return outcome
     }
 
     private suspend fun acknowledgeCommitted(outcome: AgentTaskExecutionResult) {
@@ -243,6 +253,7 @@ internal class AgentTaskCoordinator(
         val runtimeRunId = run?.localRunId
         val binding = run?.a2aBinding()
         if (!dao.cancel(runId, clock())) return false
+        runCatching { delivery?.onSkipped(runId) }
         runCatching { jobKernel?.cancelTree(taskJobId(runId), reason = "task_canceled") }
         activeExecutions[runId]?.cancel(CancellationException("任务已取消"))
         if (!runtimeRunId.isNullOrBlank()) {
@@ -341,46 +352,58 @@ internal class AgentTaskCoordinator(
     ): Boolean {
         val run = dao.run(runId) ?: return false
         val definition = dao.definition(run.definitionId) ?: run {
-            dao.fail(
-                runId = runId,
-                owner = ownerId,
-                code = "DEFINITION_MISSING",
-                message = "定时任务定义不存在",
-                now = clock(),
-            )
+            if (dao.fail(
+                    runId = runId,
+                    owner = ownerId,
+                    code = "DEFINITION_MISSING",
+                    message = "定时任务定义不存在",
+                    now = clock(),
+                )
+            ) {
+                delivery?.onFailed(runId, runtimeRunId, "DEFINITION_MISSING", "定时任务定义不存在", retryQueued = false)
+            }
             return false
         }
         val checkpoint = runCatching {
             WorkflowCheckpoint.parse(run.workflowCheckpointJson)
         }.getOrElse {
-            dao.fail(
-                runId = runId,
-                owner = ownerId,
-                code = "WORKFLOW_CHECKPOINT_INVALID",
-                message = "工作流断点损坏，未自动重放",
-                now = clock(),
-            )
+            if (dao.fail(
+                    runId = runId,
+                    owner = ownerId,
+                    code = "WORKFLOW_CHECKPOINT_INVALID",
+                    message = "工作流断点损坏，未自动重放",
+                    now = clock(),
+                )
+            ) {
+                delivery?.onFailed(runId, runtimeRunId, "WORKFLOW_CHECKPOINT_INVALID", "工作流断点损坏，未自动重放", retryQueued = false)
+            }
             return false
         }
         val definitionFingerprint = definition.workflowFingerprint()
         if (checkpoint.definitionFingerprint == null && !checkpoint.isPristine) {
-            dao.fail(
-                runId = runId,
-                owner = ownerId,
-                code = "WORKFLOW_CHECKPOINT_UNBOUND",
-                message = "旧断点缺少定义绑定，未自动继续",
-                now = clock(),
-            )
+            if (dao.fail(
+                    runId = runId,
+                    owner = ownerId,
+                    code = "WORKFLOW_CHECKPOINT_UNBOUND",
+                    message = "旧断点缺少定义绑定，未自动继续",
+                    now = clock(),
+                )
+            ) {
+                delivery?.onFailed(runId, runtimeRunId, "WORKFLOW_CHECKPOINT_UNBOUND", "旧断点缺少定义绑定，未自动继续", retryQueued = false)
+            }
             return false
         }
         if (!checkpoint.matchesDefinition(definitionFingerprint)) {
-            dao.fail(
-                runId = runId,
-                owner = ownerId,
-                code = "WORKFLOW_DEFINITION_CHANGED",
-                message = "工作流定义已变更，旧断点不继续执行",
-                now = clock(),
-            )
+            if (dao.fail(
+                    runId = runId,
+                    owner = ownerId,
+                    code = "WORKFLOW_DEFINITION_CHANGED",
+                    message = "工作流定义已变更，旧断点不继续执行",
+                    now = clock(),
+                )
+            ) {
+                delivery?.onFailed(runId, runtimeRunId, "WORKFLOW_DEFINITION_CHANGED", "工作流定义已变更，旧断点不继续执行", retryQueued = false)
+            }
             return false
         }
         val request = AgentTaskExecutionRequest(
@@ -402,6 +425,9 @@ internal class AgentTaskCoordinator(
                 run.idempotencyKey.startsWith("event:")).takeIf { it }?.let {
                     saturatingAdd(run.createdAt, AutomationTriggers.MATCH_WINDOW)
                 },
+            definitionTitle = definition.title,
+            idempotencyKey = run.idempotencyKey,
+            memo = definition.memo,
         )
 
         return executeWithDeadline(request) { result -> commitExecutionResult(run, request, result) }
@@ -466,7 +492,8 @@ internal class AgentTaskCoordinator(
                     now = now,
                 )
                 if (failed) {
-                    scheduleRetryAfterFailure(run, result.retryable, now)
+                    val retryQueued = scheduleRetryAfterFailure(run, result.retryable, now)
+                    delivery?.onFailed(runId, runtimeRunId, result.code, result.message, retryQueued = retryQueued)
                 }
                 failed
             }
@@ -493,6 +520,9 @@ internal class AgentTaskCoordinator(
         }
         if (committed) {
             syncTaskKernelOutcome(runId, result)
+            if (result is AgentTaskExecutionResult.Succeeded) {
+                delivery?.onSucceeded(runId, runtimeRunId, result)
+            }
             acknowledgeCommitted(result)
         }
         return committed
@@ -656,23 +686,25 @@ internal class AgentTaskCoordinator(
             return Interruption.LOST_OWNERSHIP
         }
         RuntimeDebugTrace.taskFailure(code)
+        delivery?.onInterrupted(runId, runtimeRunId, code, message)
         return Interruption.SETTLED
     }
 
+    /** @return true 表示已排队下一次重试（本次失败不告警）；false 表示最终失败。 */
     private suspend fun scheduleRetryAfterFailure(
         failedRun: AgentTaskRunEntity,
         retryable: Boolean,
         now: Long,
-    ) {
-        if (!retryable) return
+    ): Boolean {
+        if (!retryable) return false
         val isScheduledOrEventRun = failedRun.scheduleId != null ||
             failedRun.idempotencyKey.startsWith("event:") ||
             failedRun.idempotencyKey.startsWith("and:")
-        if (!isScheduledOrEventRun) return
+        if (!isScheduledOrEventRun) return false
         // Allow bounded transient retries for all scheduled & event-triggered runs as long as
         // no workflow step is mid-flight with unconfirmed side effects.
         val checkpoint = runCatching { WorkflowCheckpoint.parse(failedRun.workflowCheckpointJson) }.getOrNull()
-        if (checkpoint == null || checkpoint.stepStarted) return
+        if (checkpoint == null || checkpoint.stepStarted) return false
         if (failedRun.attempt >= maxAttempts) {
             dao.pauseSchedulesAfterRetryExhaustion(
                 definitionId = failedRun.definitionId,
@@ -681,14 +713,14 @@ internal class AgentTaskCoordinator(
                 now = now,
                 attentionId = idFactory(),
             )
-            return
+            return false
         }
         val exponent = (failedRun.attempt - 1).coerceIn(0, MAX_RETRY_EXPONENT)
         val multiplier = 1L shl exponent
         val delayMillis = saturatingMultiply(initialRetryDelayMillis, multiplier)
         val retryAt = saturatingAdd(now, delayMillis)
         val nextAttempt = failedRun.attempt + 1
-        dao.queueRetryIfScheduleActive(
+        return dao.queueRetryIfScheduleActive(
             retry = failedRun.copy(
                 id = idFactory(),
                 scheduledFor = retryAt,
@@ -703,6 +735,8 @@ internal class AgentTaskCoordinator(
                 startedAt = null,
                 finishedAt = null,
                 updatedAt = now,
+                deliveryState = AutomationDeliveryState.NONE,
+                notified = false,
             ),
             now = now,
         )

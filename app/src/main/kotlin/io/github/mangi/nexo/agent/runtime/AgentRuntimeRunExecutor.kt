@@ -206,7 +206,16 @@ internal class AgentRuntimeRunExecutor(
                         subagentTools = false, hostedWebSearchEnabled = false, supportsSearchSuggestions = false,
                     )
                 } else originalConfig
-                val config = baseConfig.copy(systemPrompt = NexoMemoryWorkspace.applyPersona(baseConfig.systemPrompt, prepared.personaStyle))
+                val scheduledGuidance = request.handoff
+                    ?.takeIf { it.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE }
+                    ?.let { AgentExternalArchivePayload.from(it.payload) }
+                    ?.adapterPayload
+                    ?.let(io.github.mangi.nexo.fork.tasks.ScheduledTaskRunContext::fromAdapterPayload)
+                    ?.buildSystemGuidance(System.currentTimeMillis())
+                val basePersonaPrompt = NexoMemoryWorkspace.applyPersona(baseConfig.systemPrompt, prepared.personaStyle)
+                val config = baseConfig.copy(
+                    systemPrompt = if (scheduledGuidance.isNullOrBlank()) basePersonaPrompt else basePersonaPrompt + "\n\n" + scheduledGuidance,
+                )
                 activeRouter.resumeMcpContinuationIfNeeded(config)
                 prepared.currentModel.set(config)
                 session.telemetry?.modelAttempt(config)
