@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.WindowManager
-import androidx.core.graphics.scale
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import java.util.concurrent.locks.ReentrantLock
@@ -25,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Owns the [ImageReader] / [HandlerThread] frame pipeline, throttled trailing-frame decoding,
  * scaled UI preview publishing, and full-resolution screenshot copying.
  */
-internal class VirtualDisplayFramePipeline(
+class VirtualDisplayFramePipeline(
     private val lock: ReentrantLock,
     private val getLatestBitmap: () -> Bitmap?,
     private val setLatestBitmap: (Bitmap?) -> Unit,
@@ -208,7 +207,7 @@ internal class VirtualDisplayFramePipeline(
         if (source.height <= maxTargetHeight) return source
         val ratio = maxTargetHeight.toFloat() / source.height.toFloat()
         val targetW = (source.width * ratio).roundToInt().coerceAtLeast(1)
-        return source.scale(targetW, maxTargetHeight)
+        return Bitmap.createScaledBitmap(source, targetW, maxTargetHeight, true)
     }
 
     companion object {

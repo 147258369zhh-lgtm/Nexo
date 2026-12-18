@@ -2,13 +2,12 @@ package io.github.mangi.nexo.agent.virtualdisplay
 
 import android.graphics.Bitmap
 import android.view.Display
-import androidx.compose.runtime.Immutable
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayInterventionReason
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayMode
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayState
 
 /** 虚拟屏生命周期。底层显示不存在或桥进程退出后，由控制器进入恢复流程。 */
-internal enum class VirtualDisplayLifecycle {
+enum class VirtualDisplayLifecycle {
     IDLE,
     STARTING,
     ACTIVE,
@@ -18,14 +17,14 @@ internal enum class VirtualDisplayLifecycle {
 }
 
 /** 当前虚拟屏由哪条系统路径承载，用于诊断和 ROM 兼容降级。 */
-internal enum class VirtualDisplayBackend {
+enum class VirtualDisplayBackend {
     NONE,
     IN_PROCESS,
     ROOT_BRIDGE,
 }
 
 /** Flags accepted by display creation, not proof that the OS honored focus behavior. */
-internal enum class VirtualDisplayFlagProfile(val wireValue: String) {
+enum class VirtualDisplayFlagProfile(val wireValue: String) {
     TRUSTED_INTERACTIVE("trusted_interactive"),
     INTERACTIVE_COMPAT("interactive_compat"),
     CAPTURE_COMPAT("capture_compat"),
@@ -33,7 +32,7 @@ internal enum class VirtualDisplayFlagProfile(val wireValue: String) {
 }
 
 /** Live accessibility observation of application-window focus on one display session. */
-internal enum class VirtualDisplayFocusObservation(val wireValue: String) {
+enum class VirtualDisplayFocusObservation(val wireValue: String) {
     UNKNOWN("unknown"),
     FOCUSED_APPLICATION_WINDOW("focused_application_window"),
     NO_FOCUSED_APPLICATION_WINDOW("no_focused_application_window"),
@@ -41,8 +40,7 @@ internal enum class VirtualDisplayFocusObservation(val wireValue: String) {
 }
 
 /** Exact capability for one active display session; it cannot survive ownership or session transfer. */
-@Immutable
-internal data class VirtualDisplayLease(
+data class VirtualDisplayLease(
     val ownerRunId: String,
     val sessionId: String,
     val displayId: Int,
@@ -53,12 +51,9 @@ internal data class VirtualDisplayLease(
  * 虚拟屏画布内的微距触控视觉反馈。
  * 坐标全部归一化到 [0f, 1f]，与画布当前渲染尺寸解耦，在微缩镜与画廊视窗中均可精确绘制。
  */
-@Immutable
-internal sealed interface VirtualTouchEffect {
+sealed interface VirtualTouchEffect {
     val sequence: Long
     val createdAtMs: Long
-
-    @Immutable
     data class Tap(
         override val sequence: Long,
         override val createdAtMs: Long,
@@ -66,8 +61,6 @@ internal sealed interface VirtualTouchEffect {
         val normalizedY: Float,
         val longPress: Boolean = false,
     ) : VirtualTouchEffect
-
-    @Immutable
     data class Swipe(
         override val sequence: Long,
         override val createdAtMs: Long,
@@ -82,8 +75,7 @@ internal sealed interface VirtualTouchEffect {
 /**
  * Low-frequency session state. Live frames are an independent UI subscription.
  */
-@Immutable
-internal data class VirtualDisplaySnapshot(
+data class VirtualDisplaySnapshot(
     val active: Boolean = false,
     val displayId: Int = Display.DEFAULT_DISPLAY,
     val width: Int = 1080,
@@ -240,22 +232,20 @@ internal data class VirtualDisplaySnapshot(
     }
 }
 
-internal enum class VirtualDisplayReadiness {
+enum class VirtualDisplayReadiness {
     STARTING, RECOVERING, UNAVAILABLE, MOVING, SURFACE_PAUSED, WAITING_FOR_FRAME, WAITING_FOR_WINDOW, VIEW_ONLY, READY,
 }
 
-internal data class VirtualDisplayLaunchResult(
+data class VirtualDisplayLaunchResult(
     val acceptedDisplayId: Int? = null,
     val snapshot: VirtualDisplaySnapshot? = null,
 )
 
-internal enum class VirtualDisplayInputOutcome { SENT, REJECTED, UNCONFIRMED }
-
-@Immutable
-internal data class VirtualDisplayInputResult(val sequence: Long, val outcome: VirtualDisplayInputOutcome)
+enum class VirtualDisplayInputOutcome { SENT, REJECTED, UNCONFIRMED }
+data class VirtualDisplayInputResult(val sequence: Long, val outcome: VirtualDisplayInputOutcome)
 
 /** The rendered content and manual-control epoch captured at the start of a gesture. */
-internal data class VirtualDisplayGestureTarget(
+data class VirtualDisplayGestureTarget(
     val lease: VirtualDisplayLease,
     val manualGeneration: Long,
     val width: Int,
@@ -275,7 +265,7 @@ internal data class VirtualDisplayGestureTarget(
 }
 
 /** UI can subscribe to a session and state its preview size; it never owns a runtime controller. */
-internal class VirtualDisplayPreviewSource(
+class VirtualDisplayPreviewSource(
     val frames: kotlinx.coroutines.flow.StateFlow<Bitmap?>,
     val requestHeight: (Int) -> Unit,
 )

@@ -6,12 +6,12 @@ import android.content.pm.PackageManager
 import java.text.Collator
 import java.util.Locale
 
-internal data class AutomationAppOption(
+data class AutomationAppOption(
     val packageName: String,
     val label: String,
 )
 
-internal object AutomationAppCatalog {
+object AutomationAppCatalog {
     fun launchableApps(context: Context): List<AutomationAppOption> {
         val packageManager = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

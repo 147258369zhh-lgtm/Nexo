@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.StateFlow
 
-internal data class AttentionGovernanceDecision(
+data class AttentionGovernanceDecision(
     val deliveryMode: ProactiveDeliveryMode,
     val reason: String,
 )
@@ -21,7 +21,7 @@ internal data class AttentionGovernanceDecision(
  * - Android Do Not Disturb (`NotificationManager.currentInterruptionFilter`)
  * - hourly (default 2) & daily (default 8) heads-up budgets
  */
-internal class AttentionGovernanceEngine(
+class AttentionGovernanceEngine(
     context: Context,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
@@ -336,7 +336,7 @@ internal class AttentionGovernanceEngine(
     fun observeLastRunHealth(): StateFlow<ProactiveLastRunHealth?> =
         AttentionGovernancePrefs.observeLastRunHealth(appContext)
 
-    internal fun clearForTests() {
+    fun clearForTests() {
         prefs.clearForTests()
     }
 
@@ -346,7 +346,7 @@ internal class AttentionGovernanceEngine(
         const val DAY_MS = 24L * HOUR_MS
         const val DEFAULT_COOLDOWN_MS = 30L * 60L * 1_000L
 
-        internal fun dismissalKey(
+        fun dismissalKey(
             category: ProactiveProposalCategory,
             sourcePackage: String?,
         ): String {

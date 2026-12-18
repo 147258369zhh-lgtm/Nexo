@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Coordinates the pure-Kotlin 6-state [VirtualDisplayStateMachine] with [VirtualDisplaySnapshot]
  * for Mode A (silent background) <-> Mode B (expanded preview/takeover) and [NeedsIntervention].
  */
-internal class VirtualDisplaySessionModeManager(
+class VirtualDisplaySessionModeManager(
     private val lock: ReentrantLock,
     private val snapshots: MutableStateFlow<VirtualDisplaySnapshot>,
     private val manualGeneration: AtomicLong,

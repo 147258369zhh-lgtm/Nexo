@@ -16,7 +16,7 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class AndroidLaunchableApp(
+data class AndroidLaunchableApp(
     val packageName: String,
     val label: String,
 )
@@ -25,7 +25,7 @@ internal data class AndroidLaunchableApp(
  * PolicyEngine-governed `nexo app` CLI bridge (`list` read-only + `launch` via Android ACTION_MAIN/LAUNCHER).
  * Never exposes `/data/data` private directories or executes cross-end binaries.
  */
-internal class AppCliBridgeHandler(
+class AppCliBridgeHandler(
     private val context: Context? = null,
     private val appLister: ((query: String, limit: Int) -> List<AndroidLaunchableApp>)? = null,
     private val appLauncher: ((packageName: String) -> Boolean)? = null,
@@ -167,7 +167,7 @@ internal class AppCliBridgeHandler(
         private const val MAX_LIST_LIMIT = 500
         private val PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
 
-        internal fun containsPrivateDataPath(raw: String): Boolean {
+        fun containsPrivateDataPath(raw: String): Boolean {
             val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
             val normalized = decoded.replace('\\', '/').lowercase(Locale.ROOT)
             return "/data/data" in normalized ||
@@ -181,7 +181,7 @@ internal class AppCliBridgeHandler(
  * PolicyEngine-governed `nexo intent` CLI bridge (`open <uri>` via `Intent.ACTION_VIEW`).
  * Strictly rejects `file://`, `content://`, `intent://`, `android-app://`, script schemes, and `/data/data` paths.
  */
-internal class IntentCliBridgeHandler(
+class IntentCliBridgeHandler(
     private val context: Context? = null,
     private val uriOpener: ((uri: String) -> Boolean)? = null,
 ) : CliBridgeHandler {
@@ -267,13 +267,13 @@ internal class IntentCliBridgeHandler(
             "ftp",
         )
 
-        internal fun extractScheme(rawUri: String): String? {
+        fun extractScheme(rawUri: String): String? {
             val colon = rawUri.indexOf(':')
             if (colon <= 0) return null
             return rawUri.substring(0, colon).trim().lowercase(Locale.ROOT)
         }
 
-        internal fun validateSafeViewUri(rawUri: String): Pair<String, String>? {
+        fun validateSafeViewUri(rawUri: String): Pair<String, String>? {
             val trimmed = rawUri.trim()
             if (trimmed.isEmpty() || trimmed.length > MAX_URI_LENGTH || trimmed.any(Char::isISOControl)) {
                 return "INVALID_URI" to "URI is empty, too long, or contains control characters"

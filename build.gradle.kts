@@ -85,7 +85,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
                 "metrics-store", "media-store", "core-store", "core-runtime", "backup-store", "agent-automation",
                 "ui-chat", "ui-markdown", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities", "agent-memory",
                 "agent-voice", "agent-workspace", "agent-run", "agent-approval", "tool-permissions", "agent-android", "agent-browser",
-                "agent-model", "agent-gateway", "agent-workflow", "agent-subagent", "agent-local-model", "agent-runtime-core", "agent-skill", "agent-plugin2", "agent-a2a", "agent-mcp", "agent-device", "agent-terminal", "agent-web", "agent-context", "agent-connector", "agent-accessibility", "agent-network", "agent-media", "agent-phone", "agent-cloud", "agent-learning", "plugin-runtime",
+                "agent-model", "agent-gateway", "agent-workflow", "agent-subagent", "agent-local-model", "agent-runtime-core", "agent-skill", "agent-plugin2", "agent-a2a", "agent-mcp", "agent-device", "agent-terminal", "agent-web", "agent-context", "agent-connector", "agent-accessibility", "agent-network", "agent-media", "agent-phone", "agent-cloud", "agent-learning", "agent-tasks", "agent-virtualdisplay", "agent-cli", "plugin-runtime",
             ),
             "kernel-api" to emptySet(),
             "application-api" to setOf("kernel-api"),
@@ -125,6 +125,9 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "agent-phone" to setOf("agent-context"),
             "agent-cloud" to emptySet(),
             "agent-learning" to setOf("agent-memory"),
+            "agent-tasks" to setOf("agent-automation"),
+            "agent-virtualdisplay" to setOf("kernel-api", "core-runtime"),
+            "agent-cli" to setOf("kernel-api"),
             "plugin-runtime" to emptySet(),
             "ui-foundation" to setOf("application-api"),
             "ui-chat" to emptySet(),
@@ -346,6 +349,9 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         "agent-phone" to setOf("agent-context"),
         "agent-cloud" to emptySet(),
         "agent-learning" to setOf("agent-memory"),
+        "agent-tasks" to setOf("agent-automation"),
+        "agent-virtualdisplay" to setOf("kernel-api", "core-runtime"),
+        "agent-cli" to setOf("kernel-api"),
         "media-store" to emptySet(),
         "core-store" to emptySet(),
         "core-runtime" to setOf("kernel-api", "agent-android"),
@@ -737,6 +743,12 @@ tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
         layout.projectDirectory.file("agent-cloud/build.gradle.kts"),
         fileTree(layout.projectDirectory.dir("agent-learning/src/main/kotlin")) { include("**/*.kt") },
         layout.projectDirectory.file("agent-learning/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("agent-tasks/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("agent-tasks/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("agent-virtualdisplay/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("agent-virtualdisplay/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("agent-cli/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("agent-cli/build.gradle.kts"),
         fileTree(layout.projectDirectory.dir("media-store/src/main/kotlin")) { include("**/*.kt") },
         layout.projectDirectory.file("media-store/build.gradle.kts"),
         fileTree(layout.projectDirectory.dir("core-store/src/main/kotlin")) { include("**/*.kt") },
@@ -827,7 +839,7 @@ tasks.register("checkNexoBaseline") {
     group = "verification"
     description = "Runs Nexo architecture, API contracts, module tests, native host tests and Kotlin compilation."
     dependsOn(nexoFeatureModules.map { ":$it:testDebugUnitTest" })
-    dependsOn(":agent-model:testDebugUnitTest", ":agent-gateway:testDebugUnitTest", ":agent-workflow:testDebugUnitTest", ":agent-subagent:testDebugUnitTest", ":agent-local-model:testDebugUnitTest", ":agent-runtime-core:testDebugUnitTest", ":agent-skill:testDebugUnitTest", ":agent-plugin2:testDebugUnitTest", ":agent-a2a:testDebugUnitTest", ":agent-mcp:testDebugUnitTest", ":agent-device:testDebugUnitTest", ":agent-terminal:testDebugUnitTest", ":agent-web:testDebugUnitTest", ":agent-context:testDebugUnitTest", ":agent-connector:testDebugUnitTest", ":agent-accessibility:testDebugUnitTest", ":agent-network:testDebugUnitTest", ":agent-media:testDebugUnitTest", ":agent-phone:testDebugUnitTest", ":agent-cloud:testDebugUnitTest", ":agent-learning:testDebugUnitTest", ":agent-android:testDebugUnitTest", ":agent-browser:testDebugUnitTest",
+    dependsOn(":agent-model:testDebugUnitTest", ":agent-gateway:testDebugUnitTest", ":agent-workflow:testDebugUnitTest", ":agent-subagent:testDebugUnitTest", ":agent-local-model:testDebugUnitTest", ":agent-runtime-core:testDebugUnitTest", ":agent-skill:testDebugUnitTest", ":agent-plugin2:testDebugUnitTest", ":agent-a2a:testDebugUnitTest", ":agent-mcp:testDebugUnitTest", ":agent-device:testDebugUnitTest", ":agent-terminal:testDebugUnitTest", ":agent-web:testDebugUnitTest", ":agent-context:testDebugUnitTest", ":agent-connector:testDebugUnitTest", ":agent-accessibility:testDebugUnitTest", ":agent-network:testDebugUnitTest", ":agent-media:testDebugUnitTest", ":agent-phone:testDebugUnitTest", ":agent-cloud:testDebugUnitTest", ":agent-learning:testDebugUnitTest", ":agent-tasks:testDebugUnitTest", ":agent-virtualdisplay:testDebugUnitTest", ":agent-cli:testDebugUnitTest", ":agent-android:testDebugUnitTest", ":agent-browser:testDebugUnitTest",
         ":media-store:testDebugUnitTest", ":core-store:testDebugUnitTest", ":core-runtime:testDebugUnitTest", ":backup-store:testDebugUnitTest", ":agent-automation:testDebugUnitTest", ":plugin-runtime:testDebugUnitTest")
     dependsOn(nexoPresentationModules.map { ":$it:testDebugUnitTest" })
     dependsOn("checkNexoArchitecture", ":kernel-api:testDebugUnitTest", ":application-api:testDebugUnitTest",

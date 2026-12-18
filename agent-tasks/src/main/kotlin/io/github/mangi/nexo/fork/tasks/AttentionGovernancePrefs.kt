@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal enum class DigestDeliveryChannel(
+enum class DigestDeliveryChannel(
     val label: String,
     val summary: String,
 ) {
@@ -30,13 +30,13 @@ internal enum class DigestDeliveryChannel(
     }
 }
 
-internal data class ProactiveLastRunHealth(
+data class ProactiveLastRunHealth(
     val status: String,
     val reason: String,
     val timestampMs: Long,
 )
 
-internal data class ProactiveGovernanceSettings(
+data class ProactiveGovernanceSettings(
     val enabled: Boolean = true,
     val quietHoursEnabled: Boolean = true,
     val quietStartMinute: Int = DEFAULT_QUIET_START_MINUTE,
@@ -108,7 +108,7 @@ internal data class ProactiveGovernanceSettings(
  * rate-limit windows, dedup cooldowns, and dismissal learning state.
  * Kept strictly inside `fork/tasks/` and never exposed directly to UI composables.
  */
-internal class AttentionGovernancePrefs(context: Context) {
+class AttentionGovernancePrefs(context: Context) {
     private val appContext = context.applicationContext ?: context
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

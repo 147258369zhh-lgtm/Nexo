@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 宿主内置命名空间（capabilities/memory/browser/artifact/notify）与 Stage 5B 插件/技能/MCP 命名空间
  * 均通过此注册表挂载到同一个 `nexo` CLI 入口，零文件冲突。
  */
-internal class NexoCliBridgeRegistryImpl : CliBridgeRegistry {
+class NexoCliBridgeRegistryImpl : CliBridgeRegistry {
     private val handlers = ConcurrentHashMap<String, CliBridgeHandler>()
 
     override fun register(handler: CliBridgeHandler) {

@@ -4,12 +4,12 @@ import android.app.TaskInfo
 import android.view.Display
 import java.lang.reflect.InvocationTargetException
 
-internal enum class VirtualDisplayMoveResult { MOVED, UNAVAILABLE, UNCONFIRMED }
+enum class VirtualDisplayMoveResult { MOVED, UNAVAILABLE, UNCONFIRMED }
 
 /** A relaunch is never proof of a move. Use the same exact task identity on both backends. */
-internal object VirtualDisplayTaskMove {
+object VirtualDisplayTaskMove {
     data class Result(val result: VirtualDisplayMoveResult, val taskId: Int = -1)
-    internal data class Task(
+    data class Task(
         val id: Int,
         val displayId: Int,
         val packageName: String,
@@ -17,7 +17,7 @@ internal object VirtualDisplayTaskMove {
         val focused: Boolean = false,
     )
 
-    internal fun find(tasks: List<Task>, displayId: Int, packageName: String): Task? {
+    fun find(tasks: List<Task>, displayId: Int, packageName: String): Task? {
         if (displayId <= 0 || packageName.isBlank()) return null
         val onDisplay = tasks.filter { it.id > 0 && it.displayId == displayId }
         if (onDisplay.isEmpty()) return null
@@ -29,7 +29,7 @@ internal object VirtualDisplayTaskMove {
             ?: pool.first()
     }
 
-    internal fun verified(task: Task, after: List<Task>): Boolean = after.any {
+    fun verified(task: Task, after: List<Task>): Boolean = after.any {
         it.id == task.id && it.displayId == Display.DEFAULT_DISPLAY && it.packageName == task.packageName
     }
 
