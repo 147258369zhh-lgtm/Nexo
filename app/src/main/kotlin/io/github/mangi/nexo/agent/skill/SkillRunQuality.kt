@@ -41,7 +41,7 @@ internal object SkillRunQuality {
             is AgentEvent.ToolFinished -> {
                 if (pending.remove(event.round to event.toolCallId) != event.name) return null
                 if (event.effectUnknown || event.success == null) return null
-                if (loadedRound == null && event.name == "skills_read" && event.success && event.confirmedForSkill) {
+                if (loadedRound == null && event.name == "skills_read" && event.success == true && event.confirmedForSkill) {
                     loadedRound = event.round
                 }
                 // Siblings in the read round were proposed before the model saw the body.

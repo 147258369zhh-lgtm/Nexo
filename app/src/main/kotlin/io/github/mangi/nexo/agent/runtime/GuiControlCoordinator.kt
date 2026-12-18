@@ -8,17 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class GuiControlStatus(val wireValue: String) {
-    Waiting("waiting"),
-    Acquired("acquired"),
-    Released("released"),
-    UserPaused("user_paused");
-
-    companion object {
-        fun fromWireValue(value: String): GuiControlStatus? = entries.firstOrNull { it.wireValue == value }
-    }
-}
-
 /** 手机界面只有一个操作所有者；锁只保护所有权，模型推理和工具执行不在锁内运行。 */
 internal class GuiControlCoordinator {
     data class State(

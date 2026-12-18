@@ -39,7 +39,7 @@ dependencies {
     api(project(":run-metrics"))
     // Character-card decoding and frozen role macros used by prompt imports and resolution.
     api(project(":core-store"))
-    implementation(project(":agent-approval"))
+    api(project(":agent-approval"))
     api(libs.kotlinx.coroutines.core)
     api(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

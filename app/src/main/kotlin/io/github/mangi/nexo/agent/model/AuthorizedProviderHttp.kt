@@ -1,15 +1,14 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.auth.CodexOAuth
-import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
+import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.data.provider.requireRequestTarget
 import io.github.mangi.nexo.data.repository.ProviderCredentialRepository
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** 凭据仅在请求发送前解析；401 恢复止于响应头，不重放已经开始的模型流。 */
+/** Host adapter binding [ModelAuthorizedHttp] to Android credential storage and Codex OAuth account parsing. */
 internal object AuthorizedProviderHttp {
     fun <T> execute(
         client: OkHttpClient,
@@ -21,54 +20,16 @@ internal object AuthorizedProviderHttp {
             { id, mode, run, rejected -> ProviderCredentialRepository.accessToken(id, mode, run, rejected) },
         onAuthenticationRetry: () -> Unit = {},
         consume: (Response) -> T,
-    ): T {
-        val profile = ProviderConnectionProfile.forAuthMode(authMode)
-        profile?.requireRequestTarget(request.url)
-        val httpClient = if (profile == null) client else client.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .build()
-        var rejectedToken: String? = null
-        var refreshed = false
-        while (true) {
-            controller.throwIfCancelled()
-            val token = profile?.let { accessToken(providerId, authMode, controller, rejectedToken) }
-            val authorized = if (token == null) request else request.newBuilder()
-                .header("Authorization", "Bearer $token")
-                .apply {
-                    if (profile == ProviderConnectionProfile.OPENAI_CODEX) {
-                        header("ChatGPT-Account-Id", CodexOAuth.accountId(token))
-                    }
-                }
-                .build()
-            val call = httpClient.newCall(authorized)
-            val binding = controller.register(call::cancel)
-            try {
-                controller.throwIfCancelled()
-                call.execute().use { response ->
-                    controller.throwIfCancelled()
-                    if (profile != null && response.code == 401 && !refreshed) {
-                        rejectedToken = token
-                        refreshed = true
-                        onAuthenticationRetry()
-                    } else {
-                        if (profile != null && response.code == 401) {
-                            val failure = AgentModelFailure.http(response.code, response.peekBody(16_384).string())
-                            if (failure.code != "HTTP_401") throw failure
-                            throw AgentModelFailure(
-                                "OAUTH_UNAUTHORIZED", false, "订阅登录已失效，请重新登录服务商账户。",
-                            )
-                        }
-                        return consume(response)
-                    }
-                }
-            } catch (failure: Throwable) {
-                controller.throwIfCancelled()
-                throw failure
-            } finally {
-                binding.close()
-            }
-        }
-    }
+    ): T = ModelAuthorizedHttp.execute(
+        client = client,
+        providerId = providerId,
+        authMode = authMode,
+        request = request,
+        controller = controller,
+        accessToken = { id, mode, _, rejected -> accessToken(id, mode, controller, rejected) },
+        codexAccountId = CodexOAuth::accountId,
+        validateTarget = { profile, url -> profile.requireRequestTarget(url) },
+        onAuthenticationRetry = onAuthenticationRetry,
+        consume = consume,
+    )
 }

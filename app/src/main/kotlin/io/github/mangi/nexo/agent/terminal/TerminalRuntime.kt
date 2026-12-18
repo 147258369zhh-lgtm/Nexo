@@ -44,6 +44,9 @@ internal object TerminalRuntime {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        io.github.mangi.nexo.agent.subagent.SubagentProfileCatalog.defaultAgentsDirProvider = {
+            File(userWorkspacePath, "agents")
+        }
         File(userWorkspacePath).mkdirs()
         ensureAndroidBinShims(context.applicationContext)
         LinuxOfflinePackageStore.prepareStoreLayout(context.applicationContext)

@@ -536,12 +536,7 @@ internal object AgentRuntimeWire {
     fun runIdFromBundle(bundle: Bundle): String = bundle.getString(KEY_RUN_ID).orEmpty()
 
     internal fun boundedText(value: String, maxChars: Int): String =
-        if (value.length <= maxChars) value else {
-            val available = (maxChars - TRUNCATED_SUFFIX.length).coerceAtLeast(2)
-            val headChars = available * 3 / 5
-            val tailChars = available - headChars
-            value.take(headChars) + TRUNCATED_SUFFIX + value.takeLast(tailChars)
-        }
+        AgentWireText.boundedText(value, maxChars)
 
     private fun RunPause.boundedForDrain(): RunPause = copy(
         question = question.take(MAX_PAUSE_QUESTION_CHARS),

@@ -4,19 +4,32 @@ import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
 import io.github.mangi.nexo.agent.control.NexoControlDanger
 import io.github.mangi.nexo.agent.runtime.AgentRunController
-import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
-import io.github.zhh_lgtm.nexo.kernel.api.*
+import io.github.zhh_lgtm.nexo.kernel.api.GoalId
+import io.github.zhh_lgtm.nexo.kernel.api.GoalState
+import io.github.zhh_lgtm.nexo.kernel.api.RunBudget
+import io.github.zhh_lgtm.nexo.kernel.api.RunId
+import io.github.zhh_lgtm.nexo.kernel.api.RunSource
+import io.github.zhh_lgtm.nexo.kernel.api.withIncreasedGoalBudget
 import org.json.JSONObject
 import java.util.UUID
 
 /** Issued only after the owning Run's selected approval policy admits the exact budget change. */
 internal class ApprovedGoalBudgetIncrease private constructor(
-    val scope: String, val stateHash: String, val goalId: GoalId, val before: RunBudget, val after: RunBudget,
-    val approvalRunId: RunId, val capabilityId: String,
-) {
+    override val scope: String,
+    override val stateHash: String,
+    override val goalId: GoalId,
+    override val before: RunBudget,
+    override val after: RunBudget,
+    val approvalRunId: RunId,
+    val capabilityId: String,
+) : GoalBudgetIncreaseApproval {
     companion object {
-        suspend fun await(store: GoalPlanNotepadStore, scope: String, arguments: JSONObject,
-            controller: AgentRunController): ApprovedGoalBudgetIncrease {
+        suspend fun await(
+            store: GoalPlanNotepadStore,
+            scope: String,
+            arguments: JSONObject,
+            controller: AgentRunController,
+        ): ApprovedGoalBudgetIncrease {
             val snapshot = store.executionSnapshot(scope)
             val goal = snapshot.goal ?: error("GOAL_NOT_FOUND")
             require(goal.goalId.value == arguments.getString("goal_id")) { "GOAL_SCOPE_MISMATCH" }
@@ -25,7 +38,7 @@ internal class ApprovedGoalBudgetIncrease private constructor(
             check(run.parentRunId == null && run.source in setOf(RunSource.CHAT, RunSource.GOAL)) {
                 "BUDGET_OWNER_DECISION_UNAVAILABLE"
             }
-            val target = target(goal.budget, arguments)
+            val target = WorkflowToolMutationRules.parseBudgetIncreaseTarget(goal.budget, arguments)
             require(target != goal.budget) { "BUDGET_NOT_CHANGED" }
             goal.budget.withIncreasedGoalBudget(goal.budget, target)
             val id = "workflow.goal.budget:${UUID.randomUUID()}"
@@ -37,29 +50,22 @@ internal class ApprovedGoalBudgetIncrease private constructor(
                 .put("费用（百万分之一 ${target.costCurrency}）", "${goal.budget.costLimitMicros ?: "未限制"} → ${target.costLimitMicros ?: "未限制"}")
                 .put("累计规则", "保留已用次数、时间和费用，子任务更严格的独立限制保留")
             check(
-                NexoAppControlConfirmation.awaitApproval(NexoControlCapabilityInfo(id = id, title = "追加任务预算",
-                    category = "runtime_budget", summary = goal.objective, danger = NexoControlDanger.CONFIRM,
-                    parameters = details, canRead = false), details, controller = controller, ownerDecisionOnly = true),
+                NexoAppControlConfirmation.awaitApproval(
+                    NexoControlCapabilityInfo(
+                        id = id,
+                        title = "追加任务预算",
+                        category = "runtime_budget",
+                        summary = goal.objective,
+                        danger = NexoControlDanger.CONFIRM,
+                        parameters = details,
+                        canRead = false,
+                    ),
+                    details,
+                    controller = controller,
+                    ownerDecisionOnly = true,
+                ),
             ) { "LOCAL_APPROVAL_REJECTED" }
             return ApprovedGoalBudgetIncrease(scope, hash, goal.goalId, goal.budget, target, run.runId, id)
-        }
-
-        private fun target(current: RunBudget, args: JSONObject): RunBudget {
-            fun value(key: String, old: Long?, max: Long): Long? {
-                if (!args.has(key)) return old
-                val number = args.get(key) as? Number ?: error("INVALID_GOAL_BUDGET")
-                val next = number.toLong()
-                require(next in 1..max && number.toDouble() == next.toDouble()) { "INVALID_GOAL_BUDGET" }
-                return next
-            }
-            require(!args.has("cost_currency") || args.getString("cost_currency") == current.costCurrency) { "COST_BUDGET_CURRENCY_MISMATCH" }
-            return RunBudget(value("soft_rounds", current.softRounds?.toLong(), 10_000)?.toInt(),
-                value("hard_rounds", current.hardRounds?.toLong(), 10_000)?.toInt(),
-                value("soft_duration_ms", current.softDurationMs, Int.MAX_VALUE.toLong()),
-                value("hard_duration_ms", current.hardDurationMs, Int.MAX_VALUE.toLong()),
-                value("soft_tool_calls", current.softToolCalls?.toLong(), 100_000)?.toInt(),
-                value("hard_tool_calls", current.hardToolCalls?.toLong(), 100_000)?.toInt(),
-                value("cost_limit_micros", current.costLimitMicros, Int.MAX_VALUE.toLong()), current.costCurrency)
         }
     }
 }

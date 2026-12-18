@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.mangi.nexo.agent.workflow.WorkflowToolMutationRules.stringList
 import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
 import android.content.Context
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
@@ -31,7 +32,7 @@ internal object WorkflowToolExecutor {
     private const val TERMINAL_MESSAGE = "目标已进入终态，本 Run 不再执行新的写入或副作用；只读操作仍可继续"
     private const val PAUSED_CODE = "WORKFLOW_PAUSED_SIDE_EFFECT_DENIED"
     private const val PAUSED_MESSAGE = "目标已暂停，本 Run 不再执行新的写入或副作用；只读查询、计划修订和本机确认继续仍可使用"
-    private val terminalGoalStates = setOf("COMPLETED", "FAILED", "CANCELLED")
+    private val terminalGoalStates = WorkflowToolMutationRules.TERMINAL_GOAL_STATE_NAMES
 
     suspend fun execute(context: Context, scope: String, tool: String, arguments: JSONObject): JSONObject = try {
         executeOwned(context, scope, tool, arguments)
@@ -57,7 +58,7 @@ internal object WorkflowToolExecutor {
         val action = arguments.optString("action", if (tool == "notepad_manage") "read" else "status")
         if (action == "revision") {
             val reference = arguments.getString("revision_ref")
-            return WorkflowRevisionStore(context).read(scope, kind(tool), reference).put("ok", true).also { result ->
+            return WorkflowRevisionStore(context).read(scope, WorkflowToolMutationRules.kind(tool), reference).put("ok", true).also { result ->
                 // A goal's read-only verification can inspect a saved text deliverable,
                 // without counting the original write as verification of this goal version.
                 if (tool == "notepad_manage") result.put("execution_reference", reference)
@@ -109,7 +110,7 @@ internal object WorkflowToolExecutor {
                     return JSONObject().put("ok", false).put("code", TERMINAL_CODE).put("message", TERMINAL_MESSAGE)
                 }
                 if (effectiveGoalId?.let { store.isPausedGoal(scope, it) } == true &&
-                    !workflowPausedAllows(tool, action, arguments)
+                    !WorkflowToolMutationRules.workflowPausedAllows(tool, action, arguments)
                 ) {
                     return JSONObject().put("ok", false).put("code", PAUSED_CODE).put("message", PAUSED_MESSAGE)
                 }
@@ -134,7 +135,7 @@ internal object WorkflowToolExecutor {
                 val goal = snapshot.goal ?: error("GOAL_NOT_FOUND")
                 require(arguments.optString("goal_id") == goal.goalId.value) { "GOAL_SCOPE_MISMATCH" }
                 val completedGoal = if (transition == GoalTransition.Complete) goal.copy(
-                    completionNote = parseCompletionNote(arguments),
+                    completionNote = WorkflowToolMutationRules.parseCompletionNote(arguments),
                 ) else goal
                 // State machine and completion note are validated before any local confirmation or write.
                 WorkflowStateEngine.transition(completedGoal, transition)
@@ -278,51 +279,11 @@ internal object WorkflowToolExecutor {
                 RunEventType.NOTEPAD_UPDATED to it
             }
         }
-        val reference = WorkflowRevisionStore(context).save(scope, kind(tool), body)
-        val budget = if (type == RunEventType.GOAL_UPDATED && includeBudget) body.getJSONObject("budget").let { limits ->
-            fun number(key: String): Long? = if (limits.isNull(key)) null else limits.getLong(key)
-            RunBudget(number("soft_rounds")?.toInt(), number("hard_rounds")?.toInt(),
-                number("soft_duration_ms"), number("hard_duration_ms"),
-                number("soft_tool_calls")?.toInt(), number("hard_tool_calls")?.toInt(), number("cost_limit_micros"),
-                limits.optString("cost_currency", "USD"))
+        val reference = WorkflowRevisionStore(context).save(scope, WorkflowToolMutationRules.kind(tool), body)
+        val budget = if (type == RunEventType.GOAL_UPDATED && includeBudget) {
+            WorkflowToolMutationRules.parseReceiptBudget(body)
         } else null
         return RunWorkflowChange(operationId, type, tool, reference, budget,
             body.optString("goal_id").takeIf { budget != null }?.let(::GoalId))
     }
-
-    private fun kind(tool: String) = when (tool) {
-        "goal_manage" -> "goal"
-        "plan_manage" -> "plan"
-        "notepad_manage" -> "notepad"
-        else -> error("UNKNOWN_WORKFLOW_TOOL")
-    }
-
-    private fun workflowPausedAllows(tool: String, action: String, arguments: JSONObject): Boolean = when (tool) {
-        "goal_manage" -> when (action) {
-            "status", "revision", "revise", "update", "pause", "cancel", "increase_budget" -> true
-            "transition" -> arguments.optString("transition") in setOf("resume", "fail", "cancel")
-            else -> false
-        }
-        "plan_manage" -> action in setOf("status", "revision", "set", "replace", "adopt")
-        "notepad_manage" -> action in setOf("read", "revision")
-        else -> false
-    }
-
-    private fun parseCompletionNote(arguments: JSONObject): GoalCompletionNote {
-        val completion = arguments.optJSONObject("completion")
-            ?: error("GOAL_COMPLETION_NOTE_REQUIRED")
-        return GoalCompletionNote(
-            coreCriteriaVerified = completion.optBoolean("core_criteria_verified", false),
-            missingNoncriticalItems = completion.optJSONArray("missing_noncritical_items").stringList(),
-            impact = completion.optString("impact").take(4_000),
-            evidence = completion.optJSONArray("evidence").stringList(),
-        )
-    }
 }
-
-private fun org.json.JSONArray?.stringList(): List<String> = buildList {
-    if (this@stringList == null) return@buildList
-    for (index in 0 until length()) optString(index).trim().takeIf(String::isNotBlank)?.let(::add)
-}
-
-internal class WorkflowMutationCommitException(cause: Throwable) : RuntimeException("WORKFLOW_RESULT_UNRECORDED", cause)

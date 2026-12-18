@@ -9,14 +9,6 @@ import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.mangi.nexo.agent.tool.ToolExecutionDecision
 import java.util.concurrent.locks.ReentrantLock
 
-internal enum class AccessibilityWaitPhase(val wireValue: String) {
-    WAITING("waiting"), RESTORED("restored"), TIMED_OUT("timed_out"), CANCELLED("cancelled");
-
-    companion object {
-        fun fromWireValue(value: String) = entries.firstOrNull { it.wireValue == value }
-    }
-}
-
 /** 单次 run 共享等待预算；等待在 GUI action 外，取消能唤醒条件等待和 Root helper。 */
 internal class AccessibilityRunGate(
     private val controller: AgentRunController,

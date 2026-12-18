@@ -12,7 +12,9 @@ import kotlin.concurrent.withLock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal class AgentRunController(private val instructionParent: AgentRunController? = null) : io.github.zhh_lgtm.nexo.run.RunBudgetOwner {
+internal class AgentRunController(private val instructionParent: AgentRunController? = null) :
+    io.github.zhh_lgtm.nexo.run.RunBudgetOwner,
+    io.github.mangi.nexo.agent.model.ModelCallControl {
     val dataBoundary: RunDataBoundary = instructionParent?.dataBoundary ?: RunDataBoundary()
     private val modelRetries: java.util.concurrent.atomic.AtomicInteger =
         instructionParent?.modelRetries ?: java.util.concurrent.atomic.AtomicInteger()
@@ -387,7 +389,7 @@ internal class AgentRunController(private val instructionParent: AgentRunControl
     @Volatile
     private var aborted: RuntimeException? = null
 
-    val isCancelled: Boolean
+    override val isCancelled: Boolean
         get() = cancelled || aborted != null
 
     val isUserCancelled: Boolean
@@ -421,7 +423,7 @@ internal class AgentRunController(private val instructionParent: AgentRunControl
     val isPaused: Boolean
         get() = paused
 
-    fun cancel() {
+    override fun cancel() {
         val gate = lock.withLock {
             if (aborted != null) return
             cancelled = true
@@ -553,7 +555,7 @@ internal class AgentRunController(private val instructionParent: AgentRunControl
      * 检查点：若已取消则抛异常；若已暂停则阻塞挂起直到恢复或取消。
      * 在 agent 循环的每轮/每步调用，实现暂停可恢复、取消即终止。
      */
-    fun throwIfCancelled() {
+    override fun throwIfCancelled() {
         val scope = RuntimeInvocationScope.resourceScope
         scope?.checkActive()
         lock.withLock {
@@ -614,6 +616,8 @@ internal class AgentRunController(private val instructionParent: AgentRunControl
         awaitIfPaused()
     }
 
+    override fun registerCancel(cancel: () -> Unit): AutoCloseable = AutoCloseable(register(cancel)::close)
+
     fun register(cancel: () -> Unit): ResourceBinding {
         val resource = CancellableResource(cancel)
         resources.add(resource)
@@ -640,25 +644,3 @@ internal class AgentRunController(private val instructionParent: AgentRunControl
 internal class AgentRunCancelledException(
     val localRuntime: LocalRuntimeMetrics? = null,
 ) : RuntimeException("Agent run cancelled")
-
-internal enum class RunApprovalPhase { REQUESTED, APPROVED, REJECTED, TIMED_OUT, CANCELLED, FAILED }
-internal data class RunApprovalChange(val id: String, val toolName: String, val phase: RunApprovalPhase)
-
-internal enum class RunInputPhase { REQUESTED, ANSWERED, DECLINED, CANCELLED, TIMED_OUT }
-internal data class RunInputChange(val id: String, val phase: RunInputPhase, val payloadRef: String)
-
-internal data class RunWorkflowChange(val id: String, val type: io.github.zhh_lgtm.nexo.kernel.api.RunEventType,
-    val toolName: String, val payloadRef: String? = null,
-    val budgetLimit: io.github.zhh_lgtm.nexo.kernel.api.RunBudget? = null,
-    val goalId: io.github.zhh_lgtm.nexo.kernel.api.GoalId? = null) {
-    init {
-        require(toolName in setOf("goal_manage", "plan_manage", "notepad_manage"))
-        require((budgetLimit == null) == (goalId == null))
-        require(budgetLimit == null || type == io.github.zhh_lgtm.nexo.kernel.api.RunEventType.GOAL_UPDATED)
-        require(type in setOf(io.github.zhh_lgtm.nexo.kernel.api.RunEventType.WORKFLOW_UPDATE_STARTED,
-            io.github.zhh_lgtm.nexo.kernel.api.RunEventType.WORKFLOW_UPDATE_FAILED,
-            io.github.zhh_lgtm.nexo.kernel.api.RunEventType.GOAL_UPDATED,
-            io.github.zhh_lgtm.nexo.kernel.api.RunEventType.PLAN_UPDATED,
-            io.github.zhh_lgtm.nexo.kernel.api.RunEventType.NOTEPAD_UPDATED))
-    }
-}

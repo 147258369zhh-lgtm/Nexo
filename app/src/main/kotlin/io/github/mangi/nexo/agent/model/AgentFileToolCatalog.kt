@@ -5,9 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentFileToolCatalog {
-    val deliveryNames = setOf("deliver_file", "download_media")
-    val writeNames = setOf("write_file", "edit_file", "make_directory", "copy_file", "move_file", "delete_file") + deliveryNames
-    val names = setOf("read_file", "file_sha256", "stat_file", "list_directory", "glob_files", "grep_files") + writeNames
+    val deliveryNames = AgentFileToolNames.deliveryNames
+    val writeNames = AgentFileToolNames.writeNames
+    val names = AgentFileToolNames.names
 
     fun appendTo(tools: JSONArray) {
         val limits = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
