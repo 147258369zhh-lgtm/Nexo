@@ -13,7 +13,7 @@ class ChatInputTouchTargetTest {
     @Test
     fun chatComposerPopupsStayCompact() {
         assertTrue("ChatInputPopupWidth should be in 180..208dp", ChatInputPopupWidth.value in 180f..208f)
-        assertTrue("ComposerControlPopupWidth should be in 180..208dp", ComposerControlPopupWidth.value in 180f..208f)
+        assertTrue("ComposerControlPopupWidth should be in 180..268dp", ComposerControlPopupWidth.value in 180f..268f)
         assertTrue("ComposerAttachmentPopupWidth should be in 180..208dp", ComposerAttachmentPopupWidth.value in 180f..208f)
     }
 

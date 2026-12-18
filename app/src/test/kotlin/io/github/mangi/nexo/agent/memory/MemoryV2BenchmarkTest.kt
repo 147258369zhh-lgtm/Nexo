@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCheckpointStore
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.db.NexoDatabase
@@ -183,7 +183,7 @@ class MemoryV2BenchmarkTest {
         assertTrue(routed.coreContent.contains("kv-cache"))
 
         val searchTool = MemorySearchTool(context, listOf(AgentMemoryScope.GLOBAL, nexus))
-        val searchJson = JSONObject(searchTool.execute(AgentModelClient.ToolCall("c1", "memory_search", """{"query":"Strata","include_cross_project":true}""")).content)
+        val searchJson = JSONObject(searchTool.execute(AgentToolProtocol.ToolCall("c1", "memory_search", """{"query":"Strata","include_cross_project":true}""")).content)
         assertTrue(searchJson.getBoolean("ok"))
         assertTrue(searchJson.getJSONArray("cross_project_relations").length() >= 1)
     }
@@ -201,7 +201,7 @@ class MemoryV2BenchmarkTest {
         val searchTool = MemorySearchTool(context, listOf(scope))
         val out = JSONObject(
             searchTool.execute(
-                AgentModelClient.ToolCall("c2", "memory_search", """{"query":"Android API","include_history":true,"include_cross_project":false}"""),
+                AgentToolProtocol.ToolCall("c2", "memory_search", """{"query":"Android API","include_history":true,"include_cross_project":false}"""),
             ).content,
         )
         val entryObj = out.getJSONArray("entries").getJSONObject(0)

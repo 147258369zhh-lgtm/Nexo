@@ -122,6 +122,7 @@ internal class BrowserTabState(val tabId: String) {
     }
 
     fun markPopupOpening(parent: WebView, popup: WebView) {
+        parent.releaseWindowListeners()
         popupParent = parent; webView = popup; url = ""; title = ""; host = ""
         committedMainFrameUrl = ""; isPageVisible = false; isLoading = true; progress = 0
         error = null; httpStatus = null; activeFrameDescriptor = "top"
@@ -227,7 +228,10 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
     }
 
     fun attachContainer(container: ViewGroup, hostContext: Context) {
-        attachedContainer?.takeIf { it !== container }?.removeAllViews()
+        attachedContainer?.takeIf { it !== container }?.let { previous ->
+            activeTab().webView?.releaseWindowListeners()
+            previous.removeAllViews()
+        }
         attachedContainer = container
         val active = activeTab()
         active.contextWrapper?.baseContext = hostContext
@@ -239,6 +243,7 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
         val container = attachedContainer ?: return
         if (previous != null && previous !== next) {
             previous.webView?.let { oldView ->
+                oldView.releaseWindowListeners()
                 runCatching { oldView.onPause() }
                 if (oldView.parent === container) container.removeView(oldView)
             }
@@ -254,6 +259,7 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
         if (attachedContainer !== container) return false
         val active = activeTab()
         active.webView?.let { view ->
+            view.releaseWindowListeners()
             runCatching { view.onPause() }
             if (view.parent === container) container.removeView(view)
         }
@@ -268,6 +274,7 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
         tab.popupParent = null; tab.webView = parent
         cancelRequests()
         (child.parent as? ViewGroup)?.removeView(child)
+        child.releaseWindowListeners()
         child.destroy()
         if (tab.tabId == activeTabId) attachedContainer?.let { attachWebView(parent, it) }
         tab.url = parent.url.orEmpty(); tab.host = BrowserCookieIsolation.extractHost(tab.url)
@@ -402,6 +409,7 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
             tab.dialogs.dismissAll()
             listOfNotNull(tab.webView, tab.popupParent).distinct().forEach { view ->
                 (view.parent as? ViewGroup)?.removeView(view)
+                view.releaseWindowListeners()
                 runCatching { view.stopLoading() }; runCatching { view.clearHistory() }
                 runCatching { view.clearFormData() }; runCatching { view.destroy() }
             }
@@ -460,4 +468,10 @@ internal class BrowserTabManager(private val explicitMaxTabs: Int? = null) {
             }
         } finally { bitmap.recycle() }
     }
+}
+
+private fun WebView.releaseWindowListeners() {
+    setOnLongClickListener(null)
+    setFindListener(null)
+    clearMatches()
 }

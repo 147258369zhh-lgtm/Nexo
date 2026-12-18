@@ -140,6 +140,7 @@ func daemonGateway(host, capability string, next http.Handler) http.Handler {
 			clean.Set("X-Magpie-Account", accountPin)
 		}
 		r.Header = clean
+		r = r.WithContext(provider.WithNexoAttempt(r.Context()))
 		if accountPin != "" || sessionID != "" {
 			r = r.WithContext(provider.WithNexoRequestHint(r.Context(), accountPin, sessionID))
 		}

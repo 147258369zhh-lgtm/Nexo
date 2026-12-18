@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.memory
 import android.content.Context
 import android.os.Looper
 import androidx.room.RoomDatabase
-import io.github.mangi.nexo.agent.model.ProviderRequest
+import io.github.mangi.nexo.agent.model.ConfirmedPromptUsage
 import io.github.mangi.nexo.agent.model.ProviderRequestPurpose
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.mangi.nexo.storage.MemoryPromptUsageEntity
@@ -33,7 +33,7 @@ internal object MemoryPromptUsage {
     fun recordConfirmedProviderRequest(
         context: Context,
         operationId: String,
-        request: ProviderRequest,
+        request: ConfirmedPromptUsage,
         memory: AgentMemoryContext,
     ) {
         if (!memory.enabled || memory.selectedTrace.isEmpty() || operationId.isBlank() ||
@@ -42,8 +42,7 @@ internal object MemoryPromptUsage {
             return
         }
         val now = System.currentTimeMillis()
-        val config = request.effectiveConfig
-        if (config.isEmbeddedLocalTextModel() || config.extraBodyJson.isNotBlank() || config.customBody.isNotEmpty()) {
+        if (request.embeddedLocalModel || request.hasCustomBody) {
             val usedIds = memory.selectedTrace
                 .asSequence()
                 .filter { it.sourceKind == "reviewed" }
@@ -57,7 +56,7 @@ internal object MemoryPromptUsage {
             memory = memory,
             messages = request.messages,
             operationId = operationId.take(256),
-            model = config.model.take(160),
+            model = request.model.take(160),
             time = now,
         )
         if (receipts.isEmpty()) return

@@ -1,11 +1,29 @@
 package io.github.mangi.nexo.application.conversation
 
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.nexo.agent.roleplay.RoleplayReplyRevision
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 
 internal object RoleplayConversationReducer {
+    fun detach(state: AgentChatUiState): AgentChatUiState? {
+        if (state.roleplay == null || !state.isConversationLoaded || state.isStreaming || state.isCompacting ||
+            state.messageEdit != null || state.roleplayMessages.pendingRewrites.isNotEmpty()
+        ) return null
+        // Keep the selected text, revisions and original execution journal, without active role controls.
+        return state.copy(
+            roleplay = null,
+            conversationCharacterName = null,
+            conversationCharacterAvatarPath = null,
+            roleplayOriginalContents = emptyMap(),
+            messages = state.messages.map { message ->
+                if (message is AgentMessageUi) message.copy(
+                    characterEditable = false, candidateCount = 1, selectedCandidate = 0,
+                ) else message
+            },
+        )
+    }
+
     fun restorePendingRewrite(state: AgentChatUiState, runId: String, messageId: String?): AgentChatUiState =
         if (state.roleplay == null || messageId == null || runId in state.appliedRuntimeRunIds) state else state.copy(
             roleplayMessages = state.roleplayMessages.copy(
@@ -61,6 +79,7 @@ internal object RoleplayConversationReducer {
     }
 
     fun select(state: AgentChatUiState, messageId: String, index: Int): AgentChatUiState? {
+        if (state.roleplay == null) return null
         val revision = state.roleplayMessages.revisions[messageId] ?: return null
         if (index !in revision.candidates.indices) return null
         return applyRevision(state, messageId, revision.copy(selected = index))
@@ -124,6 +143,7 @@ internal object RoleplayConversationReducer {
     }
 
     fun rewriteHistory(state: AgentChatUiState, messageId: String): List<ConversationMessage>? {
+        if (state.roleplay == null) return null
         val link = state.roleplayMessages.links[messageId] ?: return null
         val history = projectJournal(state) ?: return null
         val index = history.indexOfFirst { it.messageId == link.transcriptMessageId }

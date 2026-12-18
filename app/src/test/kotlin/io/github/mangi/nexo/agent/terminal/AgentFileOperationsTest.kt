@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
@@ -15,7 +17,7 @@ import org.junit.rules.TemporaryFolder
 class AgentFileOperationsTest {
     @org.junit.Before fun requirePosixHost() = assumePosixTestHost()
     @get:Rule val temporary = TemporaryFolder()
-    private fun operations(): AgentFileOperations = AgentFileOperations(LocalFileToolBackend(temporary.root))
+    private fun operations(): AgentFileOperations = AgentFileOperations(LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root))
 
     @Test fun bytePaginationNeverSkipsContentHiddenByOutputLimit() {
         val file = temporary.newFile("large.txt").apply { writeText("a".repeat(20_000)) }
@@ -50,6 +52,7 @@ class AgentFileOperationsTest {
         File(temporary.root, "config.txt").writeText("home")
         File(cwd, "config.txt").writeText("cwd")
         val operations = AgentFileOperations(LocalFileToolBackend(
+            limits = RuntimeFileTransferLimits,
             workspace = cwd, home = temporary.root,
         ))
         assertEquals("home", JSONObject(operations.readFile("~/config.txt")).getString("content"))
@@ -132,7 +135,7 @@ class AgentFileOperationsTest {
 
     @Test fun staleRevisionRetriesOnlyWhileTheRequestedOldTextStillMatches() {
         val file = temporary.newFile("edit.txt").apply { writeText("original") }
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         val initial = backend.stat(file.path)
         file.writeText("original\nsection\ntail")
         val retried = JSONObject(AgentFileOperations(backend).editFile(
@@ -164,7 +167,7 @@ class AgentFileOperationsTest {
 
     @Test fun multiEditAppliesSequentiallyAndRollsBackCleanlyOnFailure() {
         val file = temporary.newFile("multi.kt").apply { writeText("val a = 1\nval b = 2\nval c = 3\n") }
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         val okJson = JSONObject(AgentFileOperations(backend).editFileMulti(
             file.name,
             listOf(
@@ -193,7 +196,7 @@ class AgentFileOperationsTest {
         val workspace = temporary.newFolder("workspace")
         val outside = temporary.newFile("outside.txt").apply { writeText("outside") }
         Files.createSymbolicLink(File(workspace, "escape").toPath(), outside.toPath())
-        val result = JSONObject(AgentFileOperations(LocalFileToolBackend(workspace)).readFile("escape"))
+        val result = JSONObject(AgentFileOperations(LocalFileToolBackend(RuntimeFileTransferLimits, workspace)).readFile("escape"))
         assertTrue(result.toString(), result.getBoolean("ok"))
         assertEquals("outside", result.getString("content"))
         assertEquals(outside.canonicalPath, result.getString("path"))
@@ -201,7 +204,7 @@ class AgentFileOperationsTest {
 
     @Test fun cancellationPropagatesInsteadOfBecomingFileError() {
         val file = temporary.newFile("cancel.txt").apply { writeText("data") }
-        val operations = AgentFileOperations(LocalFileToolBackend(temporary.root, isCancelled = { true }))
+        val operations = AgentFileOperations(LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root, isCancelled = { true }))
         try {
             operations.readFile(file.name)
             throw AssertionError("cancelled read accepted")

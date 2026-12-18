@@ -7,7 +7,7 @@ import android.os.Messenger
 import android.os.SystemClock
 import android.service.voice.VoiceInteractionSession
 import io.github.mangi.nexo.agent.media.AgentImageCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AssistantScreenContextProjection
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.util.UUID
@@ -47,7 +47,7 @@ internal class NexoAssistantScreenContext(
     private var assistComplete = showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST == 0
     private var screenshotComplete = showFlags and VoiceInteractionSession.SHOW_WITH_SCREENSHOT == 0
     private var screenshotReceived = false
-    private var image: AgentModelClient.ModelImage? = null
+    private var image: AgentToolProtocol.ModelImage? = null
     private var closed = false
     private var persistRevision = 0L
     private var lastPersistedRevision = 0L
@@ -201,7 +201,7 @@ internal class NexoAssistantScreenContext(
         return AssistantScreenContextProjection.bound(text)
     }
 
-    data class Snapshot(val text: String = "", val image: AgentModelClient.ModelImage? = null)
+    data class Snapshot(val text: String = "", val image: AgentToolProtocol.ModelImage? = null)
 
     companion object {
         private const val MAX_ACTIVITIES = 4

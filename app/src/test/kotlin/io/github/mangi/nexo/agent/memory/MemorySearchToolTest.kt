@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.AgentMemoryReadResult
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.mangi.nexo.data.repository.AgentMemorySnapshot
@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class MemorySearchToolTest {
-    private val call = AgentModelClient.ToolCall("1", "memory_search", "{\"query\":\"release\"}")
+    private val call = AgentToolProtocol.ToolCall("1", "memory_search", "{\"query\":\"release\"}")
     private val project = AgentMemoryScope.project("a")
     private fun read(content: String) = AgentMemoryReadResult(
         AgentMemorySnapshot(content, "rev", content.length, 1), content, 1, 1, false, 1)

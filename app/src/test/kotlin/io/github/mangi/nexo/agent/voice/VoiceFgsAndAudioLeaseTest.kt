@@ -105,6 +105,23 @@ class VoiceFgsAndAudioLeaseTest {
     }
 
     @Test
+    fun failedPreemptionDoesNotLeaveNewLeaseOccupied() {
+        val previous = SpeechAudioLease(context) { error("interrupt failed") }
+        val next = SpeechAudioLease(context) { error("unexpected interrupt") }
+        try {
+            previous.acquire(playback = false)
+            val failure = assertThrows(IllegalStateException::class.java) {
+                next.acquire(playback = false)
+            }
+            assertEquals("interrupt failed", failure.message)
+            assertFalse(SpeechAudioLease.occupied.value)
+        } finally {
+            next.close()
+            previous.close()
+        }
+    }
+
+    @Test
     fun audioLeaseDispatchesCrossThreadPreemptionInterruptOnMainThread() {
         val interruptCalledOnMain = AtomicBoolean(false)
         val interruptCount = AtomicInteger(0)

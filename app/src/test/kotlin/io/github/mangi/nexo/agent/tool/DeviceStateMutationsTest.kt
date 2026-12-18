@@ -17,6 +17,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DeviceStateMutationsTest {
+    @Test fun bluetoothAcceptsMixedCaseButNotTransitionalStates() {
+        assertEquals(true, DeviceStateMutations.bluetoothState("  State: On"))
+        assertEquals(false, DeviceStateMutations.bluetoothState("STATE: off"))
+        assertNull(DeviceStateMutations.bluetoothState("state: turning_on"))
+        assertNull(DeviceStateMutations.bluetoothState("state:\nON"))
+    }
+
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     @Test

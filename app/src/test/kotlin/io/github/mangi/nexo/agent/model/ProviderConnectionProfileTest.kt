@@ -51,7 +51,7 @@ class ProviderConnectionProfileTest {
         assertTrue(runCatching { ProviderConnectionProfile.forAuthMode("unknown-fixture") }.isFailure)
     }
 
-    private fun config() = AgentModelClient.ModelConfig(
+    private fun config() = ModelConfig(
         providerId = "account", baseUrl = "https://api.x.ai/v1", apiKey = "",
         model = "grok-fixture", systemPrompt = "fixture",
     )

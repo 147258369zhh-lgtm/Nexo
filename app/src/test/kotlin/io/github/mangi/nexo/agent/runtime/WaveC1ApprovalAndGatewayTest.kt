@@ -5,7 +5,8 @@ import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentModelFallbackPolicy
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -78,7 +79,7 @@ class WaveC1ApprovalAndGatewayTest {
         val originalRequest = AgentRuntimeWire.RunRequest(
             runId = rawRunId,
             prompt = "执行需要审批的终端命令",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 providerId = "p-oauth",
                 authMode = ProviderAuthModes.OPENAI_CHATGPT,
                 baseUrl = "https://example.invalid/v1",
@@ -115,8 +116,8 @@ class WaveC1ApprovalAndGatewayTest {
             expiresAtMs = System.currentTimeMillis() + 60_000L,
         )
         val danglingTranscript = listOf(
-            AgentModelClient.ConversationMessage("user", "执行需要审批的终端命令"),
-            AgentModelClient.ConversationMessage(
+            ConversationMessage("user", "执行需要审批的终端命令"),
+            ConversationMessage(
                 "assistant",
                 "",
                 toolCallsJson = """[{"id":"call-dangling-1","type":"function","function":{"name":"terminal","arguments":"{}"}}]""",
@@ -238,7 +239,7 @@ class WaveC1ApprovalAndGatewayTest {
             val parentWire = AgentRuntimeWire.RunRequest(
                 runId = "parent-wire-1",
                 prompt = "delegated task",
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "https://example.invalid/v1",
                     apiKey = "k",
                     model = "m",
@@ -291,7 +292,7 @@ class WaveC1ApprovalAndGatewayTest {
             val wire = AgentRuntimeWire.RunRequest(
                 runId = "budget-inline-run",
                 prompt = "long task",
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "https://example.invalid/v1",
                     apiKey = "k",
                     model = "m",

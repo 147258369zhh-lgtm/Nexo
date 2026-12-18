@@ -235,7 +235,7 @@ internal object LocalRuntimeMetricsEstimator {
                 val tokens = tokensSoFar.count(renderedText)
                 val decodeElapsed = (now - firstTokenAt).coerceAtLeast(1L)
                 val rate = if (decodeElapsed >= 120L) tokens * 1_000.0 / decodeElapsed else null
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = recordId,
                         state = LocalModelRuntimeState.GENERATING,

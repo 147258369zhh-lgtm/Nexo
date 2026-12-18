@@ -2,7 +2,7 @@ package io.github.mangi.nexo.hook.breeno
 
 import android.graphics.Bitmap
 import android.util.Base64
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.ByteArrayOutputStream
 import kotlin.random.Random
 
@@ -425,7 +425,7 @@ class BreenoRequestImagesTest {
 
     private fun resolveImages(
         snapshot: BreenoRequestImages.Snapshot,
-    ): List<AgentModelClient.ModelImage> {
+    ): List<AgentToolProtocol.ModelImage> {
         val resolution = BreenoRequestImages.resolve(null, snapshot)
         assertTrue(resolution is BreenoRequestImages.Resolution.Success)
         return (resolution as BreenoRequestImages.Resolution.Success).images

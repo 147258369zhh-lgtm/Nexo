@@ -27,6 +27,17 @@ class WorkflowContinuationCheckTest {
         assertFalse(needs("继续", RunMode.PLAN, state = old.copy(checklist = null)))
     }
 
+    @Test fun ordinaryConversationResumesOnlyAnUnambiguousLiveTarget() {
+        fun mode(prompt: String, state: WorkflowSnapshot = old) = WorkflowContinuationCheck.continuationMode(prompt, state)
+        assertEquals(RunMode.CHAT, mode("继续"))
+        assertEquals(RunMode.PLAN, mode("按此计划执行"))
+        assertEquals(RunMode.GOAL, mode("继续当前持久目标"))
+        assertEquals(RunMode.GOAL, mode("继续", old.copy(checklist = null)))
+        assertEquals(RunMode.CHAT, mode("继续读这本书", old.copy(checklist = null)))
+        assertEquals(RunMode.CHAT, mode("继续完善计划，先不要执行"))
+        assertEquals(RunMode.CHAT, mode("继续目标", old.copy(goal = old.goal!!.copy(state = GoalState.COMPLETED))))
+    }
+
     @Test fun unresolvedEffectsStopBeforeAnyModelRequestIsAllowed() {
         val failure = assertThrows(AgentModelFailure::class.java) {
             WorkflowContinuationCheck.verify { error(RuntimeGoalEditCommand.REVIEW_REQUIRED) }

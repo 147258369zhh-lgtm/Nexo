@@ -6,7 +6,8 @@ import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.ContextBudgetPolicy
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AutomaticTitleGenerator
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.agent.prompt.PromptStage
@@ -37,7 +38,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -47,7 +47,6 @@ import org.json.JSONArray
  * 会议室运行器：主持人可独立执行或分派，参与者通过独立模型上下文执行任务。
  * 所有真实任务先写入 meeting_tasks，再进入运行状态，便于进程重启后识别未完成项。
  */
-internal enum class MeetingTurnOutcome { REJECTED, HANDLED, PARTIAL, SUCCEEDED }
 
 internal object MeetingRuntime {
     private val activeRooms = ConcurrentHashMap.newKeySet<String>()
@@ -59,7 +58,7 @@ internal object MeetingRuntime {
     private class ToolBoundary(val policy: AgentToolPolicy, val runtime: MeetingParticipantRuntime,
         val quietProgress: Boolean, val onDeviceOnly: Boolean, val userMessageId: String) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
         // Only configurations already used to produce a successful textual response in this turn.
-        val titleReplyConfigs = ConcurrentHashMap<String, AgentModelClient.ModelConfig>()
+        val titleReplyConfigs = ConcurrentHashMap<String, ModelConfig>()
         // A later host summary can incorporate any completed member's result, including private tool reads.
         val restrictedOutput = AtomicBoolean(onDeviceOnly)
         val restrictionSaved = AtomicBoolean(onDeviceOnly)
@@ -131,14 +130,14 @@ internal object MeetingRuntime {
         val startedTaskIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         try {
             io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore.touch(context)
-            val snapshot = MeetingRepository.snapshot(context, roomId).first() ?: return MeetingTurnOutcome.REJECTED
+            val snapshot = MeetingRepository.runtimeSnapshot(context, roomId) ?: return MeetingTurnOutcome.REJECTED
             val includePrivate = kotlin.coroutines.coroutineContext[ToolBoundary]?.restrictedOutput?.get() == true
             val visibleMessages = if (includePrivate) snapshot.messages
                 else MeetingRepository.shareableMeetingMessages(context, roomId, snapshot.messages)
             val meetingSettings = MeetingSettingsStore.get(context).current
             // Capture history before appending the current user message. The current request is sent
             // as the new prompt, while this snapshot supplies only established room memory.
-            val participantHistory = mutableMapOf<String, List<AgentModelClient.ConversationMessage>>()
+            val participantHistory = mutableMapOf<String, List<ConversationMessage>>()
             snapshot.participants.forEach { participant ->
                 participantHistory[participant.profileName] = MeetingRepository.participantHistory(
                     context = context,
@@ -237,7 +236,7 @@ internal object MeetingRuntime {
                                 if (error is CancellationException) throw error
                                 throw HostPlanningFailure("agent_creation_failed", "临时参与者创建失败，没有启动执行。", true, error)
                             }
-                            (MeetingRepository.snapshot(context, roomId).first() ?: snapshot).copy(messages = visibleMessages)
+                            (MeetingRepository.runtimeSnapshot(context, roomId) ?: snapshot).copy(messages = visibleMessages)
                         } catch (failure: HostPlanningFailure) {
                             MeetingRepository.appendMessage(context, roomId, MeetingAuthorType.SYSTEM,
                                 host.profileName, host.displayName, failure.message.orEmpty())
@@ -246,8 +245,8 @@ internal object MeetingRuntime {
                             return if (failure.requestFailed) MeetingTurnOutcome.REJECTED else MeetingTurnOutcome.HANDLED
                         }
                     } else snapshot.copy(messages = visibleMessages)
-                    return MeetingWorkflowRunner.run(context, workflowSnapshot, template, text, userMessageId, meetingSettings) { stage, actor, prompt ->
-                        executeWorkflowStage(context, stage, actor, prompt, attachments)
+                    return MeetingWorkflowRunner.run(context, workflowSnapshot, template, text, userMessageId, meetingSettings) { stage, actor, prompt, limit ->
+                        executeWorkflowStage(context, stage, actor, "$prompt\n本次交付最多 $limit 个字符。", attachments, limit)
                     }
                 }
             }
@@ -315,7 +314,7 @@ internal object MeetingRuntime {
             val tasks = committed.tasks.zip(targets).associateBy { it.second.participant.profileName }
             val results = MeetingPlanScheduler.execute<WorkResult>(
                 plan = tasks.mapValues { (_, entry) -> entry.second.dependsOn },
-                maxParallel = meetingSettings.maxParallelParticipants,
+                maxParallel = MeetingLoadLimit.current(context, meetingSettings.maxParallelParticipants),
             ) { name, completed ->
                 val (task, target) = tasks.getValue(name)
                 val completedSteps = completed.mapValues { (_, result) -> PlanStepResult(result.content, result.error) }
@@ -423,6 +422,7 @@ internal object MeetingRuntime {
         participant: MeetingParticipantEntity,
         prompt: String,
         attachments: ConversationAttachments,
+        outputLimit: Int,
     ): MeetingWorkflowArtifact {
         val task = MeetingRepository.createTask(context, participant.roomId, participant.profileName, prompt)
         MeetingRepository.updateTask(context, task, MeetingTaskStatus.RUNNING)
@@ -440,6 +440,7 @@ internal object MeetingRuntime {
                 isolatedContext = true)
             require(completion.content.isNotBlank() && completion.succeeded) { "EMPTY_STAGE_OUTPUT" }
             val content = completion.content.trim()
+            check(content.length <= outputLimit) { "本次交付超过预留输出额度，未计为已完成" }
             val message = MeetingRepository.appendMessage(context, participant.roomId,
                 if (participant.isHost) MeetingAuthorType.HOST else MeetingAuthorType.AGENT,
                 participant.profileName, participant.displayName, content, taskId = task.id,
@@ -531,7 +532,7 @@ internal object MeetingRuntime {
     }.getOrNull()
 
     private suspend fun runHostSolo(context: Context, roomId: String, host: MeetingParticipantEntity,
-        text: String, history: List<AgentModelClient.ConversationMessage>, attachments: ConversationAttachments,
+        text: String, history: List<ConversationMessage>, attachments: ConversationAttachments,
         queuedTasks: MutableList<MeetingTaskEntity>, startedTaskIds: MutableSet<String>): MeetingTurnOutcome {
         val task = withContext(NonCancellable) {
             MeetingRepository.createHostTask(context, roomId, host.profileName, text).also { queuedTasks.add(it) }
@@ -552,7 +553,7 @@ internal object MeetingRuntime {
         host: MeetingParticipantEntity,
         participants: List<MeetingParticipantEntity>,
         maxParticipants: Int,
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
     ): PlannedDispatch {
         val enabledParticipants = participants.filter(MeetingParticipantEntity::enabled)
         val byProfile = enabledParticipants.associateBy { it.profileName }
@@ -606,7 +607,7 @@ internal object MeetingRuntime {
         participants: List<MeetingParticipantEntity>,
         userText: String,
         maxParticipants: Int,
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
         minimumParticipants: Int = 1,
     ): HostPlan {
         val teammates = participants.filter { !it.isHost && it.enabled }
@@ -762,7 +763,7 @@ internal object MeetingRuntime {
         context: Context,
         task: MeetingTaskEntity,
         target: Target,
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
         attachments: ConversationAttachments = ConversationAttachments(),
         onStarted: () -> Unit = {},
     ): WorkResult = withContext(Dispatchers.IO) {
@@ -882,7 +883,7 @@ internal object MeetingRuntime {
         host: MeetingParticipantEntity,
         userText: String,
         results: List<WorkResult>,
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
     ): ParticipantCompletion {
         val material = results.joinToString("\n\n") { result ->
             if (result.content.isBlank()) {
@@ -919,7 +920,7 @@ internal object MeetingRuntime {
         context: Context,
         participant: MeetingParticipantEntity,
         prompt: String,
-        history: List<AgentModelClient.ConversationMessage> = emptyList(),
+        history: List<ConversationMessage> = emptyList(),
         taskId: String? = null,
         exposeStreams: Boolean = true,
         thinkingOnlyStreams: Boolean = false,
@@ -1323,7 +1324,7 @@ internal object MeetingRuntime {
         val runtimeRunId: String? = null,
         val runtime: MeetingParticipantRuntime? = null,
         val succeeded: Boolean = true,
-        val titleConfig: AgentModelClient.ModelConfig? = null,
+        val titleConfig: ModelConfig? = null,
         val onDeviceOnly: Boolean? = null,
     )
 }

@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.connector
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
 import io.github.mangi.nexo.agent.mcp.McpOAuthCredentialStore
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.McpSecretStore
 import io.github.mangi.nexo.fork.a2a.A2ASecretStore
 import java.io.File
@@ -137,11 +137,11 @@ class ConnectorRefreshAndGrantStabilityTest {
         val args = JSONObject().put("provider", "115").put("folder_id", "0").toString()
 
         val first = async(Dispatchers.IO) {
-            binding.executor.execute(AgentModelClient.ToolCall("d1", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
+            binding.executor.execute(AgentToolProtocol.ToolCall("d1", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
         }
         assertTrue(refreshEntered.await(3, TimeUnit.SECONDS))
         val second = async(Dispatchers.IO) {
-            binding.executor.execute(AgentModelClient.ToolCall("d2", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
+            binding.executor.execute(AgentToolProtocol.ToolCall("d2", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
         }
         // Let second caller contend on the per-account mutex before releasing first refresh.
         Thread.sleep(60)
@@ -158,7 +158,7 @@ class ConnectorRefreshAndGrantStabilityTest {
 
         // Advance time past expiry for a second routine refresh -> signature stays identical.
         currentNow.set(baseNow.plusSeconds(7200))
-        val third = binding.executor.execute(AgentModelClient.ToolCall("d3", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
+        val third = binding.executor.execute(AgentToolProtocol.ToolCall("d3", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, args))
         assertTrue(third.content, JSONObject(third.content).getBoolean("ok"))
         assertEquals(2, refreshCalls.get())
         assertEquals(initialSignature, CloudDriveCapabilityBusAdapter.recipientSignature(custodian))
@@ -289,7 +289,7 @@ class ConnectorRefreshAndGrantStabilityTest {
         val mailJob = async(Dispatchers.IO) {
             try {
                 mailBinding.executor.execute(
-                    AgentModelClient.ToolCall(
+                    AgentToolProtocol.ToolCall(
                         "m-cancel",
                         MailCapabilityBusAdapter.TOOL_CHECK_INBOX,
                         JSONObject().put("account_id", "qq_mail").toString(),
@@ -330,7 +330,7 @@ class ConnectorRefreshAndGrantStabilityTest {
         val driveJob = async(Dispatchers.IO) {
             try {
                 driveBinding.executor.execute(
-                    AgentModelClient.ToolCall(
+                    AgentToolProtocol.ToolCall(
                         "d-cancel",
                         CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER,
                         JSONObject().put("provider", "123").put("folder_id", "0").toString(),

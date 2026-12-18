@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.runtime
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.platform.ComposeView
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.overlay.AgentOverlayPhase
 import io.github.mangi.nexo.agent.overlay.AgentOverlayState
 import io.github.mangi.nexo.agent.overlay.AgentOverlayStatus
@@ -201,7 +201,7 @@ class AgentRuntimeScreenOnTest {
         lateinit var session: AgentRuntimeSession
         session = AgentRuntimeSession(runId, beforeTerminalPublish = { registry.finish(runId, session) })
         val request = AgentRuntimeWire.RunRequest(
-            runId, "测试", AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
+            runId, "测试", ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
             emptyList(),
         )
         val run = (registry.admit(request) { RuntimeRunRegistry.Run(request, session) } as RuntimeRunRegistry.Admission.Accepted).run

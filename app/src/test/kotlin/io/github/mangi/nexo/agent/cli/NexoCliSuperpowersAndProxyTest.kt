@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.cli
 
 import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
-import io.github.mangi.nexo.agent.model.AgentModelClient
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityAuthMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityBusKind
@@ -511,9 +511,9 @@ class NexoCliSuperpowersAndProxyTest {
             server.close()
         }
 
-        // Script deployer v3 documents all 19 namespaces, dev port convention, and --timeout
+        // Script deployer v4 documents all 29 namespaces, dev port convention, and --timeout
         val script = NexoCliScriptDeployer.renderPosixScript()
-        assertTrue(script.contains("# nexo-cli-version=3"))
+        assertTrue(script.contains("# nexo-cli-version=4"))
         assertTrue(script.contains("--timeout"))
         assertTrue(script.contains("X-Nexo-Timeout-Sec"))
         assertTrue(script.contains("nexo llm complete"))
@@ -521,6 +521,16 @@ class NexoCliSuperpowersAndProxyTest {
         assertTrue(script.contains("nexo bus call"))
         assertTrue(script.contains("nexo app list"))
         assertTrue(script.contains("nexo intent open"))
+        assertTrue(script.contains("nexo web search"))
+        assertTrue(script.contains("nexo note search"))
+        assertTrue(script.contains("nexo calendar list"))
+        assertTrue(script.contains("nexo knowledge search"))
+        assertTrue(script.contains("nexo control list"))
+        assertTrue(script.contains("nexo workflow status"))
+        assertTrue(script.contains("nexo automation list"))
+        assertTrue(script.contains("nexo personal notifications"))
+        assertTrue(script.contains("nexo mail accounts"))
+        assertTrue(script.contains("nexo drive status"))
         assertTrue(script.contains("NEXO_DEV_HOST=127.0.0.1"))
         assertTrue(script.contains("NEXO_DEV_PORT_RANGE=18000-18999"))
 
@@ -653,7 +663,7 @@ class NexoCliSuperpowersAndProxyTest {
             assertEquals("get_weather", choice.getJSONObject("message").getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("name"))
 
             // 6. NexoCliModelBridge.applyRequestParameters populates ModelConfig.customBody cleanly
-            val baseCfg = AgentModelClient.ModelConfig(baseUrl = "https://example.com", apiKey = "", model = "m1", systemPrompt = "")
+            val baseCfg = ModelConfig(baseUrl = "https://example.com", apiKey = "", model = "m1", systemPrompt = "")
             val applied = NexoCliModelBridge.applyRequestParameters(baseCfg, capturedProxyReq!!)
             val byKey = applied.customBody.associateBy { it.key }
             assertEquals(0.3, byKey["temperature"]!!.value.jsonPrimitive.doubleOrNull!!, 0.0001)

@@ -29,6 +29,7 @@ object LocalRuntimePromptBudget {
         textOf: (T) -> String,
         engine: String,
         recordId: String,
+        assembled: Boolean = false,
     ): Fit<T> {
         if (turns.isEmpty()) return Fit(emptyList(), 0, 0)
         val usableInput = (contextWindow - maxOutputTokens - additionalInputTokens - SAFETY_TOKENS)
@@ -36,6 +37,15 @@ object LocalRuntimePromptBudget {
         val roles = turns.map(roleOf)
         val tokenCosts = IntArray(turns.size) { index -> estimateTurn(roles[index], textOf(turns[index])) }
         val fullEstimatedTokens = tokenCosts.sum()
+        if (assembled) {
+            // The prompt composer already selected complete blocks. Never discard moves, examples,
+            // pinned memory or historical observations at a second independent pruning boundary.
+            if (fullEstimatedTokens > usableInput) throw AgentModelFailure(
+                "CONTEXT_OVERFLOW", false,
+                "本地模型实际窗口还差 ${fullEstimatedTokens - usableInput} Token，请减少内容或调整输出预留。",
+            )
+            return Fit(turns, 0, fullEstimatedTokens)
+        }
         val lastUserIndex = roles.indexOfLast { it.equals("user", ignoreCase = true) }
         if (lastUserIndex < 0) return Fit(turns, 0, fullEstimatedTokens)
 

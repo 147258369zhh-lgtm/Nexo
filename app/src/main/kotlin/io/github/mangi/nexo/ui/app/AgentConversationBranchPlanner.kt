@@ -2,7 +2,7 @@ package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
 import io.github.mangi.nexo.data.db.ConversationBranchEntity
 import io.github.mangi.nexo.data.db.ConversationMessageOriginEntity

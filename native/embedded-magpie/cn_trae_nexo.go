@@ -338,26 +338,26 @@ func startNexoTraeCNSignIn(siteParam string) (SignInState, error) {
 	}
 	callbackURL := fmt.Sprintf("http://%s/authorize", ln.Addr().String())
 	q := url.Values{
-		"login_version":    {"1"},
-		"auth_from":        {"solo"},
-		"login_channel":    {"native_ide"},
-		"plugin_version":   {traePluginVersion},
-		"auth_type":        {"local"},
-		"client_id":        {traeClientID},
-		"redirect":         {"0"},
-		"login_trace_id":   {traceID},
+		"login_version":     {"1"},
+		"auth_from":         {"solo"},
+		"login_channel":     {"native_ide"},
+		"plugin_version":    {traePluginVersion},
+		"auth_type":         {"local"},
+		"client_id":         {traeClientID},
+		"redirect":          {"0"},
+		"login_trace_id":    {traceID},
 		"auth_callback_url": {callbackURL},
-		"machine_id":       {machineID},
-		"device_id":        {deviceID},
-		"x_device_id":      {deviceID},
-		"x_machine_id":     {machineID},
-		"x_device_brand":   {traeBrand},
-		"x_device_type":    {"windows"},
-		"x_os_version":     {"Windows 10 Pro"},
-		"x_env":            {""},
-		"x_app_version":    {traeIDEVersion},
-		"x_app_type":       {"stable"},
-		"hide_saas_login":  {"false"},
+		"machine_id":        {machineID},
+		"device_id":         {deviceID},
+		"x_device_id":       {deviceID},
+		"x_machine_id":      {machineID},
+		"x_device_brand":    {traeBrand},
+		"x_device_type":     {"windows"},
+		"x_os_version":      {"Windows 10 Pro"},
+		"x_env":             {""},
+		"x_app_version":     {traeIDEVersion},
+		"x_app_type":        {"stable"},
+		"hide_saas_login":   {"false"},
 	}
 	authPage := traeWebHost + "/authorization?" + q.Encode()
 	if enterprise {
@@ -582,13 +582,13 @@ func fetchNexoTraeModels(ctx context.Context, rec nexoCNRecord) ([]catalog.Model
 	a, _ = refreshNexoTraeIfNeeded(ctx, a, rec.User, false)
 	host := firstNonEmpty(a.APIHost, traeAPIHost)
 	payload, _ := json.Marshal(map[string]any{
-		"functions":          traeFunctions,
-		"agent_type":         "",
+		"functions":           traeFunctions,
+		"agent_type":          "",
 		"current_config_info": map[string]any{"config_name": "", "is_custom_model": false},
-		"mode_type":          0,
-		"access_type":        0,
-		"ab_force_vids":      "",
-		"show_custom_model":  true,
+		"mode_type":           0,
+		"access_type":         0,
+		"ab_force_vids":       "",
+		"show_custom_model":   true,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(host, "/")+"/api/ide/v1/batch_get_detail_param", bytes.NewReader(payload))
 	if err != nil {
@@ -816,6 +816,8 @@ func traeTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 		var curEvent string
 		var dataLines []string
 		finish := "stop"
+		var completed bool
+		var streamErr error
 		var sawTool bool
 
 		emitDelta := func(delta map[string]any, fr *string, usage map[string]any) {
@@ -847,11 +849,13 @@ func traeTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 			ev := traeNormalizeEvent(curEvent)
 			curEvent = ""
 			if raw == "[DONE]" {
+				completed = true
 				return false
 			}
 			var d map[string]any
-			if json.Unmarshal([]byte(raw), &d) != nil {
-				return true
+			if json.Unmarshal([]byte(raw), &d) != nil || d == nil || d["error"] != nil {
+				streamErr = errors.New("invalid TRAE stream event")
+				return false
 			}
 			if ev == "" {
 				if e, _ := d["event"].(string); e != "" {
@@ -875,9 +879,11 @@ func traeTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 				if u, ok := d["usage"].(map[string]any); ok {
 					emitDelta(map[string]any{}, nil, u)
 				}
+				completed = finish != "error"
 				return false
 			}
 			if ev == "error" {
+				streamErr = errors.New("TRAE stream error")
 				return false
 			}
 			if !traeAnswerEvents[ev] {
@@ -947,7 +953,15 @@ func traeTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 				dataLines = append(dataLines, strings.TrimLeft(strings.TrimPrefix(line, "data:"), " "))
 			}
 		}
+		if err := sc.Err(); err != nil {
+			cnInterruptStream(pw, err)
+			return
+		}
 		_ = flush()
+		if !completed {
+			cnInterruptStream(pw, streamErr)
+			return
+		}
 		if sawTool && finish == "stop" {
 			finish = "tool_calls"
 		}
@@ -1003,14 +1017,12 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 				if hint.SessionID != "" {
 					sessionID = cnUUIDFromSeed("trae:" + hint.SessionID)
 				}
-				client := cnHTTPClient(180 * time.Second)
 
-				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoTraeCNID, listEnabledNexoCNRecords(NexoTraeCNID))
-				if pinned && len(candidates) == 0 {
-					return cnErrorResponse(http.StatusBadRequest, "TRAE CN pinned account not found: "+hint.AccountPin), nil
+				candidates, unavailable := cnPoolReady(req.Context(), NexoTraeCNID, listEnabledNexoCNRecords(NexoTraeCNID))
+				if unavailable != nil {
+					return unavailable, nil
 				}
 
-				var lastRes *http.Response
 				var lastErr error
 				fallbackReason := ""
 				for idx, rec := range candidates {
@@ -1029,70 +1041,41 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 						continue
 					}
 					host := firstNonEmpty(a.APIHost, traeAPIHost)
-					handled := false
-					for _, fnName := range traeFunctions {
-						reqID := cnNewUUID()
-						payload, _ := json.Marshal(traeBuildChatPayload(openAIReq, fnName, sessionID, reqID))
-						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, strings.TrimRight(host, "/")+"/api/agent/v3/llm_utils_chat", bytes.NewReader(payload))
-						if err != nil {
-							release()
-							return nil, err
-						}
-						traeApplyIDEHeaders(upReq.Header, a, reqID)
-						upReq.Header.Set("Accept", "text/event-stream")
-						res, err := client.Do(upReq)
-						if err != nil {
-							lastErr = err
-							continue
-						}
-						if res.StatusCode == http.StatusUnauthorized {
-							res.Body.Close()
-							next, rErr := refreshNexoTraeIfNeeded(req.Context(), a, rec.User, true)
-							if rErr != nil {
-								lastErr = rErr
-								break
-							}
-							a = next
-							continue
-						}
-						if res.StatusCode >= 400 {
-							errRaw, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-							res.Body.Close()
-							lastRes = &http.Response{
-								StatusCode: res.StatusCode,
-								Status:     res.Status,
-								Header:     res.Header.Clone(),
-								Body:       io.NopCloser(bytes.NewReader(errRaw)),
-							}
-							if res.StatusCode == http.StatusBadRequest {
-								continue // try next function
-							}
-							if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
-								cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-								if idx == 0 && fallbackReason == "" {
-									fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
-								}
-							}
-							break
-						}
-						if idx == 0 {
-							fallbackReason = ""
-						}
-						cnPoolRememberSticky(req.Context(), NexoTraeCNID, rec)
-						handled = true
-						out := traeTranslateSSEToOpenAI(res.Body, model)
-						if !wantStream {
-							collected := cnCollectOpenAISSEToJSON(out, model)
-							return cnWrapResponseWithPool(collected, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
-						}
-						return cnWrapResponseWithPool(out, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
-					}
-					if !handled {
+					fnName := traeFunctions[0]
+					reqID := cnNewUUID()
+					payload, _ := json.Marshal(traeBuildChatPayload(openAIReq, fnName, sessionID, reqID))
+					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, strings.TrimRight(host, "/")+"/api/agent/v3/llm_utils_chat", bytes.NewReader(payload))
+					if err != nil {
 						release()
+						return nil, err
 					}
-				}
-				if lastRes != nil {
-					return lastRes, nil
+					traeApplyIDEHeaders(upReq.Header, a, reqID)
+					upReq.Header.Set("Accept", "text/event-stream")
+					res, err := cnSendModel(upReq)
+					if err != nil {
+						release()
+						return nil, err
+					}
+					if res.StatusCode == http.StatusUnauthorized {
+						res.Body.Close()
+						release()
+						next, failure := refreshNexoTraeIfNeeded(req.Context(), a, rec.User, true)
+						return cnAuthRefreshResult(req.Context(), failure == nil && next.Token != "" && next.Token != a.Token)
+					}
+					if res.StatusCode >= 400 {
+						if cnShouldCoolDown(res.StatusCode) {
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+						}
+						release()
+						return cnWrapResponseWithPool(res, nil, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
+					}
+					cnPoolRememberSticky(req.Context(), NexoTraeCNID, rec)
+					out := traeTranslateSSEToOpenAI(res.Body, model)
+					if !wantStream {
+						collected := cnCollectOpenAISSEToJSON(out, model)
+						return cnWrapResponseWithPool(collected, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
+					}
+					return cnWrapResponseWithPool(out, release, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
 				}
 				if lastErr != nil {
 					return cnErrorResponse(http.StatusBadGateway, lastErr.Error()), nil

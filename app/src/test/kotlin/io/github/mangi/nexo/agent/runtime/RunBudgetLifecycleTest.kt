@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.model.*
@@ -60,7 +63,7 @@ class RunBudgetLifecycleTest {
             val api = NexoRunApplicationApi(delegated, RuntimeRunRegistry()) {}
             val parentController = AgentRunController(); val childController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
-            val legacy = AgentRuntimeWire.RunRequest("race-parent", "fixture", AgentModelClient.ModelConfig(
+            val legacy = AgentRuntimeWire.RunRequest("race-parent", "fixture", ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""), images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
@@ -100,7 +103,7 @@ class RunBudgetLifecycleTest {
             val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
             val parentController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
-            val config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
+            val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
             val legacy = AgentRuntimeWire.RunRequest("parent-budget", "fixture", config, images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
@@ -140,7 +143,7 @@ class RunBudgetLifecycleTest {
             val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
             val parentController = AgentRunController(); val childController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
-            val legacy = AgentRuntimeWire.RunRequest("parent-budget-fail", "fixture", AgentModelClient.ModelConfig(
+            val legacy = AgentRuntimeWire.RunRequest("parent-budget-fail", "fixture", ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""), images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
@@ -185,13 +188,13 @@ class RunBudgetLifecycleTest {
                                 .put("hard_tool_calls", 1).toString())))))
                 }
             }
-            val config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
+            val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
                 systemPrompt = "fixture", supportsTools = true, browserTools = false, terminalTools = false,
                 subagentTools = false, autoCompactionEnabled = false)
             val failure = assertThrows(AgentModelExecutionException::class.java) {
-                AgentModelClient.complete(config, "fixture", AgentModelClient.ToolExecutor { call ->
+                AgentModelClient.complete(config, "fixture", AgentToolProtocol.ToolExecutor { call ->
                     RuntimeInvocationScope.withControllerSuspend(controller) {
-                        AgentModelClient.ToolResult(WorkflowToolExecutor.execute(context, "budget-session", call.name,
+                        AgentToolProtocol.ToolResult(WorkflowToolExecutor.execute(context, "budget-session", call.name,
                             JSONObject(call.argumentsJson)).toString())
                     }
                 }, provider = provider, runController = controller, runBudget = budget, budgetGuard = guard,

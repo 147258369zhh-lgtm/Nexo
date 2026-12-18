@@ -14,6 +14,26 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal class AgentRunController(private val instructionParent: AgentRunController? = null) : io.github.zhh_lgtm.nexo.run.RunBudgetOwner {
     val dataBoundary: RunDataBoundary = instructionParent?.dataBoundary ?: RunDataBoundary()
+    private val modelRetries: java.util.concurrent.atomic.AtomicInteger =
+        instructionParent?.modelRetries ?: java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Run-wide runaway-retry guard. Per-request retry ceilings (default 3) are enforced by
+     * [io.github.mangi.nexo.agent.model.ModelRequestRetry]; this guard only prevents unbounded
+     * retry storms across multi-round Goal/Plan runs without starving failover models.
+     */
+    fun reserveModelRetry() {
+        throwIfCancelled()
+        val perRequest = io.github.mangi.nexo.agent.model.ModelRequestRetry.configuredDefaultMaxRetries.coerceIn(0, 10)
+        val runCeiling = if (perRequest == 0) 0 else (perRequest * 8).coerceIn(12, 60)
+        while (true) {
+            val spent = modelRetries.get()
+            if (spent >= runCeiling) throw io.github.mangi.nexo.agent.model.AgentModelFailure(
+                "MODEL_RETRY_LIMIT", false, "任务已达到自动重试总上限（$runCeiling 次），已保留已完成的结果。",
+            )
+            if (modelRetries.compareAndSet(spent, spent + 1)) return
+        }
+    }
     private val localSourcePluginIds = CopyOnWriteArraySet<String>()
     val sourcePluginIds: Set<String> get() = localSourcePluginIds.toSet() + instructionParent?.sourcePluginIds.orEmpty()
 

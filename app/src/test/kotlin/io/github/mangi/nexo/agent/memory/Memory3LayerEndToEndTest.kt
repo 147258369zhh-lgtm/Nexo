@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.application.model.ModelCatalogStore
 import io.github.mangi.nexo.application.model.ModelCatalogWriter
 import io.github.mangi.nexo.application.model.NexoModelCatalog
@@ -417,7 +417,7 @@ class Memory3LayerEndToEndTest {
                 writer = NoOpCatalogWriter,
                 scope = testScope,
                 configBuilder = { p, m ->
-                    AgentModelClient.ModelConfig(
+                    ModelConfig(
                         providerId = p.id,
                         baseUrl = p.baseUrl,
                         apiKey = p.apiKey,

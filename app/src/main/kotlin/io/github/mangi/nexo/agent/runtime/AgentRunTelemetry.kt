@@ -7,7 +7,7 @@ import io.github.zhh_lgtm.nexo.metrics.AgentRunTelemetrySnapshot
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import io.github.zhh_lgtm.nexo.metrics.AgentTraceStep
 import io.github.zhh_lgtm.nexo.metrics.MAX_RUN_TRACE_STEPS
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 
 /** Captures facts once in Runtime; UI replay never enters this recorder. No text/arguments/results are kept. */
 internal class AgentRunTelemetry(
@@ -19,7 +19,7 @@ internal class AgentRunTelemetry(
     private val projectId: String? = null,
     private val priceResolver: (String, String) -> AgentTokenPrice? = { _, _ -> null },
 ) {
-    private data class Model(val modelConfig: AgentModelClient.ModelConfig, val providerId: String, val id: String, val name: String,
+    private data class Model(val modelConfig: ModelConfig, val providerId: String, val id: String, val name: String,
         var price: AgentTokenPrice? = null, var priceCaptured: Boolean = false)
     private val runId = request.runId
     private val source = identifier(request.handoff?.source.orEmpty()).ifBlank { "runtime" }
@@ -67,7 +67,7 @@ internal class AgentRunTelemetry(
         publish()
     }
 
-    fun modelAttempt(config: AgentModelClient.ModelConfig) = synchronized(lock) {
+    fun modelAttempt(config: ModelConfig) = synchronized(lock) {
         if (status != AgentMetricStatus.RUNNING) return@synchronized
         val last = modelConfigs.lastOrNull() ?: return@synchronized
         val next = descriptor(config)
@@ -277,7 +277,7 @@ internal class AgentRunTelemetry(
         private val TOOL_NAME = Regex("[A-Za-z0-9_./:-]{1,128}")
         private fun identifier(value: String) = value.takeIf { it.matches(ID) }.orEmpty()
         private fun toolName(value: String) = value.takeIf { it.matches(TOOL_NAME) }.orEmpty()
-        private fun descriptor(config: AgentModelClient.ModelConfig) = Model(
+        private fun descriptor(config: ModelConfig) = Model(
             config, config.providerId.take(128), config.model.take(128),
             config.modelDisplayName.ifBlank { config.model }.filterNot(Char::isISOControl).take(128),
         )

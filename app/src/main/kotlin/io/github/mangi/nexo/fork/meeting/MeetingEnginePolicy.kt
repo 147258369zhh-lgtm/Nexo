@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.meeting
 
 import io.github.mangi.nexo.agent.model.AgentFileReferenceKind
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.subagent.SubagentPermissionCatalog
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 import io.github.mangi.nexo.data.repository.ConversationAttachments
@@ -225,7 +225,7 @@ internal object MeetingEnginePolicy {
     }
 
     data class PhaseToolResolution(
-        val config: AgentModelClient.ModelConfig,
+        val config: ModelConfig,
         val toolPolicy: AgentToolPolicy,
     )
 
@@ -241,7 +241,7 @@ internal object MeetingEnginePolicy {
 
     fun resolvePhaseTools(
         phase: MeetingExecutionPhase,
-        participantConfig: AgentModelClient.ModelConfig,
+        participantConfig: ModelConfig,
         runtimeProfile: SubagentProfile,
         attachments: ConversationAttachments,
         boundaryPolicy: AgentToolPolicy,

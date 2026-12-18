@@ -184,14 +184,8 @@ internal fun NavEntryBuilder.registerHomeDestination(
                                 controller.meetingArchiveViewOpen = true
                             },
                             onOpenSettings = { controller.pushRoute(AppRoute.MeetingSettings) },
-                            onCreateTaskFromSummary = { mRoomId, summaryText ->
-                                controller.openTaskCenterWithDraft(
-                                    AutomationConversationDraft(
-                                        prompt = "根据以下会议室汇总结论创建并执行自动任务：\n\n${summaryText.take(6000)}",
-                                        memorySubject = "meeting:$mRoomId",
-                                        omittedAttachments = false,
-                                    ),
-                                )
+                            onCreateTaskFromSummary = { handoff ->
+                                controller.openTaskCenterWithDraft(AutomationConversationDraft.fromMeeting(handoff))
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -208,6 +202,8 @@ internal fun NavEntryBuilder.registerHomeDestination(
                                 agentState.sendDirectMedia(text, action)
                             },
                             onSaveWorkflowGoal = agentState::saveWorkflowGoal,
+                            onContinueWorkflow = agentState::continueWorkflow,
+                            onRetryFailure = agentState::retryFailedMessage,
                             onAction = { action ->
                                 dispatchAgentHomeAction(
                                     action = action,

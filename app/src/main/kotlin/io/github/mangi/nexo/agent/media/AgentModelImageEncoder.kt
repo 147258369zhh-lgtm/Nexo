@@ -9,7 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.util.Base64
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -81,7 +81,7 @@ internal object AgentModelImageEncoder {
         mimeHint: String,
         targetBytes: Int = ATTACHMENT_TARGET_BYTES,
         maxInputBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? {
+    ): AgentToolProtocol.ModelImage? {
         if (!bytes.hasSupportedImageMagic()) return null
         val bounds = inspectBounds(bytes, mimeHint, maxInputBytes)
         val encoded = transcodeBytes(
@@ -99,7 +99,7 @@ internal object AgentModelImageEncoder {
     fun screen(
         bitmap: Bitmap,
         source: String,
-    ): AgentModelClient.ModelImage =
+    ): AgentToolProtocol.ModelImage =
         encodeAgentScreenPng(bitmap)
             .toModelImage(source, screenProfile, bitmap.width, bitmap.height)
             .copy(preserveOriginal = true)
@@ -109,7 +109,7 @@ internal object AgentModelImageEncoder {
         bytes: ByteArray,
         source: String,
         mimeHint: String = "image/jpeg",
-    ): AgentModelClient.ModelImage? = runCatching {
+    ): AgentToolProtocol.ModelImage? = runCatching {
         if (!bytes.hasSupportedImageMagic()) return@runCatching null
         transcodeBytes(
             bytes = bytes,
@@ -121,8 +121,8 @@ internal object AgentModelImageEncoder {
 
     fun preview(
         context: Context,
-        image: AgentModelClient.ModelImage,
-    ): AgentModelClient.ModelImage? = runCatching {
+        image: AgentToolProtocol.ModelImage,
+    ): AgentToolProtocol.ModelImage? = runCatching {
         val width = image.width ?: return@runCatching null
         val height = image.height ?: return@runCatching null
         val target = targetSize(width, height, previewProfile)
@@ -146,7 +146,7 @@ internal object AgentModelImageEncoder {
         source: String,
         bounds: ImageBounds,
         profile: EncodingProfile,
-    ): AgentModelClient.ModelImage? {
+    ): AgentToolProtocol.ModelImage? {
         if (bounds.width <= 0 || bounds.height <= 0) return null
         val target = bounds.targetSize(profile)
         val options = BitmapFactory.Options().apply {
@@ -172,7 +172,7 @@ internal object AgentModelImageEncoder {
         source: String,
         profile: EncodingProfile,
         flattenAlpha: Boolean,
-    ): AgentModelClient.ModelImage {
+    ): AgentToolProtocol.ModelImage {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "图片位图不可用" }
         var target = targetSize(bitmap.width, bitmap.height, profile)
         var lastEncoded: ByteArray? = null
@@ -219,7 +219,7 @@ internal object AgentModelImageEncoder {
         profile: EncodingProfile,
         width: Int,
         height: Int,
-    ): AgentModelClient.ModelImage = AgentModelClient.ModelImage(
+    ): AgentToolProtocol.ModelImage = AgentToolProtocol.ModelImage(
         reference = "data:${profile.mimeType};base64,${Base64.encodeToString(this, Base64.NO_WRAP)}",
         mimeType = profile.mimeType,
         bytes = size,

@@ -7,7 +7,10 @@ import io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor
 import io.github.zhh_lgtm.nexo.kernel.api.HostKind
 import io.github.zhh_lgtm.nexo.kernel.api.ReplayPolicy
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
+import io.github.mangi.nexo.agent.model.ProviderToolSchemas
+import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,6 +30,9 @@ internal class NexoLazyToolCatalog(
     private val initialToolIds: Set<String> = emptySet(),
     private val initialToolIdsProvider: (() -> Set<String>)? = null,
     private val registeredSchema: (String) -> JSONObject? = { null },
+    private val stageAllowed: (String) -> Boolean = { true },
+    private val modelAuthorization: ((ToolDescriptor, AgentToolCapabilities) -> CapabilityAuthorization)? = null,
+    private val groupEnabled: (String) -> Boolean = { true },
 ) {
     private val initialValidUntil = validUntil
     private val validUntil: Long get() = validUntilProvider?.invoke() ?: initialValidUntil
@@ -42,22 +48,63 @@ internal class NexoLazyToolCatalog(
 
     fun enabled(): Boolean = now() < validUntil && discoveryAllowed()
 
+    /** The model/configuration may omit built-ins present in the app-wide directory.
+     * Keep the same projected schemas for discovery, including capability-specific parameters. */
+    @Volatile private var modelSchemas: Map<String, JSONObject>? = null
+
+    fun updateModelSchemas(built: JSONArray, extras: JSONArray) {
+        modelSchemas = buildMap {
+            for (schemas in listOf(built, extras)) {
+                for (index in 0 until schemas.length()) {
+                    val schema = schemas.optJSONObject(index) ?: continue
+                    val name = schema.optJSONObject("function")?.optString("name") ?: continue
+                    if (name !in this && ProviderToolSchemas.isPublishable(schema)) put(name, schema)
+                }
+            }
+        }
+    }
+
+    private fun offered(id: String): Boolean {
+        val snapshot = modelSchemas ?: return true
+        if (id in snapshot) return true
+        // A host can join a running conversation following an approved connection.
+        return registeredSchema(id)?.let(ProviderToolSchemas::isPublishable) == true
+    }
+
+    private fun denial(id: String, capabilities: AgentToolCapabilities? = null): CapabilityAuthorization.Denied? {
+        if (now() >= validUntil) return CapabilityAuthorization.Denied("GRANT_EXPIRED", "本次任务授权已过期")
+        if (!toolAllowed(id)) return CapabilityAuthorization.Denied("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行范围内")
+        val descriptor = descriptor(id) ?: return CapabilityAuthorization.Denied("UNKNOWN_TOOL", "未找到该工具")
+        if (!groupEnabled(id)) return CapabilityAuthorization.Denied("TOOL_GROUP_DISABLED", "当前运行未启用该工具组")
+        if (!stageAllowed(id)) return CapabilityAuthorization.Denied("WORKFLOW_READ_ONLY", "当前阶段只允许读取，请等待允许执行后再试")
+        val authorization = if (capabilities != null && modelAuthorization != null) modelAuthorization(descriptor, capabilities)
+            else authorize(descriptor)
+        (authorization as? CapabilityAuthorization.Denied)?.let { return it }
+        if (!offered(id)) return CapabilityAuthorization.Denied("TOOL_NOT_OFFERED", "当前模型或工具设置未提供该工具")
+        return null
+    }
+
+    fun dispatchDenial(id: String): JSONObject? {
+        if (id in NexoToolDiscoveryCatalog.NAMES) return null
+        return denial(id)?.let { error(it.code, it.reason) }
+    }
+
     /** Signed providers need a stable catalogue, with the same grant/capability checks. */
-    fun authorizedSchemas(schemas: JSONArray): JSONArray = JSONArray().also { allowed ->
+    fun authorizedSchemas(schemas: JSONArray, capabilities: AgentToolCapabilities? = null): JSONArray = JSONArray().also { allowed ->
         if (now() >= validUntil) return@also
         for (index in 0 until schemas.length()) {
             val schema = schemas.optJSONObject(index) ?: continue
             val id = schema.optJSONObject("function")?.optString("name") ?: continue
-            if (toolAllowed(id) && descriptor(id)?.let { authorize(it) == CapabilityAuthorization.Allowed } == true) {
+            if (denial(id, capabilities) == null) {
                 allowed.put(JSONObject(schema.toString()))
             }
         }
     }
 
     /** Recover schemas, never tool execution or old grants. All current checks still apply. */
-    fun restoreUsedTools(history: List<AgentModelClient.ConversationMessage>) {
+    fun restoreUsedTools(history: List<ConversationMessage>) {
         if (!enabled()) return
-        val calls = linkedMapOf<String, AgentModelClient.ToolCall>()
+        val calls = linkedMapOf<String, AgentToolProtocol.ToolCall>()
         val recentlyUsed = linkedSetOf<String>()
         history.forEach { message ->
             if (message.role == "assistant") {
@@ -78,9 +125,11 @@ internal class NexoLazyToolCatalog(
                 if (!id.isNullOrBlank()) { recentlyUsed.remove(id); recentlyUsed.add(id) }
             }
         }
-        recentlyUsed.toList().takeLast(MAX_ACTIVE_TOOLS).forEach { id ->
+        // Restore from newest to oldest without expanding companion bundles so older GUI/plugin
+        // companions never crowd out the most recently used tools at MAX_ACTIVE_TOOLS.
+        recentlyUsed.toList().asReversed().take(MAX_ACTIVE_TOOLS).forEach { id ->
             try {
-                activate(JSONObject().put("tool_id", id))
+                activate(JSONObject().put("tool_id", id), expandCompanions = false)
             } catch (cancelled: io.github.mangi.nexo.agent.runtime.AgentRunCancelledException) {
                 throw cancelled
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -93,24 +142,27 @@ internal class NexoLazyToolCatalog(
         }
     }
 
-    fun activeToolIds(): Set<String> {
+    fun activeToolIds(capabilities: AgentToolCapabilities? = null): Set<String> {
         val snapshot = synchronized(active) { active.toMap() }
         val usable = snapshot.filter { (id, activation) ->
-            now() < minOf(validUntil, activation.expiresAt) && toolAllowed(id) &&
-                descriptor(id)?.let { authorize(it) == CapabilityAuthorization.Allowed } == true
+            now() < activation.expiresAt && denial(id, capabilities) == null
         }.keys
         synchronized(active) {
-            snapshot.forEach { (id, activation) -> if (id !in usable && active[id] == activation) active.remove(id) }
+            // A stage change hides a schema without destroying the user's selection.
+            val time = now()
+            val until = validUntil
+            active.entries.removeAll { time >= minOf(until, it.value.expiresAt) }
         }
         return usable
     }
 
-    fun localSchemas(fullCatalog: JSONArray): JSONArray {
-        val ids = activeToolIds().toMutableSet()
+    fun localSchemas(fullCatalog: JSONArray, recommended: Collection<String> = emptyList(),
+        capabilities: AgentToolCapabilities? = null): JSONArray {
+        val ids = activeToolIds(capabilities).toMutableSet()
         // Initial schemas are a convenience, not an activation or a grant. Recheck every turn.
-        val currentInitialIds = initialToolIdsProvider?.invoke() ?: initialToolIds
+        val currentInitialIds = (initialToolIdsProvider?.invoke() ?: initialToolIds) + recommended
         if (now() < validUntil) currentInitialIds.forEach { id ->
-            if (id !in ids && toolAllowed(id) && descriptor(id)?.let { authorize(it) == CapabilityAuthorization.Allowed } == true) {
+            if (id !in ids && denial(id, capabilities) == null) {
                 ids.add(id)
             }
         }
@@ -174,17 +226,36 @@ internal class NexoLazyToolCatalog(
                 io.github.zhh_lgtm.nexo.application.api.CapabilitySummary(descriptor.id,
                     descriptor.namespace, descriptor.shortDescription, descriptor.effectClass, true, false)
             }.toList()
-        val candidates = (local + external).distinctBy { it.id }.filter { toolAllowed(it.id) }
-        val results = CapabilitySearch.rank(query, candidates).take(limit).map { summary ->
+        val all = (local + external).distinctBy { it.id }
+        val requested = CapabilitySearch.requestedId(query, all.map { it.id })
+        val candidates = all.filter { (requested == null || it.id == requested) && toolAllowed(it.id) && descriptor(it.id) != null }
+        // A hidden exact name must not be replaced with an unrelated fuzzy hit.
+        // Do not distinguish a private capability from a tool that is not installed.
+        if (requested != null && candidates.isEmpty()) {
+            return JSONObject().put("ok", true).put("tools", JSONArray()).put("code", "TOOL_NOT_FOUND")
+                .put("hint", "未安装或未向本轮开放该工具，请核对名称与运行范围")
+        }
+        val ranked = if (requested == null) CapabilitySearch.rank(query, candidates) else candidates
+        val results = ranked.take(limit).map { summary ->
+            val block = denial(summary.id)
+            val available = summary.available && block == null
             JSONObject().put("tool_id", summary.id).put("description", summary.description)
-                .put("effect", summary.effectClass.name).put("available", summary.available)
-                .put("active", summary.id in activeIds)
+                .put("effect", summary.effectClass.name).put("available", available)
+                .put("active", available && summary.id in activeIds)
+                .apply {
+                    if (!available) put("code", block?.code ?: "CAPABILITY_UNAVAILABLE")
+                        .put("reason", block?.reason ?: "设备能力或工具连接当前不可用")
+                }
         }
         return JSONObject()
             .put("ok", true)
             .put("query", query)
             .put("tools", JSONArray(results))
-            .put("hint", if (results.isEmpty()) "没有匹配工具；尝试更短的关键词或 tool_describe" else "选择工具后先 tool_activate，再调用领域工具")
+            .put("hint", when {
+                results.isEmpty() -> "没有匹配工具，请尝试更短的关键词"
+                results.none { it.optBoolean("available") } -> "请先检查限制原因，重复激活不会解除限制"
+                else -> "已提供的工具可直接使用，其余可用工具激活后在下一轮提供"
+            })
     }
 
     private fun describe(arguments: JSONObject): JSONObject {
@@ -192,6 +263,7 @@ internal class NexoLazyToolCatalog(
         require(toolId.isNotBlank()) { "tool_id 不能为空" }
         if (!toolAllowed(toolId)) return error("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内")
         val descriptor = descriptor(toolId) ?: return error("UNKNOWN_TOOL", "未知工具：$toolId")
+        denial(toolId)?.let { return error(it.code, it.reason) }
         val summary = directory.list(toolId).firstOrNull { it.id == toolId }
         return JSONObject()
             .put("ok", true)
@@ -205,50 +277,69 @@ internal class NexoLazyToolCatalog(
             .put("parameters", inputSchema(toolId) ?: JSONObject())
     }
 
-    private fun activate(arguments: JSONObject): JSONObject {
+    private fun activate(arguments: JSONObject, expandCompanions: Boolean = true): JSONObject {
         val toolId = arguments.optString("tool_id").trim()
         require(toolId.isNotBlank()) { "tool_id 不能为空" }
         if (!toolAllowed(toolId)) return error("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内")
-        val localSummary = directory.list(toolId).firstOrNull { it.id == toolId }
         val descriptor = descriptor(toolId) ?: return error("UNKNOWN_TOOL", "未知工具：$toolId")
-        if (localSummary != null && !localSummary.available) {
-            return error("CAPABILITY_UNAVAILABLE", "工具当前不可用：$toolId")
-        }
-        when (val decision = authorize(descriptor)) {
-            CapabilityAuthorization.Allowed -> Unit
-            is CapabilityAuthorization.Denied -> return error(decision.code, decision.reason)
+        val hasDirectoryDescriptor = directory.describe(toolId) != null
+        denial(toolId)?.let { return error(it.code, it.reason) }
+        if (!hasDirectoryDescriptor && externalSchema(toolId) == null) {
+            return error("TOOL_NOT_OFFERED", "当前工具目录未提供该工具")
         }
         if (now() >= validUntil) return error("GRANT_EXPIRED", "本次任务授权已过期")
-        activeToolIds()
+        val usable = activeToolIds()
         val replacement = arguments.optString("replace_tool_id").trim().takeIf(String::isNotBlank)
+        var changed = false
         val activation = synchronized(active) {
-            if (replacement != null && replacement != toolId && replacement !in active) {
+            active[toolId]?.let { return@synchronized it }
+            if (replacement != null && replacement != toolId && (replacement !in usable || replacement !in active)) {
                 return error("TOOL_REPLACEMENT_NOT_ACTIVE", "要替换的工具当前没有激活")
             }
-            if (toolId !in active && active.size >= MAX_ACTIVE_TOOLS && (replacement == null || replacement == toolId)) {
-                return error("TOOL_ACTIVATION_LIMIT", "最多激活 $MAX_ACTIVE_TOOLS 个工具；传 replace_tool_id 替换暂不需要的工具")
-                    .put("active_tool_ids", JSONArray(active.keys.toList()))
-            }
-            // Validate/activate the new schema before dropping the previous one. Failed replacement
-            // must not lose a working tool. Neither operation changes execution permissions.
-            val value = active[toolId] ?: if (localSummary != null) directory.activate(toolId, validUntil)
+            val evict = if (active.size >= MAX_ACTIVE_TOOLS && (replacement == null || replacement == toolId)) {
+                // Prefer a dormant selection. Recheck under the lock so a parallel activation is preserved.
+                active.keys.firstOrNull { it !in usable && denial(it) != null }
+                    ?: return error("TOOL_ACTIVATION_LIMIT", "最多激活 $MAX_ACTIVE_TOOLS 个工具，请用 replace_tool_id 替换闲置工具")
+                        .put("active_tool_ids", JSONArray(active.keys.filter { it in usable }))
+            } else null
+            denial(toolId)?.let { return error(it.code, it.reason) }
+            val value = try {
+                if (hasDirectoryDescriptor) directory.activate(toolId, validUntil)
                 else CapabilityActivation(toolId, descriptor.inputSchemaRef, validUntil)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (cancelled: io.github.mangi.nexo.agent.runtime.AgentRunCancelledException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                return error("CAPABILITY_UNAVAILABLE", "工具权限或设备状态已变化")
+            } catch (_: IllegalStateException) {
+                return error("CAPABILITY_UNAVAILABLE", "工具连接或设备状态已变化")
+            }
+            if (now() >= minOf(validUntil, value.expiresAt)) return error("GRANT_EXPIRED", "本次任务授权已过期")
+            evict?.let(active::remove)
             if (replacement != toolId) replacement?.let(active::remove)
             active[toolId] = value
+            changed = true
             value
         }
         val activatedGroup = mutableListOf(activation.toolId)
-        val companions = COMPANION_BUNDLES[toolId].orEmpty()
-        if (companions.isNotEmpty()) {
+        val companions = if (expandCompanions) COMPANION_BUNDLES[toolId].orEmpty() else emptyList()
+        if (changed && companions.isNotEmpty()) {
+            // Check availability outside synchronized(active) to never hold locks across directory I/O.
+            val readyCompanions = companions.filter { companionId ->
+                companionId != replacement &&
+                    directory.describe(companionId) != null &&
+                    denial(companionId) == null
+            }
             synchronized(active) {
-                for (companionId in companions) {
+                for (companionId in readyCompanions) {
                     if (active.size >= MAX_ACTIVE_TOOLS) break
-                    if (companionId in active || !toolAllowed(companionId)) continue
-                    val compSummary = directory.list(companionId).firstOrNull { it.id == companionId } ?: continue
-                    if (!compSummary.available) continue
-                    val compDescriptor = descriptor(companionId) ?: continue
-                    if (authorize(compDescriptor) != CapabilityAuthorization.Allowed) continue
-                    active[companionId] = directory.activate(companionId, validUntil)
+                    if (companionId in active) continue
+                    active[companionId] = try { directory.activate(companionId, validUntil) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (cancelled: io.github.mangi.nexo.agent.runtime.AgentRunCancelledException) { throw cancelled }
+                    catch (_: IllegalStateException) { continue }
+                    catch (_: IllegalArgumentException) { continue }
                     activatedGroup += companionId
                 }
             }
@@ -259,14 +350,12 @@ internal class NexoLazyToolCatalog(
             .put("activated_tools", JSONArray(activatedGroup))
             .put("effect", descriptor.effectClass.name)
             .put("active", true)
-            .put("replaced_tool_id", replacement?.takeIf { it != toolId } ?: JSONObject.NULL)
+            .put("changed", changed)
+            .put("available_from", "next_model_round")
+            .put("replaced_tool_id", replacement?.takeIf { changed && it != toolId } ?: JSONObject.NULL)
             .put("expires_at", activation.expiresAt)
             .put("parameters", inputSchema(toolId) ?: JSONObject())
-            .put("message", if (activatedGroup.size > 1) {
-                "已激活 ${activatedGroup.joinToString("、")}；可立即调用"
-            } else {
-                "工具已激活；可立即调用"
-            })
+            .put("message", if (changed) "下一轮将提供已激活的工具，执行前仍需核对权限" else "该工具已激活，请勿重复激活")
     }
 
     private fun error(code: String, message: String): JSONObject =
@@ -278,7 +367,7 @@ internal class NexoLazyToolCatalog(
     private fun externalSchema(toolId: String): JSONObject? = registeredSchema(toolId) ?: additional[toolId]
 
     private fun inputSchema(toolId: String): JSONObject? =
-        externalSchema(toolId)?.optJSONObject("function")?.optJSONObject("parameters")?.let { JSONObject(it.toString()) }
+        (modelSchemas?.get(toolId) ?: externalSchema(toolId))?.optJSONObject("function")?.optJSONObject("parameters")?.let { JSONObject(it.toString()) }
             ?: NexoToolDescriptors.schemas[toolId]?.let { JSONObject(it.toString()) }
 
     private fun externalDescriptor(schema: JSONObject): ToolDescriptor? {
@@ -295,7 +384,12 @@ internal class NexoLazyToolCatalog(
             effectClass = effect,
             replayPolicy = NexoToolEffectClassifier.replayPolicy(effect),
             timeoutMs = 60_000,
-            hostKind = if (id.startsWith("mcp_")) HostKind.MCP else HostKind.NATIVE_ANDROID,
+            hostKind = when {
+                id.startsWith("mcp_") -> HostKind.MCP
+                id.startsWith("plugin__") -> HostKind.PLUGIN
+                id.startsWith("a2a_") -> HostKind.A2A
+                else -> HostKind.NATIVE_ANDROID
+            },
         )
     }
 

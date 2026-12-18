@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.application.model
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.ConversationContextWindowPolicy
 import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteDecision
@@ -104,7 +104,7 @@ internal class ModelCatalogStore(
     private val writer: ModelCatalogWriter,
     private val scope: CoroutineScope,
     private val credentialChecker: (ProviderSetting) -> Boolean = ProviderSetting::hasUsableConnection,
-    private val configBuilder: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+    private val configBuilder: (ProviderSetting, Model) -> ModelConfig,
     private val onPrimaryChanged: suspend (PrimaryModelChange) -> Unit = {},
 ) {
     private val mutationMutex = Mutex()
@@ -370,7 +370,7 @@ internal class ModelCatalogStore(
         )
     }
 
-    fun resolveRuntimeConfig(modelId: String? = null): AgentModelClient.ModelConfig? {
+    fun resolveRuntimeConfig(modelId: String? = null): ModelConfig? {
         val snap = mutableSnapshot.value
         if (!modelId.isNullOrBlank()) {
             ModelRoleRouter.findUsableChatModel(
@@ -386,9 +386,9 @@ internal class ModelCatalogStore(
 
     fun resolveBackgroundLightConfig(
         subtask: BackgroundLightSubtask = BackgroundLightSubtask.GENERAL,
-        fallback: AgentModelClient.ModelConfig? = null,
+        fallback: ModelConfig? = null,
         scopedCompactionBinding: ModelRoleBinding? = null,
-    ): AgentModelClient.ModelConfig? {
+    ): ModelConfig? {
         val snap = mutableSnapshot.value
         val resolved = ModelRoleRouter.resolveBackgroundLight(
             providers = snap.providers,
@@ -398,11 +398,12 @@ internal class ModelCatalogStore(
             scopedCompactionBinding = scopedCompactionBinding,
             credentialReady = snap.credentialReady,
         )
-        return resolved?.let { configBuilder(it.provider, it.model) } ?: fallback
+        return resolved?.let { configBuilder(it.provider, it.model) }
+            ?: fallback.takeIf { ModelRoleRouter.inheritsPrimary(snap.roleSettings, subtask, scopedCompactionBinding) }
     }
 
     fun resolveChatRoute(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         primaryModelId: String,
         requirements: ModelCandidateRouteRequest,
         pinned: Boolean = true,
@@ -473,9 +474,9 @@ internal class ModelCatalogStore(
     }
 
     fun resolveFallbackChain(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         requirements: ModelCandidateRouteRequest,
-    ): List<AgentModelClient.ModelConfig> {
+    ): List<ModelConfig> {
         val snap = mutableSnapshot.value
         val provider = snap.providerById(primary.providerId)
         val matchedModel = provider?.models?.firstOrNull { it.modelId == primary.model }
@@ -494,9 +495,9 @@ internal class ModelCatalogStore(
     }
 
     private fun inheritChatSwitches(
-        primary: AgentModelClient.ModelConfig,
-        base: AgentModelClient.ModelConfig,
-    ): AgentModelClient.ModelConfig {
+        primary: ModelConfig,
+        base: ModelConfig,
+    ): ModelConfig {
         val effort = base.reasoningCapabilities?.normalize(primary.effectiveReasoningEffort)
             ?: base.effectiveReasoningEffort
         return base.copy(

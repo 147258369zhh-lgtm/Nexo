@@ -1,5 +1,12 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.metrics.MetricsBudgetSettings
+import io.github.zhh_lgtm.nexo.metrics.MetricBudgetSpend
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.github.mangi.nexo.application.metrics.MetricAccounts
+import io.github.mangi.nexo.application.metrics.RunMetricsActions
+import io.github.zhh_lgtm.nexo.metrics.ModelCostRankRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,15 +24,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,16 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.runtime.AgentCnyExchangeStore
-import io.github.mangi.nexo.agent.runtime.AgentMetricDailyRollupEntity
-import io.github.mangi.nexo.agent.runtime.AgentMetricsBudgetStore
-import io.github.mangi.nexo.agent.runtime.MetricsBudgetSettings
-import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository
-import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.toAccountQuotaSnapshot
-import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
-import io.github.mangi.nexo.data.model.ProviderSetting
-import io.github.mangi.nexo.data.model.usesMagpieGateway
-import io.github.mangi.nexo.agent.runtime.UpstreamAccountBillingClient
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTile
@@ -53,134 +47,34 @@ import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsCard
 import io.github.mangi.nexo.ui.components.NexoTextField
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
-import io.github.zhh_lgtm.nexo.metrics.AgentTokenCostEstimator
-import io.github.zhh_lgtm.nexo.metrics.MetricModel
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DateFormat
-import java.time.LocalDate
 import java.util.Date
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal data class ModelCostRankRow(
-    val providerId: String,
-    val modelId: String,
-    val displayName: String,
-    val providerName: String,
-    val cnyAmount: Double,
-    val totalTokens: Long,
-    val hasPrice: Boolean,
-)
-
-internal fun rollupCostCny(
-    context: android.content.Context,
-    rollups: List<AgentMetricDailyRollupEntity>,
-): Double {
-    var total = 0.0
-    for (row in rollups) {
-        if (row.estimatedCostMicros <= 0L) continue
-        val native = row.estimatedCostMicros / 1_000_000.0
-        val currency = row.currency.ifBlank { "USD" }
-        val multiplier = if (currency.equals("CNY", ignoreCase = true)) {
-            1.0
-        } else {
-            AgentCnyExchangeStore.current(context, currency)?.multiplier?.toDouble() ?: 7.2
-        }
-        total += native * multiplier
-    }
-    return total
-}
-
-internal fun computeModelCostRanking(
-    context: android.content.Context,
-    models: List<MetricModel>,
-    providerNames: Map<String, String>,
-): List<ModelCostRankRow> {
-    return models
-        .groupBy { it.providerId to it.modelId }
-        .entries
-        .map { (key, group) ->
-            var sumCny = 0.0
-            var anyPriced = false
-            for (item in group) {
-                val est = AgentTokenCostEstimator.estimate(item.metrics, item.price)
-                if (est.amount != null && est.currency != null) {
-                    anyPriced = true
-                    val mult = if (est.currency.equals("CNY", ignoreCase = true)) {
-                        1.0
-                    } else {
-                        AgentCnyExchangeStore.current(context, est.currency!!)?.multiplier?.toDouble() ?: 7.2
-                    }
-                    sumCny += est.amount!!.toDouble() * mult
-                }
-            }
-            val first = group.first()
-            ModelCostRankRow(
-                providerId = key.first,
-                modelId = key.second,
-                displayName = first.name.ifBlank { key.second },
-                providerName = providerNames[key.first] ?: key.first,
-                cnyAmount = sumCny,
-                totalTokens = group.sumOf { it.metrics.reportedTotalTokens() ?: 0L },
-                hasPrice = anyPriced,
-            )
-        }
-        .sortedWith(compareByDescending<ModelCostRankRow> { it.cnyAmount }.thenByDescending { it.totalTokens })
-}
-
-internal fun estimateCacheSavingsCny(
-    context: android.content.Context,
-    models: List<MetricModel>,
-): Double {
-    var savings = 0.0
-    for (item in models) {
-        val price = item.price ?: continue
-        val readTokens = item.metrics.cacheReadTokens ?: item.metrics.cachedTokens ?: continue
-        if (readTokens <= 0L) continue
-        val inputRate = price.input.toDoubleOrNull() ?: continue
-        val cacheRate = price.cacheRead?.toDoubleOrNull() ?: continue
-        val diffPerMillion = (inputRate - cacheRate).coerceAtLeast(0.0)
-        if (diffPerMillion <= 0.0) continue
-        val savedNative = readTokens * diffPerMillion / 1_000_000.0
-        val mult = if (price.currency.equals("CNY", ignoreCase = true)) {
-            1.0
-        } else {
-            AgentCnyExchangeStore.current(context, price.currency)?.multiplier?.toDouble() ?: 7.2
-        }
-        savings += savedNative * mult
-    }
-    return savings
-}
-
 @Composable
 internal fun AgentMetricsBudgetCard(
-    rollups: List<AgentMetricDailyRollupEntity>,
+    spend: MetricBudgetSpend,
     todayFallbackCny: Double,
     monthFallbackCny: Double,
     cacheSavingsCny: Double,
     onOpenPrices: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
+    val settings = remember(context) { RunMetricsActions.budget(context) }
     val colors = MiuixTheme.colorScheme
-    var budget by remember(context) { mutableStateOf(AgentMetricsBudgetStore.read(context)) }
+    var budget by remember(context) { mutableStateOf(settings.read()) }
     var editing by remember { mutableStateOf(false) }
     var dailyDraft by remember { mutableStateOf("") }
     var monthlyDraft by remember { mutableStateOf("") }
 
-    val todayEpoch = remember { LocalDate.now().toEpochDay() }
-    val monthStartEpoch = remember { LocalDate.now().withDayOfMonth(1).toEpochDay() }
-    val todayRollupCny = remember(rollups, todayEpoch) {
-        rollupCostCny(context, rollups.filter { it.dayEpoch == todayEpoch })
-    }
-    val monthRollupCny = remember(rollups, monthStartEpoch) {
-        rollupCostCny(context, rollups.filter { it.dayEpoch >= monthStartEpoch })
-    }
-    val todayCny = maxOf(todayRollupCny, todayFallbackCny)
-    val monthCny = maxOf(monthRollupCny, monthFallbackCny)
+    val todayCny = maxOf(spend.daily, todayFallbackCny)
+    val monthCny = maxOf(spend.monthly, monthFallbackCny)
 
     NexoSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -266,7 +160,7 @@ internal fun AgentMetricsBudgetCard(
                         monthlyLimitCny = monthlyDraft.trim().toDoubleOrNull()?.takeIf { it > 0.0 },
                         warnPercent = budget.warnPercent,
                     )
-                    AgentMetricsBudgetStore.save(context, next)
+                    settings.save(next)
                     budget = next
                     editing = false
                 },
@@ -328,25 +222,20 @@ private fun BudgetProgressRow(
 
 @Composable
 internal fun UpstreamBalancesDeck(
-    providers: List<ProviderSetting>,
+    accounts: MetricAccounts,
     onFilterProvider: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val supported = remember(providers, context) {
-        providers.filter { UpstreamAccountBillingClient.supportsBalanceQuery(it, context) }
-    }
-    val hasGateway = remember(providers) {
-        providers.any { it.usesMagpieGateway || it.id == EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID }
-    }
-    val providerSnapshots by UnifiedAccountQuotaRepository.providerSnapshots.collectAsStateWithLifecycle()
-    val magpieCards by UnifiedAccountQuotaRepository.magpieCards.collectAsStateWithLifecycle()
-    val refreshing by UnifiedAccountQuotaRepository.isRefreshing.collectAsStateWithLifecycle()
+    val supported = accounts.supported
+    val hasGateway = accounts.hasGateway
+    val providerSnapshots by accounts.snapshots.collectAsStateWithLifecycle()
+    val magpieCards by accounts.gatewaySnapshots.collectAsStateWithLifecycle(initialValue = emptyList())
+    val refreshing by accounts.refreshing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
 
-    LaunchedEffect(providers) {
+    LaunchedEffect(accounts) {
         if (supported.isNotEmpty() || hasGateway) {
-            UnifiedAccountQuotaRepository.refreshAll(context, providers, force = false)
+            accounts.refresh(false)
         }
     }
 
@@ -370,7 +259,7 @@ internal fun UpstreamBalancesDeck(
                     enabled = !refreshing,
                     onClick = {
                         scope.launch {
-                            UnifiedAccountQuotaRepository.refreshAll(context, providers, force = true)
+                            accounts.refresh(true)
                         }
                     },
                 )
@@ -432,9 +321,8 @@ internal fun UpstreamBalancesDeck(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurfaceVariantSummary,
                 )
-                magpieCards.forEachIndexed { idx, card ->
+                magpieCards.forEachIndexed { idx, snap ->
                     if (idx > 0) NexoHairlineDivider(startInset = 0.dp, endInset = 0.dp)
-                    val snap = remember(card) { card.toAccountQuotaSnapshot() }
                     val title = listOfNotNull(
                         snap.providerName,
                         snap.accountLabel,
@@ -449,7 +337,7 @@ internal fun UpstreamBalancesDeck(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onFilterProvider(EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID) }
+                            .clickable { onFilterProvider(accounts.gatewayId) }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

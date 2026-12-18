@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.withTransaction
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.repository.ConversationAttachmentDrafts
 import io.github.mangi.nexo.data.repository.ConversationAttachments
@@ -64,6 +64,15 @@ internal object MeetingRepository {
 
     fun room(context: Context, roomId: String): Flow<MeetingRoomEntity?> =
         MeetingDatabase.get(context).meetingDao().roomFlow(roomId)
+
+    suspend fun runtimeSnapshot(context: Context, roomId: String): MeetingRoomSnapshot? {
+        val db = MeetingDatabase.get(context)
+        return db.withTransaction {
+            val dao = db.meetingDao()
+            val room = dao.room(roomId) ?: return@withTransaction null
+            MeetingRoomSnapshot(room, dao.participants(roomId), dao.runtimeMessages(roomId), emptyList())
+        }
+    }
 
     fun snapshot(context: Context, roomId: String): Flow<MeetingRoomSnapshot?> {
         val db = MeetingDatabase.get(context)
@@ -228,17 +237,23 @@ internal object MeetingRepository {
             val dao = database.meetingDao()
             val room = dao.room(roomId) ?: return@withTransaction
             if (dao.latestEvent(roomId, "stream_result:${activity.runId}") != null) return@withTransaction
-            val existing = dao.message(activity.messageId)
+            val patch = activity.patch
+            val existing = if (patch == null) dao.message(activity.messageId) else dao.messageHeader(activity.messageId)
             if (existing != null && (existing.roomId != roomId || existing.authorProfile != profile ||
                     existing.authorType != MeetingAuthorType.SYSTEM)) return@withTransaction
             if ((existing == null || activity.phase == MeetingStreamPhase.STREAMING) && room.status != MeetingRoomStatus.RUNNING) return@withTransaction
             val event = dao.latestEvent(roomId, activity.eventType)
             val previous = event?.let { MeetingStreamActivity.decode(it.payloadJson, existing?.content.orEmpty()) }
-            if (previous?.phase == MeetingStreamPhase.SETTLED || previous?.phase == MeetingStreamPhase.INTERRUPTED || previous == activity) return@withTransaction
-            val bounded = activity.copy(content = activity.content.take(MeetingStreamActivity.MAX_PREVIEW_CHARS),
-                truncated = activity.truncated || activity.content.length > MeetingStreamActivity.MAX_PREVIEW_CHARS)
+            val revision = if (patch != null && previous != null) JSONObject(event.payloadJson).optString("revision") else null
+            if (previous?.phase == MeetingStreamPhase.SETTLED || previous?.phase == MeetingStreamPhase.INTERRUPTED ||
+                (patch == null && previous == activity) || (revision != null && revision == patch?.revision)) return@withTransaction
+            val bounded = if (activity.content.length <= MeetingStreamActivity.MAX_PREVIEW_CHARS) activity
+                else activity.copy(content = activity.content.take(MeetingStreamActivity.MAX_PREVIEW_CHARS), truncated = true)
             val now = System.currentTimeMillis()
-            dao.insertMessage(existing?.copy(content = bounded.content) ?: MeetingMessageEntity(
+            if (existing != null && revision != null && patch != null && patch.base == revision && bounded === activity) {
+                val suffix = bounded.content.substring(patch.offset)
+                if (suffix.isNotEmpty()) check(dao.appendStreamSuffix(roomId, bounded.messageId, suffix) == 1)
+            } else dao.insertMessage(existing?.copy(content = bounded.content) ?: MeetingMessageEntity(
                 id = bounded.messageId, roomId = roomId, sortIndex = dao.maxMessageSortIndex(roomId) + 1,
                 authorType = MeetingAuthorType.SYSTEM, authorProfile = profile, authorName = author,
                 content = bounded.content, taskId = taskId, createdAt = now,
@@ -801,7 +816,7 @@ internal object MeetingRepository {
     }
 
     private suspend fun MeetingDao.historyVisibility(roomId: String) =
-        MeetingHistoryVisibility(messages(roomId), messageOriginEvents(roomId))
+        MeetingHistoryVisibility(runtimeMessages(roomId), messageOriginEvents(roomId))
 
     suspend fun shareableMeetingMessages(
         context: Context,
@@ -814,7 +829,7 @@ internal object MeetingRepository {
 
     private data class HistoryInput(
         val messages: List<MeetingMessageEntity>,
-        val compacted: List<AgentModelClient.ConversationMessage>,
+        val compacted: List<ConversationMessage>,
         val attachmentEvents: List<MeetingEventEntity>,
     )
 
@@ -825,7 +840,7 @@ internal object MeetingRepository {
         messages: List<MeetingMessageEntity>,
         isHost: Boolean = true,
         includeOnDeviceHistory: Boolean = true,
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         val db = MeetingDatabase.get(context)
         val input = db.withTransaction {
             val dao = db.meetingDao()
@@ -854,7 +869,11 @@ internal object MeetingRepository {
             decodeMessageAttachments(context, input.attachmentEvents), isHost)
     }
 
-    private fun decodeMessageAttachments(context: Context, events: List<MeetingEventEntity>): Map<String, ConversationAttachments> =
+    fun attachmentChanges(context: Context, roomId: String): Flow<Map<String, ConversationAttachments>> =
+        MeetingDatabase.get(context).meetingDao().attachmentEventsFlow(roomId)
+            .distinctUntilChanged().map { decodeMessageAttachments(context, it) }.flowOn(Dispatchers.IO)
+
+    internal fun decodeMessageAttachments(context: Context, events: List<MeetingEventEntity>): Map<String, ConversationAttachments> =
         events.filter { it.type.startsWith("message_attachments:") }.groupBy { it.type.removePrefix("message_attachments:") }
             .mapNotNull { (id, records) -> runCatching {
                 id to ConversationAttachmentDrafts.get(context).decode(records.maxBy { it.id }.payloadJson)

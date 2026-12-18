@@ -12,7 +12,8 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoRunDatabase
@@ -35,7 +36,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class AgentHistoryRetentionTest {
     private lateinit var context: Context
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "规则",
         reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.OFF,
     )
@@ -51,9 +52,9 @@ class AgentHistoryRetentionTest {
 
     @Test fun fullHistoryAndLargeMessageSurviveDatabaseReopen() {
         val text = "中英文😀".repeat(420_000)
-        val journal = listOf(AgentModelClient.ConversationMessage("user", text),
-            AgentModelClient.ConversationMessage("assistant", "已完成全部步骤"))
-        val summary = AgentModelClient.ConversationMessage("assistant", "摘要", contextSummary = true, compactedUserTurns = 1)
+        val journal = listOf(ConversationMessage("user", text),
+            ConversationMessage("assistant", "已完成全部步骤"))
+        val summary = ConversationMessage("assistant", "摘要", contextSummary = true, compactedUserTurns = 1)
         val state = AgentChatUiState(messages = listOf(UserMessageUi("u", text)), history = listOf(summary),
             journal = journal, input = "", isStreaming = false, thinkingEnabled = false, appliedRuntimeRunIds = listOf("run"))
         runBlocking { AgentConversationStore.save(context, "c", mapOf("c" to state), mapOf("c" to "历史"), mapOf("c" to 1L)) }
@@ -78,7 +79,7 @@ class AgentHistoryRetentionTest {
     }
 
     @Test fun largeTranscriptAndSnapshotSurviveOutboxAndArchiveAndCheckpoint() = runBlocking {
-        val transcript = listOf(AgentModelClient.ConversationMessage("assistant", "普通工具结果😀".repeat(300_000)))
+        val transcript = listOf(ConversationMessage("assistant", "普通工具结果😀".repeat(300_000)))
         val snapshot = AgentContextSnapshot(operationId = "large-run", messages = transcript)
         val request = AgentRuntimeWire.RunRequest("large-run", "请求", config, emptyList(),
             handoff = AgentRuntimeWire.EntryHandoff("large-run", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "c"))
@@ -108,7 +109,7 @@ class AgentHistoryRetentionTest {
     }
 
     @Test fun missingChunkFailsInsteadOfReturningEmptyHistory(): Unit = runBlocking {
-        val transcript = listOf(AgentModelClient.ConversationMessage("assistant", "事实".repeat(80_000)))
+        val transcript = listOf(ConversationMessage("assistant", "事实".repeat(80_000)))
         val run = AgentRuntimeWire.CompletedRun(AgentRuntimeWire.EntryHandoff("broken", "test", "c"),
             AgentRuntimeWire.RunResult("broken", true, "完成", transcript = transcript), System.currentTimeMillis())
         AgentRuntimeResultStore.add(context, run)
@@ -119,7 +120,7 @@ class AgentHistoryRetentionTest {
 
     @Test fun largeRequestsAndResultsUseDescriptorsAndPreserveSummaryMetadata() {
         val text = "完整历史😀".repeat(100_000)
-        val history = listOf(AgentModelClient.ConversationMessage("assistant", text,
+        val history = listOf(ConversationMessage("assistant", text,
             contextSummary = true, compactedUserTurns = 50, summaryThroughUserTurn = 51))
         val request = AgentRuntimeWire.RunRequest("wire-large", text, config.copy(systemPrompt = text), emptyList(), history)
         val bundle = AgentRuntimeWire.toBundle(request, emptyList(), context.cacheDir)

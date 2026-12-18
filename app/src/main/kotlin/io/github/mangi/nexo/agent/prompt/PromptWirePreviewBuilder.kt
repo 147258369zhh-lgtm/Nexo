@@ -1,17 +1,18 @@
 package io.github.mangi.nexo.agent.prompt
 
+import io.github.mangi.nexo.agent.model.ContextBudgetPolicy
+import io.github.mangi.nexo.agent.model.ModelRequestProjector
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
-import io.github.mangi.nexo.agent.model.AnthropicMessagesRequest
-import io.github.mangi.nexo.agent.model.AnthropicMessagesRequestOptions
+import io.github.mangi.nexo.agent.model.AnthropicMessagesProvider
 import io.github.mangi.nexo.agent.model.GeminiInteractionsRequest
-import io.github.mangi.nexo.agent.model.GeminiInteractionsRequestOptions
-import io.github.mangi.nexo.agent.model.OpenAiChatCompletionsRequest
-import io.github.mangi.nexo.agent.model.OpenAiChatCompletionsRequestOptions
-import io.github.mangi.nexo.agent.model.OpenAiRequestMessages
-import io.github.mangi.nexo.agent.model.OpenAiResponsesRequest
-import io.github.mangi.nexo.agent.model.OpenAiResponsesRequestOptions
+import io.github.mangi.nexo.agent.model.LocalTextToolProtocol
+import io.github.mangi.nexo.agent.model.OpenAiChatCompletionsProvider
+import io.github.mangi.nexo.agent.model.OpenAiResponsesProvider
+import io.github.mangi.nexo.agent.model.ProviderRequest
+import io.github.mangi.nexo.agent.model.build
 import io.github.mangi.nexo.agent.model.VertexCallConfig
 import io.github.mangi.nexo.agent.model.VertexGenerateContentClient
 import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
@@ -27,6 +28,7 @@ internal data class PromptWirePreview(
     val diagnostics: List<String>,
     val payloadJson: String,
     val messageCount: Int,
+    val manifest: PromptManifest? = null,
 )
 
 /**
@@ -35,16 +37,16 @@ internal data class PromptWirePreview(
  */
 internal object PromptWirePreviewBuilder {
     fun build(
-        model: AgentModelClient.ModelConfig,
+        model: ModelConfig,
         resolved: ResolvedPromptInjection,
         sampleUserMessage: String = "请基于以上设定开始回复。",
         roleplayContext: RoleplayRunContext? = null,
     ): PromptWirePreview {
         val sampleHistory = listOf(
-            AgentModelClient.ConversationMessage(role = "user", content = "（示例历史第 1 轮用户输入）"),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "（示例历史第 1 轮助手回复）"),
-            AgentModelClient.ConversationMessage(role = "user", content = "（示例历史第 2 轮用户输入）"),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "（示例历史第 2 轮助手回复）"),
+            ConversationMessage(role = "user", content = "（示例历史第 1 轮用户输入）"),
+            ConversationMessage(role = "assistant", content = "（示例历史第 1 轮助手回复）"),
+            ConversationMessage(role = "user", content = "（示例历史第 2 轮用户输入）"),
+            ConversationMessage(role = "assistant", content = "（示例历史第 2 轮助手回复）"),
         )
         val initial = AgentPromptBuilder.buildInitialMessages(
             config = model,
@@ -57,16 +59,24 @@ internal object PromptWirePreviewBuilder {
             promptInjection = resolved,
             simpleChat = !model.supportsTools,
         )
-        val wireMessages = roleplayContext?.projectMessages(initial.messages) ?: initial.messages
-        val emptyTools = JSONArray()
-        val diagnostics = buildDiagnostics(model, resolved)
+        val wireMessages = roleplayContext?.projectMessages(initial.messages, compose = resolved.composition != null) ?: initial.messages
+        val request = ModelRequestProjector.forRequest(
+            ProviderRequest(model, wireMessages, JSONArray()), resolved, ContextBudgetPolicy.currentThresholdPercent(),
+        )
+        return fromRequest(request, resolved)
+    }
 
-        val (protocolLabel, payload) = when (model.providerType) {
-            ProviderTypes.ANTHROPIC -> "Anthropic Messages API" to AnthropicMessagesRequest.build(
-                options = AnthropicMessagesRequestOptions(model = model.model),
-                messages = wireMessages,
-                tools = emptyTools,
-            )
+    fun project(request: ProviderRequest): Pair<String, JSONObject> {
+        val model = request.effectiveConfig
+        val wireMessages = request.messages
+        val tools = request.effectiveTools
+        if (model.isEmbeddedLocalTextModel()) {
+            val (messages, names) = LocalTextToolProtocol.projectMessages(wireMessages, tools, model.knownContextWindow)
+            return "本地模型" to JSONObject().put("messages", messages).put("tools", JSONArray(names.toList()))
+        }
+        return when (model.providerType) {
+            ProviderTypes.ANTHROPIC -> "Anthropic Messages API" to
+                AnthropicMessagesProvider.buildRequestJson(model, wireMessages, tools)
             ProviderTypes.GEMINI -> if (GeminiEndpointMode.isVertex(model.geminiEndpointMode)) {
                 "Vertex AI generateContent" to VertexGenerateContentClient.previewRequest(
                     config = VertexCallConfig(
@@ -79,35 +89,25 @@ internal object PromptWirePreviewBuilder {
                         supportsThinkingLevel = false,
                     ),
                     messages = wireMessages,
-                    tools = emptyTools,
+                    tools = tools,
                 )
             } else {
-                "Gemini Interactions API" to GeminiInteractionsRequest.build(
-                    options = GeminiInteractionsRequestOptions(model = model.model),
-                    messages = wireMessages,
-                    tools = emptyTools,
-                )
+                "Gemini Interactions API" to GeminiInteractionsRequest.build(model, wireMessages, tools)
             }
             else -> if (model.openAiEndpointMode == OpenAiEndpointMode.RESPONSES) {
-                "OpenAI Responses API" to OpenAiResponsesRequest.build(
-                    options = OpenAiResponsesRequestOptions(
-                        model = model.model,
-                        instructions = OpenAiRequestMessages.responsesInstructions(wireMessages),
-                    ),
-                    messages = wireMessages,
-                    sanitizedTools = emptyTools,
-                )
+                "OpenAI Responses API" to OpenAiResponsesProvider.buildRequestJson(model, wireMessages, tools)
             } else {
-                "OpenAI Chat Completions" to OpenAiChatCompletionsRequest.build(
-                    options = OpenAiChatCompletionsRequestOptions(
-                        model = model.model,
-                        includeStreamUsage = true,
-                    ),
-                    messages = wireMessages,
-                    usableTools = emptyTools,
-                )
+                "OpenAI Chat Completions" to OpenAiChatCompletionsProvider.buildRequestJson(model, wireMessages, tools)
             }
         }
+    }
+
+    fun fromRequest(request: ProviderRequest, resolved: ResolvedPromptInjection): PromptWirePreview {
+        val (protocolLabel, payload) = project(request)
+        val diagnostics = buildDiagnostics(request.effectiveConfig, resolved) + request.assembly?.let { manifest ->
+            listOf("输入约 ${manifest.input} / ${manifest.limit} Token · 回复与余量 ${manifest.reserved}") +
+                manifest.notes + manifest.blocks.filter { it.reason.isNotBlank() }.map { "${it.title} · ${it.reason}" }
+        }.orEmpty()
 
         val count = payload.optJSONArray("messages")?.length()
             ?: payload.optJSONArray("input")?.length()
@@ -118,11 +118,12 @@ internal object PromptWirePreviewBuilder {
             diagnostics = diagnostics,
             payloadJson = runCatching { payload.toString(2) }.getOrElse { "{}" },
             messageCount = count,
+            manifest = request.assembly,
         )
     }
 
     private fun buildDiagnostics(
-        model: AgentModelClient.ModelConfig,
+        model: ModelConfig,
         resolved: ResolvedPromptInjection,
     ): List<String> = buildList {
         add("底座策略：${resolved.basePromptPolicy.label}")

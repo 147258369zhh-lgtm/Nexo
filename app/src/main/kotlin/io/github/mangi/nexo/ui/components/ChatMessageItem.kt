@@ -16,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +62,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -90,6 +93,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
+import io.github.mangi.nexo.application.conversation.ManualRetryReview
+import io.github.mangi.nexo.application.conversation.RetryReview
 import io.github.mangi.nexo.data.model.AppearanceGlassStyle
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.markdown.MarkdownTone
@@ -178,6 +183,8 @@ internal fun rememberActivePulseState(
     )
 }
 
+internal val LocalRetryFailure = compositionLocalOf<(suspend (String) -> RetryReview?)?> { null }
+
 @Composable
 internal fun ChatMessageItem(
     message: AgentChatMessageUi,
@@ -203,6 +210,7 @@ internal fun ChatMessageItem(
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     allowMessageChanges: Boolean = true,
     identity: ConversationMessageIdentity? = null,
+    lastInChat: Boolean = false,
 ) {
     val content: @Composable (Modifier) -> Unit = { contentModifier ->
         when (message) {
@@ -244,6 +252,9 @@ internal fun ChatMessageItem(
             } else if (message.code == SystemNoticeCode.ContextCompaction) {
                 ContextCompactionMarker(message = message, modifier = contentModifier)
             } else {
+                val retry = LocalRetryFailure.current
+                val canRetry = lastInChat && allowMessageChanges && messageActionsEnabled && ManualRetryReview.retryable(message.code)
+                Column(modifier = contentModifier) {
                 AgentMessageBlock(
                     message = AgentMessageUi(
                         id = message.id,
@@ -271,13 +282,15 @@ internal fun ChatMessageItem(
                     assistantOverlay = false,
                     retainedStreamingState = null,
                     showCopyAction = showCopyAction,
-                    showMessageActions = showMessageActions && allowMessageChanges,
+                    showMessageActions = showMessageActions && allowMessageChanges && !ManualRetryReview.retryable(message.code),
                     showCharacterIdentity = identity == null,
                     messageActionsEnabled = messageActionsEnabled,
                     onDelete = { onDeleteMessage(message.id) },
                     onRegenerate = { onRegenerateMessage(message.id) },
-                    modifier = contentModifier,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                if (canRetry && retry != null) RetryNoticeAction(message.id, retry)
+                }
             }
             is ThinkingMessageUi -> ThinkingRow(
                 message = message,
@@ -303,6 +316,46 @@ internal fun ChatMessageItem(
         Column(modifier = modifier.fillMaxWidth()) {
             ConversationAuthorHeader(identity)
             content(Modifier)
+        }
+    }
+}
+
+@Composable
+private fun RetryNoticeAction(messageId: String, retry: suspend (String) -> RetryReview?) {
+    val scope = rememberCoroutineScope()
+    var checking by remember(messageId) { mutableStateOf(false) }
+    var review by remember(messageId) { mutableStateOf<RetryReview?>(null) }
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier.padding(start = 18.dp, bottom = 8.dp).clip(RoundedCornerShape(16.dp))
+            .background(colors.primary.copy(alpha = .09f))
+            .clickable(enabled = !checking) {
+                checking = true
+                scope.launch {
+                    try {
+                        review = retry(messageId)
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        review = RetryReview.UNKNOWN
+                    } finally {
+                        checking = false
+                    }
+                }
+            }.padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp), tint = colors.primary)
+        Text(if (checking) "核对中…" else "重试", color = colors.primary, style = MiuixTheme.textStyles.footnote1)
+    }
+    review?.let { result ->
+        NexoWindowBottomSheet(show = true, title = "核对上次操作", onDismissRequest = { review = null }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(result.explanation)
+                result.receipts.forEach { Text(it, color = colors.onSurfaceVariantSummary) }
+            }
         }
     }
 }
@@ -586,6 +639,17 @@ private fun ContextCompactionMarker(
 ) {
     val themeTokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
     val pulseAlphaState = rememberActivePulseState(active = message.running, label = "compaction_pulse")
+    var inspect by remember(message.id) { mutableStateOf(false) }
+    if (inspect) {
+        NexoWindowBottomSheet(show = true, title = "本轮压缩摘要", onDismissRequest = { inspect = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                message.detail?.let { Text(it, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.footnote1) }
+                SelectionContainer { Text(message.compactionSummary ?: "这次压缩没有可查看的摘要。") }
+            }
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -601,6 +665,7 @@ private fun ContextCompactionMarker(
                     themeTokens.border.hairlineColor,
                     RoundedCornerShape(percent = 50),
                 )
+                .clickable(enabled = !message.running, onClickLabel = "查看本轮压缩摘要") { inspect = true }
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -621,10 +686,13 @@ private fun ContextCompactionMarker(
                 text = message.detail?.takeIf(String::isNotBlank)
                     ?: stringResource(R.string.context_compaction),
                 style = MiuixTheme.textStyles.footnote1,
+                modifier = Modifier.weight(1f, fill = false),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (!message.running) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
 }

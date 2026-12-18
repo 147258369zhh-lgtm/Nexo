@@ -1,9 +1,12 @@
 package io.github.mangi.nexo.agent.model
 
-import org.json.JSONArray
+import io.github.mangi.nexo.agent.connector.ConnectorToolCatalog
+import io.github.mangi.nexo.agent.plugin2.Plugin2ToolCatalog
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
+import io.github.mangi.nexo.fork.tasks.AgentAutomationTools
+import org.json.JSONArray
 
-/** 声明模型可见的工具及其 JSON Schema；不包含任何执行逻辑。 */
+/** Android/domain adapter for the model-owned tool schema ordering. */
 internal object AgentToolCatalog {
     fun build(
         terminalTools: Boolean,
@@ -18,42 +21,28 @@ internal object AgentToolCatalog {
         capabilities: AgentToolCapabilities = AgentToolCapabilities(rootAvailable = true),
         localWebSearch: Boolean = true,
         cloudTools: Boolean = true,
-    ): JSONArray =
-        capabilities.project(JSONArray().also { tools ->
-            AgentContextAppToolCatalog.appendTo(tools)
-            AgentGestureToolCatalog.appendTo(tools)
-            AgentTextSystemToolCatalog.appendTo(tools, includeWirelessTextInput = capabilities.wirelessAdbAvailable)
-            AgentDeviceToolCatalog.appendTo(
-                tools,
-                directTools = deviceDirectTools,
-                sensitiveReadTools = deviceSensitiveReadTools,
-                sensitiveActionTools = deviceSensitiveActionTools,
-            )
-            if (browserTools) {
-                AgentWebToolCatalog.appendTo(tools, includeSearch = localWebSearch)
-                AgentBrowserToolCatalog.appendTo(tools)
-            }
-            AgentSkillToolCatalog.appendTo(
-                tools,
-                githubDiscovery = skillGitHubDiscovery,
-                githubInstall = skillGitHubInstall,
-                runtimePreparation = terminalTools,
-            )
-            if (memoryTools) AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
-            AgentVoiceToolCatalog.appendTo(tools)
-            if (cloudTools) AgentCloudToolCatalog.appendTo(tools)
-            AgentLearningToolCatalog.appendTo(tools)
-            AgentScheduleToolCatalog.appendTo(tools)
-            AgentWorkflowToolCatalog.appendTo(tools)
-            NexoAppControlToolCatalog.appendTo(tools)
-            io.github.mangi.nexo.agent.plugin2.Plugin2ToolCatalog.appendTo(tools)
-            io.github.mangi.nexo.agent.connector.ConnectorToolCatalog.appendTo(tools)
-            tools.put(io.github.mangi.nexo.fork.tasks.AgentAutomationTools.schema())
-            if (terminalTools) {
-                AgentFileVisionToolCatalog.appendTo(tools)
-                AgentTerminalToolCatalog.appendTo(tools)
-                AgentFileToolCatalog.appendTo(tools)
-                AgentProjectToolCatalog.appendTo(tools)
-            }
-        })
+    ): JSONArray = ModelToolCatalogBuilder.build(
+        flags = ModelToolCatalogFlags(
+            terminalTools = terminalTools,
+            browserTools = browserTools,
+            deviceDirectTools = deviceDirectTools,
+            deviceSensitiveReadTools = deviceSensitiveReadTools,
+            deviceSensitiveActionTools = deviceSensitiveActionTools,
+            skillGitHubDiscovery = skillGitHubDiscovery,
+            skillGitHubInstall = skillGitHubInstall,
+            memoryTools = memoryTools,
+            memoryWritable = memoryWritable,
+            localWebSearch = localWebSearch,
+            cloudTools = cloudTools,
+            wirelessAdbAvailable = capabilities.wirelessAdbAvailable,
+        ),
+        hooks = ModelToolCatalogHooks(
+            device = AgentDeviceToolCatalog::appendTo,
+            plugin = Plugin2ToolCatalog::appendTo,
+            connector = ConnectorToolCatalog::appendTo,
+            automation = { tools -> tools.put(AgentAutomationTools.schema()) },
+            file = AgentFileToolCatalog::appendTo,
+        ),
+        project = capabilities::project,
+    )
 }

@@ -19,6 +19,7 @@ import io.github.mangi.nexo.agent.mcp.McpOAuthProvider
 import io.github.mangi.nexo.agent.mcp.NEXO_MCP_OAUTH_REDIRECT_URI
 import io.github.mangi.nexo.agent.mcp.mcpOAuthHttpsUrl
 import io.github.mangi.nexo.agent.mcp.oauthCredential
+import io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository
 import io.github.mangi.nexo.agent.plugin2.MiniAppStorageEngine
 import io.github.mangi.nexo.agent.plugin2.Plugin2SecretStore
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
@@ -52,6 +53,7 @@ import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.MediaArtifactStore
 import io.github.mangi.nexo.storage.NexoAutomationDatabase
 import io.github.mangi.nexo.storage.NexoCoreDatabase
+import io.github.mangi.nexo.agent.browser.BrowserBookmarksStore
 import io.github.zhh_lgtm.nexo.kernel.api.BackupModuleId
 import io.github.zhh_lgtm.nexo.kernel.api.ProcessOwnership
 import java.io.ByteArrayInputStream
@@ -92,11 +94,11 @@ class SwitchPhoneBackupTest {
         RestoreSecretsKeystoreWrapper.testKeyProvider = { stagingKey }
         SwitchPhoneRestoreRollback.beforeSnapshotUnitCopy = null
         DatabaseRegistry.deleteAllForTests(context)
-        MediaArtifactStore.deleteAllForTests(context)
+        File(context.filesDir, MediaArtifactStore.MEDIA_DIR_NAME).deleteRecursively()
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         File(context.noBackupFilesDir, SwitchPhoneModuleLayout.MCP_OAUTH_DIR_NAME).deleteRecursively()
         listOf(
-            "local_models", "terminal-user", "terminal", "plugin2", "memory", "learning",
+            "local_models", "terminal-user", "terminal", "plugin2", "memory", "learning", "browser",
             "skills", "capability-center", "linux-environment", "nexo_app_control", "workflow-state",
         ).forEach { File(context.filesDir, it).deleteRecursively() }
         listOf(
@@ -330,7 +332,7 @@ class SwitchPhoneBackupTest {
         // Mutate BOTH selected and unselected modules on destination device
         NexoDatabase.get(context).providerDao().setApiKeyCiphertext("mig-prov", "")
         NexoDatabase.get(context).conversationDao().deleteConversations()
-        MediaArtifactStore.deleteAllForTests(context)
+        File(context.filesDir, MediaArtifactStore.MEDIA_DIR_NAME).deleteRecursively()
         File(context.filesDir, "local_models/index-v1.json").writeText("""{"index":"live-dirty"}""")
         val dirtyMini = MiniAppStorageEngine(File(context.filesDir, "plugin2/data"))
         dirtyMini.kvSet("com.nexo.test", "k1", "dirty-val")
@@ -899,6 +901,140 @@ class SwitchPhoneBackupTest {
         assertNull(restoredRunningTask.localRunId)
         assertEquals(AgentTaskState.FAILED, restoredTaskDao.run("run-leased")?.state)
         assertEquals(0, restoredTaskDao.executingCount())
+    }
+
+    @Test
+    fun fullBackupRestoresSearchableLibraryWithoutBrowserHistory() = runBlocking {
+        libraryRoundTrip(password = null)
+    }
+
+    @Test
+    fun encryptedBackupRestoresLibraryAndReplacesOnlySelectedData() = runBlocking {
+        libraryRoundTrip(password = "test-passphrase")
+    }
+
+    private suspend fun libraryRoundTrip(password: String?) {
+        val kb = KnowledgeBaseRepository
+        val doc = kb.ingestMarkdown(context, "跨年报表", "# 报告\n\n源文件中的观测记录 zebra73", "file", tags = "归档")
+        val table = kb.createTable(context, "跟进表", "销售", listOf("姓名", "状态"))
+        val row = kb.upsertRow(context, table.id, mapOf("姓名" to "王晓", "状态" to "已核验"))
+        val saved = BrowserBookmarksStore.addBookmark(context, "https://example.org/Case/A?q=M4#Part", "收藏路径")
+        BrowserBookmarksStore.recordHistory(context, "https://source.invalid/private", "private-history")
+        // A stale cache is not a source of truth. Restore must build both indices from source data.
+        NexoCoreDatabase.get(context).knowledgeBaseDao().apply {
+            deleteChunksForDocument(doc.id)
+            upsertRow(row.copy(searchText = "stale"))
+        }
+        val out = ByteArrayOutputStream()
+        val summary = NexoFullBackupArchive.export(context, out, password)
+        assertEquals(BackupModuleId.ALL, summary.selectedModules)
+        assertTrue(summary.moduleItemCounts.getValue(BackupModuleId.MEMORY_AND_PERSONA) >= 3)
+        if (password == null) {
+            ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+                while (zip.nextEntry != null) assertFalse(zip.readBytes().decodeToString().contains("private-history"))
+            }
+        }
+        kb.deleteDocument(context, doc.id)
+        kb.deleteTable(context, table.id)
+        if (password != null) {
+            kb.ingestMarkdown(context, "目标旧版", "临时修改", "file", existingId = doc.id)
+        }
+        BrowserBookmarksStore.removeBookmark(context, saved.bookmarks.first().url)
+        BrowserBookmarksStore.clearHistory(context)
+        val destination = BrowserBookmarksStore.recordHistory(context, "https://destination.invalid/local", "local history")
+        assertTrue(NexoFullBackupArchive.import(context, out.toByteArray().inputStream(), password).restartRequired)
+        DatabaseRegistry.closeAllForTests(context)
+        assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
+        DatabaseRegistry.closeAllForTests(context)
+        assertEquals(doc, kb.getDocument(context, doc.id))
+        assertEquals(doc.id, kb.search(context, "跨年报表").first().documentId)
+        assertEquals(doc.id, kb.search(context, "zebra73").first().documentId)
+        val (restoredTable, restoredRows) = requireNotNull(kb.queryTable(context, table.id, "已核验"))
+        assertEquals(table, restoredTable)
+        assertEquals(row, restoredRows.single())
+        val restored = BrowserBookmarksStore.load(context)
+        assertEquals(saved.bookmarks, restored.bookmarks)
+        assertEquals(destination.history, restored.history)
+    }
+
+    @Test
+    fun legacyArchiveMissingLibraryPreservesDocumentsTablesAndBookmarks() = runBlocking {
+        val archive = archiveWithoutLibrary(version = 1)
+        val kb = KnowledgeBaseRepository
+        val doc = kb.ingestMarkdown(context, "本机", "不能被旧版备份覆盖", "text")
+        val table = kb.createTable(context, "已有表", "", listOf("阶段"))
+        val row = kb.upsertRow(context, table.id, mapOf("阶段" to "处理中"))
+        val saved = BrowserBookmarksStore.addBookmark(context, "https://local.invalid/Keep", "本机独有")
+        assertTrue(NexoFullBackupArchive.import(context, archive.inputStream()).restartRequired)
+        DatabaseRegistry.closeAllForTests(context)
+        assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
+        assertEquals(doc, kb.getDocument(context, doc.id))
+        assertEquals(doc.id, kb.search(context, "不能被旧版备份覆盖").first().documentId)
+        assertEquals(row, requireNotNull(kb.queryTable(context, table.id)).second.single())
+        assertEquals(saved, BrowserBookmarksStore.load(context))
+    }
+
+    @Test
+    fun v2ArchiveMissingLibraryRejectedEvenWithValidChecksums() = runBlocking {
+        val archive = archiveWithoutLibrary(version = 2)
+        val doc = KnowledgeBaseRepository.ingestMarkdown(context, "本机", "保留原文", "text")
+        val saved = BrowserBookmarksStore.addBookmark(context, "https://local.invalid/Keep", "本机")
+        assertTrue(runCatching { NexoFullBackupArchive.import(context, archive.inputStream()) }.isFailure)
+        assertFalse(NexoFullBackupArchive.hasPendingRestore(context))
+        assertEquals(doc, KnowledgeBaseRepository.getDocument(context, doc.id))
+        assertEquals(saved, BrowserBookmarksStore.load(context))
+    }
+
+    @Test
+    fun unreadableDestinationHistoryRollsBackTheWholeLibraryRestore() = runBlocking {
+        val kb = KnowledgeBaseRepository
+        val source = kb.ingestMarkdown(context, "来源文档", "来源内容", "file")
+        BrowserBookmarksStore.addBookmark(context, "https://example.org/source", "源收藏")
+        val bytes = ByteArrayOutputStream()
+        NexoFullBackupArchive.export(context, bytes,
+            selectedModules = setOf(BackupModuleId.MEMORY_AND_PERSONA, BackupModuleId.APP_SETTINGS))
+        val local = kb.ingestMarkdown(context, "本地修改", "目标资料", "file", existingId = source.id)
+        val library = File(context.filesDir, SwitchPhoneBookmarks.RELATIVE_FILE)
+        library.writeText("{truncated")
+        assertTrue(NexoFullBackupArchive.import(context, bytes.toByteArray().inputStream()).restartRequired)
+        DatabaseRegistry.closeAllForTests(context)
+        assertTrue(runCatching { NexoFullBackupArchive.applyPendingRestore(context) }.isFailure)
+        assertEquals("{truncated", library.readText())
+        assertEquals(local, kb.getDocument(context, local.id))
+        assertEquals(local.id, kb.search(context, "目标资料").first().documentId)
+    }
+
+    private suspend fun archiveWithoutLibrary(version: Int): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        val modules = setOf(BackupModuleId.MEMORY_AND_PERSONA, BackupModuleId.APP_SETTINGS)
+        NexoFullBackupArchive.export(context, bytes, selectedModules = modules)
+        val changes = mutableMapOf<String, ByteArray>()
+        val json = NexoBackupJsonStreams.json
+        return rewriteZip(bytes.toByteArray()) { path, body ->
+            when (path) {
+                SWITCH_MANIFEST_ENTRY -> {
+                    val manifest = json.decodeFromString<SwitchPhoneBackupManifest>(body.decodeToString())
+                    val entries = manifest.entries.map { entry ->
+                        changes[entry.path]?.let {
+                            entry.copy(size = it.size.toLong(), sha256 = SwitchPhoneModuleLayout.sha256Hex(it))
+                        } ?: entry
+                    }
+                    val summaries = manifest.moduleSummaries.map { summary ->
+                        val members = entries.filter { it.moduleId == summary.moduleId }
+                        summary.copy(bytes = members.sumOf { it.size }, sha256 = SwitchPhoneModuleLayout.moduleSha256(members))
+                    }
+                    path to json.encodeToString(manifest.copy(schemaVersion = version, entries = entries,
+                        moduleSummaries = summaries, totalBytes = entries.sumOf { it.size })).toByteArray()
+                }
+                in modules.map(SwitchPhoneModuleLayout::modulePayloadEntry) -> {
+                    val payload = json.decodeFromString<SwitchPhoneModulePayload>(body.decodeToString())
+                    val legacy = payload.copy(tables = payload.tables.filterNot { it.table.startsWith("kb_") })
+                    val data = JSONObject(json.encodeToString(legacy)).apply { remove("browserBookmarks") }
+                    path to data.toString().toByteArray().also { changes[path] = it }
+                }
+                else -> path to body
+            }
+        }
     }
 
     private fun assertNoPlaintextSecretOnDisk(vararg secrets: String) {

@@ -50,10 +50,10 @@ class NexoExecutionRecorderTest {
                 checkpointRecorder=recorder::saveCheckpoint,eventRecorder=recorder::record,inputRecorder=recorder::prepareInput)
             session.beginExecution()
             session.prepareInput(AgentRuntimeWire.RunRequest("checkpoint-run","original task",
-                io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(baseUrl="https://fixture.invalid",
+                io.github.mangi.nexo.agent.model.ModelConfig(baseUrl="https://fixture.invalid",
                     apiKey="NEVER_PERSIST_MODEL_KEY",model="fixture",systemPrompt=""),images=emptyList()))
             session.emit(AgentEvent.RoundStarted(1,1))
-            val transcript=listOf(io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage("assistant","actual content"))
+            val transcript=listOf(io.github.mangi.nexo.agent.model.ConversationMessage("assistant","actual content"))
             session.updateTranscript(transcript)
             val context=io.github.mangi.nexo.agent.model.AgentContextSnapshot(operationId="checkpoint-run",messages=transcript)
             session.updateContext(context)

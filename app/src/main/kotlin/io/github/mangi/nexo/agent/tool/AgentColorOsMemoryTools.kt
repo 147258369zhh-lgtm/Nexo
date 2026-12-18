@@ -4,7 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.core.ColorOsMemoryBridgeProtocol
 import io.github.mangi.nexo.core.isPlaintextColorOsMemoryDatabase
 import java.io.File
@@ -43,20 +43,20 @@ internal class AgentColorOsMemoryTools(
     private val context: Context,
     private val root: BoundedRootCommandExecutor,
 ) {
-    fun search(args: JSONObject): AgentModelClient.ToolResult =
+    fun search(args: JSONObject): AgentToolProtocol.ToolResult =
         query(ColorOsMemoryBridgeProtocol.OPERATION_SEARCH, args)
 
-    fun searchOrders(args: JSONObject): AgentModelClient.ToolResult =
+    fun searchOrders(args: JSONObject): AgentToolProtocol.ToolResult =
         query(ColorOsMemoryBridgeProtocol.OPERATION_ORDERS, args)
 
-    fun searchSavedPlaces(args: JSONObject): AgentModelClient.ToolResult =
+    fun searchSavedPlaces(args: JSONObject): AgentToolProtocol.ToolResult =
         query(ColorOsMemoryBridgeProtocol.OPERATION_PLACES, args)
 
     fun syncIncremental(
         sinceMs: Long = 0L,
         lastMemoryId: String = "",
         limit: Int = 25,
-    ): AgentModelClient.ToolResult = query(
+    ): AgentToolProtocol.ToolResult = query(
         ColorOsMemoryBridgeProtocol.OPERATION_SYNC_INCREMENTAL,
         JSONObject()
             .put("since_ms", sinceMs.coerceAtLeast(0L))
@@ -64,7 +64,7 @@ internal class AgentColorOsMemoryTools(
             .put("limit", limit.coerceIn(1, 50)),
     )
 
-    private fun query(operation: String, args: JSONObject): AgentModelClient.ToolResult {
+    private fun query(operation: String, args: JSONObject): AgentToolProtocol.ToolResult {
         queryHook(operation, args)?.let { return sensitive(it) }
         return querySnapshot { database ->
             ColorOsMemoryDatabaseQuery.execute(database, operation, args)
@@ -89,7 +89,7 @@ internal class AgentColorOsMemoryTools(
 
     private fun querySnapshot(
         block: (SQLiteDatabase) -> String,
-    ): AgentModelClient.ToolResult = synchronized(snapshotLock) {
+    ): AgentToolProtocol.ToolResult = synchronized(snapshotLock) {
         val snapshotCreation = createSnapshot()
         val snapshot = snapshotCreation.file
             ?: return@synchronized sensitive(
@@ -195,7 +195,7 @@ internal class AgentColorOsMemoryTools(
     private fun error(code: String, message: String): String =
         JSONObject().put("ok", false).put("code", code).put("message", message).toString()
 
-    private fun sensitive(content: String) = AgentModelClient.ToolResult(content = content, sensitive = true)
+    private fun sensitive(content: String) = AgentToolProtocol.ToolResult(content = content, sensitive = true)
 
     private data class SnapshotCreation(
         val file: File?,

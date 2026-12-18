@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentAppContext
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -744,7 +745,7 @@ internal object XiaoAiHooks {
         val runId: String,
         val dialogId: String,
         val prompt: String,
-        val image: AgentModelClient.ModelImage?,
+        val image: AgentToolProtocol.ModelImage?,
         val renderer: XiaoAiStreamRenderer,
         val activation: CountDownLatch = CountDownLatch(1),
         val cancelled: AtomicBoolean = AtomicBoolean(false),

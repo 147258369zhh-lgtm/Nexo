@@ -37,7 +37,12 @@ internal class NexoRunContextResolver(context: Context) {
         val goal = snapshot?.goal?.also {
             check(it.sessionId.value == conversationId) { "GOAL_SCOPE_MISMATCH" }
         }?.takeUnless { it.state in setOf(GoalState.COMPLETED, GoalState.FAILED, GoalState.CANCELLED) }
-        return NexoRunContext(goalId = goal?.goalId, goalBudget = goal?.budget,
+        val remaining = goal?.let {
+            val usage = io.github.mangi.nexo.data.repository.NexoExecutionStore.get(appContext)
+                .goalUsage(NexoRunMapper.canonicalSessionId(it.sessionId.value), it.goalId, it.budget.costCurrency)
+            checkNotNull(usage.remaining(it.budget)) { "WORKFLOW_GOAL_BUDGET_PAUSED" }
+        }
+        return NexoRunContext(goalId = goal?.goalId, goalBudget = remaining,
             ownerApprovedBudget = goal != null && snapshot?.ownerBudgetGoalId == goal.goalId,
             interactiveBudget = AgentRunResourceSettings.budgetFor(request))
     }

@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentLoop
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
@@ -18,7 +19,7 @@ import org.json.JSONObject
 
 /** Coroutine-native auxiliary model-task executor extracted from [AgentRuntimeRunExecutor], zero `runBlocking`. */
 internal class ModelTaskRunExecutor(
-    private val modelTaskProvider: (AgentModelClient.ModelConfig) -> AgentProviderClient,
+    private val modelTaskProvider: (ModelConfig) -> AgentProviderClient,
     private val acceptEvent: (AgentRuntimeSession, AgentEvent) -> Unit,
     private val persistArtifacts: suspend (AgentRuntimeWire.RunRequest, AgentRuntimeWire.RunResult, List<AgentEvent>) -> Unit,
 ) {
@@ -27,7 +28,7 @@ internal class ModelTaskRunExecutor(
         request: AgentRuntimeWire.RunRequest,
     ): AgentRuntimeRunExecutor.Outcome {
         val controller = session.controller
-        var response: AgentModelClient.ModelResponse.Text? = null
+        var response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null
         val result = try {
             val kind = RuntimeModelTasks.kind(request)
             require(request.history.isEmpty()) { "MODEL_TASK_HISTORY_NOT_ALLOWED" }
@@ -57,7 +58,7 @@ internal class ModelTaskRunExecutor(
             val loop = AgentLoop(
                 config = config, messages = messages, tools = JSONArray(),
                 provider = BudgetedAgentProvider.wrap(modelTaskProvider(config)),
-                toolExecutor = AgentModelClient.ToolExecutor { error("MODEL_TASK_TOOLS_FORBIDDEN") },
+                toolExecutor = AgentToolProtocol.ToolExecutor { error("MODEL_TASK_TOOLS_FORBIDDEN") },
                 runController = controller, traceFormatter = AgentTraceFormatter(), onEvent = ::event,
                 sessionId = request.effectiveModelSessionId, transcript = transcript, systemCount = 1,
                 operationId = request.runId, onContextSnapshot = session::updateContext,
@@ -67,7 +68,7 @@ internal class ModelTaskRunExecutor(
             val completed = guard.watch(controller).use {
                 loop.run().also { guard.checkDuration(); controller.throwIfCancelled() }
             }
-            response = AgentModelClient.ModelResponse.Text(
+            response = io.github.mangi.nexo.agent.model.AgentModelResponse.Text(
                 completed.content,
                 contextSnapshot = loop.contextSnapshot(),
                 reasoningContent = completed.reasoningContent,

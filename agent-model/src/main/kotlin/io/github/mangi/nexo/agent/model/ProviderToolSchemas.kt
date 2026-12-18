@@ -6,6 +6,14 @@ import org.json.JSONObject
 object ProviderToolSchemas {
     private val functionNamePattern = Regex("[A-Za-z0-9_-]{1,64}")
 
+    fun isPublishable(tool: JSONObject): Boolean {
+        val function = tool.optJSONObject("function") ?: return false
+        val name = function.opt("name") as? String ?: return false
+        val parameters = function.optJSONObject("parameters") ?: return false
+        return tool.opt("type") == "function" && functionNamePattern.matches(name) &&
+            validSchema(parameters, requireObjectRoot = true)
+    }
+
     /**
      * Chat Completions gateways validate function schemas more strictly than the local runtime.
      * Drop a malformed declaration instead of allowing one catalog entry to fail the whole run.
@@ -15,13 +23,8 @@ object ProviderToolSchemas {
         return JSONArray().also { sanitized ->
             for (index in 0 until source.length()) {
                 val tool = source.optJSONObject(index) ?: continue
-                val function = tool.optJSONObject("function") ?: continue
-                if (tool.opt("type") != "function") continue
-                val name = function.opt("name") as? String ?: continue
-                if (!functionNamePattern.matches(name) || name in names) continue
-                val parameters = function.optJSONObject("parameters") ?: continue
-                if (!validSchema(parameters, requireObjectRoot = true)) continue
-                names += name
+                if (!isPublishable(tool)) continue
+                if (!names.add(tool.getJSONObject("function").getString("name"))) continue
                 sanitized.put(JSONObject(tool.toString()))
             }
         }

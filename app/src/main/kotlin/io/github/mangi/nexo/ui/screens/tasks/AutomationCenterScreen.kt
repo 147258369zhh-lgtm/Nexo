@@ -128,7 +128,19 @@ internal data class AutomationConversationDraft(
     val prompt: String,
     val memorySubject: String?,
     val omittedAttachments: Boolean,
-)
+    val meetingSource: MeetingTaskSource? = null,
+) {
+    companion object {
+        fun fromMeeting(handoff: MeetingTaskHandoff) = AutomationConversationDraft(
+            prompt = handoff.taskPrompt(),
+            memorySubject = handoff.memorySubject,
+            omittedAttachments = false,
+            meetingSource = handoff.source,
+        )
+    }
+
+    fun initialSpec() = AutomationSpec(memorySubject = memorySubject, meetingSource = meetingSource)
+}
 
 @Composable
 internal fun AgentTaskCenterScreen(

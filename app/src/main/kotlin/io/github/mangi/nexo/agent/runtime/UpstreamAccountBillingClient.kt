@@ -39,8 +39,13 @@ internal object UpstreamAccountBillingClient {
         val fields: List<RelayAccountInfo.Field>,
         val note: String? = null,
         val fetchedAt: Long = System.currentTimeMillis(),
+        // A key may have its own spending limit even when the account wallet is unknown.
+        val keyQuota: String? = null,
+        val balanceCalculated: Boolean = false,
+        // Only an explicit upstream actual_cost is a charge. Token price tables are estimates.
+        val actualKeyCharge: String? = null,
     ) {
-        val hasData: Boolean get() = primaryBalance != null || fields.isNotEmpty()
+        val hasData: Boolean get() = primaryBalance != null || keyQuota != null || fields.isNotEmpty()
     }
 
     data class PriceSyncSummary(
@@ -200,7 +205,7 @@ internal object UpstreamAccountBillingClient {
                 if (providerHandledUpstream && dao.price(provider.id, keyModelId) != null) continue
                 if (!canOverwrite(provider.id, keyModelId)) continue
                 val ref = CommunityCatalogRepository.referencePrice(context, keyModelId) ?: continue
-                AgentTokenPriceStore.save(context, provider.id, keyModelId, ref)
+                AgentTokenPriceStore(context).save(provider.id, keyModelId, ref)
                 updated++
                 sources += "models.dev 公开参考价"
             }
@@ -239,6 +244,10 @@ internal object UpstreamAccountBillingClient {
                 },
             )
         }
+        return parseOpenRouterKey(provider.id, provider.name, data)
+    }
+
+    internal fun parseOpenRouterKey(providerId: String, providerName: String, data: JSONObject): BalanceSnapshot {
         val fields = buildList {
             val remaining = data.optDecimal("limit_remaining")
             val limit = data.optDecimal("limit")
@@ -246,48 +255,49 @@ internal object UpstreamAccountBillingClient {
             val usageDaily = data.optDecimal("usage_daily")
             val usageMonthly = data.optDecimal("usage_monthly")
             val freeTier = data.optBoolean("is_free_tier", false)
-            remaining?.let { add(RelayAccountInfo.Field("剩余额度", "$$it USD")) }
+            remaining?.let { add(RelayAccountInfo.Field("Key 剩余", "$$it USD")) }
             limit?.let { add(RelayAccountInfo.Field("Key 限额", "$$it USD")) }
             usage?.let { add(RelayAccountInfo.Field("累计已用", "$$it USD")) }
             usageDaily?.let { add(RelayAccountInfo.Field("今日已用", "$$it USD")) }
             usageMonthly?.let { add(RelayAccountInfo.Field("本月已用", "$$it USD")) }
             if (freeTier) add(RelayAccountInfo.Field("账户等级", "免费层"))
         }
-        val primary = data.optDecimal("limit_remaining")?.let { "$$it USD" }
-            ?: data.optDecimal("usage")?.let { "已用 $$it USD" }
-            ?: if (data.optBoolean("is_free_tier", false)) "免费层" else null
-        val secondary = data.optDecimal("usage")?.let { "累计已用 $$it" }
-            ?: data.optDecimal("usage_monthly")?.let { "本月 $$it" }
+        val secondary = data.optDecimal("usage")?.let { "Key 累计已用 $$it USD" }
+            ?: data.optDecimal("usage_monthly")?.let { "Key 本月已用 $$it USD" }
+            ?: fields.firstOrNull { it.label != "Key 剩余" }?.let { "${it.label} ${it.value}" }
         return BalanceSnapshot(
-            providerId = provider.id,
-            providerName = provider.name,
-            source = "OpenRouter · 站方返回",
-            primaryBalance = primary,
+            providerId = providerId,
+            providerName = providerName,
+            source = "OpenRouter · Key 用量",
+            primaryBalance = null,
+            keyQuota = data.optDecimal("limit_remaining")?.let { "$$it USD" },
             secondaryMetric = secondary,
             fields = fields,
+            note = "站方未返回账户余额".takeIf { fields.isEmpty() },
         )
     }
 
     internal fun parseOpenRouterCredits(providerId: String, providerName: String, body: String): BalanceSnapshot? {
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val data = root.optJSONObject("data") ?: root
-        val totalRaw = data.opt("total_credits")?.toString()?.toBigDecimalOrNull() ?: return null
-        val usedRaw = data.opt("total_usage")?.toString()?.toBigDecimalOrNull() ?: BigDecimal.ZERO
-        val remainingRaw = totalRaw.subtract(usedRaw).max(BigDecimal.ZERO)
-        val remaining = RelayAccountInfo.formatBalanceMaxTwoDecimals(remainingRaw.toPlainString()) ?: return null
-        val total = RelayAccountInfo.formatBalanceMaxTwoDecimals(totalRaw.toPlainString())
-        val used = RelayAccountInfo.formatBalanceMaxTwoDecimals(usedRaw.toPlainString())
+        val total = data.optDecimal("total_credits") ?: return null
+        val used = data.optDecimal("total_usage") ?: return null
+        // Validate both operands before subtracting, then round the result once.
+        val remainingRaw = data.get("total_credits").toString().trim().toBigDecimal()
+            .subtract(data.get("total_usage").toString().trim().toBigDecimal())
+        val remaining = RelayAccountInfo.formatBalanceMaxTwoDecimals(remainingRaw.toString()) ?: return null
         val fields = buildList {
-            add(RelayAccountInfo.Field("账户剩余", "$$remaining USD"))
-            total?.let { add(RelayAccountInfo.Field("累计充值", "$$it USD")) }
-            used?.let { add(RelayAccountInfo.Field("累计已用", "$$it USD")) }
+            add(RelayAccountInfo.Field("账户剩余（计算值）", "$$remaining USD"))
+            add(RelayAccountInfo.Field("累计充值", "$$total USD"))
+            add(RelayAccountInfo.Field("累计已用", "$$used USD"))
         }
         return BalanceSnapshot(
             providerId = providerId,
             providerName = providerName,
-            source = "OpenRouter · Credits",
+            source = "OpenRouter · 总额度减已用",
             primaryBalance = "$$remaining USD",
-            secondaryMetric = used?.let { "已用 $$it / 总计 $$total" },
+            balanceCalculated = true,
+            secondaryMetric = "已用 $$used / 总计 $$total",
             fields = fields,
         )
     }
@@ -492,7 +502,7 @@ internal object UpstreamAccountBillingClient {
             if (trimmed.startsWith("[")) org.json.JSONArray(trimmed) else JSONObject(trimmed)
         }.getOrNull() ?: return null
         val extracted = CustomBalanceConfigStore.extractJsonPath(root, config.jsonPath) ?: return null
-        val formattedNumber = RelayAccountInfo.formatBalanceMaxTwoDecimals(extracted) ?: extracted
+        val formattedNumber = RelayAccountInfo.formatBalanceMaxTwoDecimals(extracted) ?: return null
         val primary = if (config.unit.isNotBlank()) "$formattedNumber ${config.unit}" else formattedNumber
         return BalanceSnapshot(
             providerId = providerId,
@@ -514,20 +524,25 @@ internal object UpstreamAccountBillingClient {
     ): BalanceSnapshot? {
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val data = root.optJSONObject("data") ?: root
-        val raw = data.optDecimal("available_balance")
+        val money = data.optDecimal("available_balance")
             ?: data.optDecimal("total_balance")
             ?: data.optDecimal("balance")
-            ?: data.optDecimal("remaining")
-            ?: data.optDecimal("remain_quota")
-            ?: return null
-        val formatted = "$symbol$raw $currency"
+        val raw = money ?: data.optDecimal("remaining") ?: data.optDecimal("remain_quota") ?: return null
+        val unit = data.optString("currency").trim().uppercase().takeIf { it.matches(Regex("[A-Z]{3}")) }
+        val formatted = when {
+            unit == "USD" -> "$$raw USD"
+            unit == "CNY" -> "¥$raw CNY"
+            unit != null -> "$raw $unit"
+            money != null -> "$symbol$raw $currency"
+            else -> "$raw 额度单位"
+        }
         return BalanceSnapshot(
             providerId = providerId,
             providerName = providerName,
             source = source,
             primaryBalance = formatted,
             secondaryMetric = null,
-            fields = listOf(RelayAccountInfo.Field("余额", formatted)),
+            fields = listOf(RelayAccountInfo.Field(if (money == null) "剩余额度" else "余额", formatted)),
         )
     }
 
@@ -550,49 +565,47 @@ internal object UpstreamAccountBillingClient {
     private suspend fun queryDeepSeekBalance(provider: ProviderSetting, base: HttpUrl): BalanceSnapshot {
         val target = base.newBuilder().encodedPath("/user/balance").query(null).fragment(null).build()
         val reply = httpGet(target, provider.apiKey)
-        val root = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val infos = root?.optJSONArray("balance_infos")
-        if (reply.code !in 200..299 || infos == null || infos.length() == 0) {
-            return BalanceSnapshot(
-                providerId = provider.id,
-                providerName = provider.name,
-                source = "DeepSeek",
-                primaryBalance = null,
-                secondaryMetric = null,
-                fields = emptyList(),
-                note = when (reply.code) {
-                    401, 403 -> "DeepSeek 鉴权失败（HTTP ${reply.code}）"
-                    0 -> "网络不可达或请求超时"
-                    else -> "DeepSeek 未返回余额信息（HTTP ${reply.code}）"
-                },
-            )
+        if (reply.code in 200..299 && !reply.body.isNullOrBlank()) {
+            parseDeepSeekBalance(provider.id, provider.name, reply.body)?.let { return it }
         }
+        return errorSnapshot(provider, "DeepSeek", reply.code)
+    }
+
+    internal fun parseDeepSeekBalance(providerId: String, providerName: String, body: String): BalanceSnapshot? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val infos = root.optJSONArray("balance_infos") ?: return null
         val fields = mutableListOf<RelayAccountInfo.Field>()
         var primary: String? = null
         var secondary: String? = null
         for (i in 0 until infos.length()) {
             val item = infos.optJSONObject(i) ?: continue
-            val currency = item.optString("currency").ifBlank { "CNY" }
+            val currency = item.optString("currency").trim().uppercase().takeIf { it in setOf("CNY", "USD") } ?: continue
             val total = RelayAccountInfo.formatBalanceMaxTwoDecimals(item.optString("total_balance")).orEmpty()
             val granted = RelayAccountInfo.formatBalanceMaxTwoDecimals(item.optString("granted_balance")).orEmpty()
             val toppedUp = RelayAccountInfo.formatBalanceMaxTwoDecimals(item.optString("topped_up_balance")).orEmpty()
             if (total.isNotEmpty()) {
                 val formatted = "$total $currency"
-                if (primary == null) primary = formatted
+                if (primary == null) {
+                    primary = formatted
+                    secondary = listOfNotNull(
+                        toppedUp.takeIf { it.isNotEmpty() }?.let { "充值 $it $currency" },
+                        granted.takeIf { it.isNotEmpty() }?.let { "赠送 $it $currency" },
+                    ).joinToString(" · ").ifBlank { null }
+                }
                 fields += RelayAccountInfo.Field("总余额 ($currency)", formatted)
             }
             if (toppedUp.isNotEmpty()) {
-                if (secondary == null) secondary = "充值 $toppedUp · 赠送 ${granted.ifEmpty { "0" }}"
                 fields += RelayAccountInfo.Field("充值余额 ($currency)", "$toppedUp $currency")
             }
             if (granted.isNotEmpty()) {
                 fields += RelayAccountInfo.Field("赠送余额 ($currency)", "$granted $currency")
             }
         }
+        if (primary == null) return null
         val available = root.optBoolean("is_available", true)
         return BalanceSnapshot(
-            providerId = provider.id,
-            providerName = provider.name,
+            providerId = providerId,
+            providerName = providerName,
             source = "DeepSeek · 官方余额",
             primaryBalance = primary,
             secondaryMetric = secondary,
@@ -601,17 +614,25 @@ internal object UpstreamAccountBillingClient {
         )
     }
 
-    private suspend fun queryRelayBalance(provider: ProviderSetting): BalanceSnapshot {
-        val result = RelayAccountInfo.query(provider)
-        val primary = result.balances.firstOrNull { it.label == "钱包余额" || it.label == "账户剩余" }?.value
-            ?: result.balances.firstOrNull()?.value
-        val secondary = result.usage.firstOrNull { it.label == RelayAccountInfo.ACTUAL_COST_LABEL }?.let { "实扣 ${it.value}" }
+    private suspend fun queryRelayBalance(provider: ProviderSetting): BalanceSnapshot =
+        parseRelayBalance(provider.id, provider.name, RelayAccountInfo.query(provider))
+
+    internal fun parseRelayBalance(providerId: String, providerName: String, result: RelayAccountInfo.Result): BalanceSnapshot {
+        val primary = result.balances.firstOrNull { it.label in setOf("钱包余额", "账户剩余", "站方剩余") }?.value
+        val keyQuota = result.balances.firstOrNull { it.label == "Key 剩余" || it.label == "Key 额度" }?.value
+        val charge = result.usage.firstOrNull { it.label == RelayAccountInfo.ACTUAL_COST_LABEL }?.value
+        val secondary = charge?.let { "Key 累计实扣 $it" }
+            ?: keyQuota?.takeIf { primary != null }?.let { "Key 剩余 $it" }
             ?: result.usage.firstOrNull()?.let { "${it.label} ${it.value}" }
+            ?: result.balances.firstOrNull { it.label == "总额度" }?.let { "${it.label} ${it.value}" }
         return BalanceSnapshot(
-            providerId = provider.id,
-            providerName = provider.name,
+            providerId = providerId,
+            providerName = providerName,
             source = result.source,
             primaryBalance = primary,
+            keyQuota = keyQuota,
+            actualKeyCharge = charge,
+            balanceCalculated = primary != null && result.source == "One API / 中转站",
             secondaryMetric = secondary,
             fields = result.balances + result.usage,
             note = result.note,
@@ -654,7 +675,7 @@ internal object UpstreamAccountBillingClient {
                     revision = "upstream:openrouter:$today",
                 )
             }.getOrNull() ?: continue
-            AgentTokenPriceStore.save(context, provider.id, modelId, price)
+            AgentTokenPriceStore(context).save(provider.id, modelId, price)
             saved++
         }
         return saved
@@ -700,7 +721,7 @@ internal object UpstreamAccountBillingClient {
                     revision = "upstream:newapi:$today",
                 )
             }.getOrNull() ?: continue
-            AgentTokenPriceStore.save(context, provider.id, modelName, price)
+            AgentTokenPriceStore(context).save(provider.id, modelName, price)
             saved++
         }
         return saved

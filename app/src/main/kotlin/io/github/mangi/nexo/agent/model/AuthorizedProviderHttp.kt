@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.model
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.auth.CodexOAuth
 import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
+import io.github.mangi.nexo.data.provider.requireRequestTarget
 import io.github.mangi.nexo.data.repository.ProviderCredentialRepository
 import okhttp3.OkHttpClient
 import okhttp3.Request

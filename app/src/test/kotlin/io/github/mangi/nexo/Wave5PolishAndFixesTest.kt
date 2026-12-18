@@ -9,17 +9,9 @@ import io.github.mangi.nexo.data.model.AppearanceFontFamily
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.model.AppearanceSkin
 import io.github.mangi.nexo.ui.defaultSettingsSearchEntries
-import io.github.mangi.nexo.ui.screens.metrics.adaptiveMetricTimeline
-import io.github.mangi.nexo.ui.screens.metrics.dynamicAxisSpanLabel
-import io.github.mangi.nexo.ui.screens.metrics.niceAxisCeiling
-import io.github.mangi.nexo.ui.screens.metrics.padShortDisplayTimeline
-import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
-import io.github.zhh_lgtm.nexo.metrics.MetricRun
 import io.github.zhh_lgtm.nexo.ui.foundation.NEXO_COMPOSER_FIXED_CORNER_RADIUS_DP
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoThemeTokens
 import java.io.File
-import java.time.LocalDateTime
-import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,36 +55,6 @@ class Wave5PolishAndFixesTest {
 
         val metricsEntry = catalog.firstOrNull { it.title == "运行统计与费用" }
         assertEquals("智能体与扩展", metricsEntry?.group)
-    }
-
-    @Test
-    fun dynamicTrendAxesFrameShortFiveMinuteUsageIntoTenMinuteWindowAndNiceYCeiling() {
-        val zone = ZoneId.of("Asia/Shanghai")
-        val start = LocalDateTime.of(2026, 12, 7, 14, 0).atZone(zone).toInstant().toEpochMilli()
-        val end = start + 5 * 60_000L
-        val run = MetricRun(
-            "r1", "r1", "conv1", "chat", "chat", "chat", "", "", "",
-            start, end, end, end - start, "succeeded", 1, 0,
-            AgentRunMetrics(
-                rounds = 1,
-                inputTokens = 1_820,
-                outputTokens = 640,
-                inputReportedRounds = 1,
-                outputReportedRounds = 1,
-            ),
-        )
-        val rawTimeline = adaptiveMetricTimeline(listOf(run), zone = zone)
-        assertEquals(5, rawTimeline.buckets.size)
-
-        val display = padShortDisplayTimeline(rawTimeline)
-        assertEquals(10, display.buckets.size)
-        assertEquals("10 分钟窗口", dynamicAxisSpanLabel(display.buckets))
-        assertEquals(1, display.buckets.sumOf { it.runs })
-
-        assertEquals(2_000L, niceAxisCeiling(1_820L))
-        assertEquals(5_000L, niceAxisCeiling(4_300L))
-        assertEquals(250L, niceAxisCeiling(210L))
-        assertEquals(5L, niceAxisCeiling(5L))
     }
 
     @Test

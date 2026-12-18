@@ -161,7 +161,7 @@ internal class DeviceStateMutations(
 
     companion object {
         internal fun bluetoothState(output: String): Boolean? =
-            when (Regex("(?m)^\\s*state:\\s*(ON|OFF|10|12)\\s*$").find(output)?.groupValues?.get(1)) {
+            when (Regex("(?im)^[ \\t]*state:[ \\t]*(ON|OFF|10|12)[ \\t]*$").find(output)?.groupValues?.get(1)?.uppercase()) {
                 "ON", "12" -> true
                 "OFF", "10" -> false
                 else -> null

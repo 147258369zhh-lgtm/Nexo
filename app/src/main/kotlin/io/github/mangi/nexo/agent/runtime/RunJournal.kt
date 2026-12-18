@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentToolBatchRecovery
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
@@ -243,7 +244,7 @@ internal class RunJournal(context: Context) {
                 contextSnapshot = AgentContextSnapshot.decode(stored.run.contextSnapshotJson),
                 operation = stored.run.operation,
                 rewriteTargetMessageId = stored.run.rewriteTargetMessageId,
-                transcript = AgentToolBatchRecovery.completeInterrupted(AgentConversationCodec.decodeTranscript(stored.run.transcriptJson)),
+                transcript = AgentToolBatchRecovery.completeInterrupted(AgentConversationCodec.decodeTranscript(stored.run.transcriptJson), NexoToolDescriptors::replayVerdict),
                 handoff = AgentRuntimeWire.EntryHandoff(
                     id = stored.run.handoffId,
                     source = stored.run.handoffSource,
@@ -257,7 +258,7 @@ internal class RunJournal(context: Context) {
         }
     }
 
-    suspend fun saveInFlightTranscript(runId: String, transcript: List<AgentModelClient.ConversationMessage>) =
+    suspend fun saveInFlightTranscript(runId: String, transcript: List<ConversationMessage>) =
         withContext(Dispatchers.IO) {
             runtimeDao().updateTranscript(runId, AgentConversationCodec.encodeTranscriptForStorage(transcript))
         }
@@ -472,7 +473,7 @@ internal class RunJournal(context: Context) {
     private fun legacyTranscript(raw: String, ok: Boolean, content: String, reasoning: String) =
         AgentConversationCodec.decodeTranscript(raw).ifEmpty {
             if (!ok || content.isBlank()) emptyList()
-            else listOf(AgentModelClient.ConversationMessage(role = "assistant", content = content, reasoningContent = reasoning))
+            else listOf(ConversationMessage(role = "assistant", content = content, reasoningContent = reasoning))
         }
 
     private fun compactArchiveEvents(events: List<AgentEvent>): List<AgentEvent> {

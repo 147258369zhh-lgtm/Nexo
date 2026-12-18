@@ -2,6 +2,8 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.MagpieQuotaCard
 import io.github.mangi.nexo.agent.model.MagpieQuotaWindow
+import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.toAccountQuotaSnapshot
+import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.toQuotaSnapshot
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.repository.RelayAccountInfo
 import org.json.JSONObject
@@ -13,6 +15,66 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UnifiedAccountQuotaParserTest {
+    @Test
+    fun openRouterRequiresBothOperandsAndKeepsDebtAndSubCentPrecision() {
+        fun credits(json: String) = UpstreamAccountBillingClient.parseOpenRouterCredits("or", "OR", json)
+        assertNull(credits("""{"total_credits":5}"""))
+        assertNull(credits("""{"total_credits":5,"total_usage":"N/A"}"""))
+        assertNull(credits("""{"total_credits":"1e9999","total_usage":1}"""))
+        val snap = checkNotNull(credits("""{"total_credits":"5.005","total_usage":"5.014"}"""))
+        assertEquals("$-0.01 USD", snap.primaryBalance)
+        assertTrue(snap.toQuotaSnapshot().balanceCalculated)
+        assertNull(snap.actualKeyCharge)
+    }
+
+    @Test
+    fun keyLimitsAndUsageNeverBecomeWalletBalanceOrActualCharge() {
+        fun key(json: String) = UpstreamAccountBillingClient.parseOpenRouterKey("or", "OR", JSONObject(json))
+        val usage = key("""{"usage":14,"is_free_tier":true}""")
+        assertNull(usage.primaryBalance)
+        assertNull(usage.toQuotaSnapshot().primaryLabel)
+        assertTrue(usage.toQuotaSnapshot().secondaryLabel.orEmpty().contains("已用 $14"))
+        assertTrue(usage.toQuotaSnapshot().hasData)
+        val key = key("""{"limit_remaining":0,"usage":14}""")
+        assertNull(key.primaryBalance)
+        assertEquals("Key 余 $0 USD", key.toQuotaSnapshot().primaryLabel)
+        assertNull(key.toQuotaSnapshot().actualKeyCharge)
+    }
+
+    @Test
+    fun relayUsesOnlyExplicitActualCostAndNeverSubstitutesTotalQuotaForRemaining() {
+        val onlyLimit = RelayAccountInfo.Result("One API / 中转站", listOf(RelayAccountInfo.Field("总额度", "$50 USD")))
+        val limit = UpstreamAccountBillingClient.parseRelayBalance("r", "R", onlyLimit)
+        assertNull(limit.primaryBalance)
+        assertEquals("总额度 $50 USD", limit.secondaryMetric)
+        fun relay(json: String) = UpstreamAccountBillingClient.parseRelayBalance(
+            "r", "R", checkNotNull(RelayAccountInfo.parse(JSONObject(json), sub2 = true)),
+        )
+        val billed = relay("""{"mode":"unrestricted","isValid":true,"balance":9,"unit":"USD",
+            "quota":{"remaining":0,"unit":"USD"},"usage":{"total":{"actual_cost":0,"cost":12}}}""")
+        assertEquals("9 USD", billed.primaryBalance)
+        assertEquals("0 USD", billed.keyQuota)
+        assertEquals("0 USD", billed.toQuotaSnapshot().actualKeyCharge)
+        val estimated = relay("""{"mode":"quota_limited","isValid":true,"quota":{"remaining":7,"unit":"USD"},
+            "usage":{"total":{"cost":12}}}""")
+        assertNull(estimated.primaryBalance)
+        assertNull(estimated.actualKeyCharge)
+        assertEquals("Key 余 7 USD", estimated.toQuotaSnapshot().primaryLabel)
+    }
+
+    @Test
+    fun missingOrInvalidAmountsNeverGainAnInventedCurrencyOrGift() {
+        val generic = UpstreamAccountBillingClient.parseGenericBalance("q", "Q", """{"remain_quota":46}""", "Q", "¥", "CNY")
+        assertEquals("46 额度单位", generic?.primaryBalance)
+        assertEquals(AccountQuotaKind.POINTS, generic?.toQuotaSnapshot()?.kind)
+        assertNull(UpstreamAccountBillingClient.parseCustomBalance("c", "C", """{"balance":"invalid"}""",
+            CustomBalanceConfig(url = "https://relay.example", jsonPath = "balance", unit = "USD")))
+        val result = UpstreamAccountBillingClient.parseDeepSeekBalance("d", "D", """{"balance_infos":[
+            {"currency":"USD","topped_up_balance":1},{"currency":"CNY","total_balance":5,"topped_up_balance":5},
+            {"currency":"USD","total_balance":12,"granted_balance":11}]}""")
+        assertEquals("5 CNY", result?.primaryBalance)
+        assertEquals("充值 5 CNY", result?.secondaryMetric)
+    }
 
     @Test
     fun jsonPathExtractorSupportsNestedObjectsAndArrayIndices() {
@@ -113,7 +175,8 @@ class UnifiedAccountQuotaParserTest {
             upstreamAccount = "主号",
             routeFallback = "true",
         )
-        assertEquals("WorkBuddy(主号)·容灾", ev.formatUpstreamRouteLabel())
+        assertEquals("WorkBuddy 国内(主号)·容灾", ev.formatUpstreamRouteLabel())
+        assertEquals("WorkBuddy 国际", Model.formatUpstreamProviderName("workbuddy-ai"))
     }
 
     @Test
@@ -176,5 +239,17 @@ class UnifiedAccountQuotaParserTest {
         assertTrue(summary!!.lowWarning)
         assertEquals("2账号 · 1预警", summary.primaryLabel)
         assertFalse(summary.secondaryLabel.isNullOrBlank())
+        val first = cards.first()
+        assertEquals(38f, first.toAccountQuotaSnapshot().usedPercent)
+        val broken = cards.last().copy(error = "刷新失败")
+        val mixed = checkNotNull(UnifiedAccountQuotaRepository.summarizeMagpieCards(listOf(first, broken)))
+        assertFalse(mixed.lowWarning)
+        assertEquals("2账号 · 1暂无额度数据", mixed.primaryLabel)
+        assertFalse(mixed.secondaryLabel.orEmpty().contains("余 50"))
+        assertNull(broken.toAccountQuotaSnapshot().primaryLabel)
+        val unlimited = first.copy(windows = listOf(first.windows.single().copy(unlimited = true)))
+        assertNull(unlimited.toAccountQuotaSnapshot().usedPercent)
+        val pctOnly = first.copy(windows = listOf(first.windows.single().copy(amount = 0.0, used = 77.0)))
+        assertEquals(77f, pctOnly.toAccountQuotaSnapshot().usedPercent)
     }
 }

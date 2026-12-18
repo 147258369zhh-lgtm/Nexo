@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.prompt
 
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
 import io.github.mangi.nexo.agent.runtime.AgentBoundaryStore
 import io.github.mangi.nexo.agent.skill.SkillContext
@@ -113,7 +114,7 @@ class PromptInjectionRuntimeTest {
             config = modelConfig(),
             prompt = "当前问题",
             images = emptyList(),
-            history = listOf(AgentModelClient.ConversationMessage(role = "user", content = "旧问题")),
+            history = listOf(ConversationMessage(role = "user", content = "旧问题")),
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             promptInjection = injection,
@@ -155,7 +156,7 @@ class PromptInjectionRuntimeTest {
         blocks = listOf(PromptBlock(title = name, content = content)),
     )
 
-    private fun modelConfig(model: String = "parent-model") = AgentModelClient.ModelConfig(
+    private fun modelConfig(model: String = "parent-model") = ModelConfig(
         providerId = "provider-a",
         providerName = "Provider A",
         baseUrl = "https://example.invalid/v1",

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.collectSpeechAudio
 import io.github.mangi.nexo.agent.runtime.RuntimePhase
 import io.github.mangi.nexo.agent.runtime.RuntimePhaseMetrics
 import io.github.mangi.nexo.agent.runtime.RuntimePhaseOutcome

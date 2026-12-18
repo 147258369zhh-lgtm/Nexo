@@ -11,7 +11,8 @@ import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.plugin2.MiniAppCapabilityBroker
 import io.github.mangi.nexo.agent.plugin2.MiniAppPermissionStore
@@ -109,7 +110,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
     private fun legacyRequest(runId: String, prompt: String) = AgentRuntimeWire.RunRequest(
         runId = runId,
         prompt = prompt,
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://fixture.invalid",
             apiKey = "KEY",
             model = "fixture",
@@ -515,9 +516,9 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             ),
             executor = object : CapabilityToolProvider {
                 override fun contains(toolName: String): Boolean = toolName == "mcp_demo_ping"
-                override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+                override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
                     dispatched += "${toolCall.name}:${toolCall.argumentsJson}"
-                    return AgentModelClient.ToolResult("""{"ok":true,"pong":true}""")
+                    return AgentToolProtocol.ToolResult("""{"ok":true,"pong":true}""")
                 }
                 override fun close() = Unit
             },

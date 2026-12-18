@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.model.CustomBody
 import io.github.mangi.nexo.data.model.CustomHeader
@@ -163,6 +163,19 @@ class RuntimeConfigRepositoryTest {
                 ).model,
             )
         }
+        val lostBindings = configured.copy(memoryModelId = "removed", learningModelId = "removed", transcriptModelId = "removed")
+        ModelRolePurpose.entries.forEach { purpose ->
+            assertEquals("aux-api", RuntimeConfigRepository.resolveModelRoleRuntimeConfig(
+                purpose, lostBindings, listOf(provider), primary,
+            ).model)
+            val failure = runCatching {
+                RuntimeConfigRepository.resolveModelRoleRuntimeConfig(
+                    purpose, lostBindings.copy(auxiliaryModelId = "removed"), listOf(provider), primary,
+                )
+            }.exceptionOrNull()
+            assertEquals("AUXILIARY_MODEL_UNAVAILABLE",
+                (failure as? io.github.mangi.nexo.agent.model.AgentModelFailure)?.code)
+        }
         assertEquals(
             "prompt-optimization-api",
             RuntimeConfigRepository.resolvePromptOptimizationConfig(configured, listOf(provider))?.model,
@@ -240,7 +253,7 @@ class RuntimeConfigRepositoryTest {
         val model = Model(id = "model", modelId = "fixture", displayName = "测试")
         for (prompt in listOf(null, "", "  ", "你是小满")) {
             val config = RuntimeConfigRepository.buildRuntimeConfig(provider.copy(systemPrompt = prompt), model)
-            val restored = Json.decodeFromString<AgentModelClient.ModelConfig>(
+            val restored = Json.decodeFromString<ModelConfig>(
                 RuntimeConfigRepository.runtimeConfigJson(config),
             )
             assertEquals(prompt.orEmpty().trim(), restored.systemPrompt)
@@ -269,12 +282,12 @@ class RuntimeConfigRepositoryTest {
         assertEquals("", config.apiKey)
         val exported = RuntimeConfigRepository.runtimeConfigJson(config.copy(apiKey = "fixture-must-not-be-projected"))
         assertFalse(exported.contains("fixture-must-not-be-projected"))
-        assertEquals("", Json.decodeFromString<AgentModelClient.ModelConfig>(exported).apiKey)
+        assertEquals("", Json.decodeFromString<ModelConfig>(exported).apiKey)
     }
 
     @Test
     fun hookSnapshotAndLegacyScrubKeepIdentityWithoutConnectionSecrets() {
-        val local = AgentModelClient.ModelConfig(
+        val local = ModelConfig(
             providerId = "p", model = "m", reasoningEffort = ReasoningEffort.LOW,
             baseUrl = "https://example.invalid/v1?key=old-endpoint-secret", apiKey = "old-api-key", systemPrompt = "",
             extraBodyJson = "old-extra-body-secret",
@@ -283,12 +296,12 @@ class RuntimeConfigRepositoryTest {
         )
         val prefs = context.getSharedPreferences("runtime_snapshot_scrub_test", 0)
         val key = Prefs.Keys.AGENT_RUNTIME_CONFIG_JSON
-        assertTrue(prefs.edit().putString(key, Json.encodeToString(AgentModelClient.ModelConfig.serializer(), local)).commit())
+        assertTrue(prefs.edit().putString(key, Json.encodeToString(ModelConfig.serializer(), local)).commit())
         assertTrue(RuntimeConfigRepository.scrubLegacyHookSnapshot(prefs))
         val persisted = requireNotNull(prefs.getString(key, null))
         assertEquals(RuntimeConfigRepository.runtimeConfigJson(local), persisted)
         assertFalse(persisted.contains("old-"))
-        val snapshot = Json.decodeFromString<AgentModelClient.ModelConfig>(persisted)
+        val snapshot = Json.decodeFromString<ModelConfig>(persisted)
         assertEquals("p", snapshot.providerId)
         assertEquals("m", snapshot.model)
         assertEquals(ProviderAuthModes.API_KEY, snapshot.authMode)
@@ -316,7 +329,7 @@ class RuntimeConfigRepositoryTest {
 
     @Test
     fun previousRuntimeJsonDefaultsToApiKeyAuthentication() {
-        val restored = Json.decodeFromString<AgentModelClient.ModelConfig>(
+        val restored = Json.decodeFromString<ModelConfig>(
             """{"baseUrl":"https://example.invalid/v1","apiKey":"fixture-key","model":"fixture","systemPrompt":""}""",
         )
         assertEquals(ProviderAuthModes.API_KEY, restored.authMode)
@@ -367,9 +380,9 @@ class RuntimeConfigRepositoryTest {
             config.reasoningCapabilities?.selectableEfforts,
         )
         assertEquals("false", root.getValue("autoCompactionEnabled").jsonPrimitive.content)
-        val snapshot = Json.decodeFromString<AgentModelClient.ModelConfig>(raw)
+        val snapshot = Json.decodeFromString<ModelConfig>(raw)
         assertEquals(config.copy(baseUrl = "", apiKey = "", customHeaders = emptyList(), autoCompactionEnabled = false), snapshot)
         assertEquals(config.autoCompactionEnabled,
-            Json.decodeFromString<AgentModelClient.ModelConfig>(RuntimeConfigRepository.runtimeConfigJson(config)).autoCompactionEnabled)
+            Json.decodeFromString<ModelConfig>(RuntimeConfigRepository.runtimeConfigJson(config)).autoCompactionEnabled)
     }
 }

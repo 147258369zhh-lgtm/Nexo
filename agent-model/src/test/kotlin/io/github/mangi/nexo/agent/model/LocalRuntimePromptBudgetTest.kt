@@ -14,6 +14,19 @@ import org.robolectric.annotation.Config
 class LocalRuntimePromptBudgetTest {
     private data class Turn(val role: String, val text: String)
 
+    @Test fun assembledInputSkipsTheSeparateSystemCapAndNeverDropsHistory() {
+        val turns = listOf(Turn("system", "记".repeat(1200)), Turn("user", "我的问题"))
+        val fit = LocalRuntimePromptBudget.fit(turns, 2048, 256, roleOf = Turn::role, textOf = Turn::text,
+            engine = "test", recordId = "local", assembled = true)
+        assertEquals(turns, fit.turns)
+        assertEquals(0, fit.omittedTurns)
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            LocalRuntimePromptBudget.fit(listOf(Turn("user", "旧".repeat(1800))) + turns,
+                2048, 256, roleOf = Turn::role, textOf = Turn::text, engine = "test", recordId = "local", assembled = true)
+        }
+        assertEquals("CONTEXT_OVERFLOW", failure.code)
+    }
+
     @Test
     fun postHistorySystemInstructionIsNotDuplicatedAndEachTurnIsCountedOnce() {
         val turns = listOf(Turn("system", "Please answer succinctly."), Turn("user", "Hello 世界 🎨"),

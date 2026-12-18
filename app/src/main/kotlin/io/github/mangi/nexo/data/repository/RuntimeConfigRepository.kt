@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
 import android.content.SharedPreferences
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteDecision
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteOption
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
@@ -57,7 +58,7 @@ internal enum class SubagentConfigSource(val wireValue: String) {
 }
 
 internal data class ResolvedSubagentConfig(
-    val config: AgentModelClient.ModelConfig,
+    val config: ModelConfig,
     val modelSource: SubagentConfigSource,
     val reasoningSource: SubagentConfigSource,
     val fallbackReason: String? = null,
@@ -93,7 +94,7 @@ internal object RuntimeConfigRepository {
     suspend fun subagentSettings() = SettingsDataStore.subagentSettings()
 
     suspend fun setSubagentSettings(settings: SubagentSettings) {
-        io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.subagents", org.json.JSONObject().put("value", org.json.JSONObject(json.encodeToString(settings))),
             io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER)
     }
@@ -117,7 +118,7 @@ internal object RuntimeConfigRepository {
                     .put("priority", candidate.priority))
             }
         }
-        io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.model_candidates",
             org.json.JSONObject().put("enabled", normalized.enabled).put("globalOrder", true).put("candidates", candidates),
             io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER,
@@ -134,7 +135,7 @@ internal object RuntimeConfigRepository {
 
     suspend fun modelRoleSettings(): ModelRoleSettings = SettingsDataStore.modelRoleSettings()
 
-    suspend fun promptOptimizationRuntimeConfig(settings: ModelRoleSettings): AgentModelClient.ModelConfig? {
+    suspend fun promptOptimizationRuntimeConfig(settings: ModelRoleSettings): ModelConfig? {
         if (settings.promptOptimizationModelId == null) return null
         ProviderRepository.ensureBuiltInsMerged()
         return resolvePromptOptimizationConfig(settings, ProviderRepository.allProviders())
@@ -143,12 +144,12 @@ internal object RuntimeConfigRepository {
     internal fun resolvePromptOptimizationConfig(
         settings: ModelRoleSettings,
         providers: List<ProviderSetting>,
-    ): AgentModelClient.ModelConfig? =
+    ): ModelConfig? =
         providers.enabledModel(settings.promptOptimizationModelId, settings.promptOptimizationProviderId)
             ?.let { buildRuntimeConfig(it.provider, it.model) }
 
     suspend fun setModelRoleSettings(settings: ModelRoleSettings) {
-        io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.model_roles",
             org.json.JSONObject()
                 .put("auxiliaryProviderId", settings.auxiliaryProviderId ?: org.json.JSONObject.NULL)
@@ -181,7 +182,7 @@ internal object RuntimeConfigRepository {
 
     /** Patch a single allow-listed field pair through the audited settings control plane. */
     suspend fun setModelRoleBinding(keyPrefix: String, binding: ModelRoleBinding?) {
-        io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.model_roles",
             org.json.JSONObject()
                 .put("${keyPrefix}ProviderId", binding?.providerId ?: org.json.JSONObject.NULL)
@@ -191,13 +192,13 @@ internal object RuntimeConfigRepository {
     }
 
     suspend fun setFloatingAssistantEffort(effort: io.github.mangi.nexo.data.model.ReasoningEffort?) {
-        io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.model_roles", org.json.JSONObject().put("floatingAssistantEffort", effort?.wireValue ?: org.json.JSONObject.NULL),
             io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER,
         )
     }
 
-    suspend fun floatingAssistantRuntimeConfig(): AgentModelClient.ModelConfig? {
+    suspend fun floatingAssistantRuntimeConfig(): ModelConfig? {
         val role = EntryTextModelRole.FLOATING_ASSISTANT
         val config = entryTextRuntimeConfig(role) ?: return null
         val effort = io.github.mangi.nexo.data.model.ReasoningEffort.fromWireValue(modelRoleSettings().floatingAssistantEffort)
@@ -206,7 +207,7 @@ internal object RuntimeConfigRepository {
     }
 
     /** Prefer a dedicated binding without mutating the active selection or the global order. */
-    suspend fun entryTextRuntimeConfig(role: EntryTextModelRole): AgentModelClient.ModelConfig? {
+    suspend fun entryTextRuntimeConfig(role: EntryTextModelRole): ModelConfig? {
         val binding = modelRoleSettings().entryBinding(role) ?: return currentRuntimeConfig()
         ProviderRepository.ensureBuiltInsMerged()
         val selectable = ProviderRepository.allProviders().filter(ProviderSetting::hasUsableConnection)
@@ -221,17 +222,19 @@ internal object RuntimeConfigRepository {
     ): ProviderModel? = providers.enabledModel(binding.modelId, binding.providerId)
         ?.takeIf { role.accepts(it.model) }
 
-    /** Resolves the configured compaction model; the active chat model is the final fallback. */
+    /** Inherit the current chat model only when no compression or auxiliary binding was selected. */
     suspend fun compactionRuntimeConfig(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         scopedBinding: ModelRoleBinding? = null,
-    ): AgentModelClient.ModelConfig {
+    ): ModelConfig? {
         ProviderRepository.ensureBuiltInsMerged()
         val providers = ProviderRepository.allProviders()
+        val settings = modelRoleSettings()
         val resolved = ModelRoleRouter.resolveBackgroundLight(
-            providers, modelRoleSettings(), primary = null, BackgroundLightSubtask.COMPACTION, scopedBinding,
+            providers, settings, primary = null, BackgroundLightSubtask.COMPACTION, scopedBinding, credentialReadyMap(providers),
         )
-        return resolved?.let { buildRuntimeConfig(it.provider, it.model) } ?: firstSharedTextConfig(primary, providers)
+        return resolved?.let { buildRuntimeConfig(it.provider, it.model) }
+            ?: primary.takeIf { ModelRoleRouter.inheritsPrimary(settings, BackgroundLightSubtask.COMPACTION, scopedBinding) }
     }
 
     internal fun resolveCompactionRole(
@@ -251,33 +254,30 @@ internal object RuntimeConfigRepository {
     /** Resolve a maintenance purpose without changing the active chat model. */
     suspend fun modelRoleRuntimeConfig(
         purpose: ModelRolePurpose,
-        primary: AgentModelClient.ModelConfig,
-    ): AgentModelClient.ModelConfig {
+        primary: ModelConfig,
+    ): ModelConfig {
         ProviderRepository.ensureBuiltInsMerged()
         val providers = ProviderRepository.allProviders()
-        return resolveModelRoleRuntimeConfig(purpose, modelRoleSettings(), providers, firstSharedTextConfig(primary, providers))
+        return resolveModelRoleRuntimeConfig(purpose, modelRoleSettings(), providers, primary, credentialReadyMap(providers))
     }
 
     internal fun resolveModelRoleRuntimeConfig(
         purpose: ModelRolePurpose,
         settings: ModelRoleSettings,
         providers: List<ProviderSetting>,
-        primary: AgentModelClient.ModelConfig,
-    ): AgentModelClient.ModelConfig = ModelRoleRouter.resolveBackgroundLight(
-        providers, settings, primary = null, BackgroundLightSubtask.fromPurpose(purpose),
-    )?.let { buildRuntimeConfig(it.provider, it.model) } ?: primary
-
-    private suspend fun firstSharedTextConfig(
-        primary: AgentModelClient.ModelConfig,
-        providers: List<ProviderSetting>,
-    ): AgentModelClient.ModelConfig = ModelCandidateSelector.selectInOrder(
-        globalOptions(primary, providers, modelCandidateSettings()),
-        ModelCandidateRouteRequest(estimatedInputTokens = 0),
-    ).selected?.config ?: primary
+        primary: ModelConfig,
+        credentialReady: Map<String, Boolean>? = null,
+    ): ModelConfig = ModelRoleRouter.resolveBackgroundLight(
+        providers, settings, primary = null, BackgroundLightSubtask.fromPurpose(purpose), credentialReady = credentialReady,
+    )?.let { buildRuntimeConfig(it.provider, it.model) } ?: primary.takeIf {
+        ModelRoleRouter.inheritsPrimary(settings, BackgroundLightSubtask.fromPurpose(purpose))
+    } ?: throw io.github.mangi.nexo.agent.model.AgentModelFailure(
+        "AUXILIARY_MODEL_UNAVAILABLE", false, "配置的辅助模型不可用，已暂停本次辅助任务。",
+    )
 
     /** Select a pinned model first, otherwise use the persisted global order. */
     suspend fun routeChatRuntimeConfig(
-        primary: AgentModelClient.ModelConfig, primaryModelId: String,
+        primary: ModelConfig, primaryModelId: String,
         requirements: ModelCandidateRouteRequest, pinned: Boolean = true, contextWindowLimit: Int? = null,
     ): ModelCandidateRouteDecision {
         val providers = ProviderRepository.allProviders()
@@ -315,7 +315,7 @@ internal object RuntimeConfigRepository {
     }
 
     private fun globalOptions(
-        primary: AgentModelClient.ModelConfig, providers: List<ProviderSetting>,
+        primary: ModelConfig, providers: List<ProviderSetting>,
         settings: ModelCandidateSettings, credentialReady: Map<String, Boolean> = credentialReadyMap(providers),
     ): List<ModelCandidateRouteOption> = settings.candidates.map { binding ->
         val resolved = providers.enabledModel(binding.modelId, binding.providerId)
@@ -331,8 +331,8 @@ internal object RuntimeConfigRepository {
 
     /** Return only later entries for a shared route; an override falls back from the head. */
     suspend fun orderedFallbackConfigs(
-        primary: AgentModelClient.ModelConfig, requirements: ModelCandidateRouteRequest,
-    ): List<AgentModelClient.ModelConfig> {
+        primary: ModelConfig, requirements: ModelCandidateRouteRequest,
+    ): List<ModelConfig> {
         val providers = ProviderRepository.allProviders()
         val legacy = SettingsDataStore.settings()
         val table = ModelRoleRouter.buildRoutingTable(
@@ -350,7 +350,7 @@ internal object RuntimeConfigRepository {
     }
 
     private fun buildCandidateRouteOptions(
-        primary: AgentModelClient.ModelConfig, settings: ModelCandidateSettings, fallback: ModelFallbackSettings,
+        primary: ModelConfig, settings: ModelCandidateSettings, fallback: ModelFallbackSettings,
         providers: List<ProviderSetting>, purpose: ModelCandidatePurpose,
     ): List<ModelCandidateRouteOption> = buildList {
         settings.candidates.filter { it.enabled && it.purpose.matches(purpose) }.forEach { binding ->
@@ -373,8 +373,8 @@ internal object RuntimeConfigRepository {
     }
 
     private fun routedCandidateConfig(
-        primary: AgentModelClient.ModelConfig, provider: ProviderSetting, model: Model,
-    ): AgentModelClient.ModelConfig {
+        primary: ModelConfig, provider: ProviderSetting, model: Model,
+    ): ModelConfig {
         val base = buildRuntimeConfig(provider, model)
         val effort = base.reasoningCapabilities?.normalize(primary.effectiveReasoningEffort) ?: base.effectiveReasoningEffort
         return base.copy(
@@ -397,7 +397,7 @@ internal object RuntimeConfigRepository {
      * 会议参与者复用同一解析链，但显式传入 `MEETING` 用途与自己的候选路由开关。
      */
     suspend fun subagentRuntimeConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
+        primaryConfig: ModelConfig,
         profileName: String,
         explicitProviderId: String? = null,
         explicitModelId: String? = null,
@@ -433,7 +433,7 @@ internal object RuntimeConfigRepository {
 
     /** Scheduled runs share the global order, not a separate opt-in pool. */
     suspend fun automationRuntimeConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
+        primaryConfig: ModelConfig,
         profileName: String,
         requiresTools: Boolean = true,
         requiresVision: Boolean = false,
@@ -450,7 +450,7 @@ internal object RuntimeConfigRepository {
     }
 
     internal fun resolveSubagentRuntimeConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
+        primaryConfig: ModelConfig,
         settings: SubagentSettings,
         providers: List<ProviderSetting>,
         profileName: String,
@@ -783,7 +783,7 @@ internal object RuntimeConfigRepository {
     }
 
     private fun normalizeReasoningEffort(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         requested: ReasoningEffort?,
     ): ReasoningEffort {
         if (requested == null) return config.effectiveReasoningEffort
@@ -812,7 +812,7 @@ internal object RuntimeConfigRepository {
             SettingsDataStore.selectedModelIdForProvider(it.id)
         }
         val model = activeModel ?: provider?.selectedOrFirstModel(rememberedModelId)
-        if (model != null) io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        if (model != null) NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.current_model", org.json.JSONObject().put("providerId", provider?.id).put("modelId", model.id),
             io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER)
         else SettingsDataStore.setSelection(null, null)
@@ -823,14 +823,14 @@ internal object RuntimeConfigRepository {
         val provider = id?.let { ProviderRepository.providerByModelId(it) }
             ?.takeIf { it.isEnabled }
         val model = provider?.models?.firstOrNull { it.id == id && it.isEnabled && it.isChatModel() }
-        if (model != null) io.github.mangi.nexo.agent.control.NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
+        if (model != null) NexoSettingsControlPlane.get(SettingsDataStore.applicationContext()).applyJson(
             "settings.current_model", org.json.JSONObject().put("providerId", provider?.id).put("modelId", model.id),
             io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER)
         else SettingsDataStore.setSelection(null, null)
         ProviderRepository.repairSelection()
     }
 
-    suspend fun currentRuntimeConfig(): AgentModelClient.ModelConfig? {
+    suspend fun currentRuntimeConfig(): ModelConfig? {
         ProviderRepository.ensureBuiltInsMerged()
         val settings = ProviderRepository.repairSelection()
         val providers = ProviderRepository.allProviders()
@@ -854,7 +854,7 @@ internal object RuntimeConfigRepository {
     }
 
     /** 会话绑定的模型仍可用时使用它，否则回落到默认模型。 */
-    suspend fun runtimeConfigFor(modelId: String?): AgentModelClient.ModelConfig? {
+    suspend fun runtimeConfigFor(modelId: String?): ModelConfig? {
         ProviderRepository.ensureBuiltInsMerged()
         ProviderRepository.allProviders().enabledModel(modelId)?.let { (provider, model) ->
             return buildRuntimeConfig(provider, model)
@@ -863,7 +863,7 @@ internal object RuntimeConfigRepository {
     }
 
     /** A chat submission uses the model shown when the user pressed send. */
-    suspend fun runtimeConfigForSelection(modelId: String?): AgentModelClient.ModelConfig? {
+    suspend fun runtimeConfigForSelection(modelId: String?): ModelConfig? {
         if (modelId == null) return null
         ProviderRepository.ensureBuiltInsMerged()
         val selected = ProviderRepository.allProviders().enabledModel(modelId) ?: return null
@@ -874,7 +874,7 @@ internal object RuntimeConfigRepository {
         providerId: String,
         authMode: String,
         modelName: String,
-    ): AgentModelClient.ModelConfig? {
+    ): ModelConfig? {
         if (!ProviderAuthModes.isOAuth(authMode)) return null
         val provider = ProviderRepository.providerById(providerId)
             ?.takeIf { it.isEnabled && it.authMode == authMode } ?: return null
@@ -886,7 +886,7 @@ internal object RuntimeConfigRepository {
         providerId: String,
         authMode: String,
         modelName: String,
-    ): AgentModelClient.ModelConfig? {
+    ): ModelConfig? {
         if (providerId.isBlank() || modelName.isBlank()) return null
         if (authMode != ProviderAuthModes.API_KEY && !ProviderAuthModes.isOAuth(authMode)) return null
         val provider = ProviderRepository.providerById(providerId)
@@ -906,7 +906,7 @@ internal object RuntimeConfigRepository {
         if (!prefs.contains(key)) return@runCatching true
         val raw = runCatching { prefs.getString(key, null) }.getOrNull()
             ?: return@runCatching clearRuntimeConfig(prefs)
-        val parsed = runCatching { json.decodeFromString<AgentModelClient.ModelConfig>(raw) }.getOrNull()
+        val parsed = runCatching { json.decodeFromString<ModelConfig>(raw) }.getOrNull()
         val sanitized = parsed?.let(::runtimeConfigJson)
         when {
             sanitized == null -> clearRuntimeConfig(prefs)
@@ -936,16 +936,16 @@ internal object RuntimeConfigRepository {
         }
     }
 
-    fun runtimeConfigJson(config: AgentModelClient.ModelConfig): String =
+    fun runtimeConfigJson(config: ModelConfig): String =
         json.encodeToString(config.forHookSnapshot())
 
-    fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
+    fun buildRuntimeConfig(provider: ProviderSetting, model: Model): ModelConfig {
         val systemPrompt = provider.systemPrompt.orEmpty().trim()
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val endpointMode = profile?.endpointMode ?: provider.endpointMode()
         val reasoningCapabilities = reasoningCapabilities(provider, model)
-        return AgentModelClient.ModelConfig(
+        return ModelConfig(
             providerId = provider.id,
             providerName = provider.name,
             providerType = profile?.providerType ?: provider.runtimeProviderType,
@@ -1007,7 +1007,7 @@ internal object RuntimeConfigRepository {
     @Synchronized
     private fun writeRuntimeConfig(
         prefs: SharedPreferences,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
     ): Boolean =
         runCatching {
             prefs.edit()

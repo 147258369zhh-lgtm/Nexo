@@ -72,7 +72,7 @@ internal object LlamaCppRuntimeManager {
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
-            LocalModelRepository.runtime.value
+            LocalModelRuntimeStateHost.runtime.value
         }
     }
 
@@ -82,7 +82,7 @@ internal object LlamaCppRuntimeManager {
             if (recordId != null && current.recordId != recordId) return@withLock
             active = null
             closeRuntime(current)
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = current.recordId,
                     state = LocalModelRuntimeState.STOPPED,
@@ -141,6 +141,7 @@ internal object LlamaCppRuntimeManager {
             val outputBudget = runtime.settings.generationOutputBudget(outputTokenCeiling)
             val fitted = LocalRuntimePromptBudget.fit(
                 turns = parsedTurns,
+                assembled = true,
                 contextWindow = runtime.settings.contextWindow,
                 maxOutputTokens = outputBudget,
                 roleOf = LlamaTurn::role,
@@ -158,7 +159,7 @@ internal object LlamaCppRuntimeManager {
             val generationArguments = settings.llamaCppGenerationArguments(outputTokenCeiling)
             val floats = generationArguments.floats
             val ints = generationArguments.ints
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = recordId,
                     state = LocalModelRuntimeState.GENERATING,
@@ -303,7 +304,7 @@ internal object LlamaCppRuntimeManager {
                     elapsedMs = metrics.totalMs ?: (SystemClock.elapsedRealtime() - generationStartedAt),
                     stop = finalResult.optInt("stop", 1).toString(),
                 )
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = recordId,
                         state = LocalModelRuntimeState.READY,
@@ -362,7 +363,7 @@ internal object LlamaCppRuntimeManager {
                 block(runtime)
             } finally {
                 active?.takeIf { it.session.alive }?.let { current ->
-                    LocalModelRepository.finishRuntimeGeneration(current.recordId, current.backendName, current.loadedAt)
+                    LocalModelRuntimeStateHost.finishRuntimeGeneration(current.recordId, current.backendName, current.loadedAt)
                 }
             }
         } finally {
@@ -407,7 +408,7 @@ internal object LlamaCppRuntimeManager {
             active = null
             closeRuntime(current)
         }
-        return LocalModelRepository.trackRuntimeStartup(
+        return LocalModelRuntimeStateHost.trackRuntimeStartup(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.STARTING,
@@ -617,7 +618,7 @@ internal object LlamaCppRuntimeManager {
                 requestJournal?.markUnknown(runId, "BINDER_DIED")
                 if (active === runtime) active = null
                 closeRuntime(runtime)
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = runtime.recordId,
                         state = LocalModelRuntimeState.FAILED,
@@ -714,7 +715,7 @@ internal object LlamaCppRuntimeManager {
                 if (current.session.alive) return@withLock
                 active = null
                 closeRuntime(current)
-                LocalModelRepository.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
                     recordId = current.recordId, state = LocalModelRuntimeState.FAILED,
                     message = "GGUF 引擎已退出，下次使用时将重新连接",
                 ))
@@ -757,7 +758,7 @@ internal object LlamaCppRuntimeManager {
                 if (!critical && isBusy()) return@withLock
                 active = null
                 closeRuntime(current)
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = current.recordId,
                         state = LocalModelRuntimeState.STOPPED,
@@ -773,7 +774,7 @@ internal object LlamaCppRuntimeManager {
     }
 
     private fun fail(recordId: String, message: String): Nothing {
-        LocalModelRepository.publishRuntimeSnapshot(
+        LocalModelRuntimeStateHost.publishRuntimeSnapshot(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.FAILED,

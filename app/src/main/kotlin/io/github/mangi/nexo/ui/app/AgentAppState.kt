@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.RunInputRequest
@@ -39,12 +39,12 @@ internal class AgentAppState(
     context: Context,
     private val scope: CoroutineScope,
     initialConversations: AgentConversationStore.Snapshot = AgentConversationStore.load(context),
-    private val prepareRuntimeConfig: suspend (String?) -> AgentModelClient.ModelConfig? = RuntimeConfigRepository::runtimeConfigForSelection,
+    private val prepareRuntimeConfig: suspend (String?) -> ModelConfig? = RuntimeConfigRepository::runtimeConfigForSelection,
 ) {
     internal data class ChatTitleInput(
         val expected: String,
         val prompt: String,
-        val config: AgentModelClient.ModelConfig?,
+        val config: ModelConfig?,
         val onDeviceOnly: Boolean,
     )
 
@@ -309,6 +309,7 @@ internal class AgentAppState(
     // --- Model, reasoning, workflow, and skill selection ---
     fun updateThinkingEnabled(enabled: Boolean) = modelSelectionStore.updateThinkingEnabled(enabled)
     fun updateReasoningEffort(effort: ReasoningEffort) = modelSelectionStore.updateReasoningEffort(effort)
+    fun continueWorkflow(command: io.github.mangi.nexo.agent.runtime.WorkflowCommand) = runLauncher.continueWorkflow(command)
     suspend fun saveWorkflowGoal(conversationId: String, edit: OwnerGoalEdit) = streamStore.saveWorkflowGoal(conversationId, edit)
     fun updateWorkflowMode(mode: WorkflowMode) = modelSelectionStore.updateWorkflowMode(mode)
     fun updateSelectedSkillIds(skillIds: List<String>) = modelSelectionStore.updateSelectedSkillIds(skillIds)
@@ -341,6 +342,9 @@ internal class AgentAppState(
     fun createConversation() = sessionBranchStore.createConversation()
     fun startCharacterConversation(binding: RoleplayBinding, greeting: String) =
         sessionBranchStore.startCharacterConversation(binding, greeting)
+
+    fun detachCharacter(conversationId: String, characterId: String) =
+        sessionBranchStore.detachCharacter(conversationId, characterId)
     fun selectReplyCandidate(messageId: String, index: Int) = streamStore.selectReplyCandidate(messageId, index)
     fun deleteConversation(conversationId: String) = sessionBranchStore.deleteConversation(conversationId)
     fun renameConversation(conversationId: String, title: String) = sessionBranchStore.renameConversation(conversationId, title)
@@ -393,6 +397,7 @@ internal class AgentAppState(
     fun messageRevisionImpact(messageId: String): MessageRevisionImpact? = streamStore.messageRevisionImpact(messageId)
     fun deleteMessageTurn(messageId: String) = streamStore.deleteMessageTurn(messageId)
     fun regenerateMessage(messageId: String) = streamStore.regenerateMessage(messageId)
+    suspend fun retryFailedMessage(messageId: String) = streamStore.retryFailedMessage(messageId)
     fun compactCurrentContext(selection: IntRange? = null, selections: List<IntRange> = emptyList()) =
         streamStore.compactCurrentContext(selection, selections)
     fun stopCurrentRun() = streamStore.stopCurrentRun()

@@ -5,6 +5,10 @@ import io.github.mangi.nexo.agent.terminal.TerminalExecutionContext
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER
 import io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection
+import io.github.mangi.nexo.agent.prompt.ResolvedDialoguePair
+import io.github.mangi.nexo.agent.prompt.ResolvedDepthInjection
+import io.github.mangi.nexo.agent.prompt.ResolvedPostHistoryItem
+import io.github.mangi.nexo.agent.prompt.PromptDialogueTurn
 import io.github.mangi.nexo.agent.skill.SkillContext
 import io.github.mangi.nexo.agent.skill.SkillDeclaration
 import io.github.mangi.nexo.agent.skill.SkillIndexEntry
@@ -36,10 +40,10 @@ class AgentPromptBuilderTest {
         fun schema(name: String, params: JSONObject = JSONObject().put("type", "object")) = AgentToolSchema.function(name, name, params)
         val terminal = JSONArray().put(schema("terminal"))
         val discovery = JSONArray().put(schema("tool_search")).put(schema("tool_activate"))
-        fun prompt(config: AgentModelClient.ModelConfig, root: java.io.File, task: String = "在本机压缩视频", tools: JSONArray = terminal): String {
+        fun prompt(config: ModelConfig, root: java.io.File, task: String = "在本机压缩视频", tools: JSONArray = terminal): String {
             val initial = AgentPromptBuilder.buildSystemMessages(config, SkillContext.EMPTY, AgentMemoryContext.DISABLED, false,
                 executionContext = TerminalExecutionContext(TerminalEnvironment.DEBIAN, root.absolutePath, "/workspace"), taskPrompt = task)
-            val wire = AgentPromptBuilder.forRequest(ProviderRequest(config, initial, tools))
+            val wire = ModelRequestProjector.forRequest(ProviderRequest(config, initial, tools))
             return if (config.isEmbeddedLocalTextModel()) LocalTextToolProtocol.projectMessages(wire.messages, tools, 2048).first.toString()
                 else wire.messages.toString()
         }
@@ -135,7 +139,7 @@ class AgentPromptBuilderTest {
 
     @Test
     fun messagesKeepSystemHistoryAndCurrentImageInputInStableOrder() {
-        val image = AgentModelClient.ModelImage(
+        val image = AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,AA==",
             mimeType = "image/png",
             bytes = 1,
@@ -149,8 +153,8 @@ class AgentPromptBuilderTest {
             prompt = "当前问题",
             images = listOf(image),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "旧问题"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "旧回答"),
+                ConversationMessage(role = "user", content = "旧问题"),
+                ConversationMessage(role = "assistant", content = "旧回答"),
             ),
             skillContext = SkillContext.EMPTY,
             rootAvailable = true,
@@ -246,8 +250,8 @@ class AgentPromptBuilderTest {
         val config = modelConfig("", terminalTools = false, browserTools = true)
         val readOnly = JSONArray().put(AgentToolSchema.function("skills_read", "Read an installed skill", JSONObject().put("type", "object")))
         val request = ProviderRequest(config, messages, readOnly)
-        assertTrue(AgentPromptBuilder.forRequest(request).messages.systemContents().any { it.contains("id=screen-audit") })
-        assertFalse(AgentPromptBuilder.forRequest(request.copy(tools = JSONArray())).messages.systemContents().any { it.contains("id=screen-audit") })
+        assertTrue(ModelRequestProjector.forRequest(request).messages.systemContents().any { it.contains("id=screen-audit") })
+        assertFalse(ModelRequestProjector.forRequest(request.copy(tools = JSONArray())).messages.systemContents().any { it.contains("id=screen-audit") })
     }
 
     @Test
@@ -259,7 +263,7 @@ class AgentPromptBuilderTest {
         val read = JSONArray().put(AgentToolSchema.function("skills_read", "Read skill", JSONObject().put("type", "object")))
         fun projected(context: SkillContext, task: String, tools: JSONArray = read): String {
             val (messages) = AgentPromptBuilder.buildInitialMessages(config, task, emptyList(), emptyList(), context)
-            return AgentPromptBuilder.forRequest(ProviderRequest(config, messages, tools)).messages.systemContents().joinToString("\n")
+            return ModelRequestProjector.forRequest(ProviderRequest(config, messages, tools)).messages.systemContents().joinToString("\n")
         }
         val both = SkillContext(listOf(writing, budget))
         val matched = projected(both, "核对预算表")
@@ -272,7 +276,7 @@ class AgentPromptBuilderTest {
         assertFalse(manual.contains("skillId=budget"))
         val (messages) = AgentPromptBuilder.buildInitialMessages(config, "核对预算表", emptyList(), emptyList(), both)
         fun local(tools: JSONArray): Pair<JSONArray, Set<String>> {
-            val wire = AgentPromptBuilder.forRequest(ProviderRequest(config, messages, tools))
+            val wire = ModelRequestProjector.forRequest(ProviderRequest(config, messages, tools))
             return LocalTextToolProtocol.projectMessages(wire.messages, tools, contextWindow = 2048)
         }
         val crowded = JSONArray(read.toString())
@@ -280,7 +284,8 @@ class AgentPromptBuilderTest {
             crowded.put(AgentToolSchema.function(name, "filler".repeat(7), JSONObject().put("type", "object")))
         }
         val (nativeMessages, exposed) = local(crowded)
-        assertTrue(exposed.size < crowded.length())
+        // All eight schemas fit together. There is no separate 18% character quota any more.
+        assertEquals(crowded.length(), exposed.size)
         assertTrue("skills_read" in exposed)
         assertTrue(nativeMessages.systemContents().any { it.contains("skillId=budget") })
         assertFalse(nativeMessages.toString().contains(AgentPromptBuilder.LOCAL_HINT_TOOL))
@@ -301,12 +306,12 @@ class AgentPromptBuilderTest {
         val (messages) = AgentPromptBuilder.buildInitialMessages(config, "请做预算核对并按类别核对预算汇总", emptyList(), emptyList(),
             SkillContext(installedSkills = listOf(writing, budget)))
         val read = JSONArray().put(AgentToolSchema.function("skills_read", "read", JSONObject().put("type", "object")))
-        val wire = AgentPromptBuilder.forRequest(ProviderRequest(config, messages, read)).messages.systemContents()
+        val wire = ModelRequestProjector.forRequest(ProviderRequest(config, messages, read)).messages.systemContents()
         val hint = wire.single { it.contains("id=budget") }
         assertTrue(hint.contains(JSONObject().put("skillId", "budget").toString()))
         assertFalse(hint.contains("copyedit"))
         assertFalse(hint.contains(budget.rootPath))
-        assertFalse(AgentPromptBuilder.forRequest(ProviderRequest(config, messages, JSONArray())).messages.systemContents().any { it.contains("id=budget") })
+        assertFalse(ModelRequestProjector.forRequest(ProviderRequest(config, messages, JSONArray())).messages.systemContents().any { it.contains("id=budget") })
     }
 
     @Test
@@ -399,7 +404,7 @@ class AgentPromptBuilderTest {
 
     @Test
     fun localImageReferenceCannotLeakIntoProviderRequest() {
-        val image = AgentModelClient.ModelImage(
+        val image = AgentToolProtocol.ModelImage(
             reference = "content://example.test/image/1",
             mimeType = "image/png",
             bytes = 128,
@@ -455,8 +460,8 @@ class AgentPromptBuilderTest {
             prompt = "当前问题",
             images = emptyList(),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "旧问题"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "旧回答"),
+                ConversationMessage(role = "user", content = "旧问题"),
+                ConversationMessage(role = "assistant", content = "旧回答"),
             ),
             skillContext = SkillContext.EMPTY,
             promptInjection = injection,
@@ -493,8 +498,8 @@ class AgentPromptBuilderTest {
             prompt = "当前问题",
             images = emptyList(),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "旧问题"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "旧回答"),
+                ConversationMessage(role = "user", content = "旧问题"),
+                ConversationMessage(role = "assistant", content = "旧回答"),
             ),
             skillContext = SkillContext.EMPTY,
             promptInjection = injection,
@@ -571,8 +576,8 @@ class AgentPromptBuilderTest {
             prompt = "请解释这个问题",
             images = emptyList(),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "旧问题"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "旧回答"),
+                ConversationMessage(role = "user", content = "旧问题"),
+                ConversationMessage(role = "assistant", content = "旧回答"),
             ),
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext(
@@ -662,7 +667,7 @@ class AgentPromptBuilderTest {
             lazyToolDiscovery = true,
         )
         val request = ProviderRequest(config, initial.messages, JSONArray())
-        val projection = AgentPromptBuilder.forRequest(request).messages
+        val projection = ModelRequestProjector.forRequest(request).messages
         val systems = projection.systemContents().joinToString("\n")
         assertTrue(systems.contains("背景中的偏好"))
         assertFalse(systems.contains("调用 memory_write"))
@@ -670,7 +675,7 @@ class AgentPromptBuilderTest {
         assertFalse(systems.contains("调用 browser_use"))
         assertFalse(systems.contains("tool_activate"))
         val memorySchema = AgentToolSchema.function("memory_write", "save memory", JSONObject().put("type", "object"))
-        val withMemory = AgentPromptBuilder.forRequest(request.copy(tools = JSONArray().put(memorySchema))).messages
+        val withMemory = ModelRequestProjector.forRequest(request.copy(tools = JSONArray().put(memorySchema))).messages
         assertTrue(withMemory.systemContents().any { it.contains("调用 memory_write") })
         assertFalse(withMemory.toString().contains("_nexo_prompt_required_tools"))
         assertEquals("当前用户原话", projection.getJSONObject(projection.length() - 1).getString("content"))
@@ -693,12 +698,63 @@ class AgentPromptBuilderTest {
         assertTrue(joined.contains("observe_screen"))
     }
 
+    @Test
+    fun appHostAdapterMatchesModelOwnedInitialConversationBuilderForCloudLocalAndResumeInputs() {
+        val history = listOf(
+            ConversationMessage(role = "user", content = "先前问题", messageId = "u1"),
+            ConversationMessage(role = "assistant", content = "先前回答", messageId = "a1"),
+        )
+        val promptInjection = ResolvedPromptInjection(
+            prefixText = "前置约束",
+            dialoguePairs = listOf(ResolvedDialoguePair(listOf(PromptDialogueTurn("user", "例子问题"), PromptDialogueTurn("assistant", "例子回答")))),
+            depthInjections = listOf(ResolvedDepthInjection(1, "深度背景")),
+            postHistoryItems = listOf(ResolvedPostHistoryItem("后置背景")),
+            assistantPrefillText = "续写起点",
+        )
+        val configs = listOf(
+            modelConfig("云端基础规则", terminalTools = true, browserTools = true),
+            modelConfig("本地基础规则", terminalTools = true, browserTools = true)
+                .copy(providerId = "nexo-local-model-runtime-builtin", contextWindow = 4096),
+        )
+        for (config in configs) for (resume in listOf(false, true)) {
+            val appAdapter = AgentPromptBuilder.buildInitialMessages(
+                config = config,
+                prompt = "本轮问题",
+                images = emptyList(),
+                history = history,
+                skillContext = SkillContext.EMPTY,
+                memoryContext = AgentMemoryContext.DISABLED,
+                rootAvailable = false,
+                promptInjection = promptInjection,
+                resumeToolResult = resume,
+                simpleChat = false,
+                runtimeSummary = PromptPlatformSummary(linuxReady = false, activeDevPortsCount = 0),
+            )
+            val modelBuilder = PromptConversationBuilder.buildInitialMessages(
+                config = config,
+                prompt = "本轮问题",
+                images = emptyList(),
+                history = history,
+                skillPrompt = io.github.mangi.nexo.agent.model.PromptSkillProvider.EMPTY,
+                memoryContext = AgentMemoryContext.DISABLED,
+                rootAvailable = false,
+                promptInjection = promptInjection,
+                resumeToolResult = resume,
+                simpleChat = false,
+                runtimeSummary = PromptPlatformSummary(linuxReady = false, activeDevPortsCount = 0),
+                builtInSubagentProfileNames = io.github.mangi.nexo.agent.subagent.SubagentProfile.BUILTIN_PROFILES.map { it.name },
+            )
+            assertEquals(appAdapter.systemCount, modelBuilder.systemCount)
+            assertEquals(appAdapter.messages.toString(), modelBuilder.messages.toString())
+        }
+    }
+
     private fun modelConfig(
         systemPrompt: String,
         terminalTools: Boolean,
         browserTools: Boolean,
-    ): AgentModelClient.ModelConfig =
-        AgentModelClient.ModelConfig(
+    ): ModelConfig =
+        ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "test-key",
             model = "test-model",

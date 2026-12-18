@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.tool
 import android.app.Application
 import io.github.mangi.nexo.agent.memory.MemoryReviewRepository
 import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.core.AgentLogger
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
@@ -81,7 +81,7 @@ class AgentLocalMemoryScopeTest {
     private suspend fun request(executor: AgentLocalTools, name: String, args: JSONObject): JSONObject {
         if (name == "memory_write") args.put("topic", "项目验收约定").put("content", content)
             .put("evidence", "请将项目验收约定记录为离线使用小样例完成验证。").put("kind", "stated")
-        return JSONObject(executor.execute(AgentModelClient.ToolCall(name, name, args.toString())).content)
+        return JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args.toString())).content)
     }
 
     private fun tools(projectScope: AgentMemoryScope? = project, global: Boolean = true, enabled: Boolean = true, writable: Boolean = true) = AgentLocalTools(

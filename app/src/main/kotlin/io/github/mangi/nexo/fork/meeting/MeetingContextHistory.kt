@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.fork.meeting
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.File
 import android.net.Uri
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
@@ -118,8 +119,8 @@ internal object MeetingContextHistory {
         participantProfile: String,
         attachments: Map<String, io.github.mangi.nexo.data.repository.ConversationAttachments> = emptyMap(),
         isHost: Boolean = true,
-    ): List<AgentModelClient.ConversationMessage> {
-        val selected = ArrayDeque<AgentModelClient.ConversationMessage>()
+    ): List<ConversationMessage> {
+        val selected = ArrayDeque<ConversationMessage>()
         var remainingChars = MAX_HISTORY_CHARS
         var remainingImages = 8
         var remainingImageBytes = MAX_HISTORY_IMAGE_BYTES
@@ -155,7 +156,7 @@ internal object MeetingContextHistory {
                 historyImage(image.uri, image.mimeType)?.let { reference ->
                     if (reference.length > remainingImageBytes) return@let null
                     remainingImageBytes -= reference.length
-                    AgentModelClient.ModelImage(reference = reference, mimeType = reference.substringAfter("data:").substringBefore(';'),
+                    AgentToolProtocol.ModelImage(reference = reference, mimeType = reference.substringAfter("data:").substringBefore(';'),
                         bytes = 0, source = "meeting_history")
                 }
             }
@@ -165,7 +166,7 @@ internal object MeetingContextHistory {
             val bounded = content.take(remainingChars)
             if (bounded.isBlank()) break
             selected.addFirst(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = role,
                     content = bounded,
                     messageId = "meeting-history-${message.id}",

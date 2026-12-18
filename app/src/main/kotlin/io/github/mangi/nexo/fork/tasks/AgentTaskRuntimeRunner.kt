@@ -238,14 +238,20 @@ internal class DefaultAgentTaskRunner(
                     val index = io.github.mangi.nexo.agent.skill.SkillRuntime.createIndexService(appContext)
                     val installed = index.listInstalledSkills().firstOrNull { it.id == step.skillId && it.enabled }
                     if (installed == null) return@WorkflowEngine AgentTaskExecutionResult.Failed("SKILL_UNAVAILABLE", "步骤指定的 Skill 不可用")
+                    if (!io.github.mangi.nexo.agent.skill.SkillCompatibilityChecker.evaluate(installed).available) {
+                        return@WorkflowEngine AgentTaskExecutionResult.Failed("SKILL_SCOPE_DENIED", "当前环境无法完整执行该 Skill 的限制")
+                    }
                     val recipe = io.github.mangi.nexo.agent.skill.SkillEvolution.runtimeRecipe(appContext, step.skillId)
                     if (step.skillId.startsWith("auto-") && recipe == null) return@WorkflowEngine AgentTaskExecutionResult.Failed("SKILL_UNAVAILABLE", "自动技能尚未启用或已失效")
                     if (recipe != null) {
                         if (recipe.scope != "global" && recipe.scope != spec.memorySubject && recipe.scope != "task:${request.definitionId}" || recipe.state in setOf("paused", "rejected"))
                             return@WorkflowEngine AgentTaskExecutionResult.Failed("SKILL_SCOPE_DENIED", "Skill 作用域或启用状态不匹配")
-                        val boundary = AgentToolPolicy(spec.allowedTools, spec.disallowedTools)
-                        stepSpec = spec.copy(allowedTools = (recipe.tools.lines() + listOf("skills_read", "skills_read_resource", "skills_list", "get_current_context"))
-                            .filter(boundary::isAllowed).distinct())
+                    }
+                    // Scope the installed declaration to this step's own run. Historical
+                    // recipe tools are usage evidence, never grants or an allowlist.
+                    io.github.mangi.nexo.agent.skill.SkillCoordination.toolPolicy(installed)?.let { skill ->
+                        val scoped = AgentToolPolicy(spec.allowedTools, spec.disallowedTools).intersect(skill)
+                        stepSpec = spec.copy(allowedTools = scoped.allowedTools, disallowedTools = scoped.disallowedTools)
                     }
                     val resolvedSkill = io.github.mangi.nexo.agent.skill.SkillRuntime.createLoader(appContext).load(installed, "自动任务明确选择的 Skill")
                         ?: return@WorkflowEngine AgentTaskExecutionResult.Failed("SKILL_READ_FAILED", "Skill 正文无法读取")

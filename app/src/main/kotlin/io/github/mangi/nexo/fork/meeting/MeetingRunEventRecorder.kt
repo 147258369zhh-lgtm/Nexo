@@ -34,12 +34,14 @@ internal class MeetingRunEventRecorder(
     private val writer = scope.launch {
         val waits = linkedMapOf<Int, AgentEvent.AccessibilityWaiting>()
         val tools = linkedMapOf<String, MeetingToolActivity>()
+        val settledTools = hashSetOf<String>()
         val failedWaits = mutableSetOf<Int>()
         val failedTools = mutableSetOf<String>()
         val approvals = linkedMapOf<String, AgentEvent.ApprovalChanged>()
         val failedApprovals = mutableSetOf<String>()
         val stream = MeetingStreamReducer(runId)
         val failedStreams = linkedMapOf<String, MeetingStreamActivity>()
+        var unresolvedWrite = false
         suspend fun persist(block: suspend () -> Unit): Boolean = try {
             block(); true
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -50,7 +52,13 @@ internal class MeetingRunEventRecorder(
         }
         suspend fun saveTool(tool: MeetingToolActivity) {
             tools[tool.messageId] = tool
-            if (persist { persistTool(tool) }) failedTools.remove(tool.messageId) else failedTools.add(tool.messageId)
+            if (persist { persistTool(tool) }) {
+                failedTools.remove(tool.messageId)
+                if (tool.phase.terminal) {
+                    tools.remove(tool.messageId)
+                    settledTools.add(tool.messageId)
+                }
+            } else failedTools.add(tool.messageId)
         }
         suspend fun saveApproval(event: AgentEvent.ApprovalChanged) {
             approvals[event.approvalId] = event
@@ -59,7 +67,17 @@ internal class MeetingRunEventRecorder(
         suspend fun flushStreams() {
             stream.drain().forEach { activity ->
                 if (persist { persistStream(activity) }) failedStreams.remove(activity.messageId)
-                else failedStreams[activity.messageId] = activity
+                else {
+                    failedStreams[activity.messageId] = activity
+                    // Keep only the two most recent text/reasoning pairs. During a persistent
+                    // disk error, retry older snapshots now instead of filling the heap.
+                    if (failedStreams.size > 4) {
+                        val oldest = failedStreams.entries.first()
+                        val retry = oldest.value
+                        failedStreams.remove(oldest.key)
+                        if (!persist { persistStream(retry) }) unresolvedWrite = true
+                    }
+                }
             }
         }
         var lastFlush = System.nanoTime()
@@ -83,6 +101,7 @@ internal class MeetingRunEventRecorder(
                 if (previous != event && (previous == null || previous.phase == AccessibilityWaitPhase.WAITING)) saveWait(event)
             } else {
                 val initial = MeetingToolActivity.fromEvent(runId, event, null) ?: continue
+                if (initial.messageId in settledTools) continue
                 val previous = tools[initial.messageId]
                 if (previous?.phase?.terminal == true) continue
                 if (previous != null && previous.name != initial.name) continue
@@ -102,7 +121,7 @@ internal class MeetingRunEventRecorder(
         failedWaits.toList().forEach { outage -> saveWait(waits.getValue(outage)) }
         failedApprovals.toList().forEach { id -> saveApproval(approvals.getValue(id)) }
         failedStreams.toMap().forEach { (id, activity) -> if (persist { persistStream(activity) }) failedStreams.remove(id) }
-        writesComplete = failedTools.isEmpty() && failedWaits.isEmpty() && failedStreams.isEmpty() && failedApprovals.isEmpty()
+        writesComplete = !unresolvedWrite && failedTools.isEmpty() && failedWaits.isEmpty() && failedStreams.isEmpty() && failedApprovals.isEmpty()
     }
 
     init { writer.invokeOnCompletion { events.close() } }
@@ -131,7 +150,10 @@ internal class MeetingRunEventRecorder(
                 if (!joined) runCatching { onFailure(TimeoutException("meeting_trace_flush_timeout")) }
                 else if (writer.isCancelled) runCatching { onFailure(IllegalStateException("meeting_trace_writer_cancelled")) }
                 joined && !writer.isCancelled && writesComplete
-            } finally { scope.cancel() }
+            } finally {
+                scope.cancel()
+                events.release()
+            }
         }
     }
 }

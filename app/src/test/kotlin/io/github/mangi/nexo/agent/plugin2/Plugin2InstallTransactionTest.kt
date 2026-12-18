@@ -168,6 +168,21 @@ class Plugin2InstallTransactionTest {
         assertOldInstall(store, original)
     }
 
+    @Test fun unrelatedFilesDoNotEvictRollbackVersions() = runBlocking {
+        val store = Plugin2Store(app)
+        val dir = source("1.0.0", "old")
+        store.installFromDirectory(dir)
+        val snapshots = File(store.rootDir, "snapshots/$id").apply { mkdirs() }
+        val unrelated = File(snapshots, "unrelated.txt").apply {
+            writeText("keep")
+            assertTrue(setLastModified(1000L))
+        }
+        repeat(5) { index -> store.installFromDirectory(source("${index + 2}.0.0", "update", dir)) }
+        assertEquals(5, store.listSnapshots(id).size)
+        assertTrue(unrelated.isFile)
+        assertEquals("keep", unrelated.readText())
+    }
+
     @Test fun snapshotWriteFailureLeavesRegistryUnchanged() = runBlocking {
         val store = Plugin2Store(app)
         val dir = source("1.0.0", "old")

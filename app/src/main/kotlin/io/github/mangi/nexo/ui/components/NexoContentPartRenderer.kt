@@ -276,13 +276,15 @@ private fun NexoPlanCardInline(
 ) {
     var expanded by remember(part.partId) { mutableStateOf(false) }
     val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
+    val tokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
+    val accent = io.github.zhh_lgtm.nexo.application.api.WorkflowMode.PLAN.accent
+    val shape = remember { smoothShape(16.dp) }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.surfaceContainer.copy(alpha = 0.72f))
-            .border(0.5.dp, colors.outline.copy(alpha = 0.34f), shape),
+            .background(tokens.surface.card, shape)
+            .border(tokens.border.hairlineWidth, tokens.border.hairlineColor, shape),
     ) {
         Row(
             modifier = Modifier
@@ -296,35 +298,40 @@ private fun NexoPlanCardInline(
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.12f)),
+                    .size(34.dp)
+                    .clip(smoothShape(10.dp))
+                    .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Checklist, null, Modifier.size(17.dp), tint = colors.primary)
+                Icon(
+                    imageVector = io.github.zhh_lgtm.nexo.application.api.WorkflowMode.PLAN.semanticIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = accent,
+                )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text("执行计划", style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 Text(
-                    text = if (part.executionItemId != null) "点击${if (expanded) "收起" else "展开"}步骤与执行详情" else "计划记录 · ${part.planId.value.takeLast(8)}",
+                    text = if (part.executionItemId != null) "点击${if (expanded) "收起" else "展开"}步骤与执行详情" else "计划快照 · ${part.planId.value.takeLast(8)}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
                 )
             }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface.copy(alpha = 0.75f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.12f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(if (expanded) "收起" else "展开", style = MiuixTheme.textStyles.footnote2, color = colors.primary)
+                Text(if (expanded) "收起" else "展开", style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold), color = accent)
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
-                    tint = colors.primary,
+                    tint = accent,
                 )
             }
         }
@@ -442,6 +449,38 @@ private fun NexoUserInputBlock(
     modifier: Modifier,
     enabled: Boolean,
 ) {
+    if (!enabled) {
+        NexoSurface(modifier) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "历史提问",
+                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                    color = MiuixTheme.colorScheme.primary,
+                )
+                NexoStatusPill(text = "已处理", tone = NexoStatusTone.Neutral)
+            }
+            Text(
+                text = part.question.ifBlank { part.questions.firstOrNull()?.title.orEmpty() },
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            if (part.options.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    part.options.forEach { option ->
+                        TextButton(text = option, enabled = false, onClick = {})
+                    }
+                }
+            }
+        }
+        return
+    }
     if (part.questions.isNotEmpty()) {
         NexoSurface(modifier) {
             StructuredUserInputCard(part, onSubmit = { onUserInput(part.requestId, it) }, enabled = enabled)
@@ -450,28 +489,36 @@ private fun NexoUserInputBlock(
     }
     var answer by remember(part.partId) { mutableStateOf("") }
     NexoSurface(modifier) {
-        Text(part.question, style = MiuixTheme.textStyles.body1)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            part.options.forEach { option ->
-                TextButton(text = option, enabled = enabled, onClick = { onUserInput(part.requestId, option) })
+        Text(part.question, style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold))
+        if (part.options.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                part.options.forEach { option ->
+                    TextButton(text = option, enabled = enabled, onClick = { onUserInput(part.requestId, option) })
+                }
             }
         }
         if (part.allowFreeText) {
-            BasicTextField(
+            NexoTextField(
                 value = answer,
                 onValueChange = { answer = it.take(4_000) },
                 enabled = enabled,
-                textStyle = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MiuixTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
-                    .padding(10.dp),
+                label = "输入你的回答…",
+                useLabelAsPlaceholder = true,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
             )
-            TextButton(
-                text = "提交",
-                enabled = enabled && answer.isNotBlank(),
-                onClick = { onUserInput(part.requestId, answer.trim()) },
+            NexoUniformDialogButton(
+                action = NexoDialogActionSpec(
+                    text = "提交",
+                    enabled = enabled && answer.isNotBlank(),
+                    primary = true,
+                    onClick = { onUserInput(part.requestId, answer.trim()) },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                height = 42.dp,
             )
         }
     }
@@ -485,15 +532,27 @@ private fun NexoApprovalBlock(
     enabled: Boolean,
 ) {
     NexoSurface(modifier, danger = true) {
-        Text("需要确认", style = MiuixTheme.textStyles.body1)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("需要确认", style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold))
+            NexoStatusPill(text = if (enabled) "待审批" else "已处理", tone = if (enabled) NexoStatusTone.Warning else NexoStatusTone.Neutral)
+        }
         Text(
-            "审批 ${part.approvalId}。请进入详情核对影响范围和副作用。",
+            "请核对影响范围和副作用后再做决定。",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(text = "拒绝", enabled = enabled, onClick = { onApproval(part.approvalId, false) })
-            TextButton(text = "批准", enabled = enabled, onClick = { onApproval(part.approvalId, true) })
+        if (enabled) {
+            NexoEqualButtonRow(
+                actions = listOf(
+                    NexoDialogActionSpec(text = "拒绝", enabled = enabled, onClick = { onApproval(part.approvalId, false) }),
+                    NexoDialogActionSpec(text = "批准", enabled = enabled, primary = true, onClick = { onApproval(part.approvalId, true) }),
+                ),
+                buttonHeight = 40.dp,
+            )
         }
     }
 }

@@ -4,7 +4,7 @@ import io.github.zhh_lgtm.nexo.memory.MemoryRetrievalMode
 import io.github.zhh_lgtm.nexo.memory.MemoryRetrievalResult
 import io.github.zhh_lgtm.nexo.memory.MemorySemanticScorer
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.mangi.nexo.data.repository.AgentMemoryReadResult
@@ -38,7 +38,7 @@ internal class MemorySearchTool(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
-    suspend fun execute(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult = try {
+    suspend fun execute(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult = try {
         val args = JSONObject(call.argumentsJson)
         val query = args.optString("query").trim().take(500)
         val includeHistory = args.optBoolean("include_history", false)
@@ -224,9 +224,9 @@ internal class MemorySearchTool(
         }
         result.put("ok", successfulSources > 0).put("partial", failures.length() > 0)
             .put("unavailable_sources", failures).put("budget_limited", budgetLimited)
-        AgentModelClient.ToolResult(result.toString(), sensitive = true)
+        AgentToolProtocol.ToolResult(result.toString(), sensitive = true)
     } catch (cancelled: CancellationException) { throw cancelled }
-    catch (e: Exception) { AgentModelClient.ToolResult(JSONObject().put("ok", false).put("message", e.message.orEmpty()).toString(), sensitive = true) }
+    catch (e: Exception) { AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("message", e.message.orEmpty()).toString(), sensitive = true) }
 
     private fun parseBoundMs(args: JSONObject, msKey: String, dateKey: String, endOfDay: Boolean): Long? {
         if (args.has(msKey) && !args.isNull(msKey)) {

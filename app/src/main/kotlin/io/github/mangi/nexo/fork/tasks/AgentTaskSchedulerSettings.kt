@@ -5,7 +5,7 @@ import io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore
 
 /** Persisted admission limit for durable task execution. */
 internal object AgentTaskSchedulerSettings {
-    const val DEFAULT_MAX_CONCURRENT_RUNS = 3
+    const val DEFAULT_MAX_CONCURRENT_RUNS = DEFAULT_TASK_CONCURRENCY
     const val MAX_CONCURRENT_RUNS = 8
     private const val PREFS = "automation-scheduler"
     private const val KEY_MAX_CONCURRENT_RUNS = "max_concurrent_runs"

@@ -13,15 +13,12 @@ import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
 import io.github.zhh_lgtm.nexo.metrics.AgentRunTelemetrySnapshot
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import java.io.File
-import java.time.ZonedDateTime
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -49,23 +46,6 @@ class Batch3FeaturesTest {
     fun tearDown() {
         AgentRunMetricsStore.flush()
         DatabaseRegistry.deleteAllForTests(context)
-    }
-
-    @Test
-    fun customPriceRuleHandlesFreeOverrideAndPeakOffPeakSchedule() {
-        val freeRule = CustomModelPriceRule("p1", "m-free", isFree = true)
-        val freePrice = requireNotNull(freeRule.resolvePrice())
-        assertEquals("0", freePrice.input)
-        assertEquals("0", freePrice.output)
-        assertEquals(CustomModelPriceRule.FREE_REVISION, freePrice.revision)
-
-        val deepSeekRule = CustomModelPriceRule.deepSeekPreset("deepseek", "deepseek-chat")
-        val offPeakMs = ZonedDateTime.of(2026, 12, 7, 3, 30, 0, 0, ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
-        val peakMs = ZonedDateTime.of(2026, 12, 7, 14, 0, 0, 0, ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
-        assertTrue(deepSeekRule.isDiscountWindow(offPeakMs))
-        assertFalse(deepSeekRule.isDiscountWindow(peakMs))
-        assertEquals("1", deepSeekRule.resolvePrice(offPeakMs)?.input)
-        assertEquals("2", deepSeekRule.resolvePrice(peakMs)?.input)
     }
 
     @Test

@@ -1,23 +1,5 @@
 package io.github.mangi.nexo.ui.components
 
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import io.github.mangi.nexo.ui.layout.horizontalCutoutPadding
-
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,15 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -66,18 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +50,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.mangi.nexo.agent.runtime.RuntimeDirectMediaActions.Action
 import io.github.mangi.nexo.data.model.ReasoningEffort
-import io.github.mangi.nexo.ui.app.LocalBlurEnabled
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.markdown.StreamingMarkdownStateCache
 import io.github.zhh_lgtm.nexo.ui.chat.AgentTimelineEntry
@@ -107,33 +69,22 @@ import io.github.mangi.nexo.ui.model.TailOverlayList
 import io.github.mangi.nexo.ui.model.ThinkingMessageUi
 import io.github.mangi.nexo.ui.model.ToolActivityMessageUi
 import io.github.mangi.nexo.ui.model.ToolActivityStatusUi
-import io.github.mangi.nexo.ui.model.ToolSummaryMessageUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
-import io.github.mangi.nexo.ui.model.latestContextUsage
 import io.github.mangi.nexo.ui.voice.SpeechAutoReadAloud
 import io.github.mangi.nexo.ui.voice.SpeechPlaybackHost
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 
@@ -604,6 +555,7 @@ internal fun AgentConversationMessages(
     allowMessageChanges: Boolean = true,
     followIncomingMessages: Boolean = true,
     initiallyScrollToBottom: Boolean = false,
+    pageWhileStreaming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val questionNavigation = LocalConversationQuestionNavigation.current
@@ -732,6 +684,7 @@ internal fun AgentConversationMessages(
         onBottomAnchorChanged = onBottomAnchorChanged,
         onLoadEarlierMessages = onLoadEarlierMessages,
         onHistoryViewportChanged = { if (historyPreview == null) onHistoryViewportChanged(it) },
+        pageWhileStreaming = pageWhileStreaming,
     )
 
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
@@ -783,6 +736,7 @@ internal fun AgentConversationMessages(
                             (message is AgentMessageUi && message.characterEditable)
                         ),
                     messageActionsEnabled = displayActions,
+                    lastInChat = !assistantOverlay && historyPreview == null && message === renderedMessages.lastOrNull(),
                     isEditing = message.id == editTargetMessageId,
                     onEditMessage = onEditMessage,
                     onDeleteMessage = onDeleteMessage,
@@ -945,14 +899,21 @@ private fun AgentChatBottomBar(
                     io.github.mangi.nexo.ui.screens.control.LocalRunInputChatId.current,
                 )
                 workflowSnapshot?.let { snapshot ->
+                    val continueWorkflow = LocalWorkflowContinuation.current
                     NexoWorkflowStatusCard(
                         snapshot = snapshot,
                         selectedMode = workflowMode,
                         running = isStreaming,
                         isPaused = isRunPaused,
                         onTogglePause = onToggleRunPause,
-                        onResumeGoal = { onSubmit("继续这个持久目标。以当前保存的目标和验收条件为准；如已有计划先用 plan_manage adopt 接管检查点，若没有关联计划先创建。先核对实际结果，不重复已完成的动作。") },
-                        onResumeChecklist = { onSubmit("继续当前清单，按此计划执行。使用 plan_manage adopt 接管清单并保留已完成的步骤，先核对上次未结算的操作，再按步骤执行剩余步骤。") },
+                        onResumeGoal = {
+                            io.github.mangi.nexo.agent.runtime.WorkflowCommand.from(snapshot,
+                                io.github.zhh_lgtm.nexo.kernel.api.RunMode.GOAL)?.let(continueWorkflow)
+                        },
+                        onResumeChecklist = {
+                            io.github.mangi.nexo.agent.runtime.WorkflowCommand.from(snapshot,
+                                io.github.zhh_lgtm.nexo.kernel.api.RunMode.PLAN)?.let(continueWorkflow)
+                        },
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }

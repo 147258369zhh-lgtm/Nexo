@@ -3,6 +3,7 @@ package io.github.mangi.nexo.application.localmodel
 import android.content.Context
 import android.net.Uri
 import io.github.mangi.nexo.NexoApp
+import io.github.mangi.nexo.agent.model.LocalModelRuntimeStateHost
 import io.github.mangi.nexo.data.repository.LocalModelRecord
 import io.github.mangi.nexo.data.repository.LocalModelRepository
 import io.github.mangi.nexo.data.repository.LocalModelRuntimeSettings
@@ -12,7 +13,7 @@ internal object LocalModelCatalogService {
     val models = LocalModelRepository.models
     val download = LocalModelRepository.download
     val downloadStatus = LocalModelRepository.downloadStatus
-    val runtime = LocalModelRepository.runtime
+    val runtime = LocalModelRuntimeStateHost.runtime
 
     fun defaultDownloadUrl(context: Context) = LocalModelRepository.defaultDownloadUrl(context)
     fun setDefaultDownloadUrl(context: Context, url: String) = LocalModelRepository.setDefaultDownloadUrl(context, url)

@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.capability
 
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
@@ -33,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class NexoRunHostsTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private fun native() = InMemoryCapabilityDirectory(emptyList())
-    private fun wire() = AgentRuntimeWire.RunRequest("host-run", "fixture", AgentModelClient.ModelConfig(
+    private fun wire() = AgentRuntimeWire.RunRequest("host-run", "fixture", ModelConfig(
         baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), emptyList())
 
     @Test fun actualApiBindingUsesOneDescriptorForSearchActivationPermissionExecutionAndRevocation() = runBlocking {
@@ -68,12 +69,12 @@ class NexoRunHostsTest {
                     System.currentTimeMillis() + 60_000, inputSchema = hosts.schema(name), toolDescriptor = descriptor, toolHostId = hosts.hostId(name))
                 assertEquals(CapabilityAuthorization.Allowed, decision)
                 assertNull(NexoAppControlConfirmation.pending.value)
-                assertTrue(JSONObject(hosts.execute(AgentModelClient.ToolCall("read", name, "{}")).content).getBoolean("ok"))
+                assertTrue(JSONObject(hosts.execute(AgentToolProtocol.ToolCall("read", name, "{}")).content).getBoolean("ok"))
                 assertEquals(1, calls.get())
                 assertEquals(2, hosts.snapshot().size)
                 ApiConnectorService(context).setActionEnabled(connector.id, action.name, false)
                 assertEquals(0, lazy.localSchemas(JSONArray()).length())
-                assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(AgentModelClient.ToolCall("later", name, "{}")).content).getString("code"))
+                assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("later", name, "{}")).content).getString("code"))
                 assertEquals(1, calls.get())
             }
         } finally { server.stop(0) }
@@ -144,7 +145,7 @@ class NexoRunHostsTest {
         try {
             NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
                 suspend fun execute(id: String, arguments: String = body) = RuntimeInvocationScope.withControllerSuspend(controller) {
-                    JSONObject(hosts.execute(AgentModelClient.ToolCall(id, name, arguments)).content)
+                    JSONObject(hosts.execute(AgentToolProtocol.ToolCall(id, name, arguments)).content)
                 }
                 suspend fun approve(id: String, whilePending: () -> Unit = {}): CapabilityAuthorization = coroutineScope {
                     val decision = async(Dispatchers.IO) {
@@ -232,7 +233,7 @@ class NexoRunHostsTest {
             NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
                 // Option B RL4: even in FULL_ACCESS, unapproved external egress after PRIVATE_READ_ONLY is blocked.
                 val unapproved = RuntimeInvocationScope.withControllerSuspend(controller) {
-                    JSONObject(hosts.execute(AgentModelClient.ToolCall("call-unapproved", name, body)).content)
+                    JSONObject(hosts.execute(AgentToolProtocol.ToolCall("call-unapproved", name, body)).content)
                 }
                 assertFalse(unapproved.getBoolean("ok"))
                 assertEquals("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", unapproved.getString("code"))
@@ -264,7 +265,7 @@ class NexoRunHostsTest {
                 }
 
                 val result = RuntimeInvocationScope.withControllerSuspend(controller) {
-                    JSONObject(hosts.execute(AgentModelClient.ToolCall("call-1", name, body)).content)
+                    JSONObject(hosts.execute(AgentToolProtocol.ToolCall("call-1", name, body)).content)
                 }
                 assertTrue(result.getBoolean("ok"))
                 assertEquals(1, requests.get())
@@ -298,11 +299,11 @@ class NexoRunHostsTest {
             ApiConnectorStore(context).upsert(connector)
             val name = ApiConnectorSnapshot.modelToolName(connector.id, action.name)
             NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
-                val task = async(Dispatchers.IO) { RuntimeInvocationScope.withControllerSuspend(controller) { hosts.execute(AgentModelClient.ToolCall("first", name, "{}")) } }
+                val task = async(Dispatchers.IO) { RuntimeInvocationScope.withControllerSuspend(controller) { hosts.execute(AgentToolProtocol.ToolCall("first", name, "{}")) } }
                 try {
                     assertTrue(entered.await(3000, TimeUnit.MILLISECONDS)); controller.cancel()
                     assertFalse(JSONObject(withTimeout(3000) { task.await() }.content).getBoolean("ok"))
-                    val second = RuntimeInvocationScope.withControllerSuspend(AgentRunController()) { hosts.execute(AgentModelClient.ToolCall("second", name, "{}")) }
+                    val second = RuntimeInvocationScope.withControllerSuspend(AgentRunController()) { hosts.execute(AgentToolProtocol.ToolCall("second", name, "{}")) }
                     assertTrue(JSONObject(second.content).getBoolean("ok"))
                     assertEquals(2, requests.get())
                 } finally { controller.cancel(); task.cancelAndJoin() }
@@ -323,23 +324,23 @@ class NexoRunHostsTest {
         val provider = object : CapabilityToolProvider {
             override fun contains(toolName: String) = toolName == tool
             override fun close() { release.countDown() }
-            override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+            override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
                 calls.incrementAndGet()
                 if (toolCall.id == "first") { entered.countDown(); release.await(3, TimeUnit.SECONDS) }
                 if (toolCall.id == "fail") throw IllegalStateException("private failure detail")
-                return AgentModelClient.ToolResult("{\"ok\":true}")
+                return AgentToolProtocol.ToolResult("{\"ok\":true}")
             }
         }
         NexoRunHosts(native(), listOf(RunHostBinding(id, listOf(descriptor), schema, provider,
             maxConcurrentCalls = 1, displayName = "Fixture host"))).use { hosts ->
-            val first = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("first", tool, "{}")) }
-            var queued: Deferred<AgentModelClient.ToolResult>? = null
+            val first = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("first", tool, "{}")) }
+            var queued: Deferred<AgentToolProtocol.ToolResult>? = null
             try {
                 assertTrue(entered.await(2000, TimeUnit.MILLISECONDS))
                 val state = hosts.snapshot().single { it.getString("hostId") == id.value }
                 assertEquals(1, state.getInt("active_calls"))
                 assertEquals("Fixture host", state.getString("name"))
-                val queuedTask = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("queued", tool, "{}")) }
+                val queuedTask = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("queued", tool, "{}")) }
                 queued = queuedTask
                 withTimeout(2000) { while (hosts.snapshot().single { it.getString("hostId") == id.value }.getInt("waiting_calls") != 1) delay(10) }
                 assertFalse(queuedTask.isCompleted)
@@ -347,13 +348,13 @@ class NexoRunHostsTest {
                 release.countDown(); withTimeout(2000) { first.await() }
                 assertTrue(JSONObject(withTimeout(2000) { queuedTask.await() }.content).getBoolean("ok"))
                 assertEquals(2, calls.get())
-                val failed = hosts.execute(AgentModelClient.ToolCall("fail", tool, "{}"))
+                val failed = hosts.execute(AgentToolProtocol.ToolCall("fail", tool, "{}"))
                 assertEquals("HOST_CALL_FAILED", JSONObject(failed.content).getString("code"))
                 val failedState = hosts.snapshot().single { it.getString("hostId") == id.value }
                 assertEquals("DEGRADED", failedState.getString("state"))
                 assertEquals("HOST_CALL_FAILED", failedState.getString("last_error_code"))
                 assertFalse(failedState.toString().contains("private"))
-                assertTrue(JSONObject(hosts.execute(AgentModelClient.ToolCall("later", tool, "{}")).content).getBoolean("ok"))
+                assertTrue(JSONObject(hosts.execute(AgentToolProtocol.ToolCall("later", tool, "{}")).content).getBoolean("ok"))
                 assertEquals("READY", hosts.snapshot().single { it.getString("hostId") == id.value }.getString("state"))
             } finally { release.countDown(); queued?.cancelAndJoin(); first.cancelAndJoin() }
         }
@@ -370,32 +371,32 @@ class NexoRunHostsTest {
             .put("name", descriptor.id).put("parameters", JSONObject().put("type", "object"))))
         val provider = object : CapabilityToolProvider {
             override fun contains(toolName: String) = toolName == descriptor.id
-            override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+            override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
                 calls.incrementAndGet()
                 if (toolCall.id == "first") { entered.countDown(); release.await(5, TimeUnit.SECONDS) }
-                return AgentModelClient.ToolResult("""{"ok":true}""")
+                return AgentToolProtocol.ToolResult("""{"ok":true}""")
             }
             override fun close() { release.countDown() }
         }
         NexoRunHosts(native(), listOf(RunHostBinding(HostId("queued-host"), listOf(descriptor), schema, provider,
             available = { available.get() }, maxConcurrentCalls = 1))).use { hosts ->
-            val first = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("first", descriptor.id, "{}")) }
+            val first = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("first", descriptor.id, "{}")) }
             val controller = AgentRunController()
             var cancelled: Deferred<Throwable?>? = null
-            var revoked: Deferred<AgentModelClient.ToolResult>? = null
+            var revoked: Deferred<AgentToolProtocol.ToolResult>? = null
             try {
                 assertTrue(entered.await(2000, TimeUnit.MILLISECONDS))
                 val cancelledTask = async(Dispatchers.IO) {
                     runCatching { RuntimeInvocationScope.withControllerSuspend(controller) {
-                        hosts.execute(AgentModelClient.ToolCall("cancel", descriptor.id, "{}"))
+                        hosts.execute(AgentToolProtocol.ToolCall("cancel", descriptor.id, "{}"))
                     } }.exceptionOrNull()
                 }
                 cancelled = cancelledTask
                 withTimeout(2000) { while (hosts.snapshot().single { it.getString("hostId") == "queued-host" }.getInt("waiting_calls") != 1) delay(5) }
                 controller.cancel()
                 assertTrue(withTimeout(2000) { cancelledTask.await() } is AgentRunCancelledException)
-                assertEquals("HOST_BUSY", JSONObject(hosts.execute(AgentModelClient.ToolCall("timeout", descriptor.id, "{}")).content).getString("code"))
-                val revokedTask = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("revoked", descriptor.id, "{}")) }
+                assertEquals("HOST_BUSY", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("timeout", descriptor.id, "{}")).content).getString("code"))
+                val revokedTask = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("revoked", descriptor.id, "{}")) }
                 revoked = revokedTask
                 withTimeout(2000) { while (hosts.snapshot().single { it.getString("hostId") == "queued-host" }.getInt("waiting_calls") != 1) delay(5) }
                 available.set(false)
@@ -405,7 +406,7 @@ class NexoRunHostsTest {
                 assertEquals(1, calls.get())
                 assertEquals(0, hosts.snapshot().single { it.getString("hostId") == "queued-host" }.getInt("active_calls"))
                 available.set(true)
-                assertTrue(JSONObject(hosts.execute(AgentModelClient.ToolCall("later", descriptor.id, "{}")).content).getBoolean("ok"))
+                assertTrue(JSONObject(hosts.execute(AgentToolProtocol.ToolCall("later", descriptor.id, "{}")).content).getBoolean("ok"))
                 assertEquals(2, calls.get())
             } finally { controller.cancel(); release.countDown(); cancelled?.cancelAndJoin(); revoked?.cancelAndJoin(); first.cancelAndJoin() }
         }
@@ -422,21 +423,21 @@ class NexoRunHostsTest {
             .put("name", descriptor.id).put("parameters", JSONObject().put("type", "object"))))
         val provider = object : CapabilityToolProvider {
             override fun contains(toolName: String) = toolName == descriptor.id
-            override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+            override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
                 calls.incrementAndGet(); entered.countDown(); release.await(5, TimeUnit.SECONDS)
-                return AgentModelClient.ToolResult("""{"ok":true}""")
+                return AgentToolProtocol.ToolResult("""{"ok":true}""")
             }
             override fun close() { release.countDown() }
         }
         NexoRunHosts(native(), listOf(RunHostBinding(HostId("dispatch-host"), listOf(descriptor), schema, provider,
             maxConcurrentCalls = 1)), beforeDispatch = {
-                if (permitted.get()) null else AgentModelClient.ToolResult("""{"ok":false,"code":"REVOKED"}""")
+                if (permitted.get()) null else AgentToolProtocol.ToolResult("""{"ok":false,"code":"REVOKED"}""")
             }).use { hosts ->
-            val first = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("first", descriptor.id, "{}")) }
-            var queued: Deferred<AgentModelClient.ToolResult>? = null
+            val first = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("first", descriptor.id, "{}")) }
+            var queued: Deferred<AgentToolProtocol.ToolResult>? = null
             try {
                 assertTrue(entered.await(2000, TimeUnit.MILLISECONDS))
-                val waiting = async(Dispatchers.IO) { hosts.execute(AgentModelClient.ToolCall("waiting", descriptor.id, "{}")) }
+                val waiting = async(Dispatchers.IO) { hosts.execute(AgentToolProtocol.ToolCall("waiting", descriptor.id, "{}")) }
                 queued = waiting
                 withTimeout(2000) { while (hosts.snapshot().single { it.getString("hostId") == "dispatch-host" }.getInt("waiting_calls") != 1) delay(5) }
                 permitted.set(false); release.countDown()

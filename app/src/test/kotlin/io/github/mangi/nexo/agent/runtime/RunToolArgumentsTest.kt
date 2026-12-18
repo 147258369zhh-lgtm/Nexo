@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentTerminalToolCatalog
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import org.json.JSONObject
@@ -19,7 +19,7 @@ class RunToolArgumentsTest {
         val path = "/sdcard/Download/fixture.csv"
         val scope = PromptRunScope(explicitFilePaths = listOf(path))
         val restored = PromptRunScope.fromJson(scope.toJson().toString())
-        val call = AgentModelClient.ToolCall("1", "read_file", "{\"offset_bytes\":12}")
+        val call = AgentToolProtocol.ToolCall("1", "read_file", "{\"offset_bytes\":12}")
 
         val prepared = RunToolArguments.bindExplicitFile(call, restored.explicitFilePaths)
         assertEquals(call.id, prepared.id)
@@ -29,7 +29,7 @@ class RunToolArgumentsTest {
 
     @Test fun bindingPreservesExplicitTargetsAndDoesNotGuessForWritesOrAmbiguity() {
         val paths = listOf("/sdcard/Download/one.txt", "/sdcard/Download/two.txt")
-        val read = AgentModelClient.ToolCall("1", "read_file", "{}")
+        val read = AgentToolProtocol.ToolCall("1", "read_file", "{}")
         assertSame(read, RunToolArguments.bindExplicitFile(read, paths))
         val write = read.copy(name = "write_file")
         assertSame(write, RunToolArguments.bindExplicitFile(write, paths.take(1)))

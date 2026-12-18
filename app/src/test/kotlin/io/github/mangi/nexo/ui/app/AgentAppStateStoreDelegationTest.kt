@@ -3,7 +3,7 @@ package io.github.mangi.nexo.ui.app
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import io.github.mangi.nexo.config.Prefs
@@ -162,7 +162,7 @@ class AgentAppStateStoreDelegationTest {
                     runId = "run-reflect",
                     ok = true,
                     content = "settled reply",
-                    transcript = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = "settled reply")),
+                    transcript = listOf(ConversationMessage(role = "assistant", content = "settled reply")),
                 ),
                 false,
                 null,
@@ -200,7 +200,7 @@ class AgentAppStateStoreDelegationTest {
 
     private fun conversation(id: String): AgentChatHomeUiState {
         val message = UserMessageUi("$id-0", "message from $id")
-        val history = listOf(AgentModelClient.ConversationMessage(role = "user", content = message.content, messageId = message.id))
+        val history = listOf(ConversationMessage(role = "user", content = message.content, messageId = message.id))
         return AgentChatHomeUiState(
             messages = listOf(message),
             history = history,

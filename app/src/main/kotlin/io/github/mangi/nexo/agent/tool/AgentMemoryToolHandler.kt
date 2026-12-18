@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
 import io.github.mangi.nexo.agent.memory.StructuredMemoryTools
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,15 +20,15 @@ internal class AgentMemoryToolHandler(
     private val projectScope: AgentMemoryScope?,
     private val runScope: AgentMemoryScope?,
 ) {
-    suspend fun permissionError(toolName: String): AgentModelClient.ToolResult? {
+    suspend fun permissionError(toolName: String): AgentToolProtocol.ToolResult? {
         if (toolName == "memory_write" && !writable) {
-            return AgentModelClient.ToolResult(
+            return AgentToolProtocol.ToolResult(
                 content = errorResult("REAL_MEMORY_READ_ONLY", "角色会话的现实记忆只读；剧情请使用角色记忆工具"),
                 sensitive = true,
             )
         }
         if (toolName !in MEMORY_TOOL_NAMES || enabled()) return null
-        return AgentModelClient.ToolResult(
+        return AgentToolProtocol.ToolResult(
             content = errorResult("MEMORY_DISABLED", "记忆已在设置中关闭"),
             sensitive = true,
         )

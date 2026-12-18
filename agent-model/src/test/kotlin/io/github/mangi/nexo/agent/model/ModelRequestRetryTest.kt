@@ -4,15 +4,67 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ModelRequestRetryTest {
-    @Test fun idleRelayRetriesOnceAndReportsTheRetryBeforeDiscardAndNextAttempt() {
+    @Test fun nestedTransportFallbackAndModelRetryShareATaskAllowance() = runBlocking {
+        var extra = 0
+        var sent = 0
+        val failure = failure {
+            ModelRequestRetry.complete(
+                initialRound = 1, purpose = ProviderRequestPurpose.CHAT,
+                useRelayEmptyCompletionHandling = { false }, throwIfCancelled = {}, waitBeforeRetry = {},
+                onRoundStarted = {}, onRetryScheduled = {}, onProviderEvent = { _, _ -> }, discardAttemptReasoning = {},
+                reserveRetry = {
+                    if (extra == 2) throw AgentModelFailure("MODEL_RETRY_LIMIT", false, "上限")
+                    extra++
+                },
+            ) { _, emit ->
+                emit(ProviderEvent.RequestStarted)
+                sent++
+                emit(ProviderEvent.RequestStarted)
+                sent++
+                throw AgentModelFailure.http(503, "")
+            }
+        }
+        assertEquals(2, extra)
+        assertEquals(3, sent)
+        assertEquals("MODEL_RETRY_LIMIT", failure.code)
+    }
+
+    @Test fun secondTransportAfterOutputIsRejectedBeforeItCanBeSent() = runBlocking {
+        val failure = failure {
+            runRelay { _, emit ->
+                emit(ProviderEvent.RequestStarted)
+                emit(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, 0, "partial"))
+                emit(ProviderEvent.RequestStarted)
+                error("must stop")
+            }
+        }
+        assertEquals("MODEL_REPLAY_BLOCKED", failure.code)
+        assertEquals(95000L, AgentModelFailure.http(503, "", retryAfter = "95").retryAfterMs)
+    }
+
+    @Test fun transportCutAfterPartialContentDoesNotReplay() = runBlocking {
+        var attempts = 0
+        val failure = failure {
+            runRelay { _, emit ->
+                attempts++
+                emit(ProviderEvent.RequestStarted)
+                emit(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, 0, "partial"))
+                throw java.io.EOFException()
+            }
+        }
+        assertEquals(1, attempts)
+        assertFalse(failure.retryable)
+    }
+
+    @Test fun idleRelayRetriesOnceAndReportsTheRetryBeforeDiscardAndNextAttempt() = runBlocking {
         val trace = mutableListOf<String>()
         val answer = response("ok")
         val result = ModelRequestRetry.complete(
@@ -42,9 +94,9 @@ class ModelRequestRetryTest {
         )
     }
 
-    @Test fun relayWithAnInnerTransportRetryCannotReplayTheLogicalRequest() {
+    @Test fun relayWithAnInnerTransportRetryCannotReplayTheLogicalRequest() = runBlocking {
         var attempts = 0
-        val failure = assertThrows(AgentModelFailure::class.java) {
+        val failure = failure {
             runRelay { _, emit ->
                 attempts++
                 emit(ProviderEvent.RequestStarted)
@@ -59,9 +111,9 @@ class ModelRequestRetryTest {
         assertFalse(failure.retryable)
     }
 
-    @Test fun explicitContentFilterOutranksAnOtherwiseRetryableFailure() {
+    @Test fun explicitContentFilterOutranksAnOtherwiseRetryableFailure() = runBlocking {
         var attempts = 0
-        val failure = assertThrows(AgentModelFailure::class.java) {
+        val failure = failure {
             runRelay { _, emit ->
                 attempts++
                 emit(ProviderEvent.RequestStarted)
@@ -93,7 +145,13 @@ class ModelRequestRetryTest {
         }
     }
 
-    private fun runRelay(attempt: (ModelRequestRetry.AttemptOptions, (ProviderEvent) -> Unit) -> ProviderResponse) =
+    private fun failure(block: suspend () -> Unit): AgentModelFailure = runBlocking {
+        val thrown = runCatching { block() }.exceptionOrNull()
+        assertTrue("expected AgentModelFailure, got $thrown", thrown is AgentModelFailure)
+        thrown as AgentModelFailure
+    }
+
+    private suspend fun runRelay(attempt: (ModelRequestRetry.AttemptOptions, (ProviderEvent) -> Unit) -> ProviderResponse) =
         ModelRequestRetry.complete(
             initialRound = 1,
             purpose = ProviderRequestPurpose.CHAT,

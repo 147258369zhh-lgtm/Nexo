@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.collectSpeechPcm
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

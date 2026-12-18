@@ -15,6 +15,18 @@ internal object CapabilitySearch {
     private val noise = setOf("请问", "帮我", "如何", "怎么", "一下", "the", "and", "for")
     @Volatile private var cached: Index? = null
 
+    /** A function name in a query refers to that tool even when unavailable; unknown snake_case in multi-word queries falls back to ranking. */
+    fun requestedId(query: String, ids: Collection<String>): String? {
+        val phrase = normalize(query.take(MAX_QUERY_CHARS)).trim().trim('`')
+        ids.firstOrNull { it.equals(phrase, ignoreCase = true) }?.let { return it }
+        val matches = Regex("[a-z][a-z0-9-]*_[a-z0-9_-]+").findAll(phrase).map { it.value }.toList()
+        if (matches.isEmpty()) return null
+        for (candidate in matches) {
+            ids.firstOrNull { it.equals(candidate, ignoreCase = true) }?.let { return it }
+        }
+        return if (phrase.none(Char::isWhitespace)) matches.first() else null
+    }
+
     fun rank(query: String, rows: List<CapabilitySummary>): List<CapabilitySummary> {
         if (rows.isEmpty()) return emptyList()
         val phrase = normalize(query.take(MAX_QUERY_CHARS)).trim()
@@ -63,8 +75,8 @@ internal object CapabilitySearch {
             }
             val exactRows = exactIds[exact].orEmpty().toSet()
             exactRows.forEach { scores.putIfAbsent(it, 0.0) }
-            return scores.keys.sortedWith(compareByDescending<Int> { rows[it].available }
-                .thenByDescending { it in exactRows }
+            return scores.keys.sortedWith(compareByDescending<Int> { it in exactRows }
+                .thenByDescending { rows[it].available }
                 .thenByDescending { scores.getValue(it) }
                 .thenBy { rows[it].id }).map(rows::get)
         }

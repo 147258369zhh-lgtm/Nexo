@@ -138,11 +138,14 @@ internal object KnowledgeBaseTools {
         val keys = valuesObj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            values[k] = valuesObj.optString(k)
+            if (k.isNotBlank()) values[k] = if (valuesObj.isNull(k)) "" else valuesObj.optString(k)
         }
         if (values.isEmpty()) return errorJson("INVALID_ARGUMENT", "values 至少需要一个字段")
         val dao = io.github.mangi.nexo.storage.NexoCoreDatabase.get(context.applicationContext).knowledgeBaseDao()
         val existing = dao.findTable(tableRef, tableRef)
+        if (rowId != null && dao.rowById(rowId)?.let { it.tableId != existing?.id } == true) {
+            return errorJson("INVALID_ARGUMENT", "微表行不属于当前表")
+        }
         val table = existing ?: KnowledgeBaseRepository.createTable(
             context = context,
             name = tableRef,

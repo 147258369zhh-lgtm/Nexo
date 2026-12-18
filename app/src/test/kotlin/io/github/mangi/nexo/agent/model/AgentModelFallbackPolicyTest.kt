@@ -19,7 +19,7 @@ class AgentModelFallbackPolicyTest {
 
     @Test fun privateReadOnlyAllowsConfiguredAlternateCloudUnlessExplicitOnDeviceOnly() {
         val boundary = AgentRunController().dataBoundary
-        val summary = AgentModelClient.ConversationMessage("assistant", "Fixture", contextSummary = true)
+        val summary = ConversationMessage("assistant", "Fixture", contextSummary = true)
         assertTrue(AgentModelFallbackPolicy.allowsAutomaticAlternate(boundary, listOf(summary)))
         assertTrue(AgentModelFallbackPolicy.allowsAutomaticAlternate(boundary,
             listOf(summary.copy(dataOrigins = setOf("SENSITIVE_RESULT")))))
@@ -109,9 +109,9 @@ class AgentModelFallbackPolicyTest {
     @Test fun fallbackRejectsUnexpectedToolCallWithoutTouchingExecutor() {
         var executed = false
         val error = assertThrows(AgentModelExecutionException::class.java) {
-            AgentModelClient.complete(config(), "continue", AgentModelClient.ToolExecutor {
+            AgentModelClient.complete(config(), "continue", AgentToolProtocol.ToolExecutor {
                 executed = true
-                AgentModelClient.ToolResult("unsafe")
+                AgentToolProtocol.ToolResult("unsafe")
             }, provider = provider { _, _ ->
                 JSONObject("""{"role":"assistant","content":"","finish_reason":"tool_calls","tool_calls":[{"id":"write","type":"function","function":{"name":"write_file","arguments":"{}"}}]}""")
             }, textOnlyFallback = true)
@@ -126,7 +126,7 @@ class AgentModelFallbackPolicyTest {
         val events = mutableListOf<AgentEvent>()
         var calls = 0
         val result = AgentModelClient.complete(
-            config(), "continue", AgentModelClient.ToolExecutor { error("no tools") },
+            config(), "continue", AgentToolProtocol.ToolExecutor { error("no tools") },
             provider = provider { request, run ->
                 assertEquals(ProviderRequestPurpose.FALLBACK, request.purpose)
                 assertEquals(0, request.tools.length())
@@ -141,7 +141,7 @@ class AgentModelFallbackPolicyTest {
         assertFalse(controller.steer("too late"))
     }
 
-    private fun config() = AgentModelClient.ModelConfig(
+    private fun config() = ModelConfig(
         baseUrl = "https://example.invalid/v1", apiKey = "primary-key", model = "test", systemPrompt = "",
         autoCompactionEnabled = false, subagentTools = false,
     )

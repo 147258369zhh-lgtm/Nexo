@@ -12,19 +12,19 @@ internal object BuiltinProviders {
         "你是 Nexo，运行在 Android 设备上的 AI 助手。你可以回答问题、与用户交流，也可以通过当前可用的工具了解设备情况并执行操作。" +
             "回答使用用户的语言，简洁、直接、自然。"
 
-    const val OPENAI_ID = "builtin-openai"
-    const val ANTHROPIC_ID = "builtin-anthropic"
-    const val BAILIAN_ID = "builtin-dashscope"
-    const val DEEPSEEK_ID = "builtin-deepseek"
-    const val KIMI_ID = "builtin-kimi"
-    const val MIMO_ID = "builtin-mimo"
-    const val MINIMAX_ID = "builtin-minimax"
-    const val STEPFUN_ID = "builtin-stepfun"
-    const val SILICONFLOW_ID = "builtin-siliconflow"
-    const val OPENROUTER_ID = "builtin-openrouter"
-    const val XAI_ID = "builtin-xai"
-    const val GEMINI_ID = "builtin-gemini"
-    const val TENCENT_TOKENHUB_ID = "builtin-tencent-tokenhub"
+    const val OPENAI_ID = BuiltinProviderIds.OPENAI_ID
+    const val ANTHROPIC_ID = BuiltinProviderIds.ANTHROPIC_ID
+    const val BAILIAN_ID = BuiltinProviderIds.BAILIAN_ID
+    const val DEEPSEEK_ID = BuiltinProviderIds.DEEPSEEK_ID
+    const val KIMI_ID = BuiltinProviderIds.KIMI_ID
+    const val MIMO_ID = BuiltinProviderIds.MIMO_ID
+    const val MINIMAX_ID = BuiltinProviderIds.MINIMAX_ID
+    const val STEPFUN_ID = BuiltinProviderIds.STEPFUN_ID
+    const val SILICONFLOW_ID = BuiltinProviderIds.SILICONFLOW_ID
+    const val OPENROUTER_ID = BuiltinProviderIds.OPENROUTER_ID
+    const val XAI_ID = BuiltinProviderIds.XAI_ID
+    const val GEMINI_ID = BuiltinProviderIds.GEMINI_ID
+    const val TENCENT_TOKENHUB_ID = BuiltinProviderIds.TENCENT_TOKENHUB_ID
 
     val PROVIDERS: List<ProviderSetting> = listOf(
         OpenAiCompatibleProviderSetting(

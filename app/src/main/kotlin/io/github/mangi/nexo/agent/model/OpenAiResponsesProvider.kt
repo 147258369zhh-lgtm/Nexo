@@ -131,7 +131,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
     }
 
     internal fun buildRequestJson(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         messages: JSONArray,
         tools: JSONArray,
     ): JSONObject = ResponsesRequestBuilder.build(

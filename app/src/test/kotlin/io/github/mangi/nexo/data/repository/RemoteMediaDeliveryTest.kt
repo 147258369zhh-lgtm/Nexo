@@ -6,7 +6,7 @@ import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
 import io.github.mangi.nexo.agent.mcp.McpRunSnapshot
 import io.github.mangi.nexo.agent.mcp.McpToolExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.tool.AgentMediaDownloadTool
@@ -58,7 +58,7 @@ class RemoteMediaDeliveryTest {
             val args = JSONObject().put("url", "http://127.0.0.1:${server.address.port}/start").put("name", "无后缀成果")
                 .put("expected_sha256", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
             val result = RuntimeInvocationScope.withController(owner()) {
-                AgentMediaDownloadTool.execute(context, AgentModelClient.ToolCall("download", "download_media", args.toString()), args, "conversation", "chat")
+                AgentMediaDownloadTool.execute(context, AgentToolProtocol.ToolCall("download", "download_media", args.toString()), args, "conversation", "chat")
             }
             val receipt = result.artifacts.single()
             assertEquals("image/png", receipt.mediaType)
@@ -88,7 +88,7 @@ class RemoteMediaDeliveryTest {
         try {
             val args = JSONObject().put("url", "http://127.0.0.1:${server.address.port}/interrupted").put("name", "test.bin")
             val result = RuntimeInvocationScope.withController(owner()) {
-                AgentMediaDownloadTool.execute(context, AgentModelClient.ToolCall("retry", "download_media", args.toString()),
+                AgentMediaDownloadTool.execute(context, AgentToolProtocol.ToolCall("retry", "download_media", args.toString()),
                     args, "conversation", "retry-subject")
             }
             assertEquals(2, attempts.get())
@@ -109,11 +109,11 @@ class RemoteMediaDeliveryTest {
             RuntimeInvocationScope.withController(owner()) {
                 val args = JSONObject().put("url", "http://127.0.0.1:${server.address.port}/data").put("max_bytes", 4)
                 assertThrows(IllegalStateException::class.java) {
-                    AgentMediaDownloadTool.execute(context, AgentModelClient.ToolCall("limit", "download_media", args.toString()), args, "meeting", "room")
+                    AgentMediaDownloadTool.execute(context, AgentToolProtocol.ToolCall("limit", "download_media", args.toString()), args, "meeting", "room")
                 }
                 args.put("max_bytes", 1024).put("expected_sha256", "0".repeat(64))
                 assertThrows(IllegalStateException::class.java) {
-                    AgentMediaDownloadTool.execute(context, AgentModelClient.ToolCall("hash", "download_media", args.toString()), args, "meeting", "room")
+                    AgentMediaDownloadTool.execute(context, AgentToolProtocol.ToolCall("hash", "download_media", args.toString()), args, "meeting", "room")
                 }
             }
             assertTrue(NexoArtifactLedger(context).list().isEmpty())
@@ -141,7 +141,7 @@ class RemoteMediaDeliveryTest {
             val setting = McpServerSetting("media-mcp", "Media", "http://127.0.0.1:${server.address.port}/mcp", lastProtocolVersion = McpProtocolMode.LATEST)
             val reader = McpRunSnapshot.resourceReader(setting, null)
             McpToolExecutor(McpRunSnapshot(listOf(reader)), available = { true }).use { executor ->
-                val call = AgentModelClient.ToolCall("resource", reader.modelName, "{\"uri\":\"memory://generated/clip\"}")
+                val call = AgentToolProtocol.ToolCall("resource", reader.modelName, "{\"uri\":\"memory://generated/clip\"}")
                 val result = RuntimeInvocationScope.withControllerSuspend(owner()) {
                     RunArtifactCapture.externalResult(context, call, executor.execute(call), "meeting", "room")
                 }

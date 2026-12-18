@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.workflow
 
-import io.github.mangi.nexo.agent.model.AgentModelFailure
+import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
+import io.github.zhh_lgtm.nexo.application.api.WorkflowStateEngine
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.*
@@ -18,28 +19,28 @@ class WorkflowRunPolicyTest {
         progress = mapOf(step.id to PlanStepProgress(PlanStepState.RUNNING)))
     private var state = WorkflowSnapshot("scope")
     private fun policy(mode: RunMode, review: Boolean = false, resume: Boolean = false) =
-        WorkflowRunPolicy(mode, "run", "scope", review, resume) { state }
+        WorkflowRunPolicy(mode, "run", "scope", review, resume, requirePlanReview = mode == RunMode.PLAN && !resume) { state }
     private fun allowsWrite(policy: WorkflowRunPolicy) =
         policy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject())
     private fun transition(name: String) = JSONObject().put("action", "transition").put("transition", name).put("goal_id", id.value)
     private fun result(call: String, unknown: Boolean = false) = AgentEvent.ToolFinished(1, call,
         "stat_file", "exists", 0, 0, success = true, effectUnknown = unknown)
 
-    @Test fun preparationDoesNotExposeOrRunSubstantiveReadsOrPresentADraft() {
+    @Test fun researchBeforeDraftExposesReadsWithoutUnlockingWrites() {
         val p = policy(RunMode.PLAN)
         fun read() = p.allows("read_file", EffectClass.READ, JSONObject())
-        assertFalse(p.beginModelRound().presentReply)
-        assertFalse(p.beginModelRound().hostedRead)
-        assertFalse(p.visible("read_file", EffectClass.READ))
-        assertFalse(read())
+        assertTrue(p.beginModelRound().presentReply)
+        assertTrue(p.beginModelRound().hostedRead)
+        assertTrue(p.visible("read_file", EffectClass.READ))
+        assertTrue(read())
         assertTrue(p.allows("request_user_input", EffectClass.READ, JSONObject()))
         assertFalse(p.allows("notepad_manage", EffectClass.READ, JSONObject().put("action", "replace")))
         state = state.copy(checklist = plan.copy(executionRunId = "old-run"))
-        assertFalse(p.beginModelRound().presentReply)
-        assertFalse(read())
+        assertTrue(p.beginModelRound().presentReply)
+        assertTrue(read())
         state = state.copy(checklist = plan.copy(progress = emptyMap()))
         assertTrue(p.beginModelRound().presentReply)
-        assertFalse(read())
+        assertTrue(read())
         state = state.copy(checklist = plan.copy(steps = listOf(step.copy(effectClass = EffectClass.READ))))
         assertTrue(p.beginModelRound().hostedRead)
         assertTrue(p.visible("read_file", EffectClass.READ))
@@ -59,8 +60,8 @@ class WorkflowRunPolicyTest {
 
     @Test fun reviewPlanStillPublishesItsDraftBeforeSubstantiveWorkAndNeverWrites() {
         val p = policy(RunMode.PLAN, review = true)
-        assertFalse(p.beginModelRound().hostedRead)
-        assertFalse(p.allows("stat_file", EffectClass.READ, JSONObject()))
+        assertTrue(p.beginModelRound().hostedRead)
+        assertTrue(p.allows("stat_file", EffectClass.READ, JSONObject()))
         state = state.copy(checklist = plan.copy(reviewOnly = true, progress = emptyMap()))
         assertTrue(p.beginModelRound().presentReply)
         assertTrue(p.allows("stat_file", EffectClass.READ, JSONObject()))
@@ -74,10 +75,11 @@ class WorkflowRunPolicyTest {
         val dependent = step.copy(id = "dependent", dependsOn = setOf(step.id))
         val progress = mapOf(step.id to PlanStepProgress(PlanStepState.BLOCKED, "waiting"))
         state = state.copy(checklist = plan.copy(steps = listOf(step, independent, dependent), progress = progress))
-        assertNotNull(p.nextInstruction())
+        assertFalse(WorkflowStepRecovery.waiting(requireNotNull(state.checklist)))
         state = state.copy(checklist = plan.copy(steps = listOf(step, dependent), progress = progress))
         assertNull(p.nextInstruction())
-        assertEquals("WORKFLOW_PLAN_BLOCKED", p.incompleteOutcome()?.code)
+        assertTrue(WorkflowStepRecovery.waiting(requireNotNull(state.checklist)))
+        assertNull(p.incompleteOutcome())
     }
 
     @Test fun suspendedGoalCanBeReportedButIsNotSuccessful() {
@@ -87,35 +89,41 @@ class WorkflowRunPolicyTest {
         state = state.copy(goal = goal.copy(state = GoalState.BUDGET_PAUSED))
         assertTrue(p.beginModelRound().presentReply)
         assertNull(p.nextInstruction())
-        assertEquals("WORKFLOW_GOAL_BUDGET_PAUSED", p.incompleteOutcome()?.code)
+        assertTrue(WorkflowStateEngine.isPaused(requireNotNull(state.goal).state))
+        assertFalse(WorkflowStateEngine.isTerminal(requireNotNull(state.goal).state))
+        assertNull(p.incompleteOutcome())
         state = state.copy(goal = goal.copy(state = GoalState.COMPLETED))
         assertNull(p.incompleteOutcome())
     }
 
-    @Test fun onlyCurrentRunningChecklistStepUnlocksPlanWrites() {
+    @Test fun approvedScopeUnlocksPlanWithoutRunningRitual() {
         val p = policy(RunMode.PLAN)
         assertFalse(allowsWrite(p))
         state = state.copy(checklist = plan.copy(executionRunId = "old-run"))
         assertFalse(allowsWrite(p))
         state = state.copy(checklist = plan.copy(progress = emptyMap()))
         assertFalse(allowsWrite(p))
+        p.grantPlan(plan.copy(reviewOnly = true))
+        assertFalse(allowsWrite(p))
+        p.grantPlan(requireNotNull(state.checklist))
+        assertTrue(allowsWrite(p))
         state = state.copy(checklist = plan)
         p.refreshVisibility()
         assertTrue(allowsWrite(p))
         assertTrue(p.visible("write_file", EffectClass.REVERSIBLE_WRITE))
         assertFalse(allowsWrite(policy(RunMode.PLAN, review = true)))
-        state = state.copy(checklist = plan.copy(reviewOnly = true))
-        assertFalse(allowsWrite(p))
-        p.refreshVisibility()
-        assertFalse(p.visible("write_file", EffectClass.REVERSIBLE_WRITE))
-        assertTrue(p.allows("read_file", EffectClass.READ, JSONObject()))
+        val next = policy(RunMode.PLAN)
+        next.grantPlan(plan.copy(reviewOnly = true))
+        assertFalse(allowsWrite(next))
+        assertFalse(next.visible("write_file", EffectClass.REVERSIBLE_WRITE))
+        assertTrue(next.allows("read_file", EffectClass.READ, JSONObject()))
         assertTrue(allowsWrite(policy(RunMode.CHAT)))
     }
 
     @Test fun evidenceBelongsToTheRunningStepAndCannotSurviveARetry() {
-        val p = policy(RunMode.PLAN)
+        val p = policy(RunMode.PLAN, resume = true)
         p.observe(result("before"))
-        assertNull(p.receiptLabel("before"))
+        assertNull(p.evidenceRef(p.receiptLabel("before").orEmpty(), step.id))
         state = state.copy(checklist = plan)
         p.observe(result("unknown", unknown = true))
         assertNull(p.receiptLabel("unknown"))
@@ -131,17 +139,20 @@ class WorkflowRunPolicyTest {
         val goalPlan = plan.copy(goalId = id)
         state = state.copy(goal = goal.copy(state = GoalState.WAITING_PLAN_APPROVAL, planId = goalPlan.planId), plan = goalPlan)
         val p = policy(RunMode.GOAL)
-        assertFalse(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_running")))
+        assertFalse(p.ownsActiveGoal(id))
+        assertFalse(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_running"), child = true))
         assertTrue(policy(RunMode.GOAL, resume = true).allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_running")))
         assertFalse(policy(RunMode.GOAL, review = true, resume = true)
             .allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_running")))
         state = state.copy(goal = goal.copy(state = GoalState.RUNNING))
-        assertFalse(allowsWrite(p))
-        assertFalse(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_verification")))
+        assertFalse(p.ownsActiveGoal(id))
+        assertNull(p.completionReferences(requireNotNull(state.goal), emptyList()))
         p.activateGoal(id, goal.revision)
         assertTrue(allowsWrite(p))
-        state = state.copy(goal = goal.copy(state = GoalState.WAITING_USER))
-        assertFalse(allowsWrite(p))
+        assertTrue(p.ownsActiveGoal(id))
+        state = state.copy(goal = goal.copy(state = GoalState.WAITING_USER, revision = goal.revision + 1))
+        assertFalse(p.ownsActiveGoal(id))
+        assertNull(p.completionReferences(requireNotNull(state.goal), emptyList()))
         assertNull(p.nextInstruction())
     }
 
@@ -150,7 +161,7 @@ class WorkflowRunPolicyTest {
         val goalPlan = plan.copy(goalId = id)
         state = state.copy(goal = goal.copy(state = GoalState.RUNNING, planId = goalPlan.planId), plan = goalPlan.copy(progress = emptyMap()))
         p.activateGoal(id, goal.revision)
-        assertFalse(allowsWrite(p))
+        assertTrue(allowsWrite(p))
         state = state.copy(plan = goalPlan.copy(progress = mapOf(step.id to PlanStepProgress(PlanStepState.RUNNING,
             recoveryVerification = true))))
         p.refreshVisibility()
@@ -159,7 +170,8 @@ class WorkflowRunPolicyTest {
         assertFalse(p.allows("notepad_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "replace")))
         assertTrue(p.allows("read_file", EffectClass.READ, JSONObject()))
         assertFalse(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_verification")))
-        state = state.copy(plan = goalPlan.copy(progress = mapOf(step.id to PlanStepProgress(PlanStepState.DONE))))
+        state = state.copy(plan = goalPlan.copy(progress = mapOf(step.id to PlanStepProgress(PlanStepState.DONE, evidenceRef = "checked"))))
+        p.refreshVisibility()
         assertTrue(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_verification")))
     }
 
@@ -190,16 +202,60 @@ class WorkflowRunPolicyTest {
         state = state.copy(goal = goal.copy(state = GoalState.RUNNING))
         p.activateGoal(id, goal.revision)
         assertNull(policy(RunMode.CHAT).nextInstruction())
-        assertNotNull(p.nextInstruction())
-        assertNotNull(p.nextInstruction())
+        assertTrue(p.recordNudgeCheck())
+        assertFalse(p.recordNudgeCheck())
         p.observe(result("found"))
-        assertNotNull(p.nextInstruction())
-        assertNotNull(p.nextInstruction())
-        p.observe(result("same-query"))
-        val stopped = runCatching { p.nextInstruction() }.exceptionOrNull() as AgentModelFailure
-        assertEquals("WORKFLOW_NO_PROGRESS", stopped.code)
+        assertTrue(p.recordNudgeCheck())
+        assertFalse(p.recordNudgeCheck())
+        p.observe(result("unknown", unknown = true))
+        assertFalse(p.recordNudgeCheck())
+        assertNull(p.incompleteOutcome())
         state = state.copy(goal = goal.copy(state = GoalState.COMPLETED))
         assertNull(p.nextInstruction())
+    }
+
+    @Test fun reviewLockAppliesInOrdinaryChatAndSurvivesAutomaticPlanning() {
+        val p = WorkflowRunPolicy(RunMode.CHAT, "run", "scope", true, allowAutoEscalation = true) { state }
+        assertFalse(allowsWrite(p))
+        assertFalse(p.visible("write_file", EffectClass.REVERSIBLE_WRITE))
+        assertTrue(p.requiresReadOnlySubagent())
+        assertTrue(p.allows("subagent", EffectClass.REVERSIBLE_WRITE, JSONObject()))
+        assertFalse(p.escalateFromChat(RunMode.GOAL))
+        assertFalse(p.escalateFromChat(RunMode.PLAN))
+        assertEquals(RunMode.CHAT, p.mode)
+        state = state.copy(checklist = plan)
+        assertFalse(allowsWrite(p))
+        assertTrue(p.allows("read_file", EffectClass.READ, JSONObject()))
+        assertTrue(WorkflowRunPolicy.reviewOnly("只看方案"))
+        assertTrue(WorkflowRunPolicy.requiresReview("先做计划，然后直接执行"))
+    }
+
+    @Test fun hardRecoveryRequiresVerificationEvenWithoutAChecklist() {
+        val p = policy(RunMode.PLAN, resume = true)
+        p.requireEffectReview()
+        p.grantPlan(plan)
+        assertFalse(allowsWrite(p))
+        assertFalse(p.visible("subagent", EffectClass.HIGH_RISK))
+        assertTrue(p.allows("stat_file", EffectClass.READ, JSONObject()))
+        assertEquals("WORKFLOW_RECOVERY_EFFECT_REVIEW_REQUIRED", p.incompleteOutcome()?.code)
+    }
+
+    @Test fun oldOrUnknownEvidenceMustNeverFallBackToAnotherReceipt() {
+        val p = policy(RunMode.GOAL)
+        val first = goal.copy(state = GoalState.VERIFYING)
+        state = state.copy(goal = first)
+        p.activateGoal(id, first.revision)
+        p.observe(result("old"))
+        val old = requireNotNull(p.receiptLabel("old"))
+        val current = first.copy(revision = first.revision + 1)
+        state = state.copy(goal = current)
+        p.activateGoal(id, current.revision)
+        assertEquals(emptyList<String>(), p.completionReferences(current, emptyList()))
+        p.observe(result("fresh"))
+        val fresh = requireNotNull(p.receiptLabel("fresh"))
+        assertNull(p.completionReferences(current, listOf(old)))
+        assertNull(p.completionReferences(current, listOf(fresh, "unknown")))
+        assertEquals(1, p.completionReferences(current, emptyList())?.size)
     }
 
     @Test fun explicitReviewPhrasingsDoNotStartExecution() {

@@ -108,6 +108,16 @@ class NexoSettingsControlPlaneTest {
             }
             assertTrue(changed.toString(), changed.getBoolean("ok"))
             val audit = NexoAppControlAuditStore(context).find(changed.getString("auditId"))!!
+            val args = JSONObject().put("action", "execute").put("id", "settings.memory.enabled")
+            val receipt = NexoAppControlTool.settingsReceipt(args.toString(), changed.toString())
+            assertEquals(changed.getString("auditId"), receipt)
+            assertNull(NexoAppControlTool.settingsReceipt(args.put("action", "get").toString(), changed.toString()))
+            val event = AgentEvent.ToolFinished(1, "call", "nexo_control", "truncated", 0, 0, success = true, settingsAuditId = receipt)
+            val received = AgentEventBundleCodec.eventFromBundle(AgentEventBundleCodec.eventToBundle(event)) as AgentEvent.ToolFinished
+            assertEquals(receipt, received.settingsAuditId)
+            assertEquals(listOf(receipt), plane.butlerReceipts("settings-agent", listOfNotNull(received.settingsAuditId)))
+            val uncertain = AgentEventBundleCodec.eventFromBundle(AgentEventBundleCodec.eventToBundle(event.copy(effectUnknown = true)))
+            assertNull((uncertain as AgentEvent.ToolFinished).settingsAuditId)
             assertEquals("settings-agent", audit.getString("sourceRunId"))
             assertEquals(SettingsActorKind.LOCAL_AGENT.name, audit.getString("actor"))
             val undo = RuntimeInvocationScope.withControllerSuspend(controller) {
@@ -116,6 +126,64 @@ class NexoSettingsControlPlaneTest {
             assertTrue(undo.toString(), undo.getBoolean("ok"))
             recorder.finish(AgentRuntimeWire.RunResult("settings-agent", true, "fixture"), false)
         }
+    }
+
+    @Test fun butlerUndoExcludesManualChangesEvenWithSameRunIdAndOtherAgentRuns() = runBlocking {
+        AgentMemoryRepository.setEnabled(false)
+        val manual = plane.audit().single().getString("id")
+        assertTrue(plane.butlerReceipts("run-a", listOf(manual)).isEmpty())
+        assertTrue(runCatching { plane.rollbackButlerReceipt("run-a", manual) }.isFailure)
+        assertFalse(SettingsDataStore.settings().memoryEnabled)
+        val rawId = "任务 A"
+        val mapped = NexoRunMapper.canonicalRunId(rawId)
+        val sameRunUser = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", true),
+            SettingsActorKind.LOCAL_USER, "agent", mapped).getString("auditId")
+        val one = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", false),
+            SettingsActorKind.LOCAL_AGENT, "agent", mapped).getString("auditId")
+        val store = NexoAppControlAuditStore(context)
+        repeat(25) { store.append("tool", "tool:example", JSONObject(), true, durationMs = 0) }
+        val other = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", true),
+            SettingsActorKind.LOCAL_AGENT, "agent", RunId("run-b")).getString("auditId")
+        val background = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", false),
+            SettingsActorKind.LOCAL_AGENT, "background", mapped).getString("auditId")
+        val receipts = listOf(other, one, sameRunUser, background, manual, one)
+        assertEquals(listOf(one), plane.butlerReceipts(rawId, receipts))
+        assertEquals(listOf(one), plane.butlerReceipts(mapped.value, receipts))
+        assertEquals(listOf(other), plane.butlerReceipts("run-b", receipts))
+        assertTrue(plane.butlerReceipts(rawId, listOf(other, sameRunUser, background, manual)).isEmpty())
+        assertTrue(runCatching { plane.rollbackButlerReceipt(rawId, sameRunUser) }.isFailure)
+        assertTrue(runCatching { plane.rollbackButlerReceipt(rawId, other) }.isFailure)
+        assertTrue(runCatching { plane.rollbackButlerReceipt(rawId, background) }.isFailure)
+        assertFalse(SettingsDataStore.settings().memoryEnabled)
+    }
+
+    @Test fun butlerRechecksSubsequentManualEditsEvenIfTheValueReturnsToTheOriginalResult() = runBlocking {
+        val receipt = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", false),
+            SettingsActorKind.LOCAL_AGENT, "agent", RunId("run-a")).getString("auditId")
+        assertEquals(listOf(receipt), plane.butlerReceipts("run-a", listOf(receipt)))
+        AgentMemoryRepository.setEnabled(true)
+        AgentMemoryRepository.setEnabled(false)
+        val error = runCatching { plane.rollbackButlerReceipt("run-a", receipt) }.exceptionOrNull()
+        assertEquals("SETTINGS_CHANGED_SINCE_AUDIT", error?.message)
+        assertFalse(SettingsDataStore.settings().memoryEnabled)
+    }
+
+    @Test fun butlerUndoUsesReverseMutationOrderRegardlessOfDeliveryOrder() = runBlocking {
+        val run = RunId("run-a")
+        suspend fun write(enabled: Boolean) = plane.applyJson("settings.memory.enabled", JSONObject().put("enabled", enabled),
+            SettingsActorKind.LOCAL_AGENT, "agent", run).getString("auditId")
+        val first = write(false)
+        val second = write(true)
+        val unchanged = write(true)
+        val receipts = plane.butlerReceipts(run.value, listOf(second, unchanged, first))
+        assertEquals(listOf(first, second), receipts)
+        assertTrue(runCatching { plane.rollbackButlerReceipt(run.value, first) }.isFailure)
+        plane.rollbackButlerReceipt(run.value, second)
+        assertFalse(SettingsDataStore.settings().memoryEnabled)
+        plane.rollbackButlerReceipt(run.value, first)
+        assertTrue(SettingsDataStore.settings().memoryEnabled)
+        assertTrue(plane.butlerReceipts(run.value, receipts).isEmpty())
+        assertTrue(runCatching { plane.rollbackButlerReceipt(run.value, first) }.isFailure)
     }
 
     @Test fun remoteActorCannotChangeReadOrUndoLocalSettingsEvenWithForgedConfirmation() = runBlocking {

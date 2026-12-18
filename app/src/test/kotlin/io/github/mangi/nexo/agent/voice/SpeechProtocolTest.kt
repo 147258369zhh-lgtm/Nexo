@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.zip.GZIPOutputStream

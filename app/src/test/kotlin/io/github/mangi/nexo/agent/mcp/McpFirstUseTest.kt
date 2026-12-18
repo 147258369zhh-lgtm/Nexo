@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.mcp
 
 import android.app.Application
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.data.model.*
 import io.github.mangi.nexo.data.repository.McpServerRepository
@@ -70,7 +71,7 @@ class McpFirstUseTest {
         val definition = McpToolDefinition("label", inputSchemaJson = """{"type":"object"}""")
         val server = McpServerSetting("recovery-fixture", "Recovery", "http://127.0.0.1:${http.address.port}/mcp",
             protocolMode = McpProtocolMode.LATEST, tools = listOf(definition), enabledToolNames = setOf(definition.name))
-        val call = AgentModelClient.ToolCall("form-call", "mcp_fixture_label", "{}")
+        val call = AgentToolProtocol.ToolCall("form-call", "mcp_fixture_label", "{}")
         val invocation = RuntimeInvocationScope.ToolInvocation(call.id, call.name, "fixture", "fixture", "[]")
         fun controller(runId: String) = AgentRunController().apply {
             bindExecutionIdentity(RunRequest(runId = RunId(runId), source = RunSource.CHAT, mode = RunMode.CHAT,
@@ -103,7 +104,7 @@ class McpFirstUseTest {
             }
             val sensitive = controller("sensitive-recovery")
             val history = AgentConversationCodec.encodeTranscriptForStorage(listOf(
-                AgentModelClient.ConversationMessage("assistant", "fixture", dataOrigins = setOf("SENSITIVE_RESULT")),
+                ConversationMessage("assistant", "fixture", dataOrigins = setOf("SENSITIVE_RESULT")),
             ))
             sensitive.dataBoundary.recordTranscript(AgentConversationCodec.decodeTranscript(history))
             val blocked = assertThrows(IllegalStateException::class.java) {
@@ -165,7 +166,7 @@ class McpFirstUseTest {
                 val setting = McpServerSetting("mode", "Mode", "http://127.0.0.1:${server.address.port}/mcp", protocolMode = mode,
                     lastProtocolVersion = if (mode == McpProtocolMode.LEGACY) McpProtocolMode.LATEST else McpProtocolMode.LEGACY)
                 McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_mode", setting, definition, null))), available = { true }).use { executor ->
-                    val result = executor.execute(AgentModelClient.ToolCall("mode", "mcp_mode", "{}"))
+                    val result = executor.execute(AgentToolProtocol.ToolCall("mode", "mcp_mode", "{}"))
                     assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
                 }
             }
@@ -225,7 +226,7 @@ class McpFirstUseTest {
         try {
             val outcome = worker.submit<Throwable?> { runBlocking { runCatching {
                 RuntimeInvocationScope.withControllerSuspend(controller) {
-                    executor.execute(AgentModelClient.ToolCall("cancel", "mcp_cancel", "{}"))
+                    executor.execute(AgentToolProtocol.ToolCall("cancel", "mcp_cancel", "{}"))
                 }
             }.exceptionOrNull() } }
             assertTrue(started.await(2, TimeUnit.SECONDS))

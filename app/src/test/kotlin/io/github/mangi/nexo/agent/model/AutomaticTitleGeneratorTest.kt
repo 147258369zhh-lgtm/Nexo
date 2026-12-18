@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutomaticTitleGeneratorTest {
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         baseUrl = "https://model.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "do not include",
         extraBodyJson = """{"tools":[{"type":"web_search"}]}""", hostedWebSearchEnabled = true,
         thinkingEnabled = true, reasoningEffort = ReasoningEffort.HIGH,
@@ -66,9 +66,9 @@ class AutomaticTitleGeneratorTest {
 
     @Test fun historicalUserIntentIncludesMultimodalTextAndOpaqueSummaries() {
         val privateText = "仅在本机处理工资表"
-        val image = AgentModelClient.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1)
-        assertTrue(AuxiliaryHistoryPrivacy.requiresDevice(listOf(AgentModelClient.buildUserHistoryMessage(privateText, listOf(image)))))
-        val tool = AgentModelClient.ConversationMessage("tool", privateText)
+        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1)
+        assertTrue(AuxiliaryHistoryPrivacy.requiresDevice(listOf(AgentConversationCodec.durableUserMessage(privateText, listOf(image)))))
+        val tool = ConversationMessage("tool", privateText)
         assertFalse(AuxiliaryHistoryPrivacy.requiresDevice(listOf(tool)))
         assertTrue(AuxiliaryHistoryPrivacy.requiresDevice(listOf(tool.copy(role = "system", contextSummary = true))))
     }

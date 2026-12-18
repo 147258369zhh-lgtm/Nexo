@@ -17,7 +17,10 @@ object AgentTurnDriver {
         suspend fun publishAssistant(reply: Reply<Body, Call>)
         suspend fun publishTranscript()
         suspend fun executeTools(reply: Reply<Body, Call>, onReceipt: suspend (Receipt) -> Unit): List<Receipt>
-        suspend fun onToolsSuspended(reply: Reply<Body, Call>, completedReceipts: List<Receipt>) {}
+        fun callId(call: Call): String
+        fun receiptCallId(receipt: Receipt): String
+        suspend fun rollbackAssistant(reply: Reply<Body, Call>)
+        suspend fun recordPending(call: Call)
         suspend fun recordReceipt(receipt: Receipt)
         suspend fun attachToolObservations(round: Int, receipts: List<Receipt>)
         fun unanswered(receipt: Receipt): Boolean
@@ -64,7 +67,20 @@ object AgentTurnDriver {
                         host.publishTranscript()
                     }
                 } catch (suspended: RunSuspendedForApprovalException) {
-                    host.onToolsSuspended(reply, completedReceipts.toList())
+                    try {
+                        if (completedReceipts.isEmpty()) {
+                            host.rollbackAssistant(reply)
+                        } else {
+                            val settled = completedReceipts.mapTo(hashSetOf(), host::receiptCallId)
+                            for (call in reply.calls) {
+                                if (host.callId(call) !in settled) host.recordPending(call)
+                            }
+                        }
+                        host.publishTranscript()
+                    } catch (failure: Exception) {
+                        // A checkpoint failure must never send a waiting run through model retry.
+                        if (failure !== suspended) suspended.addSuppressed(failure)
+                    }
                     throw suspended
                 }
                 host.publishTranscript()

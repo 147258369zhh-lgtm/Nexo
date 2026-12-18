@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import android.app.Application
 import io.github.mangi.nexo.agent.model.LocalVoiceSlotMode
 import io.github.mangi.nexo.data.model.AsrProvider as SettingsAsrProvider

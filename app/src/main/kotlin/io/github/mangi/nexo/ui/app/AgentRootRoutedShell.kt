@@ -40,6 +40,10 @@ internal fun AgentRootRoutedShell(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val characterId = if (route is AppRoute.Home && controller.activeMeetingRoomId == null && chatCharacter != null) {
+        agentState.homeState.roleplay?.characterId
+    } else null
+    val conversationId = if (characterId != null) agentState.conversationPaneState.selectedConversationId else null
     val paneQuickJump = remember(controller) {
         PaneQuickJumpActions(
             onNavigateRoute = controller::navigateFromQuickJumpOrControl,
@@ -216,6 +220,9 @@ internal fun AgentRootRoutedShell(
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { controller.pushRoute(AppRoute.CharacterDetail(it.characterId)) }
             },
+            onDetachCharacter = if (conversationId != null && characterId != null) {
+                { agentState.detachCharacter(conversationId, characterId) }
+            } else null,
             onOpenNotepad = if (controller.activeMeetingRoomId == null) {
                 { controller.homeNotepadOpen = true }
             } else {

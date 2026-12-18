@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -8,7 +8,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class Plugin2EffectiveCallTest {
-    private val call = AgentModelClient.ToolCall("c1", "plugin_action", """{"target":"draft","size":1}""")
+    private val call = AgentToolProtocol.ToolCall("c1", "plugin_action", """{"target":"draft","size":1}""")
 
     @Test
     fun equivalentArgumentsRetainTheAuthorizedCall() {

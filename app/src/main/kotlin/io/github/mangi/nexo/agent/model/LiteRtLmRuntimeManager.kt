@@ -14,6 +14,7 @@ import io.github.mangi.nexo.data.repository.LocalModelRuntimeState
 import io.github.mangi.nexo.data.repository.LocalRuntimeBackendPolicy
 import io.github.mangi.nexo.data.repository.LocalRuntimePowerPolicy
 import io.github.mangi.nexo.data.repository.LocalRuntimeThermalPolicy
+import io.github.mangi.nexo.agent.model.runtime.LocalModelRuntimeStateCoordinator
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
@@ -77,7 +78,7 @@ internal object LiteRtLmRuntimeManager {
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
-            LocalModelRepository.runtime.value
+            LocalModelRuntimeStateHost.runtime.value
         }
     }
 
@@ -87,7 +88,7 @@ internal object LiteRtLmRuntimeManager {
             if (recordId != null && current.recordId != recordId) return@withLock
             active = null
             runCatching { current.close() }
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = current.recordId,
                     state = LocalModelRuntimeState.STOPPED,
@@ -183,6 +184,7 @@ internal object LiteRtLmRuntimeManager {
             } else {
                 LocalRuntimePromptBudget.fit(
                     turns = parsedTurns,
+                    assembled = true,
                     contextWindow = runtime.settings.contextWindow,
                     maxOutputTokens = outputBudget,
                     additionalInputTokens = parsedTurns.sumOf {
@@ -220,7 +222,7 @@ internal object LiteRtLmRuntimeManager {
                 .map { it.text.trim() }
                 .filter(String::isNotEmpty)
                 .joinToString("\n\n")
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = recordId,
                     state = LocalModelRuntimeState.GENERATING,
@@ -365,7 +367,7 @@ internal object LiteRtLmRuntimeManager {
                     elapsedMs = metrics.totalMs ?: (SystemClock.elapsedRealtime() - generationStartedAt),
                     stop = "eos",
                 )
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = recordId,
                         state = LocalModelRuntimeState.READY,
@@ -496,7 +498,7 @@ internal object LiteRtLmRuntimeManager {
             active = null
             runCatching { current.close() }
         }
-        return LocalModelRepository.trackRuntimeStartup(
+        return LocalModelRuntimeStateHost.trackRuntimeStartup(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.STARTING,
@@ -735,7 +737,7 @@ internal object LiteRtLmRuntimeManager {
      * one-token disposable conversation catches the `createConversation` / sampler failures during
      * the explicit Start action instead of allowing the app to crash on the first user message.
      */
-    private suspend fun verifyConversationWarmUp(runtime: ActiveRuntime, attempt: NativeAttemptLease, startup: LocalModelRepository.RuntimeStartup): Int {
+    private suspend fun verifyConversationWarmUp(runtime: ActiveRuntime, attempt: NativeAttemptLease, startup: LocalModelRuntimeStateCoordinator.RuntimeStartup): Int {
         startup.publish(
             LocalModelRuntimeSnapshot(
                 recordId = runtime.recordId,
@@ -810,7 +812,7 @@ internal object LiteRtLmRuntimeManager {
         active = null
         appContext?.let { LiteRtWarmupCache.invalidateForModel(it, runtime.sha256) }
         runCatching { runtime.close() }
-        LocalModelRepository.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
+        LocalModelRuntimeStateHost.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
             recordId = runtime.recordId,
             state = LocalModelRuntimeState.FAILED,
             backend = runtime.backendName,
@@ -820,7 +822,7 @@ internal object LiteRtLmRuntimeManager {
 
     private fun restoreIdleRuntime(runtime: ActiveRuntime) {
         if (active !== runtime || !runtime.engine.alive) return
-        LocalModelRepository.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
+        LocalModelRuntimeStateHost.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
             recordId = runtime.recordId,
             state = LocalModelRuntimeState.READY,
             backend = runtime.backendName,
@@ -839,7 +841,7 @@ internal object LiteRtLmRuntimeManager {
                 if (!critical && isBusy()) return@withLock
                 active = null
                 runCatching { current.close() }
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = current.recordId,
                         state = LocalModelRuntimeState.STOPPED,
@@ -867,7 +869,7 @@ internal object LiteRtLmRuntimeManager {
     }
 
     private fun fail(recordId: String, message: String): Nothing {
-        LocalModelRepository.publishRuntimeSnapshot(
+        LocalModelRuntimeStateHost.publishRuntimeSnapshot(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.FAILED,

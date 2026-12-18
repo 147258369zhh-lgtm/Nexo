@@ -1,0 +1,27 @@
+<resources>
+    <string name="model_gateway_section_title">Nexo unified model endpoint</string>
+    <string name="model_gateway_enabled_title">Local API service</string>
+    <string name="model_gateway_intro">Expose this phone’s configured chat models to local or LAN clients. This Nexo API service is separate from the Magpie account-pool gateway.</string>
+    <string name="model_gateway_starting">Starting the authenticated local service…</string>
+    <string name="model_gateway_enabled_summary">Running. OpenAI Chat Completions, Responses, and Anthropic Messages are available.</string>
+    <string name="model_gateway_disabled_summary">Off. The service starts only when enabled here.</string>
+    <string name="model_gateway_lan_title">Allow local network clients</string>
+    <string name="model_gateway_lan_enabled_summary">Listen on the phone network interfaces. Stop the gateway before changing this setting.</string>
+    <string name="model_gateway_lan_disabled_summary">Only apps on this phone can connect. Stop the gateway before changing this setting.</string>
+    <string name="model_gateway_lan_apply_after_stop">Stop the gateway to change its network access.</string>
+    <string name="model_gateway_lan_no_address">No private IPv4 address was found. Check the Wi-Fi connection.</string>
+    <string name="model_gateway_endpoint_label">API base URL</string>
+    <string name="model_gateway_client_hint">GET /models lists available chat models (IDs use provider/model). Include the key below with requests.</string>
+    <string name="model_gateway_copy_endpoint">Copy URL</string>
+    <string name="model_gateway_endpoint_copied">Gateway URL copied</string>
+    <string name="model_gateway_key_label">Gateway key</string>
+    <string name="model_gateway_key_loading">Loading encrypted key…</string>
+    <string name="model_gateway_key_unavailable">The saved key could not be read. Rotate it to create a new key.</string>
+    <string name="model_gateway_show_key">Show key</string>
+    <string name="model_gateway_hide_key">Hide key</string>
+    <string name="model_gateway_copy_key">Copy key</string>
+    <string name="model_gateway_rotate_key">Rotate key</string>
+    <string name="model_gateway_key_copied">Gateway key copied</string>
+    <string name="model_gateway_lan_save_failed">Could not save the network access setting</string>
+    <string name="model_gateway_security_note">LAN requests use unencrypted HTTP. Use a trusted network. Rotating the key invalidates existing clients. The key is encrypted on this device and excluded from backups.</string>
+</resources>

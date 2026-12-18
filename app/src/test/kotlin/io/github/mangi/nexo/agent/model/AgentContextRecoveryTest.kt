@@ -10,17 +10,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentContextRecoveryTest {
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "固定约束",
         contextWindow = 900_000,
     )
 
     @Test
     fun unknownWindowUsesConservativeFallbackBudgetAndStillRuns() {
-        for (window in listOf(null, 0, -1)) {
+        val threshold = ContextBudgetPolicy.forCompaction(null).triggerInputTokens
+        for (window in listOf(null, 0, -1)) for (input in listOf(threshold - 1, threshold)) {
             var summaries = 0
             val result = AgentModelClient.complete(config.copy(contextWindow = window, supportsTools = false), "继续",
-                AgentModelClient.ToolExecutor { error("不应执行工具") },
+                AgentToolProtocol.ToolExecutor { error("不应执行工具") },
                 history = history(), provider = provider { request, emit ->
                     if (request.purpose == ProviderRequestPurpose.COMPACTION) {
                         summaries++
@@ -29,12 +30,12 @@ class AgentContextRecoveryTest {
                         assertNull("Compaction's fallback reserve must not cap the chat reply", request.contextOutputTokenCeiling)
                         assertFalse(ProviderBudgetOutputLimit.apply(JSONObject().put("model", config.model), request,
                             EndpointKind.CHAT_COMPLETIONS).has("max_tokens"))
-                        emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 12_000)))
+                        emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = input)))
                         response("完成")
                     }
                 })
             assertEquals("完成", result.content)
-            assertTrue("未知窗口必须使用保守预算触发压缩", summaries >= 1)
+            assertEquals("未知窗口应在达到回退阈值时触发一次压缩", if (input == threshold) 1 else 0, summaries)
         }
     }
 
@@ -44,7 +45,7 @@ class AgentContextRecoveryTest {
             var summaries = 0
             val events = mutableListOf<AgentEvent>()
             val result = AgentModelClient.complete(config, "继续",
-                AgentModelClient.ToolExecutor { error("不应执行工具") },
+                AgentToolProtocol.ToolExecutor { error("不应执行工具") },
                 history = history(), onEvent = events::add, provider = provider { request, emit ->
                     if (request.purpose == ProviderRequestPurpose.COMPACTION) {
                         summaries++
@@ -79,14 +80,14 @@ class AgentContextRecoveryTest {
                 response("完成")
             }
         }
-        val answer = AgentModelClient.complete(disabled, "继续", AgentModelClient.ToolExecutor { error("不应执行工具") },
+        val answer = AgentModelClient.complete(disabled, "继续", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
             history = history(), provider = provider, onEvent = events::add)
         assertEquals("完成", answer.content)
         assertEquals(0, summaries)
         assertTrue(events.none { it is AgentEvent.ContextCompaction })
         assertNull(answer.contextSnapshot)
 
-        val manual = AgentModelClient.complete(disabled, "", AgentModelClient.ToolExecutor { error("不应执行工具") },
+        val manual = AgentModelClient.complete(disabled, "", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
             history = history(), provider = provider, compactOnly = true)
         assertEquals(1, summaries)
         assertNotNull(manual.contextSnapshot)
@@ -97,7 +98,7 @@ class AgentContextRecoveryTest {
     fun compactionDoesNotRepeatUntilNewUsageArrives() = runBlocking {
         val messages = messages()
         var summaries = 0
-        val session = AgentContextSession(config, messages, 1, "operation", provider { _, _ ->
+        val session = createAgentContextSession(config, messages, 1, "operation", provider { _, _ ->
             summaries++
             response("历史已完成。")
         }, AgentRunController(), { emptySet() }, {}, {})
@@ -109,21 +110,30 @@ class AgentContextRecoveryTest {
     }
 
     @Test
-    fun summaryFailureDoesNotSplitOrRetryAndKeepsOriginalHistory() {
-        for (code in listOf("CONTEXT_OVERFLOW", "MODEL_TIMEOUT")) {
+    fun summaryRetriesOnlyTransientFailuresOnceAndKeepsOriginalHistory() {
+        for ((code, retryable) in listOf("CONTEXT_OVERFLOW" to false, "MODEL_TIMEOUT" to true)) {
             val messages = messages()
             val original = messages.toString()
             var requests = 0
-            val session = AgentContextSession(config, messages, 1, "operation", provider { _, _ ->
+            val session = createAgentContextSession(config, messages, 1, "operation", provider { request, _ ->
+                assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
                 requests++
-                throw AgentModelFailure(code, true, "fixture")
+                throw AgentModelFailure(code, retryable, "fixture")
             }, AgentRunController(), { emptySet() }, {}, { fail("失败摘要不能提交") })
             val failure = assertThrows(AgentModelFailure::class.java) { runBlocking { session.compact(force = true) } }
             assertEquals(code, failure.code)
-            assertEquals(1, requests)
+            assertEquals(if (retryable) 2 else 1, requests)
             assertEquals(original, messages.toString())
             assertNull(session.snapshot())
         }
+    }
+
+    @Test
+    fun oversizeSummaryIsOnlyTrimmedAtACompleteBoundary() {
+        val limit = AgentContextSummarizer.summaryCharLimit(config.contextWindow)
+        val complete = "结".repeat(limit - 8) + "。"
+        assertEquals(complete, AgentContextSummarizer.trimToSummaryLimit(complete + "未完".repeat(20), limit))
+        assertNull(AgentContextSummarizer.trimToSummaryLimit("长".repeat(limit - 1) + "🚲", limit))
     }
 
     @Test
@@ -132,7 +142,7 @@ class AgentContextRecoveryTest {
             val messages = messages()
             val original = messages.toString()
             var requests = 0
-            val session = AgentContextSession(config, messages, 1, "operation", provider { _, _ ->
+            val session = createAgentContextSession(config, messages, 1, "operation", provider { _, _ ->
                 requests++
                 response(content, stop)
             }, AgentRunController(), { emptySet() }, {}, { fail("不应提交无效摘要") })
@@ -147,7 +157,7 @@ class AgentContextRecoveryTest {
     fun emptyLengthResponseIsNotReplayedEvenWhenInputIsNearWindow() {
         var requests = 0
         val failure = assertThrows(AgentModelExecutionException::class.java) {
-            AgentModelClient.complete(config, "继续", AgentModelClient.ToolExecutor { error("不应执行工具") },
+            AgentModelClient.complete(config, "继续", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
                 history = history(), provider = provider { _, emit ->
                     requests++
                     emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 850_000)))
@@ -162,7 +172,7 @@ class AgentContextRecoveryTest {
     @Test
     fun truncatedResponseNeverExecutesToolCalls() {
         val failure = assertThrows(AgentModelExecutionException::class.java) {
-            AgentModelClient.complete(config, "继续", AgentModelClient.ToolExecutor { error("不应执行工具") },
+            AgentModelClient.complete(config, "继续", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
                 provider = provider { _, _ -> ProviderResponse(response("partial", "length").assistantMessage.put(
                     "tool_calls", JSONArray().put(JSONObject().put("id", "cut").put("type", "function")
                         .put("function", JSONObject().put("name", "fixture").put("arguments", "{}"))))) })
@@ -182,7 +192,7 @@ class AgentContextRecoveryTest {
                     throw AgentModelFailure.incompleteStream("fixture")
                 }
                 response("完成")
-            }, AgentModelClient.ToolExecutor { error("不应执行工具") }, AgentRunController(), AgentTraceFormatter(), {},
+            }, AgentToolProtocol.ToolExecutor { error("不应执行工具") }, AgentRunController(), AgentTraceFormatter(), {},
             modelRetry = AgentModelRetry { _, _ -> }, systemCount = 1,
         )
         assertEquals("完成", loop.run().content)
@@ -195,7 +205,7 @@ class AgentContextRecoveryTest {
         val messages = messages()
         val original = messages.toString()
         val controller = AgentRunController()
-        val session = AgentContextSession(config, messages, 1, "operation", provider { _, _ ->
+        val session = createAgentContextSession(config, messages, 1, "operation", provider { _, _ ->
             controller.cancel()
             response("不应提交")
         }, controller, { emptySet() }, {}, { fail("取消时不能提交") })
@@ -205,21 +215,22 @@ class AgentContextRecoveryTest {
     }
 
     @Test
-    fun onlySummaryRequestsHaveAnOverallTimeout() {
-        assertEquals(
-            AgentModelFailure.MODEL_READ_TIMEOUT_MS,
-            AgentHttpClient.modelClient(ProviderRequestPurpose.COMPACTION).callTimeoutMillis.toLong(),
-        )
-        assertEquals(0L, AgentHttpClient.modelClient(ProviderRequestPurpose.CHAT).callTimeoutMillis.toLong())
+    fun summariesHaveAShorterDeadlineThanStreamingChat() {
+        val summary = AgentHttpClient.modelClient(ProviderRequestPurpose.COMPACTION)
+        val chat = AgentHttpClient.modelClient(ProviderRequestPurpose.CHAT)
+        assertTrue(summary.readTimeoutMillis > 0)
+        assertEquals(summary.readTimeoutMillis, summary.callTimeoutMillis)
+        assertEquals(summary.readTimeoutMillis, chat.readTimeoutMillis)
+        assertEquals(maxOf(chat.readTimeoutMillis * 3, 360_000), chat.callTimeoutMillis)
     }
 
     private fun history() = listOf(
-        AgentModelClient.ConversationMessage("user", "旧任务"),
+        ConversationMessage("user", "旧任务"),
         // Supply an older completed pair and a short protected tail. Actual usage is supplied
         // separately so the fixture does not itself exceed the unknown-window fallback.
-        AgentModelClient.ConversationMessage("assistant", "长".repeat(1_400)),
-        AgentModelClient.ConversationMessage("user", "保留的请求"),
-        AgentModelClient.ConversationMessage("assistant", "保留的回答"),
+        ConversationMessage("assistant", "长".repeat(1_400)),
+        ConversationMessage("user", "保留的请求"),
+        ConversationMessage("assistant", "保留的回答"),
     )
 
     private fun messages() = JSONArray().put(JSONObject().put("role", "system").put("content", "固定约束")).also { source ->

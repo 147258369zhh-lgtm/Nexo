@@ -75,7 +75,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
     private val runApplicationApi by lazy {
         NexoRunApplicationApi(NexoExecutionStore.get(this), runs, ::cancelRun).also { api ->
             api.configureBackupGuard(this)
-            api.configureModelPrices { config -> AgentTokenPriceStore.resolve(this, config.providerId, config.model) }
+            api.configureModelPrices { config -> AgentTokenPriceStore(this).resolve(config.providerId, config.model) }
         }
     }
     private val guiControl = GuiControlCoordinator()
@@ -490,8 +490,11 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         } catch (failure: Exception) {
             incoming?.close()
             ipc.sendRequestIngestedTo(replyTo, request.runId)
-            AndroidAgentLogger.error("Canonical run admission failed: type=${failure.safeLogType()}")
-            ipc.sendResultTo(replyTo, AgentRuntimeWire.RunResult(request.runId, false, "", "执行记录无法保存，本次任务未启动"))
+            val isBudgetPaused = failure.message == "WORKFLOW_GOAL_BUDGET_PAUSED"
+            if (!isBudgetPaused) {
+                AndroidAgentLogger.error("Canonical run admission failed: type=${failure.safeLogType()}")
+            }
+            ipc.sendResultTo(replyTo, request.admissionFailureResult(isBudgetPaused))
             return null
         }
 
@@ -611,7 +614,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         val outcome = AgentRuntimeRunExecutor(
             context = this,
             guiControl = guiControl,
-            currentPermissions = ::currentRuntimePermissions,
+            currentPermissions = { AgentRuntimePolicy.permissions(Prefs.localAgentPreferences()) },
             snapshotRequest = run::snapshotRequest,
             onAcceptedEvent = { event, _ -> handleAcceptedRunEvent(run, event) },
             persistArtifacts = ipc::persistRunArtifacts,
@@ -938,9 +941,6 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
             stopSelf()
         }
     }
-
-    private fun currentRuntimePermissions(): AgentRuntimePolicy.Permissions =
-        AgentRuntimePolicy.permissions(Prefs.localAgentPreferences())
 
     companion object {
         private val processRuns = RuntimeRunRegistry()

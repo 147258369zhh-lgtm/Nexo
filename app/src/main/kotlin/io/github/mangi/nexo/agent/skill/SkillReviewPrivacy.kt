@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.skill
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import org.json.JSONObject
 
 internal object SkillReviewPrivacy {
@@ -14,6 +14,6 @@ internal object SkillReviewPrivacy {
         }
     }
 
-    fun model(restricted: Boolean, preferred: AgentModelClient.ModelConfig, primary: AgentModelClient.ModelConfig) =
+    fun model(restricted: Boolean, preferred: ModelConfig, primary: ModelConfig) =
         if (!restricted || preferred.isEmbeddedLocalTextModel()) preferred else primary.takeIf { it.isEmbeddedLocalTextModel() }
 }

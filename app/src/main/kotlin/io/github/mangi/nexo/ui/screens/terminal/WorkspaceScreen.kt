@@ -64,8 +64,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.archiveRecordsContent
 import io.github.mangi.nexo.ui.archiveSettingsContent
-import io.github.mangi.nexo.agent.terminal.FileToolException
-import io.github.mangi.nexo.fork.files.WorkspaceSearchResult
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceSearchResult
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.app.WorkspaceEntry
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
@@ -778,8 +778,9 @@ private fun WorkspaceScreenContent(
                         title = entry.name,
                         summary = if (deepSearch) {
                             val hit = searchHits[entry.path]
-                            if (hit?.snippet != null) stringResource(
-                                R.string.capability_workspace_search_hit, entry.path, hit.line ?: 1, hit.snippet,
+                            val snippet = hit?.snippet
+                            if (snippet != null) stringResource(
+                                R.string.capability_workspace_search_hit, entry.path, hit.line ?: 1, snippet,
                             ) else entry.path
                         } else if (entry.directory) {
                             stringResource(R.string.capability_workspace_directory)

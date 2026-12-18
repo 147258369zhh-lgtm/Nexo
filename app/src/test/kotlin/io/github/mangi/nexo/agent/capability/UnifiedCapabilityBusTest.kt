@@ -23,7 +23,8 @@ import io.github.mangi.nexo.agent.mcp.McpOAuthCredential
 import io.github.mangi.nexo.agent.mcp.McpOAuthCredentialStore
 import io.github.mangi.nexo.agent.mcp.McpOAuthProvider
 import io.github.mangi.nexo.agent.mcp.validateMcpExecutionBinding
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2ManifestParser
 import io.github.mangi.nexo.agent.plugin2.Plugin2Record
@@ -283,7 +284,7 @@ class UnifiedCapabilityBusTest {
                     toolDescriptor = listDesc, toolHostId = hosts.hostId(MailCapabilityBusAdapter.TOOL_LIST_ACCOUNTS),
                 ),
             )
-            val listResult = hosts.execute(AgentModelClient.ToolCall("m1", MailCapabilityBusAdapter.TOOL_LIST_ACCOUNTS, "{}"))
+            val listResult = hosts.execute(AgentToolProtocol.ToolCall("m1", MailCapabilityBusAdapter.TOOL_LIST_ACCOUNTS, "{}"))
             val listJson = JSONObject(listResult.content)
             assertTrue(listJson.getBoolean("ok"))
             assertEquals(1, listJson.getInt("count"))
@@ -301,7 +302,7 @@ class UnifiedCapabilityBusTest {
                     toolDescriptor = inboxDesc, toolHostId = hosts.hostId(MailCapabilityBusAdapter.TOOL_CHECK_INBOX),
                 ),
             )
-            val inboxResult = hosts.execute(AgentModelClient.ToolCall("m2", MailCapabilityBusAdapter.TOOL_CHECK_INBOX, checkArgs.toString()))
+            val inboxResult = hosts.execute(AgentToolProtocol.ToolCall("m2", MailCapabilityBusAdapter.TOOL_CHECK_INBOX, checkArgs.toString()))
             assertEquals(true, inboxResult.boundarySensitive)
             assertEquals(17, JSONObject(inboxResult.content).getInt("inbox_count"))
 
@@ -365,7 +366,7 @@ class UnifiedCapabilityBusTest {
             }
 
             val sendResult = RuntimeInvocationScope.withControllerSuspend(controller) {
-                hosts.execute(AgentModelClient.ToolCall("m-rl4", MailCapabilityBusAdapter.TOOL_SEND, sendArgs.toString()))
+                hosts.execute(AgentToolProtocol.ToolCall("m-rl4", MailCapabilityBusAdapter.TOOL_SEND, sendArgs.toString()))
             }
             assertTrue(JSONObject(sendResult.content).getBoolean("ok"))
             assertEquals(1, sentRequests.size)
@@ -444,7 +445,7 @@ class UnifiedCapabilityBusTest {
             assertEquals(HostKind.CONNECTOR, listDesc.hostKind)
 
             // drive_status reports both providers without leaking tokens
-            val statusResult = hosts.execute(AgentModelClient.ToolCall("d1", CloudDriveCapabilityBusAdapter.TOOL_STATUS, "{}"))
+            val statusResult = hosts.execute(AgentToolProtocol.ToolCall("d1", CloudDriveCapabilityBusAdapter.TOOL_STATUS, "{}"))
             val statusJson = JSONObject(statusResult.content)
             assertTrue(statusJson.getBoolean("ok"))
             assertEquals(2, statusJson.getJSONArray("providers").length())
@@ -463,7 +464,7 @@ class UnifiedCapabilityBusTest {
                     toolDescriptor = listDesc, toolHostId = hosts.hostId(CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER),
                 ),
             )
-            val res115 = JSONObject(hosts.execute(AgentModelClient.ToolCall("d2", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, list115Args.toString())).content)
+            val res115 = JSONObject(hosts.execute(AgentToolProtocol.ToolCall("d2", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, list115Args.toString())).content)
             assertTrue(res115.getBoolean("ok"))
             assertEquals(1, refreshCalls.get())
             assertEquals("ProjectNotes", res115.getJSONArray("entries").getJSONObject(0).getString("name"))
@@ -475,7 +476,7 @@ class UnifiedCapabilityBusTest {
 
             // drive_list_folder for 123 returns non-trashed entries cleanly
             val list123Args = JSONObject().put("provider", "123").put("folder_id", "0")
-            val res123 = JSONObject(hosts.execute(AgentModelClient.ToolCall("d3", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, list123Args.toString())).content)
+            val res123 = JSONObject(hosts.execute(AgentToolProtocol.ToolCall("d3", CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, list123Args.toString())).content)
             assertTrue(res123.getBoolean("ok"))
             assertEquals("spec.pdf", res123.getJSONArray("entries").getJSONObject(0).getString("name"))
         }
@@ -715,7 +716,7 @@ class UnifiedCapabilityBusTest {
     private fun runRequest(prompt: String) = AgentRuntimeWire.RunRequest(
         runId = "unified-bus-test",
         prompt = prompt,
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://fixture.invalid",
             apiKey = "fixture",
             model = "fixture",

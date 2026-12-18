@@ -25,6 +25,50 @@ class BrowserTabManagerTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun windowListenersEndOnHandoffSwapAndDetachOnlyForTheirOwner() {
+        val manager = BrowserTabManager()
+        val previous = FrameLayout(context)
+        val current = FrameLayout(context)
+        val view = object : WebView(context) {
+            var listening = false
+            override fun setFindListener(listener: FindListener?) {
+                listening = listener != null
+                super.setFindListener(listener)
+            }
+        }
+        fun listen() {
+            view.setOnLongClickListener { true }
+            view.setFindListener { _, _, _ -> }
+        }
+        fun assertReleased() {
+            assertFalse(view.hasOnLongClickListeners())
+            assertFalse(view.listening)
+        }
+        manager.activeTab().webView = view
+        try {
+            manager.attachContainer(previous, context)
+            listen()
+            manager.attachContainer(current, context)
+            assertReleased()
+            listen()
+            assertFalse(manager.detachContainer(previous, context))
+            assertTrue(view.hasOnLongClickListeners())
+            assertTrue(view.listening)
+            val second = manager.createTab(switchTo = false).getOrThrow()
+            val (first, next) = manager.switchTab(second.tabId)!!
+            manager.swapVisibleTab(first, next, context)
+            assertReleased()
+            manager.switchTab(first.tabId)
+            manager.swapVisibleTab(next, first, context)
+            listen()
+            assertTrue(manager.detachContainer(current, context))
+            assertReleased()
+        } finally {
+            manager.resetAll()
+        }
+    }
+
+    @Test
     fun createSwitchCloseAndCapAtMaxTabs() {
         val manager = BrowserTabManager()
         assertEquals(1, manager.tabCount())

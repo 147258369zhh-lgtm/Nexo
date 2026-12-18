@@ -17,7 +17,7 @@ class GeminiToolSchemaTest {
         val original = catalog.toString()
         val source = catalog.getJSONObject(1).getJSONObject("function").getJSONObject("parameters")
         val request = GeminiInteractionsRequest.build(
-            AgentModelClient.ModelConfig(
+            ModelConfig(
                 baseUrl = "https://example.test/v1beta", apiKey = "test-key", model = "gemini-3.8-flash",
                 providerType = ProviderTypes.GEMINI, systemPrompt = "",
                 reasoningEffort = ReasoningEffort.DEFAULT,

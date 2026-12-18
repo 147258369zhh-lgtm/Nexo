@@ -175,8 +175,8 @@ class AnthropicMessagesProviderTest {
         val messages = JSONArray()
             .put(AgentConversationCodec.userTextMessage("读取设备信息和当前上下文"))
             .put(assistantHistory)
-            .put(AgentConversationCodec.toolResultMessage(calls[0], AgentModelClient.ToolResult("设备信息")))
-            .put(AgentConversationCodec.toolResultMessage(calls[1], AgentModelClient.ToolResult("当前上下文")))
+            .put(AgentConversationCodec.toolResultMessage(calls[0], AgentToolProtocol.ToolResult("设备信息")))
+            .put(AgentConversationCodec.toolResultMessage(calls[1], AgentToolProtocol.ToolResult("当前上下文")))
         val secondResponse = blockStart(0, JSONObject().put("type", "text").put("text", "已完成")) +
             blockStop(0) + event("message_stop", JSONObject())
         val requestBody = AtomicReference<String>()
@@ -367,7 +367,7 @@ class AnthropicMessagesProviderTest {
             .put(JSONObject().put("role", "tool").put("tool_call_id", "toolu_1").put("content", "结果一"))
             .put(toolAssistant("toolu_2", "SECOND_SIGNATURE"))
             .put(JSONObject().put("role", "tool").put("tool_call_id", "toolu_2").put("content", "结果二"))
-            .put(AgentConversationCodec.userMessage("观察", listOf(AgentModelClient.ModelImage(reference = "data:image/png;base64,AA==", mimeType = "image/png", bytes = 1)))
+            .put(AgentConversationCodec.userMessage("观察", listOf(AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AA==", mimeType = "image/png", bytes = 1)))
                 .put("_nexo_observation", true))
         val tools = JSONArray()
             .put(JSONObject().put("type", "function").put("function", JSONObject().put("name", "a").put("parameters", JSONObject().put("type", "object"))))
@@ -571,7 +571,7 @@ class AnthropicMessagesProviderTest {
             val events = mutableListOf<ProviderEvent>()
             val response = AnthropicMessagesProvider.complete(
                 request = ProviderRequest(
-                    config = AgentModelClient.ModelConfig(
+                    config = ModelConfig(
                         providerType = ProviderTypes.ANTHROPIC,
                         baseUrl = baseUrl,
                         apiKey = "key",
@@ -642,7 +642,7 @@ class AnthropicMessagesProviderTest {
         withAnthropicServer(body, onRequest = requestBody::set) { baseUrl ->
             AnthropicMessagesProvider.complete(
                 request = ProviderRequest(
-                    config = AgentModelClient.ModelConfig(
+                    config = ModelConfig(
                         providerType = ProviderTypes.ANTHROPIC,
                         providerSourceType = "anthropic",
                         baseUrl = baseUrl,
@@ -665,7 +665,7 @@ class AnthropicMessagesProviderTest {
     }
 
     private fun providerRequest(baseUrl: String) = ProviderRequest(
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             providerType = ProviderTypes.ANTHROPIC,
             baseUrl = baseUrl,
             apiKey = "test-key",

@@ -10,6 +10,9 @@ internal data class MeetingRoomUiState(
     val latestRoundTasks: List<MeetingTaskEntity> = emptyList(),
     val timelineEvents: List<MeetingEventEntity> = emptyList(),
     val messageAttachments: Map<String, io.github.mangi.nexo.data.repository.ConversationAttachments> = emptyMap(),
+    val latestUser: MeetingMessageEntity? = messages.lastOrNull { it.authorType == MeetingAuthorType.USER },
+    val offscreenSummary: MeetingMessageEntity? = null,
+    val latestSortIndex: Int = messages.lastOrNull()?.sortIndex ?: -1,
 ) {
     val host: MeetingParticipantEntity?
         get() = participants.firstOrNull(MeetingParticipantEntity::isHost)
@@ -25,6 +28,8 @@ internal data class MeetingRoomUiState(
 
     val latestSummary: MeetingMessageEntity?
         get() {
+            offscreenSummary?.let { return it }
+            if (latestSortIndex > (messages.lastOrNull()?.sortIndex ?: -1)) return null
             val latestUserIndex = messages.indexOfLast { it.authorType == MeetingAuthorType.USER }
             val currentRoundStart = (latestUserIndex + 1).coerceAtLeast(0)
             return messages.drop(currentRoundStart).lastOrNull { message ->
@@ -40,7 +45,7 @@ internal data class MeetingRoomUiState(
         val participant = participants.firstOrNull { it.profileName == profileName } ?: return false
         val task = latestTaskFor(profileName)
         if (!participant.isHost && task?.status != MeetingTaskStatus.RUNNING) return false
-        val roundStart = messages.lastOrNull { it.authorType == MeetingAuthorType.USER }?.createdAt ?: return false
+        val roundStart = latestUser?.createdAt ?: return false
         return timelineEvents.asSequence().filter { it.createdAt >= roundStart &&
             ((participant.isHost && it.taskId == null) ||
                 (task?.status == MeetingTaskStatus.RUNNING && it.taskId == task.id)) &&
@@ -53,11 +58,20 @@ internal data class MeetingRoomUiState(
             }
     }
 
-    fun latestActivityFor(profileName: String): MeetingMessageEntity? =
-        messages.drop((messages.indexOfLast { it.authorType == MeetingAuthorType.USER } + 1).coerceAtLeast(0)).lastOrNull { message ->
-            message.authorProfile == profileName &&
-                (message.authorType == MeetingAuthorType.HOST || message.authorType == MeetingAuthorType.AGENT)
+    fun latestActivityFor(profileName: String): MeetingMessageEntity? {
+        // In the same page the actual position breaks ties for legacy sort indices.
+        // On an older page the offscreen latest user remains the lower bound.
+        val boundary = latestUser
+        for (index in messages.indices.reversed()) {
+            val message = messages[index]
+            if (message.authorType == MeetingAuthorType.USER) return null
+            if (message.authorProfile != profileName ||
+                (message.authorType != MeetingAuthorType.HOST && message.authorType != MeetingAuthorType.AGENT)) continue
+            if (boundary == null || message.sortIndex > boundary.sortIndex) return message
+            if (message.sortIndex == boundary.sortIndex && messages.take(index).any { it.id == boundary.id }) return message
         }
+        return null
+    }
 }
 
 internal data class ActiveMention(

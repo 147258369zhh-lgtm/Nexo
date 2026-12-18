@@ -29,6 +29,7 @@ import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.provider.OfficialModelCatalog
 import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
+import io.github.mangi.nexo.data.provider.modelsUrl
 import io.github.mangi.nexo.data.provider.GeminiModelCapabilities
 import io.github.mangi.nexo.data.provider.ProviderSourceRegistry
 import java.util.UUID

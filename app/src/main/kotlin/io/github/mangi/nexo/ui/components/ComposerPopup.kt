@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun rememberComposerPopupWidth(preferredWidth: Dp): Dp {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val responsiveCap = if (screenWidthDp > 0) (screenWidthDp * 0.62f).dp else preferredWidth
-    return minOf(preferredWidth, responsiveCap).coerceIn(176.dp, 208.dp)
+    val responsiveCap = if (screenWidthDp > 0) (screenWidthDp * 0.72f).dp else preferredWidth
+    return minOf(preferredWidth, responsiveCap).coerceIn(176.dp, 268.dp)
 }
 
 /**
@@ -69,6 +69,7 @@ internal fun ComposerPopup(
     opaqueSurface: Boolean = false,
     anchorTopPxProvider: (() -> Int)? = null,
     maxHeightProvider: (() -> Dp)? = null,
+    anchorLeftPx: Int? = null,
     content: @Composable () -> Unit,
 ) {
     var mounted by remember { mutableStateOf(show) }
@@ -97,7 +98,9 @@ internal fun ComposerPopup(
         Color(0xFF23252B)
     }
     val colors = remember(base, containerFill) { base.copy(surfaceContainer = containerFill) }
-    val provider = remember(resolvedAnchorTopPx) { InputPopupPositionProvider(resolvedAnchorTopPx) }
+    val provider = remember(resolvedAnchorTopPx, anchorLeftPx) {
+        InputPopupPositionProvider(inputContainerTopPxProvider = { resolvedAnchorTopPx }, anchorLeftPx = anchorLeftPx)
+    }
     MiuixTheme(colors = colors, textStyles = MiuixTheme.textStyles) {
         WindowListPopup(
             show = effectiveShow,

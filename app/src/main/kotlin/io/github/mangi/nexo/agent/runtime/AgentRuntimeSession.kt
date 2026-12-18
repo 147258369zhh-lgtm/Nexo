@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentToolBatchRecovery
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalRequest
 import io.github.zhh_lgtm.nexo.kernel.api.RunBudget
@@ -20,16 +21,16 @@ internal class AgentRuntimeSession(
     eventRecorder: ((AgentEvent) -> Unit)? = null,
     terminalRecorder: ((AgentRuntimeWire.RunResult) -> Unit)? = null,
     private val executionStartRecorder: () -> Unit = {},
-    checkpointRecorder: (List<AgentModelClient.ConversationMessage>, AgentContextSnapshot?) -> Unit = { _, _ -> },
+    checkpointRecorder: (List<ConversationMessage>, AgentContextSnapshot?) -> Unit = { _, _ -> },
     private val childExecutionFactory: ((String, String, RunBudget, AgentRunController) -> NexoExecutionRecorder)? = null,
-    private val inputRecorder: (List<AgentModelClient.ConversationMessage>, String, Int) -> Unit = { _, _, _ -> },
+    private val inputRecorder: (List<ConversationMessage>, String, Int) -> Unit = { _, _, _ -> },
     val executionRequest: RunRequest? = null,
-    private val approvalSuspensionRecorder: ((PendingApprovalRequest, List<AgentModelClient.ConversationMessage>, AgentContextSnapshot?) -> Unit)? = null,
+    private val approvalSuspensionRecorder: ((PendingApprovalRequest, List<ConversationMessage>, AgentContextSnapshot?) -> Unit)? = null,
 ) {
     private val searchSuggestionsBudget = SearchSuggestionsBudget()
-    private val session = RunSession<AgentEvent, AgentRuntimeWire.RunResult, List<AgentModelClient.ConversationMessage>, AgentContextSnapshot>(
+    private val session = RunSession<AgentEvent, AgentRuntimeWire.RunResult, List<ConversationMessage>, AgentContextSnapshot>(
         runId = runId,
-        initialTranscript = emptyList<AgentModelClient.ConversationMessage>(),
+        initialTranscript = emptyList<ConversationMessage>(),
         resultRunId = AgentRuntimeWire.RunResult::runId,
         projectForReplay = AgentEvent::replayProjection,
         replacePreviousWithSameKey = { event ->
@@ -47,6 +48,8 @@ internal class AgentRuntimeSession(
         terminalRecordFailure = { result, failure ->
             result.copy(
                 ok = false,
+                failureCode = if (result.failureCode == "WAITING_FOR_APPROVAL") "APPROVAL_RECORD_FAILED" else result.failureCode,
+                pause = null,
                 error = (failure as? EffectReviewPendingException)?.message
                     ?: "执行结果记录未完成；已发生的操作状态需要核对，请勿从头重复执行",
             )
@@ -60,13 +63,13 @@ internal class AgentRuntimeSession(
         emit(AgentEvent.ApprovalChanged(change.id, change.toolName, change.phase))
     }
 
-    val transcript: List<AgentModelClient.ConversationMessage> get() = session.transcript
+    val transcript: List<ConversationMessage> get() = session.transcript
     val contextSnapshot: AgentContextSnapshot? get() = session.contextSnapshot
     val terminalResult: AgentRuntimeWire.RunResult? get() = session.terminalResult
     val isTerminal: Boolean get() = session.isTerminal
     val isCommitting: Boolean get() = session.isCommitting
 
-    fun updateTranscript(messages: List<AgentModelClient.ConversationMessage>) = session.updateTranscript(messages)
+    fun updateTranscript(messages: List<ConversationMessage>) = session.updateTranscript(messages)
     fun updateContext(snapshot: AgentContextSnapshot) = session.updateContext(snapshot)
     fun beginExecution() = session.beforeExecution(executionStartRecorder)
 
@@ -143,14 +146,19 @@ internal class AgentRuntimeSession(
                 pendingArgumentsDigest = pending.argumentsDigest,
             ),
         )
-        session.suspendForApproval(
+        try {
+            check(session.suspendForApproval(
             suspendedResult = suspendedResult,
             recordSuspension = { savedTranscript, savedContext ->
                 approvalSuspensionRecorder?.invoke(pending, savedTranscript, savedContext)
             },
             beforePublish = beforePublish,
             stopObserving = approvalObserver::close,
-        )
+            )) { "RUN_ALREADY_FINISHED" }
+        } catch (failure: Throwable) {
+            if (session.terminalResult !== suspendedResult) throw failure
+            io.github.mangi.nexo.core.AndroidAgentLogger.error("Approval checkpoint callback failed", failure)
+        }
         return suspendedResult
     }
 
@@ -162,7 +170,7 @@ internal class AgentRuntimeSession(
                 content = "",
                 error = reason,
                 contextSnapshot = context,
-                transcript = AgentToolBatchRecovery.completeInterrupted(transcript),
+                transcript = AgentToolBatchRecovery.completeInterrupted(transcript, NexoToolDescriptors::replayVerdict),
                 operation = operation,
             )
         },

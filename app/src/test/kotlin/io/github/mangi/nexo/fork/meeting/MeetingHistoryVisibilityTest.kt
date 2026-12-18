@@ -3,7 +3,7 @@ package io.github.mangi.nexo.fork.meeting
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.zhh_lgtm.nexo.kernel.api.PendingImageDraft
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +40,7 @@ class MeetingHistoryVisibilityTest {
         MeetingRepository.participantHistory(context, room, "host", rows ?: dao.messages(room), includeOnDeviceHistory = local)
 
     private fun snapshot(content: String) = AgentContextSnapshot(operationId = "fixture",
-        messages = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = content)))
+        messages = listOf(ConversationMessage(role = "assistant", content = content)))
 
     @Test fun privateMemberRetroactivelyHidesRoundImageAndEarlierCheckpoint() = runBlocking(Dispatchers.IO) {
         val normal = append(MeetingAuthorType.USER, "ordinary", false)
@@ -99,7 +99,7 @@ class MeetingHistoryVisibilityTest {
     @Test fun restrictedMessageInsideCheckpointRebuildsFromVisibleRoomRows() = runBlocking(Dispatchers.IO) {
         val user = append(MeetingAuthorType.USER, "public request", false)
         val snapshot = AgentContextSnapshot(operationId = "fixture", messages = listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = "private source", onDeviceOnly = true)))
+            ConversationMessage(role = "assistant", content = "private source", onDeviceOnly = true)))
         MeetingRepository.saveParticipantContext(context, room, "host", snapshot, user.sortIndex)
         assertEquals("meeting-history-${user.id}", history(false).single().messageId)
         assertEquals("private source", history(true).single().content)

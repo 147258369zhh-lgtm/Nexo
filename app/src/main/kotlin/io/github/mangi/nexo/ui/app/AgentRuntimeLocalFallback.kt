@@ -2,6 +2,7 @@ package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.ProviderClientFactory
 import io.github.mangi.nexo.agent.runtime.AgentEvent
@@ -85,7 +86,7 @@ internal object AgentRuntimeLocalFallback {
                 io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository.compactionBinding(appContext, it)
             }
             io.github.mangi.nexo.data.repository.RuntimeConfigRepository.compactionRuntimeConfig(safeConfig, scopedBinding)
-        }.getOrDefault(safeConfig)
+        }.getOrNull()
         val recorder = try {
             val ledgerRequest = NexoRunMapper.fromLegacy(
                 request.copy(runId = "${request.runId}:local-fallback"),
@@ -103,8 +104,8 @@ internal object AgentRuntimeLocalFallback {
                 prompt = request.prompt,
                 images = request.images,
                 history = request.history,
-                toolExecutor = AgentModelClient.ToolExecutor { call ->
-                    AgentModelClient.ToolResult(
+                toolExecutor = AgentToolProtocol.ToolExecutor { call ->
+                    AgentToolProtocol.ToolResult(
                         content = JSONObject()
                             .put("ok", false)
                             .put("code", "LOCAL_FALLBACK_TOOL_DISABLED")

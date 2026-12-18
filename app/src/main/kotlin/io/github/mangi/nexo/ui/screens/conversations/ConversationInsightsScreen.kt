@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.conversations
 
+import io.github.mangi.nexo.agent.runtime.HardwareHistory
+import io.github.mangi.nexo.ui.screens.metrics.NexoMetricCharts
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -433,7 +435,7 @@ internal fun ConversationInsightsScreen(
             // 仅当本会话/会议室使用了本地离线模型时，展示本地模型硬件与速度栏；纯云端会话不占版面。
             if (localSamples.isNotEmpty()) item("conversation_local_model_metrics") {
                 LocalModelHardwareMetricsCard(
-                    samples = localSamples,
+                    history = HardwareHistory.fromSamples(localSamples),
                     liveRuntime = null,
                     title = "本地模型推理性能",
                     showSampleList = false,
@@ -449,6 +451,7 @@ internal fun ConversationInsightsScreen(
                     )
                 }
                 AgentAdaptiveTrendCard(
+                    components = NexoMetricCharts,
                     timeline = timeline,
                     tokenMode = trendTokenMode,
                     onSelectWindow = { start, end -> selectedWindow = start to end },

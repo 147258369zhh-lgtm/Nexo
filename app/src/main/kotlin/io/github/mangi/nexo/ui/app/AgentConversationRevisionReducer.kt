@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.ui.model.AgentChatMessageUi
 import io.github.mangi.nexo.ui.model.AgentChatUiState
 import io.github.mangi.nexo.ui.model.UserMessageUi
@@ -10,8 +10,8 @@ internal object AgentConversationRevisionReducer {
     data class Boundary(
         val userMessage: UserMessageUi,
         val userMessageIndex: Int,
-        val historyPrefix: List<AgentModelClient.ConversationMessage>,
-        val journalPrefix: List<AgentModelClient.ConversationMessage> = historyPrefix,
+        val historyPrefix: List<ConversationMessage>,
+        val journalPrefix: List<ConversationMessage> = historyPrefix,
         val laterTurnCount: Int,
         val contextWasCompacted: Boolean,
         val sourcePluginIds: Set<String> = emptySet(),

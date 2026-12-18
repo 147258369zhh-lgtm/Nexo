@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import java.util.UUID
 
@@ -7,7 +8,7 @@ import java.util.UUID
 internal object AgentContinuationBuilder {
     fun build(
         request: AgentRuntimeWire.RunRequest,
-        response: AgentModelClient.ModelResponse.Text,
+        response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
         supplement: String,
         newRunId: String = "run-${UUID.randomUUID()}",
         createdAt: Long = System.currentTimeMillis(),
@@ -17,7 +18,7 @@ internal object AgentContinuationBuilder {
             ?.let { AgentUiHandoffPayload.from(it.payload) }
         val onDeviceOnly = RunProcessingConstraint.fromRequest(request) || RunProcessingConstraint.fromUserText(supplement)
         val baseHistory = response.contextSnapshot?.messages ?: (request.history +
-            AgentModelClient.buildUserHistoryMessage(request.prompt, request.images).copy(
+            AgentConversationCodec.durableUserMessage(request.prompt, request.images).copy(
                 messageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
                 sourcePluginIds = uiPayload?.let {
                     it.sourcePluginIds + it.promptSupplement?.sourcePluginIds.orEmpty()

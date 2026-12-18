@@ -39,12 +39,12 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
 }
 
 internal fun GeminiInteractionsRequest.build(
-    config: AgentModelClient.ModelConfig,
+    config: ModelConfig,
     messages: JSONArray,
     tools: JSONArray,
 ): JSONObject = build(config.geminiInteractionsOptions(), messages, tools)
 
-private fun AgentModelClient.ModelConfig.geminiInteractionsOptions(): GeminiInteractionsRequestOptions {
+private fun ModelConfig.geminiInteractionsOptions(): GeminiInteractionsRequestOptions {
     val effort = effectiveReasoningEffort
     return GeminiInteractionsRequestOptions(
         model = model,

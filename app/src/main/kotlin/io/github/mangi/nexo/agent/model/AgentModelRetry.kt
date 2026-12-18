@@ -10,8 +10,6 @@ internal class AgentModelRetry(
         controller.awaitRetryDelaySuspend(delay)
     },
 ) {
-    data class Result(val round: Int, val response: ProviderResponse)
-
     suspend fun complete(
         initialRound: Int,
         request: ProviderRequest,
@@ -20,8 +18,11 @@ internal class AgentModelRetry(
         onEvent: (AgentEvent) -> Unit,
         onProviderEvent: (Int, ProviderEvent) -> Unit,
         discardAttemptReasoning: () -> Unit,
-    ): Result {
-        val completion = ModelRequestRetry.complete(
+    ): ModelRequestRetry.Result {
+        val attempts = io.github.mangi.nexo.application.diagnostics.RequestAttemptLog(
+            request.requestId, provider.id, request.effectiveConfig.model
+        )
+        return ModelRequestRetry.complete(
             initialRound = initialRound,
             purpose = request.purpose,
             useRelayEmptyCompletionHandling = { isRelayRequest(request, provider) },
@@ -33,6 +34,7 @@ internal class AgentModelRetry(
             },
             onProviderEvent = onProviderEvent,
             discardAttemptReasoning = discardAttemptReasoning,
+            reserveRetry = controller::reserveModelRetry,
         ) { options, emit ->
             val attemptRequest = if (options.adaptiveThinking || options.emptyCompletionReplay) {
                 request.copy(
@@ -40,9 +42,22 @@ internal class AgentModelRetry(
                     isEmptyCompletionReplay = request.isEmptyCompletionReplay || options.emptyCompletionReplay,
                 )
             } else request
-            provider.completeSuspend(attemptRequest, controller, emit)
+            try {
+                provider.completeSuspend(attemptRequest, controller) { event ->
+                    // A nested send may be rejected by the run budget before it reaches the wire.
+                    if (event == ProviderEvent.RequestStarted) {
+                        emit(event)
+                        attempts.event(event)
+                    } else {
+                        attempts.event(event)
+                        emit(event)
+                    }
+                }.also { attempts.finish(null) }
+            } catch (failure: Throwable) {
+                attempts.finish(failure)
+                throw failure
+            }
         }
-        return Result(completion.round, completion.response)
     }
 
     private fun isRelayRequest(request: ProviderRequest, provider: AgentProviderClient): Boolean {

@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -36,7 +37,7 @@ class AgentRunCheckpointReplayPolicyTest {
             context,
             runId,
             listOf(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     content = "",
                     toolCallsJson = """[
@@ -47,7 +48,7 @@ class AgentRunCheckpointReplayPolicyTest {
                         {"id":"done","type":"function","function":{"name":"read_file","arguments":"{}"}}]
                     """,
                 ),
-                AgentModelClient.ConversationMessage("tool", "真实完成结果", toolCallId = "done"),
+                ConversationMessage("tool", "真实完成结果", toolCallId = "done"),
             ),
         )
 
@@ -65,14 +66,14 @@ class AgentRunCheckpointReplayPolicyTest {
         assertFalse(JSONObject(restored.single { it.toolCallId == "hostile" }.content).getBoolean("ok"))
     }
 
-    private fun List<AgentModelClient.ConversationMessage>.codeOf(toolCallId: String): String =
+    private fun List<ConversationMessage>.codeOf(toolCallId: String): String =
         JSONObject(single { it.toolCallId == toolCallId }.content).getString("code")
 
     private fun request(runId: String): AgentRuntimeWire.RunRequest =
         AgentRuntimeWire.RunRequest(
             runId = runId,
             prompt = "恢复测试",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.com/v1",
                 apiKey = "test-key",
                 model = "test-model",

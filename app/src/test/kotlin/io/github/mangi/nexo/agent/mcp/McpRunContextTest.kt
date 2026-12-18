@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.mcp
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.model.McpProtocolMode
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpToolDefinition
@@ -68,7 +68,7 @@ class McpRunContextTest {
             )
 
             val result = executor.execute(
-                AgentModelClient.ToolCall("call-1", "mcp_server_search", "{}")
+                AgentToolProtocol.ToolCall("call-1", "mcp_server_search", "{}")
             )
             executor.close()
             val payload = JSONObject(result.content)
@@ -108,7 +108,7 @@ class McpRunContextTest {
             executor.close()
 
             val result = executor.execute(
-                AgentModelClient.ToolCall("call-1", "mcp_server_search", "{}")
+                AgentToolProtocol.ToolCall("call-1", "mcp_server_search", "{}")
             )
 
             assertEquals("MCP_EXECUTOR_CLOSED", JSONObject(result.content).getString("code"))
@@ -133,7 +133,7 @@ class McpRunContextTest {
             val setting = McpServerSetting("fixture", "Fixture", server.url(), protocolMode = McpProtocolMode.LATEST)
             val tool = McpRunTool("mcp_fixture_write", setting, definition, null)
             McpToolExecutor(McpRunSnapshot(listOf(tool)), available = { true }).use { executor ->
-                val result = executor.execute(AgentModelClient.ToolCall("call", tool.modelName, "{}"))
+                val result = executor.execute(AgentToolProtocol.ToolCall("call", tool.modelName, "{}"))
                 val receipt = JSONObject(result.content)
                 assertEquals("ACTION_OUTCOME_UNKNOWN", receipt.getString("code"))
                 assertTrue(receipt.getBoolean("outcome_unknown"))

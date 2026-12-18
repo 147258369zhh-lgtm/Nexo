@@ -3,33 +3,11 @@ package io.github.mangi.nexo.agent.model
 import android.content.ComponentCallbacks2
 import android.content.Context
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
-internal fun isCriticalMemoryTrimLevel(level: Int): Boolean =
-    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-        level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+internal fun isCriticalMemoryTrimLevel(level: Int): Boolean = LocalModelMemoryTrimPolicy.isCritical(level)
 
 internal fun isBackgroundMemoryTrimLevel(level: Int): Boolean =
-    level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-        level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-
-/** Release low-priority speech first and measure again before evicting the text model. */
-internal class LocalModelMemoryRelief(
-    private val releaseSpeech: suspend (Int) -> Unit,
-    private val stillLowMemory: () -> Boolean,
-    private val releaseText: (Boolean) -> Unit,
-) {
-    private val mutex = Mutex()
-    suspend fun relieve(level: Int) = mutex.withLock {
-        val critical = isCriticalMemoryTrimLevel(level)
-        releaseSpeech(level)
-        val low = stillLowMemory()
-        if (low || critical || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            releaseText(critical)
-        }
-    }
-}
+    LocalModelMemoryTrimPolicy.isBackgroundOrUiHidden(level)
 
 internal object LocalModelResourceOwner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

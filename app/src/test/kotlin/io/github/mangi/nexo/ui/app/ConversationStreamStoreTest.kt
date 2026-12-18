@@ -1,9 +1,14 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.workflow.OwnerGoalEdit
+import io.github.mangi.nexo.application.conversation.RetryReview
+import io.github.mangi.nexo.ui.model.SystemNoticeMessageUi
+import io.github.mangi.nexo.ui.model.SystemNoticeCode
+import kotlinx.coroutines.runBlocking
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.AgentMessageUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
@@ -27,6 +32,46 @@ class ConversationStreamStoreTest {
     @After
     fun tearDown() {
         scope.cancel()
+    }
+
+    @Test
+    fun failureBeforeHandoffCanRetryWithoutInventingAnExecutionReceipt() = runBlocking {
+        val user = UserMessageUi("user-run-1", "整理今日待办")
+        val row = ConversationMessage("user", user.content, messageId = user.id, historyRunId = "run-1")
+        val fixture = Fixture(emptyChatState(false).copy(messages = listOf(user), history = listOf(row), journal = listOf(row)))
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "模型未配置"),
+            failedBeforeDispatch = true)
+        val notice = fixture.conversations.getValue("c1").messages.last() as SystemNoticeMessageUi
+        assertNull(fixture.store.retryFailedMessage(notice.id))
+        assertEquals(user.content, fixture.launchedRuns.single().prompt)
+        assertEquals(RetryReview.UNKNOWN, fixture.store.retryFailedMessage(notice.id))
+        assertEquals(1, fixture.launchedRuns.size)
+    }
+
+    @Test
+    fun failedMessageRetriesOnlyAfterReviewAndKeepsOriginalPrivacyAndPluginAttribution() = runBlocking {
+        val user = UserMessageUi("user-run-1", "仅限本机")
+        val notice = SystemNoticeMessageUi("assistant-run-1-1", SystemNoticeCode.Stopped)
+        val history = ConversationMessage("user", user.content, messageId = user.id,
+            historyRunId = "run-1", onDeviceOnly = true, sourcePluginIds = setOf("owner"))
+        val state = emptyChatState(false).copy(messages = listOf(user, notice), journal = listOf(history), history = listOf(history))
+        val fixture = Fixture(state)
+        assertEquals(RetryReview.UNKNOWN, fixture.store.retryFailedMessage(notice.id))
+        assertTrue(fixture.launchedRuns.isEmpty())
+        fixture.gateway.retryReview = null
+        assertNull(fixture.store.retryFailedMessage(notice.id))
+        val retry = fixture.launchedRuns.single()
+        assertEquals("c1", retry.conversationId)
+        assertEquals(user.content, retry.prompt)
+        assertTrue(retry.inheritedOnDeviceOnly)
+        assertEquals(setOf("owner"), retry.sourcePluginIds)
+        assertEquals(listOf(user), retry.messages)
+        assertTrue(retry.runId != "run-1")
+        fixture.conversations["c1"] = state.copy(messages = state.messages + UserMessageUi("next", "新一轮"))
+        assertNotNull(fixture.store.retryFailedMessage(notice.id))
+        fixture.store.regenerateMessage(notice.id)
+        assertEquals(1, fixture.launchedRuns.size)
     }
 
     @Test
@@ -67,7 +112,7 @@ class ConversationStreamStoreTest {
                 runId = "run-1",
                 ok = true,
                 content = "Hello World",
-                transcript = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = "Hello World")),
+                transcript = listOf(ConversationMessage(role = "assistant", content = "Hello World")),
             ),
             acknowledgeRuntimeResult = true,
         )
@@ -82,7 +127,7 @@ class ConversationStreamStoreTest {
         val fixture = Fixture()
         fixture.titles["c1"] = "Fallback Title"
         fixture.store.recordAutoTitleFallback("c1", "Fallback Title")
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "sk-test",
             model = "gpt-test",
@@ -120,10 +165,10 @@ class ConversationStreamStoreTest {
         val u2 = UserMessageUi("u2", "Second question")
         val a2 = AgentMessageUi("a2", "Second answer", isStreaming = false)
         val history = listOf(
-            AgentModelClient.ConversationMessage(role = "user", content = u1.content, messageId = u1.id),
-            AgentModelClient.ConversationMessage(role = "assistant", content = a1.content, messageId = a1.id),
-            AgentModelClient.ConversationMessage(role = "user", content = u2.content, messageId = u2.id),
-            AgentModelClient.ConversationMessage(role = "assistant", content = a2.content, messageId = a2.id),
+            ConversationMessage(role = "user", content = u1.content, messageId = u1.id),
+            ConversationMessage(role = "assistant", content = a1.content, messageId = a1.id),
+            ConversationMessage(role = "user", content = u2.content, messageId = u2.id),
+            ConversationMessage(role = "assistant", content = a2.content, messageId = a2.id),
         )
         val fixture = Fixture(
             initialState = AgentChatHomeUiState(
@@ -166,8 +211,8 @@ class ConversationStreamStoreTest {
     private inner class Fixture(
         initialState: AgentChatHomeUiState = AgentChatHomeUiState(
             messages = listOf(UserMessageUi("u0", "hi")),
-            history = listOf(AgentModelClient.ConversationMessage(role = "user", content = "hi", messageId = "u0")),
-            journal = listOf(AgentModelClient.ConversationMessage(role = "user", content = "hi", messageId = "u0")),
+            history = listOf(ConversationMessage(role = "user", content = "hi", messageId = "u0")),
+            journal = listOf(ConversationMessage(role = "user", content = "hi", messageId = "u0")),
             input = "",
             isStreaming = false,
             thinkingEnabled = false,
@@ -212,6 +257,12 @@ class ConversationStreamStoreTest {
     }
 
     private class FakeStreamRuntimeGateway : StreamRuntimeGateway {
+        var retryReview: RetryReview? = RetryReview.UNKNOWN
+        override suspend fun reviewRetry(conversationId: String, originalRunId: String, notice: SystemNoticeCode): RetryReview? {
+            assertEquals("c1", conversationId)
+            assertEquals("run-1", originalRunId)
+            return retryReview
+        }
         val cancelledRuns = mutableListOf<String>()
         val ackedRuns = mutableListOf<String>()
         var nextGeneratedTitle: String? = null
@@ -221,7 +272,7 @@ class ConversationStreamStoreTest {
         override fun ackResult(runId: String): Boolean { ackedRuns += runId; return true }
         override suspend fun saveOwnerGoal(conversationId: String, runId: String?, edit: OwnerGoalEdit) = Unit
         override suspend fun generateAutoTitle(
-            config: AgentModelClient.ModelConfig,
+            config: ModelConfig,
             prompt: String,
             reply: String,
             onDeviceOnly: Boolean,

@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals

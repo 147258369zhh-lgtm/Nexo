@@ -34,6 +34,10 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val presentationFiles: org.gradle.api.file.ConfigurableFileCollection
 
+    @get:org.gradle.api.tasks.InputFiles
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val moduleBuildFiles: org.gradle.api.file.ConfigurableFileCollection
+
     @get:org.gradle.api.tasks.InputDirectory
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val appSourceRoot: org.gradle.api.file.DirectoryProperty
@@ -41,6 +45,10 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.InputDirectory
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val metricsSourceRoot: org.gradle.api.file.DirectoryProperty
+
+    @get:org.gradle.api.tasks.InputDirectory
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val metricsStoreSourceRoot: org.gradle.api.file.DirectoryProperty
 
     @get:org.gradle.api.tasks.InputFiles
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
@@ -69,6 +77,44 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.InputFile
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val uiStorageBaselineFile: org.gradle.api.file.RegularFileProperty
+
+    companion object {
+        val moduleDependencyPolicy = mapOf(
+            "app" to setOf(
+                "kernel-api", "application-api", "run-metrics", "ui-metrics", "ui-foundation", "ui-plugins",
+                "metrics-store", "media-store", "core-store", "backup-store", "agent-automation",
+                "ui-chat", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities", "agent-memory",
+                "agent-voice", "agent-workspace", "agent-run", "agent-approval", "tool-permissions", "agent-android", "agent-browser",
+                "agent-model", "plugin-runtime",
+            ),
+            "kernel-api" to emptySet(),
+            "application-api" to setOf("kernel-api"),
+            "run-metrics" to emptySet(),
+            "metrics-store" to setOf("run-metrics"),
+            "media-store" to emptySet(),
+            "core-store" to emptySet(),
+            "backup-store" to setOf("kernel-api"),
+            "agent-automation" to setOf("kernel-api", "agent-memory"),
+            "tool-permissions" to emptySet(),
+            "agent-memory" to emptySet(),
+            "agent-voice" to setOf("application-api"),
+            "agent-workspace" to setOf("application-api"),
+            "agent-run" to setOf("kernel-api"),
+            "agent-approval" to setOf("kernel-api", "tool-permissions"),
+            "agent-android" to emptySet(),
+            "agent-browser" to setOf("agent-android"),
+            "agent-model" to setOf("application-api", "agent-android", "run-metrics", "core-store", "agent-approval"),
+            "plugin-runtime" to emptySet(),
+            "ui-foundation" to setOf("application-api"),
+            "ui-chat" to emptySet(),
+            "ui-metrics" to setOf("run-metrics", "ui-foundation"),
+            "ui-plugins" to setOf("ui-foundation"),
+            "ui-providers" to setOf("ui-foundation"),
+            "ui-automation" to setOf("ui-foundation"),
+            "ui-terminal" to setOf("application-api", "ui-foundation"),
+            "ui-capabilities" to setOf("ui-foundation"),
+        )
+    }
 
     @get:org.gradle.api.tasks.Internal
     abstract val repoRootDir: org.gradle.api.file.DirectoryProperty
@@ -177,6 +223,29 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
 
     @org.gradle.api.tasks.TaskAction
     fun checkArchitecture() {
+        val expectedModules = moduleDependencyPolicy.keys
+        val buildFilesByModule = moduleBuildFiles.files.associateBy { it.parentFile.name }
+        val declaredModules = buildFilesByModule.keys
+        check(declaredModules == expectedModules) {
+            "Architecture policy must cover every Gradle module. " +
+                "Missing=${(declaredModules - expectedModules).sorted()}, " +
+                "unknown=${(expectedModules - declaredModules).sorted()}"
+        }
+        val projectDependency = Regex("""project\s*\(\s*":([^"]+)"\s*\)""")
+        val dependencyViolations = expectedModules.sorted().flatMap { module ->
+            val actual = projectDependency.findAll(buildFilesByModule.getValue(module).readText())
+                .map { it.groupValues[1] }
+                .toSet()
+            val allowed = moduleDependencyPolicy.getValue(module)
+            if (actual == allowed) emptyList() else listOf(
+                "$module: declared project dependencies ${actual.sorted()} do not match " +
+                    "the architecture policy ${allowed.sorted()}"
+            )
+        }
+        check(dependencyViolations.isEmpty()) {
+            "Gradle module dependency policy violated:\n${dependencyViolations.joinToString("\n")}"
+        }
+
         val forbiddenPrefixes = listOf(
             "android.",
             "androidx.",
@@ -205,6 +274,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val permittedProjects = mapOf(
             "agent-memory" to emptySet<String>(),
             "agent-voice" to setOf("application-api"),
+            "agent-workspace" to setOf("application-api"),
             "agent-run" to setOf("kernel-api"),
             "agent-approval" to setOf("kernel-api", "tool-permissions"),
             "tool-permissions" to emptySet<String>(),
@@ -230,9 +300,14 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         }
         val presentationReference = Regex("""\bio\.github\.(?:mangi|zhh_lgtm)\.nexo\.ui\.""")
         val platformProjects = mapOf(
+            "plugin-runtime" to emptySet<String>(),
             "agent-android" to emptySet<String>(),
             "agent-browser" to setOf("agent-android"),
-            "agent-model" to setOf("agent-android", "run-metrics"),
+        "agent-model" to setOf("application-api", "agent-android", "run-metrics", "core-store", "agent-approval"),
+        "media-store" to emptySet(),
+        "core-store" to emptySet(),
+            "backup-store" to setOf("kernel-api"),
+        "agent-automation" to setOf("kernel-api", "agent-memory"),
         )
         val platformViolations = platformFiles.files.flatMap { file ->
             if (file.name == "build.gradle.kts") {
@@ -295,6 +370,16 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
                 .map { "${file.relativeTo(metricsRoot)}: $it" } }
             .toList()
         check(metricsViolations.isEmpty()) { "Run metrics core must not depend on host/platform code: $metricsViolations" }
+        val metricsStoreRoot = metricsStoreSourceRoot.get().asFile
+        val metricsStoreHostImports = Regex("""^\s*import\s+(?:io\.github\.mangi\.nexo\.|io\.github\.zhh_lgtm\.nexo\.(?!metrics\.)|android\.(?!x)|androidx\.(?!room\.))""")
+        val metricsStoreViolations = metricsStoreRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .flatMap { file -> file.readLines().asSequence()
+                .filter { metricsStoreHostImports.containsMatchIn(it) }
+                .map { "${file.relativeTo(metricsStoreRoot)}: $it" } }
+            .toList()
+        check(metricsStoreViolations.isEmpty()) {
+            "Metrics storage contracts must depend only on Room and run-metrics: $metricsStoreViolations"
+        }
         val metricsStorage = Regex("""\b(?:AgentRunMetricsStore|AgentMetricsDatabase|NexoMetricsDatabase|AgentMetricsDao|AgentMetricsExport|AgentTokenPriceStore)\b""")
         val metricsUiViolations = appRoot.resolve("ui").walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { metricsStorage.containsMatchIn(it.readText()) }.map { it.relativeTo(appRoot) }.toList()
@@ -543,7 +628,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
     }
 }
 
-val nexoFeatureModules = listOf("agent-memory", "agent-voice", "agent-run", "agent-approval", "tool-permissions")
+val nexoFeatureModules = listOf("agent-memory", "agent-voice", "agent-workspace", "agent-run", "agent-approval", "tool-permissions")
 val nexoPresentationModules = listOf("ui-metrics", "ui-foundation", "ui-plugins", "ui-chat", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities")
 
 tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
@@ -566,8 +651,19 @@ tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
         layout.projectDirectory.file("agent-browser/build.gradle.kts"),
         fileTree(layout.projectDirectory.dir("agent-model/src/main/kotlin")) { include("**/*.kt") },
         layout.projectDirectory.file("agent-model/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("media-store/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("media-store/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("core-store/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("core-store/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("backup-store/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("backup-store/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("agent-automation/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("agent-automation/build.gradle.kts"),
+        fileTree(layout.projectDirectory.dir("plugin-runtime/src/main/kotlin")) { include("**/*.kt") },
+        layout.projectDirectory.file("plugin-runtime/build.gradle.kts"),
     )
     metricsSourceRoot.set(layout.projectDirectory.dir("run-metrics/src/main/kotlin"))
+    metricsStoreSourceRoot.set(layout.projectDirectory.dir("metrics-store/src/main/kotlin"))
     nexoPresentationModules.forEach { name ->
         presentationFiles.from(
             fileTree(layout.projectDirectory.dir("$name/src/main/kotlin")) { include("**/*.kt") },
@@ -589,18 +685,64 @@ tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
         layout.projectDirectory.file("plugin-runtime/consumer-rules.pro"),
         layout.projectDirectory.file("gradle/libs.versions.toml"),
     )
+    subprojects.forEach { sub ->
+        moduleBuildFiles.from(sub.layout.projectDirectory.file("build.gradle.kts"))
+    }
     oversizeBaselineFile.set(layout.projectDirectory.file("config/architecture/oversize-baseline.txt"))
     dataAgentBaselineFile.set(layout.projectDirectory.file("config/architecture/data-agent-baseline.txt"))
     uiStorageBaselineFile.set(layout.projectDirectory.file("config/architecture/ui-storage-baseline.txt"))
     repoRootDir.set(layout.projectDirectory)
 }
 
-tasks.register("checkNexoBaseline") {
+// Kotlin files in separate modules can generate the same JVM class, even for a typealias.
+abstract class CheckNexoRuntimeClasses : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.Classpath
+    abstract val runtimeJars: org.gradle.api.file.ConfigurableFileCollection
+
+    @get:org.gradle.api.tasks.Input
+    abstract val expectedModules: org.gradle.api.provider.Property<Int>
+
+    @org.gradle.api.tasks.TaskAction
+    fun verify() {
+        val jars = runtimeJars.files.filter { it.extension == "jar" }
+        check(jars.size == expectedModules.get()) {
+            "Expected ${expectedModules.get()} Nexo debug runtime jars, found ${jars.size}"
+        }
+        val owners = mutableMapOf<String, File>()
+        val duplicates = mutableListOf<String>()
+        for (jar in jars) {
+            java.util.zip.ZipFile(jar).use { archive ->
+                for (entry in archive.entries()) {
+                    if (!entry.name.endsWith(".class")) continue
+                    val previous = owners.putIfAbsent(entry.name, jar) ?: continue
+                    duplicates += "${entry.name} in $previous and $jar"
+                }
+            }
+        }
+        check(duplicates.isEmpty()) { "Duplicate Nexo runtime classes:\n" + duplicates.joinToString("\n") }
+        logger.lifecycle("Checked ${owners.size} classes in ${jars.size} Nexo debug runtime jars")
+    }
+}
+
+tasks.register<CheckNexoRuntimeClasses>("checkNexoRuntimeClasses") {
     group = "verification"
-    description = "Runs Nexo architecture, API contracts, application tests and Kotlin compilation."
+    description = "Detects duplicate JVM classes across Nexo debug module outputs."
+    expectedModules.set(subprojects.size)
+    subprojects.forEach { module ->
+        val taskName = if (module.name == "app") "bundleDebugClassesToRuntimeJar" else "bundleLibRuntimeToJarDebug"
+        runtimeJars.from(module.tasks.named(taskName))
+    }
+}
+
+tasks.register("checkNexoBaseline") {
+    dependsOn("checkNexoRuntimeClasses")
+    group = "verification"
+    description = "Runs Nexo architecture, API contracts, module tests, native host tests and Kotlin compilation."
     dependsOn(nexoFeatureModules.map { ":$it:testDebugUnitTest" })
-    dependsOn(":agent-model:testDebugUnitTest", ":agent-android:testDebugUnitTest", ":agent-browser:testDebugUnitTest")
+    dependsOn(":agent-model:testDebugUnitTest", ":agent-android:testDebugUnitTest", ":agent-browser:testDebugUnitTest",
+        ":media-store:testDebugUnitTest", ":core-store:testDebugUnitTest", ":backup-store:testDebugUnitTest", ":agent-automation:testDebugUnitTest", ":plugin-runtime:testDebugUnitTest")
     dependsOn(nexoPresentationModules.map { ":$it:testDebugUnitTest" })
     dependsOn("checkNexoArchitecture", ":kernel-api:testDebugUnitTest", ":application-api:testDebugUnitTest",
-        ":run-metrics:testDebugUnitTest", ":app:testDebugUnitTest", ":app:compileDebugKotlin")
+        ":run-metrics:testDebugUnitTest", ":app:testDebugUnitTest", ":app:compileDebugKotlin",
+        ":app:testEmbeddedMagpieHost", ":app:testEmbeddedTsnetHost", ":app:testEmbeddedAdbHost")
 }

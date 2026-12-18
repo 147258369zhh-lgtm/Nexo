@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.data.model.CustomBody
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,7 +43,7 @@ class MemoryExtractionHttpTest {
         }
         server.start()
         try {
-            val config = AgentModelClient.ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}",
+            val config = ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}",
                 apiKey = "fixture", model = "fixture", systemPrompt = "",
                 hostedWebSearchEnabled = true, extraBodyJson = """{"tools":[{"type":"web_search"}]}""",
                 customBody = listOf(CustomBody("messages", JsonPrimitive("BAD_MESSAGES"))))

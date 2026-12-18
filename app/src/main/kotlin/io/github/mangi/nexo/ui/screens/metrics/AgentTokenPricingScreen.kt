@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.mangi.nexo.application.metrics.MetricPricingHost
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,14 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.runtime.AgentDeepSeekPriceSchedule
-import io.github.mangi.nexo.agent.runtime.AgentOfficialPriceCatalog
-import io.github.mangi.nexo.agent.runtime.AgentOfficialPriceRefresh
-import io.github.mangi.nexo.agent.runtime.CustomModelPriceRule
-import io.github.mangi.nexo.agent.runtime.CustomPriceScheduleStore
-import io.github.mangi.nexo.application.metrics.RunMetricsActions
-import io.github.mangi.nexo.data.repository.ProviderRepository
-import io.github.mangi.nexo.agent.runtime.UpstreamAccountBillingClient
+import io.github.zhh_lgtm.nexo.metrics.CustomModelPriceRule
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -39,52 +33,36 @@ import io.github.mangi.nexo.ui.components.NexoTextField as TextField
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private data class PriceModel(val provider: String, val model: String, val name: String, val providerName: String)
 
 @Composable
 internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pricing = remember(context) { MetricPricingHost(context.applicationContext) }
     var failed by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     val prices by remember(context, reload) {
-        RunMetricsActions.prices(context).observe().onEach { loading = false; failed = false }.catch { loading = false; failed = true }
+        pricing.prices.observe().onEach { loading = false; failed = false }.catch { loading = false; failed = true }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     var providersFailed by remember { mutableStateOf(false) }
-    val providers by remember(reload) {
-        ProviderRepository.providersFlow().onEach { providersFailed = false }.catch { providersFailed = true }
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val directory by remember(pricing, reload) {
+        pricing.directory().onEach { providersFailed = false }.catch { providersFailed = true }
+    }.collectAsStateWithLifecycle(initialValue = null)
     var search by rememberSaveable { mutableStateOf("") }
-    var officialRefresh by remember { mutableStateOf(AgentOfficialPriceRefresh.enabled(context)) }
-    var officialRefreshStatus by remember { mutableStateOf(AgentOfficialPriceRefresh.status(context)) }
+    var officialRefresh by remember { mutableStateOf(pricing.automatic) }
+    var officialRefreshStatus by remember { mutableStateOf(pricing.status) }
     var syncingUpstream by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
     val customRules = remember(context, reload, prices) {
-        CustomPriceScheduleStore.listAll(context).associateBy { it.providerId to it.modelId }
+        pricing.rules()
     }
-    val configured = providers.flatMap { provider ->
-        provider.models.map { model ->
-            PriceModel(provider.id, model.modelId, model.displayName.ifBlank { model.modelId }, provider.name)
-        }
-    }
-    val models = (configured + prices.map { PriceModel(it.providerId, it.modelId, it.modelId, it.providerId) })
-        .distinctBy { it.provider to it.model }
-        .sortedWith(
-            compareByDescending<PriceModel> { model ->
-                customRules[model.provider to model.model] != null ||
-                    prices.any { it.providerId == model.provider && it.modelId == model.model }
-            }.thenBy { it.providerName }.thenBy { it.name },
-        )
-        .filter { search.isBlank() || listOf(it.name, it.model, it.providerName).any { text -> text.contains(search.trim(), ignoreCase = true) } }
+    val models = pricingModels(directory?.models.orEmpty(), prices, customRules.keys, search)
 
     MiuixScaffoldPage(title = stringResource(R.string.metrics_prices_title), onBack = onBack) {
         item(key = "note") {
@@ -99,13 +77,13 @@ internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NexoCompactAction(
                             text = if (syncingUpstream) "正在同步…" else "从上游/目录拉价",
-                            enabled = !syncingUpstream && providers.isNotEmpty(),
+                            enabled = !syncingUpstream && directory?.sync != null,
                             onClick = {
                                 syncingUpstream = true
                                 syncStatus = null
                                 scope.launch {
                                     try {
-                                        val res = UpstreamAccountBillingClient.syncPricesForProviders(context, providers)
+                                        val res = checkNotNull(directory?.sync).invoke()
                                         syncStatus = buildString {
                                             append("已更新 ${res.updatedCount} 个模型单价")
                                             if (res.skippedCustomCount > 0) append("，保留 ${res.skippedCustomCount} 个自定义/免费规则")
@@ -175,7 +153,7 @@ internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String
                     onCheckedChange = { enabled ->
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { AgentOfficialPriceRefresh.setEnabled(context, enabled) }
+                                pricing.setAutomatic(enabled)
                                 officialRefresh = enabled
                                 officialRefreshStatus = if (enabled) "已安排每周检查" else "自动检查已关闭"
                             } catch (_: Exception) {
@@ -194,7 +172,7 @@ internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String
             val stored = prices.firstOrNull { it.providerId == model.provider && it.modelId == model.model }?.price
             val price = customRule?.resolvePrice()
                 ?: stored
-                ?: AgentDeepSeekPriceSchedule.currentPrice(context, model.provider, model.model)
+                ?: pricing.scheduledPrice(model.provider, model.model)
             val sourceTag = when {
                 customRule?.isFree == true -> "免费 ¥0"
                 customRule?.scheduleEnabled == true -> if (customRule.isDiscountWindow()) "分时·优惠时段" else "分时·标准时段"
@@ -202,7 +180,7 @@ internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String
                 price.revision == CustomModelPriceRule.FREE_REVISION -> "免费 ¥0"
                 price.revision.startsWith("upstream:") -> "上游实时"
                 price.revision.startsWith("models.dev:") -> "models.dev"
-                AgentOfficialPriceCatalog.verifiedOn(price) != null -> "官方 ${AgentOfficialPriceCatalog.verifiedOn(price)}"
+                pricing.verifiedOn(price) != null -> "官方 ${pricing.verifiedOn(price)}"
                 else -> "手动"
             }
             Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
@@ -221,13 +199,11 @@ internal fun AgentTokenPricingScreen(onBack: () -> Unit, onEdit: (String, String
     }
 }
 
-internal fun shouldShowTokenPricingEmptyState(modelsEmpty: Boolean, loading: Boolean, failed: Boolean): Boolean =
-    modelsEmpty && !loading && !failed
-
 @Composable
 internal fun AgentTokenPriceEditorScreen(providerId: String, modelId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pricing = remember(context) { MetricPricingHost(context.applicationContext) }
     var loading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -261,14 +237,14 @@ internal fun AgentTokenPriceEditorScreen(providerId: String, modelId: String, on
         loading = true
         loadFailed = false
         try {
-            val customRule = withContext(Dispatchers.IO) { CustomPriceScheduleStore.get(context, providerId, modelId) }
-            val price = withContext(Dispatchers.IO) { RunMetricsActions.prices(context).resolve(providerId, modelId) }
+            val entry = pricing.load(providerId, modelId)
+            val customRule = entry.rule
+            val price = entry.price
             hasPrice = price != null || customRule != null
-            withContext(Dispatchers.IO) { runCatching { ProviderRepository.allProviders() }.getOrNull() }
-                ?.firstOrNull { it.id == providerId }?.let { provider ->
-                    providerName = provider.name
-                    modelName = provider.models.firstOrNull { it.modelId == modelId }?.displayName?.ifBlank { modelId } ?: modelId
-                }
+            entry.model?.let {
+                providerName = it.providerName
+                modelName = it.name
+            }
             if (!initialized) {
                 if (customRule != null) {
                     isFree = customRule.isFree
@@ -526,35 +502,28 @@ internal fun AgentTokenPriceEditorScreen(providerId: String, modelId: String, on
                             busy = true
                             scope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) {
-                                        if (isFree || scheduleEnabled) {
-                                            CustomPriceScheduleStore.save(
-                                                context,
-                                                CustomModelPriceRule(
-                                                    providerId = providerId,
-                                                    modelId = modelId,
-                                                    isFree = isFree,
-                                                    scheduleEnabled = scheduleEnabled && !isFree,
-                                                    currency = if (isFree) "CNY" else currency.trim().uppercase(),
-                                                    timezoneId = timezoneId,
-                                                    discountStartHour = (discountStart.toIntOrNull() ?: 0).coerceIn(0, 23),
-                                                    discountEndHour = (discountEnd.toIntOrNull() ?: 8).coerceIn(0, 23),
-                                                    weekendAlwaysDiscount = weekendDiscount,
-                                                    standardInput = input.trim(),
-                                                    standardOutput = output.trim(),
-                                                    standardCacheRead = read.trim(),
-                                                    standardCacheWrite = write.trim(),
-                                                    discountInput = discountInput.trim(),
-                                                    discountOutput = discountOutput.trim(),
-                                                    discountCacheRead = discountRead.trim(),
-                                                    discountCacheWrite = discountWrite.trim(),
-                                                ),
-                                            )
-                                        } else {
-                                            CustomPriceScheduleStore.remove(context, providerId, modelId)
-                                        }
-                                        RunMetricsActions.prices(context).save(providerId, modelId, priceToStore)
-                                    }
+                                    val rule = if (isFree || scheduleEnabled) {
+                                        CustomModelPriceRule(
+                                            providerId = providerId,
+                                            modelId = modelId,
+                                            isFree = isFree,
+                                            scheduleEnabled = scheduleEnabled && !isFree,
+                                            currency = if (isFree) "CNY" else currency.trim().uppercase(),
+                                            timezoneId = timezoneId,
+                                            discountStartHour = (discountStart.toIntOrNull() ?: 0).coerceIn(0, 23),
+                                            discountEndHour = (discountEnd.toIntOrNull() ?: 8).coerceIn(0, 23),
+                                            weekendAlwaysDiscount = weekendDiscount,
+                                            standardInput = input.trim(),
+                                            standardOutput = output.trim(),
+                                            standardCacheRead = read.trim(),
+                                            standardCacheWrite = write.trim(),
+                                            discountInput = discountInput.trim(),
+                                            discountOutput = discountOutput.trim(),
+                                            discountCacheRead = discountRead.trim(),
+                                            discountCacheWrite = discountWrite.trim(),
+                                        )
+                                    } else null
+                                    pricing.save(providerId, modelId, priceToStore, rule)
                                     onBack()
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -596,7 +565,7 @@ internal fun AgentTokenPriceEditorScreen(providerId: String, modelId: String, on
                 busy = true
                 scope.launch {
                     try {
-                        RunMetricsActions.prices(context).remove(providerId, modelId)
+                        pricing.prices.remove(providerId, modelId)
                         onBack()
                     } catch (cancelled: CancellationException) {
                         throw cancelled

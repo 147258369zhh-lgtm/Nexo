@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.nexo.agent.skill.SkillIndexService
 import io.github.mangi.nexo.agent.skill.SkillDirectoryMover
@@ -69,7 +69,7 @@ class AgentLocalSkillInstallIntegrationTest {
         )
 
         val inspection = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "inspect-1",
                 name = "skills_inspect_github",
                 argumentsJson = JSONObject()
@@ -81,7 +81,7 @@ class AgentLocalSkillInstallIntegrationTest {
         assertTrue(inspection.content, JSONObject(inspection.content).getBoolean("ok"))
 
         val invalidSelection = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "install-invalid",
                 name = "skills_install_from_github",
                 argumentsJson = JSONObject()
@@ -97,7 +97,7 @@ class AgentLocalSkillInstallIntegrationTest {
             JSONObject(invalidSelection.content).getString("code"),
         )
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "install-1",
                 name = "skills_install_from_github",
                 argumentsJson = JSONObject()
@@ -124,13 +124,13 @@ class AgentLocalSkillInstallIntegrationTest {
 
         val sameTurnList = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall("list-1", "skills_list", "{}"),
+                AgentToolProtocol.ToolCall("list-1", "skills_list", "{}"),
             ).content,
         )
         assertEquals(0, sameTurnList.getInt("count"))
         val sameTurnRead = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "read-1",
                     "skills_read",
                     JSONObject().put("skillId", "demo-skill").toString(),
@@ -140,7 +140,7 @@ class AgentLocalSkillInstallIntegrationTest {
         assertEquals("NEXT_TURN_REQUIRED", sameTurnRead.getString("code"))
         val sameTurnResource = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "resource-1",
                     "skills_read_resource",
                     JSONObject()
@@ -163,7 +163,7 @@ class AgentLocalSkillInstallIntegrationTest {
         )
         val nextTurnRead = JSONObject(
             nextTurnTools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "read-2",
                     "skills_read",
                     JSONObject().put("skillId", "demo-skill").toString(),
@@ -173,7 +173,7 @@ class AgentLocalSkillInstallIntegrationTest {
         assertTrue(nextTurnRead.toString(), nextTurnRead.getBoolean("ok"))
         val nextTurnResource = JSONObject(
             nextTurnTools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "resource-2",
                     "skills_read_resource",
                     JSONObject()
@@ -220,7 +220,7 @@ class AgentLocalSkillInstallIntegrationTest {
         )
         val inspection = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "inspect-replace",
                     name = "skills_inspect_github",
                     argumentsJson = JSONObject()
@@ -233,7 +233,7 @@ class AgentLocalSkillInstallIntegrationTest {
         assertTrue(inspection.toString(), inspection.getBoolean("ok"))
         val conflict = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "conflict",
                     name = "skills_install_from_github",
                     argumentsJson = JSONObject()
@@ -249,7 +249,7 @@ class AgentLocalSkillInstallIntegrationTest {
 
         val replacement = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "replace-1",
                     name = "skills_install_from_github",
                     argumentsJson = JSONObject()
@@ -267,12 +267,12 @@ class AgentLocalSkillInstallIntegrationTest {
         assertEquals(
             0,
             JSONObject(
-                tools.execute(AgentModelClient.ToolCall("list", "skills_list", "{}")).content,
+                tools.execute(AgentToolProtocol.ToolCall("list", "skills_list", "{}")).content,
             ).getInt("count"),
         )
         val read = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "read",
                     "skills_read",
                     JSONObject().put("skillId", "demo-skill").toString(),
@@ -326,7 +326,7 @@ class AgentLocalSkillInstallIntegrationTest {
             runAvailableSkillIds = setOf("baseline"),
         )
         tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 "inspect",
                 "skills_inspect_github",
                 JSONObject()
@@ -338,7 +338,7 @@ class AgentLocalSkillInstallIntegrationTest {
 
         val failure = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     "install",
                     "skills_install_from_github",
                     JSONObject()
@@ -353,13 +353,13 @@ class AgentLocalSkillInstallIntegrationTest {
         assertEquals("COMMIT_FAILED", failure.getString("code"))
 
         listOf(
-            AgentModelClient.ToolCall("list", "skills_list", "{}"),
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall("list", "skills_list", "{}"),
+            AgentToolProtocol.ToolCall(
                 "read",
                 "skills_read",
                 JSONObject().put("skillId", "baseline").toString(),
             ),
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 "resource",
                 "skills_read_resource",
                 JSONObject()
@@ -388,7 +388,7 @@ class AgentLocalSkillInstallIntegrationTest {
         val source = PublicGitHubSkillSource(temporaryFolder.newFolder("plugin-cache"), client)
         AgentLocalTools(context = context, logger = NoOpLogger, githubSkillSource = source).use { tools ->
             suspend fun call(name: String, args: JSONObject) =
-                JSONObject(tools.execute(AgentModelClient.ToolCall(name, name, args.toString())).content)
+                JSONObject(tools.execute(AgentToolProtocol.ToolCall(name, name, args.toString())).content)
             val args = JSONObject().put("repository", "example/skills").put("ref", "main")
             val checked = call("skills_inspect_github", args)
             assertEquals(COMMIT_SHA, checked.getString("commitSha"))
@@ -412,7 +412,7 @@ class AgentLocalSkillInstallIntegrationTest {
         val source = PublicGitHubSkillSource(temporaryFolder.newFolder("foreign-plugin-cache"), client)
         AgentLocalTools(context = RuntimeEnvironment.getApplication(), logger = NoOpLogger, githubSkillSource = source).use { tools ->
             val args = JSONObject().put("repository", "https://github.com/example/skills/blob/main/plugin.json")
-            val result = JSONObject(tools.execute(AgentModelClient.ToolCall("inspect", "skills_inspect_github", args.toString())).content)
+            val result = JSONObject(tools.execute(AgentToolProtocol.ToolCall("inspect", "skills_inspect_github", args.toString())).content)
             val item = result.getJSONArray("plugin_manifests").getJSONObject(0)
             assertEquals("unrecognized_manifest", item.getString("status"))
             assertFalse(item.has("id"))

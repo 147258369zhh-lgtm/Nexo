@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
  * switch-phone modular engine under `application.backup`.
  */
 internal object NexoFullBackupArchive {
-    const val SUFFIX: String = ".nexo-backup"
     const val FORMAT: String = SWITCH_BACKUP_FORMAT
     const val SCHEMA_VERSION: Int = SWITCH_BACKUP_SCHEMA_VERSION
 

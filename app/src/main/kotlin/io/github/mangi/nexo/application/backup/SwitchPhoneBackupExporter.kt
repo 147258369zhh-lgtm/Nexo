@@ -142,7 +142,8 @@ internal object SwitchPhoneBackupExporter {
                     entries += payloadEntry
                     writtenFiles++
                     writtenBytes += payloadEntry.size
-                    writtenRecords += payload.tables.sumOf { it.rows.size.toLong() } +
+                    writtenRecords += (payload.browserBookmarks?.items?.size ?: 0) +
+                        payload.tables.sumOf { it.rows.size.toLong() } +
                         payload.miniAppDatabases.sumOf { db -> db.tables.sumOf { it.rows.size.toLong() } }
                     reportProgress()
                     phase = "private_data"; onPhase(phase)
@@ -342,7 +343,8 @@ internal object SwitchPhoneBackupExporter {
                 approvalEvidence = approvalEvidence,
                 miniAppDatabases = miniAppDbs,
                 resourceRoots = SwitchPhoneModuleLayout.resourceRoots(filesDir, module, includeNotepad),
-            )
+                browserBookmarks = if (module == BackupModuleId.APP_SETTINGS) SwitchPhoneBookmarks.capture(filesDir) else null,
+            ).also { SwitchPhoneBackupVerifier.verifyLibraryData(module, it, SWITCH_BACKUP_SCHEMA_VERSION) }
         }
 
         val modelsTables = coreTablesByModule[BackupModuleId.MODELS_AND_CREDENTIALS].orEmpty()

@@ -26,7 +26,7 @@ class SkillInstallModelToolGateTest {
 
     private fun complete(prompt: String, provider: CapturingProvider) {
         AgentModelClient.complete(
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -35,7 +35,7 @@ class SkillInstallModelToolGateTest {
                 browserTools = false,
             ),
             prompt = prompt,
-            toolExecutor = AgentModelClient.ToolExecutor {
+            toolExecutor = AgentToolProtocol.ToolExecutor {
                 error("不应执行工具")
             },
             provider = provider,

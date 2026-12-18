@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.*
 import io.github.mangi.nexo.agent.media.AgentImageCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AssistantScreenContextProjection
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.io.ByteArrayOutputStream
@@ -35,7 +35,7 @@ internal object AssistantScreenContextBridge {
     private val localWaiters = ConcurrentHashMap<String, CopyOnWriteArrayList<CompletableDeferred<Int>>>()
 
     data class Entry(
-        val id: String, val text: String, val image: AgentModelClient.ModelImage?,
+        val id: String, val text: String, val image: AgentToolProtocol.ModelImage?,
         val ready: Boolean, val createdAtMs: Long, val expiresAtMs: Long,
     )
 
@@ -193,7 +193,7 @@ internal object AssistantScreenContextBridge {
         return if (bitmap.compress(format, quality, out)) out.toByteArray().takeIf(ByteArray::isNotEmpty) else null
     }
 
-    fun modelImageFromWebp(bytes: ByteArray, width: Int?, height: Int?): AgentModelClient.ModelImage? = runCatching {
+    fun modelImageFromWebp(bytes: ByteArray, width: Int?, height: Int?): AgentToolProtocol.ModelImage? = runCatching {
         val base = AgentImageCodec.fromScreenBytes(bytes, source = "assistant_screen_context", mimeHint = "image/webp")
         base.copy(width = base.width ?: width?.takeIf { it > 0 }, height = base.height ?: height?.takeIf { it > 0 })
     }.onFailure { err -> AndroidAgentLogger.warn("助理桥接截图解码失败: type=${err.javaClass.simpleName}") }.getOrNull()

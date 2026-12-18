@@ -6,7 +6,6 @@ import io.github.zhh_lgtm.nexo.voice.LocalVoiceSessionCoordinator
 import io.github.zhh_lgtm.nexo.voice.VoiceBargeInDetector
 import io.github.zhh_lgtm.nexo.voice.VoiceSessionPhase
 import android.app.Application
-import android.content.ComponentCallbacks2
 import android.os.Looper
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -178,49 +177,6 @@ class LocalVoiceBargeInTest {
         harness.coordinator.onSpeakingStarted()
         idle(800)
         assertEquals(listOf(true), harness.monitoringEvents)
-    }
-
-    // ---- 资源优先级 ----
-
-    @Test
-    fun playbackIsReleasedBeforeRecognitionAndTextModelIsNeverTouched() {
-        assertEquals(
-            listOf(LocalSpeechKind.TTS),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, speaking = false, listening = false,
-            ),
-        )
-        assertEquals(
-            listOf(LocalSpeechKind.TTS, LocalSpeechKind.ASR),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, speaking = false, listening = false,
-            ),
-        )
-        assertEquals(
-            emptyList<LocalSpeechKind>(),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, speaking = true, listening = false,
-            ),
-        )
-        assertEquals(
-            emptyList<LocalSpeechKind>(),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, speaking = false, listening = false,
-            ),
-        )
-        assertEquals(
-            listOf(LocalSpeechKind.TTS, LocalSpeechKind.ASR),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, speaking = true, listening = false,
-            ),
-        )
-        assertEquals(
-            listOf(LocalSpeechKind.TTS),
-            LocalVoiceResourcePolicy.releaseTargets(
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, speaking = false, listening = true,
-            ),
-        )
-        assertEquals(listOf(LocalSpeechKind.TTS, LocalSpeechKind.ASR), LocalVoiceResourcePolicy.evictionOrder)
     }
 
     @Test

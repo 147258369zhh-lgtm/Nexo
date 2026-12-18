@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferencePolicy
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.CharacterMacros
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
@@ -332,7 +332,7 @@ internal class SessionBranchStore(
             binding.userName, binding.userDescription,
         )
         val transcript = if (text.isBlank()) emptyList() else listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = text, messageId = greetingId),
+            ConversationMessage(role = "assistant", content = text, messageId = greetingId),
         )
         selectedConversationId = id
         val nextHome = ports.withCurrentReasoningCapabilities(emptyChatState(defaultThinkingEnabled)).copy(
@@ -349,6 +349,40 @@ internal class SessionBranchStore(
         ports.onSelectionChanged(id)
         ports.onSummariesChanged()
         persistConversations()
+    }
+
+    fun detachCharacter(conversationId: String, characterId: String) {
+        val current = conversationsById[conversationId] ?: return
+        if (conversationId != selectedConversationId || current.roleplay?.characterId != characterId) return
+        val next = RoleplayConversationReducer.detach(current)
+        if (next == null || isCreatingConversationBranch || ports.activeRunIdForConversation(conversationId) != null) {
+            storage.showToastText("请先结束当前运行或编辑，再取消角色")
+            return
+        }
+        updateConversation(conversationId, next, updateTimestamp = false)
+        ports.onSummariesChanged()
+        val save = persistConversations()
+        scope.launch(mainImmediateDispatcher) {
+            if (!save.await()) {
+                // Only roll back an untouched snapshot. A new turn may already be using the ordinary assistant.
+                if (conversationsById[conversationId] === next) {
+                    updateConversation(conversationId, current, updateTimestamp = false)
+                    ports.onSummariesChanged()
+                }
+                storage.showToastText("取消角色未能保存，请重试")
+            }
+        }
+    }
+
+    fun refreshCharacterForRun(
+        conversationId: String, runId: String, expected: RoleplayBinding, updated: RoleplayBinding,
+    ): Deferred<Boolean>? {
+        val current = conversationsById[conversationId] ?: return null
+        if (current.roleplay != expected || updated.characterId != expected.characterId ||
+            ports.activeRunIdForConversation(conversationId) != runId
+        ) return null
+        updateConversation(conversationId, current.copy(roleplay = updated))
+        return persistConversations()
     }
 
     fun deleteConversation(conversationId: String) {

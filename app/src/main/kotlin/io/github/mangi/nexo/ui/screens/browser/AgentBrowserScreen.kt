@@ -1,5 +1,11 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.mangi.nexo.agent.browser.BrowserBookmarksStore
+import io.github.mangi.nexo.agent.browser.BrowserSearchEnginePrefs
+import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
+import io.github.mangi.nexo.agent.browser.BrowserBookmark
+import io.github.mangi.nexo.agent.browser.BrowserFeaturePrefs
+import io.github.mangi.nexo.agent.browser.resolveBrowserAddress
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -15,7 +21,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -96,7 +101,7 @@ internal fun AgentBrowserScreen(
         mutableStateOf(initial)
     }
     var darkWebEnabled by remember(context) { mutableStateOf(BrowserFeaturePrefs.isDarkWebEnabled(context)) }
-    var library by remember(context) { mutableStateOf(BrowserLibraryState()) }
+    val library by BrowserBookmarksStore.state.collectAsStateWithLifecycle()
 
     var showSearchEngineDialog by remember { mutableStateOf(false) }
     var showPageInfoDialog by remember { mutableStateOf(false) }
@@ -117,19 +122,19 @@ internal fun AgentBrowserScreen(
     var readerContent by remember(session) { mutableStateOf<BrowserReaderContent?>(null) }
     var longPressTarget by remember(session) { mutableStateOf<BrowserHitTarget?>(null) }
 
-    DisposableEffect(context) {
-        val appCtx = context.applicationContext
-        val previous = AgentBrowserSession.onFaviconReceived
-        AgentBrowserSession.onFaviconReceived = { url, host, icon ->
-            BrowserFaviconStore.saveFromWebView(appCtx, url, host, icon)
-        }
-        onDispose {
-            AgentBrowserSession.onFaviconReceived = previous
+    suspend fun libraryAction(notify: Boolean = true, action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            AndroidAgentLogger.warn("Browser library operation failed: type=${failure.safeLogType()}")
+            if (notify) Toast.makeText(context, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
     LaunchedEffect(context) {
-        library = withContext(Dispatchers.IO) { BrowserBookmarksStore.load(context) }
+        libraryAction(notify = false) { BrowserBookmarksStore.load(context) }
     }
 
     // 编辑期间不覆盖用户输入；非编辑态仅显示域名，进入编辑时还原完整地址。
@@ -145,19 +150,25 @@ internal fun AgentBrowserScreen(
         snapshot.error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
 
-    // Auto-record committed HTTP(S) visits into local history, apply dark web mode & long-press handler.
-    LaunchedEffect(snapshot.url, snapshot.title, snapshot.hasCommittedPage, snapshot.isLoading, darkWebEnabled) {
-        if (snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")) {
+    val isHttpPage = snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")
+    LaunchedEffect(session, snapshot.activeTabId, snapshot.url, snapshot.hasCommittedPage, snapshot.isLoading, darkWebEnabled) {
+        if (isHttpPage) {
             BrowserUserEnhancements.applyDarkWebMode(session, darkWebEnabled)
-            BrowserUserEnhancements.attachLongPressListener(session) { hit ->
-                longPressTarget = hit
-            }
-            if (snapshot.hasCommittedPage && !snapshot.isLoading) {
-                library = withContext(Dispatchers.IO) {
-                    BrowserBookmarksStore.recordHistory(context, snapshot.url, snapshot.title)
-                }
+            BrowserUserEnhancements.attachLongPressListener(session) { longPressTarget = it }
+        }
+    }
+
+    LaunchedEffect(session, snapshot.url, snapshot.title, snapshot.hasCommittedPage, snapshot.isLoading) {
+        if (isHttpPage && snapshot.hasCommittedPage && !snapshot.isLoading) {
+            val visit = snapshot
+            libraryAction(notify = false) {
+                BrowserBookmarksStore.recordHistory(context, visit.url, visit.title)
             }
         }
+    }
+
+    fun editLibrary(action: suspend () -> Unit) {
+        scope.launch { libraryAction(action = action) }
     }
 
     fun launchBrowserAction(action: () -> Unit) {
@@ -177,8 +188,7 @@ internal fun AgentBrowserScreen(
         }
     }
 
-    fun openResolvedUrl(rawTarget: String) {
-        val target = resolveBrowserAddress(rawTarget, searchEngine) ?: return
+    fun openTarget(target: String) {
         if (target.isBlank()) return
         focusManager.clearFocus()
         keyboard?.hide()
@@ -195,6 +205,10 @@ internal fun AgentBrowserScreen(
         }
     }
 
+    fun openResolvedUrl(rawTarget: String) {
+        resolveBrowserAddress(rawTarget, searchEngine)?.let(::openTarget)
+    }
+
     fun navigate() {
         val input = address.text.trim()
         val target = if (input.isNotBlank() && input == snapshot.displayUrl) {
@@ -202,8 +216,7 @@ internal fun AgentBrowserScreen(
         } else {
             resolveBrowserAddress(input, searchEngine) ?: return
         }
-        if (target.isBlank()) return
-        openResolvedUrl(target)
+        openTarget(target)
     }
 
     fun clipCurrentPage(providedTitle: String? = null, providedMarkdown: String? = null) {
@@ -276,7 +289,6 @@ internal fun AgentBrowserScreen(
         }
     }
 
-    val isHttpPage = snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")
     val showStartPage = !isHttpPage && !snapshot.isLoading && snapshot.error.isNullOrBlank()
     val suggestions = remember(address.text, addressFocused, library) {
         if (addressFocused && address.text.isNotBlank()) {
@@ -535,11 +547,9 @@ internal fun AgentBrowserScreen(
                     launchBrowserAction { session.resetFromUser() }
                 },
                 onToggleBookmark = {
-                    scope.launch {
-                        val (updated, added) = withContext(Dispatchers.IO) {
-                            BrowserBookmarksStore.toggleBookmark(context, snapshot.url, snapshot.title)
-                        }
-                        library = updated
+                    val page = snapshot
+                    editLibrary {
+                        val (_, added) = BrowserBookmarksStore.toggleBookmark(context, page.url, page.title)
                         Toast.makeText(context, if (added) "已加入书签" else "已取消收藏", Toast.LENGTH_SHORT).show()
                     }
                 },
@@ -587,19 +597,19 @@ internal fun AgentBrowserScreen(
             library = library,
             onOpenUrl = ::openResolvedUrl,
             onAddBookmark = { url, title ->
-                scope.launch {
-                    library = withContext(Dispatchers.IO) { BrowserBookmarksStore.addBookmark(context, url, title) }
+                editLibrary {
+                    BrowserBookmarksStore.addBookmark(context, url, title)
                     Toast.makeText(context, "已保存书签", Toast.LENGTH_SHORT).show()
                 }
             },
             onRemoveBookmark = { bm ->
-                scope.launch {
-                    library = withContext(Dispatchers.IO) { BrowserBookmarksStore.removeBookmark(context, bm.url) }
+                editLibrary {
+                    BrowserBookmarksStore.removeBookmark(context, bm.url)
                 }
             },
             onClearHistory = {
-                scope.launch {
-                    library = withContext(Dispatchers.IO) { BrowserBookmarksStore.clearHistory(context) }
+                editLibrary {
+                    BrowserBookmarksStore.clearHistory(context)
                     Toast.makeText(context, "已清空浏览历史", Toast.LENGTH_SHORT).show()
                 }
             },
@@ -625,8 +635,8 @@ internal fun AgentBrowserScreen(
                         val u = addBookmarkUrl.trim()
                         val t = addBookmarkTitle.trim()
                         showAddBookmarkDialog = false
-                        scope.launch {
-                            library = withContext(Dispatchers.IO) { BrowserBookmarksStore.addBookmark(context, u, t) }
+                        editLibrary {
+                            BrowserBookmarksStore.addBookmark(context, u, t)
                             Toast.makeText(context, "已添加快速访问", Toast.LENGTH_SHORT).show()
                         }
                     },
@@ -653,10 +663,8 @@ internal fun AgentBrowserScreen(
                         val nextUrl = editBookmarkUrl.trim()
                         val nextTitle = editBookmarkTitle.trim()
                         editingBookmark = null
-                        scope.launch {
-                            library = withContext(Dispatchers.IO) {
-                                BrowserBookmarksStore.updateBookmark(context, bm.url, nextUrl, nextTitle)
-                            }
+                        editLibrary {
+                            BrowserBookmarksStore.updateBookmark(context, bm.url, nextUrl, nextTitle)
                             Toast.makeText(context, "已更新快捷方式", Toast.LENGTH_SHORT).show()
                         }
                     },
@@ -666,8 +674,8 @@ internal fun AgentBrowserScreen(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         editingBookmark = null
-                        scope.launch {
-                            library = withContext(Dispatchers.IO) { BrowserBookmarksStore.removeBookmark(context, bm.url) }
+                        editLibrary {
+                            BrowserBookmarksStore.removeBookmark(context, bm.url)
                             Toast.makeText(context, "已移除快捷方式", Toast.LENGTH_SHORT).show()
                         }
                     },

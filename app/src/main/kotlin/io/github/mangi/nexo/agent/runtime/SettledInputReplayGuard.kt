@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.RunEventType
@@ -81,12 +81,12 @@ internal object SettledInputReplayGuard {
         }
     }
 
-    fun denial(keys: Set<Key>, call: AgentModelClient.ToolCall, effect: EffectClass): AgentModelClient.ToolResult? {
+    fun denial(keys: Set<Key>, call: AgentToolProtocol.ToolCall, effect: EffectClass): AgentToolProtocol.ToolResult? {
         if (effect == EffectClass.READ || keys.isEmpty()) return null
         val raw = call.argumentsJson.takeIf { it.length <= MAX_RAW_ARGUMENT_CHARS } ?: return null
         val digest = jsonObject(raw)?.let(::digest) ?: return null
         if (Key(call.name, digest) !in keys) return null
-        return AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "RECOVERY_EFFECT_ALREADY_SETTLED")
+        return AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "RECOVERY_EFFECT_ALREADY_SETTLED")
             .put("message", "原运行已完成相同参数的操作；本次恢复未重复执行。").toString())
     }
 

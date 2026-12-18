@@ -2,6 +2,7 @@ package io.github.mangi.nexo.agent.model
 
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -97,6 +98,26 @@ class ModelHttpTransportTest {
             "http://127.0.0.2/", "http://0.0.0.0/", "http://name:pass@localhost/")) {
             assertThrows(url, IllegalArgumentException::class.java) { ModelHttpTransport.forEndpoint(client(), url) }
         }
+    }
+
+    @Test
+    fun googleFrontendUsesHttp11UntilReleasedOkHttpAccountsForHttp2Padding() {
+        val client = client()
+        val googleHosts = listOf(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            "https://us-aiplatform.googleapis.com/v1/projects/demo/locations/us",
+            "https://storage.googleapis.com/bucket/object",
+        )
+        for (endpoint in googleHosts) {
+            assertEquals(listOf(Protocol.HTTP_1_1),
+                ModelHttpTransport.forEndpoint(client, endpoint).protocols)
+            assertEquals(listOf(Protocol.HTTP_1_1),
+                ModelHttpTransport.googleFrontendClientForLargeResponse(client, endpoint).protocols)
+        }
+        assertEquals(client.protocols,
+            ModelHttpTransport.googleFrontendClientForLargeResponse(client, "https://googleapis.com.attacker.test/file").protocols)
+        assertEquals(client.protocols,
+            ModelHttpTransport.googleFrontendClientForLargeResponse(client, "https://cdn.example.test/file").protocols)
     }
 
     @Test fun defaultClientCannotReachCleartextEvenWhenEndpointIsLoopback() {

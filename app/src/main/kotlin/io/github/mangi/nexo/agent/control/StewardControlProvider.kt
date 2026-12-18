@@ -6,7 +6,7 @@ import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
 import io.github.mangi.nexo.agent.runtime.AgentMetricsDatabase
 import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
-import io.github.mangi.nexo.agent.runtime.CustomModelPriceRule
+import io.github.zhh_lgtm.nexo.metrics.CustomModelPriceRule
 import io.github.mangi.nexo.agent.runtime.CustomPriceScheduleStore
 import io.github.mangi.nexo.agent.terminal.TerminalRuntime
 import io.github.mangi.nexo.data.model.AnthropicProviderSetting
@@ -713,7 +713,7 @@ internal object StewardControlProvider : NexoControlProvider {
             } else {
                 CustomPriceScheduleStore.remove(context, providerId, modelId)
             }
-            AgentTokenPriceStore.save(context, providerId, modelId, price)
+            AgentTokenPriceStore(context).save(providerId, modelId, price)
             JSONObject()
                 .put("providerId", providerId)
                 .put("modelId", modelId)

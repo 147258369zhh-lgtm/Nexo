@@ -6,7 +6,7 @@ import org.json.JSONObject
 internal object UserDecisionBarrier {
     const val TOOL_NAME = "request_user_input"
 
-    fun isUnanswered(call: AgentModelClient.ToolCall, result: AgentModelClient.ToolResult): Boolean =
+    fun isUnanswered(call: AgentToolProtocol.ToolCall, result: AgentToolProtocol.ToolResult): Boolean =
         call.name == TOOL_NAME && runCatching { JSONObject(result.content).optString("status") }
             .getOrNull() in setOf("declined", "cancelled", "timed_out")
 }

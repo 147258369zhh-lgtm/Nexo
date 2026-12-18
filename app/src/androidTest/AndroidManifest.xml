@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name="io.github.mangi.nexo.fork.meeting.MeetingSoakProbe"
+        android:targetPackage="io.github.zhh_lgtm.nexo" />
     <instrumentation
         android:name="io.github.mangi.nexo.agent.plugin2.QuickJsInstallProbe"
         android:targetPackage="io.github.zhh_lgtm.nexo" />

@@ -13,7 +13,7 @@ import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.tool.VoiceSynthesisTool
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import io.github.mangi.nexo.agent.voice.SpeechCredentialPolicy
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import io.github.mangi.nexo.agent.voice.recognizeSpeechFile
 import io.github.mangi.nexo.data.model.AsrProvider
 import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository

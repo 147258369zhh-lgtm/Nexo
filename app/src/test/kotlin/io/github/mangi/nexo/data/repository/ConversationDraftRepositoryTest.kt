@@ -52,6 +52,20 @@ class ConversationDraftRepositoryTest {
         assertEquals(draft, ConversationDraftRepository(prefs, scope).let { it.load(it.open(chat)) })
     }
 
+    @Test fun emptyTextStillKeepsPresetThroughReopenAndExternalInsertionUntilExplicitClear() = runBlocking {
+        val subject = ConversationSubject.chat(null)
+        val store = ConversationDraftRepository(prefs, scope)
+        val draft = ConversationDraft("", preset = DraftPreset("weekly", "每周周报", 42L,
+            io.github.zhh_lgtm.nexo.application.api.WorkflowMode.PLAN))
+        store.save(store.open(subject), draft).await()
+        val fresh = ConversationDraftRepository(prefs, scope)
+        assertEquals(draft, fresh.load(fresh.open(subject)))
+        assertTrue(fresh.insertExternal(subject, "补充内容"))
+        assertEquals(draft.preset, fresh.load(fresh.open(subject))?.preset)
+        fresh.save(fresh.open(subject), ConversationDraft("")).await()
+        assertNull(ConversationDraftRepository(prefs, scope).let { it.load(it.open(subject)) })
+    }
+
     @Test fun rapidWritesAndClearAreOrderedWithoutResurrectingOldInput() = runBlocking {
         val store = ConversationDraftRepository(prefs, scope)
         val lease = store.open(chat)

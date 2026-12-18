@@ -5,7 +5,7 @@ import io.github.mangi.nexo.agent.capability.CapabilityToolProvider
 import io.github.mangi.nexo.agent.capability.RunHostBinding
 import io.github.mangi.nexo.agent.capability.RunHostIdentity
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
@@ -349,7 +349,7 @@ private class MailCapabilityExecutor(
 
     override fun contains(toolName: String): Boolean = toolName in MailCapabilityBusAdapter.TOOL_NAMES
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (closed) return failure("MAIL_EXECUTOR_CLOSED", "邮箱连接执行器已关闭")
         val args = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }
             .getOrElse { return failure("INVALID_ARGUMENT", "邮箱工具参数必须是 JSON object") }
@@ -361,7 +361,7 @@ private class MailCapabilityExecutor(
         }
     }
 
-    private suspend fun executeListAccounts(): AgentModelClient.ToolResult = withContext(Dispatchers.IO) {
+    private suspend fun executeListAccounts(): AgentToolProtocol.ToolResult = withContext(Dispatchers.IO) {
         val accounts = JSONArray()
         MailDirectory.providers.forEach { preset ->
             val alias = UnifiedSecretCustodian.mailAlias(preset.id)
@@ -377,7 +377,7 @@ private class MailCapabilityExecutor(
                     .put("healthy", parsed != null),
             )
         }
-        AgentModelClient.ToolResult(
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", true)
                 .put("count", accounts.length())
@@ -388,7 +388,7 @@ private class MailCapabilityExecutor(
         )
     }
 
-    private suspend fun executeCheckInbox(args: JSONObject): AgentModelClient.ToolResult {
+    private suspend fun executeCheckInbox(args: JSONObject): AgentToolProtocol.ToolResult {
         val accountId = args.optString("account_id").trim()
         val preset = MailDirectory.find(accountId)
             ?: return failure("MAIL_ACCOUNT_UNKNOWN", "未知邮箱预设：$accountId")
@@ -399,7 +399,7 @@ private class MailCapabilityExecutor(
         }
         return try {
             val check = inboxChecker(preset)
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 content = JSONObject()
                     .put("ok", true)
                     .put("account_id", preset.id)
@@ -423,7 +423,7 @@ private class MailCapabilityExecutor(
         }
     }
 
-    private suspend fun executeSend(args: JSONObject): AgentModelClient.ToolResult {
+    private suspend fun executeSend(args: JSONObject): AgentToolProtocol.ToolResult {
         val accountId = args.optString("account_id").trim()
         val to = args.optString("to").trim()
         val subject = args.optString("subject").trim()
@@ -449,7 +449,7 @@ private class MailCapabilityExecutor(
         }
         return try {
             mailSender(preset, credential, MailSendRequest(to = to, subject = subject, body = body))
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 content = JSONObject()
                     .put("ok", true)
                     .put("account_id", preset.id)
@@ -478,8 +478,8 @@ private class MailCapabilityExecutor(
             address.last() != '@' &&
             address.none { it.isWhitespace() || it.isISOControl() }
 
-    private fun failure(code: String, message: String): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(
+    private fun failure(code: String, message: String): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", false)
                 .put("code", code)

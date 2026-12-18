@@ -269,3 +269,13 @@ internal class RuntimeServiceIpcSupport(
         const val MAX_ARCHIVED_USER_IMAGE_PREVIEWS = 4
     }
 }
+
+internal fun AgentRuntimeWire.RunRequest.admissionFailureResult(
+    isBudgetPaused: Boolean,
+): AgentRuntimeWire.RunResult = AgentRuntimeWire.RunResult(
+    runId = runId,
+    ok = false,
+    content = "",
+    error = if (isBudgetPaused) "目标的累计预算已用尽。请先在卡片中调高预算，再继续现有成果。" else "执行记录无法保存，本次任务未启动",
+    failureCode = if (isBudgetPaused) "WORKFLOW_GOAL_BUDGET_PAUSED" else null,
+)

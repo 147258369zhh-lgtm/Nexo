@@ -40,7 +40,11 @@ internal object VertexGenerateContentProvider : AgentProviderClient {
             purpose = request.purpose,
             budgetCeiling = request.budgetOutputTokenCeiling,
             contextCeiling = request.providerContextOutputCeiling,
-            baseClient = baseClient,
+            baseClient = ModelHttpTransport.forEndpoint(
+                baseClient,
+                VertexEndpoint.url(config.geminiEndpointMode, config.baseUrl, config.model, stream = true),
+                config.allowInsecureHttp,
+            ),
             registerCancellation = { cancel -> AutoCloseable(runController.register(cancel)::close) },
             checkActive = runController::throwIfCancelled,
             onEvent = onEvent,

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentTraceFormatter
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -230,9 +230,9 @@ class NexoEffectReviewTest {
 
     @Test fun structuredUnconfirmedStatusAndWireFlagReachTheReviewPath() {
         val formatter = AgentTraceFormatter()
-        assertTrue(formatter.isUnconfirmedResult(AgentModelClient.ToolResult(
+        assertTrue(formatter.isUnconfirmedResult(AgentToolProtocol.ToolResult(
             """{"ok":false,"status":"unconfirmed","code":"STATE_CHANGE_UNCONFIRMED"}""")))
-        assertFalse(formatter.isUnconfirmedResult(AgentModelClient.ToolResult("""{"ok":true,"status":"verified"}""")))
+        assertFalse(formatter.isUnconfirmedResult(AgentToolProtocol.ToolResult("""{"ok":true,"status":"verified"}""")))
         val event = AgentEvent.ToolFinished(1, "call", "write_file", "操作可能已执行，但未能确认完整结果",
             imageCount = 0, imageBytes = 0, success = false, effectUnknown = true)
         assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))

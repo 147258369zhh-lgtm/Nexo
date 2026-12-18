@@ -9,8 +9,12 @@ import io.github.mangi.nexo.fork.meeting.MeetingOutcomeHandoffService
 import io.github.mangi.nexo.fork.meeting.MeetingParticipantDraft
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
+import io.github.mangi.nexo.fork.tasks.AutomationRepository
 import io.github.mangi.nexo.fork.tasks.AutomationSpec
+import io.github.mangi.nexo.fork.tasks.MeetingTaskHandoff
+import io.github.mangi.nexo.fork.tasks.MeetingTaskSource
 import io.github.mangi.nexo.storage.DatabaseRegistry
+import io.github.mangi.nexo.ui.screens.tasks.AutomationConversationDraft
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactHandleKind
 import io.github.zhh_lgtm.nexo.kernel.api.MeetingHandoffTarget
 import io.github.zhh_lgtm.nexo.kernel.api.MeetingOutcomeHandoffRequest
@@ -120,6 +124,40 @@ class StandingSpecialistPoolAndHandoffTest {
         assertTrue(participants.any { it.profileName == "security-auditor" && !it.isHost })
         // Global built-in standing pool remains untouched.
         assertNull(StandingSpecialistPool.resolveStandingSpecialist("security-auditor", SubagentProfile.BUILTIN_PROFILES))
+    }
+
+    @Test
+    fun meetingTaskDraftAndScheduledHandoffPreserveSourceAndSummaryPastBothOldLimits() = runBlocking(Dispatchers.IO) {
+        val roomId = MeetingRepository.createRoom(
+            context, "交接测试", MeetingParticipantDraft("meeting-host", "主持", "主持会议", isHost = true),
+            listOf(MeetingParticipantDraft("reviewer", "验收", "核对产物")),
+        )
+        val summary = buildString {
+            append("甲".repeat(5_998))
+            append("责、任")
+            append("乙".repeat(5_999))
+            append("验收条件：全部通过\n末尾负责人：远方\n")
+        }
+        assertEquals('责', summary[5998])
+        assertEquals('任', summary[6000])
+        assertEquals('验', summary[12000])
+        val source = MeetingTaskSource(roomId, listOf("summary-1"))
+        val draft = AutomationConversationDraft.fromMeeting(MeetingTaskHandoff(source, "交接测试", summary))
+        val repository = AutomationRepository(AgentTaskDatabase.get(context))
+        val fromEditor = repository.save(null, "草稿交接", draft.prompt, draft.initialSpec(), null, null)
+        val service = MeetingOutcomeHandoffService(context, scheduleRefresher = {})
+        val scheduled = service.handoffToScheduledTask(MeetingOutcomeHandoffRequest(
+            roomId = roomId, target = MeetingHandoffTarget.SCHEDULED_TASK, title = "服务交接",
+            summaryMarkdown = summary, sourceMessageIds = source.messageIds, scheduleIntervalMinutes = 60,
+        ))
+        DatabaseRegistry.closeAllForTests(context)
+        for (id in listOf(fromEditor, requireNotNull(scheduled.taskDefinitionId))) {
+            val saved = requireNotNull(AgentTaskDatabase.get(context).agentTaskDao().definition(id))
+            assertTrue(saved.promptTemplate.endsWith(summary))
+            val spec = AutomationSpec.parse(saved.policyJson)
+            assertEquals(source, spec.meetingSource)
+            assertEquals("meeting:$roomId", spec.memorySubject)
+        }
     }
 
     @Test

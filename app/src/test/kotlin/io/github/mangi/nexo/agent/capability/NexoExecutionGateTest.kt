@@ -5,7 +5,8 @@ import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootAccessState
 import io.github.mangi.nexo.agent.device.RootAccessStatus
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -333,8 +334,8 @@ class NexoExecutionGateTest {
     private fun noopProvider() = object : io.github.mangi.nexo.agent.capability.CapabilityToolProvider {
         override fun contains(toolName: String) = toolName.startsWith("plugin__fixture__")
         override fun close() = Unit
-        override suspend fun execute(toolCall: AgentModelClient.ToolCall) =
-            AgentModelClient.ToolResult("{\"ok\":true}")
+        override suspend fun execute(toolCall: AgentToolProtocol.ToolCall) =
+            AgentToolProtocol.ToolResult("{\"ok\":true}")
     }
 
     private fun descriptor(id: String, effect: EffectClass) = ToolDescriptor(
@@ -346,7 +347,7 @@ class NexoExecutionGateTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private fun request() = AgentRuntimeWire.RunRequest(
         runId = "gate-test", prompt = "fixture", images = emptyList(),
-        config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""),
+        config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""),
     )
 
     @Test fun expiredAndMissingRunGrantsAreDeniedBeforeApproval() = runBlocking {

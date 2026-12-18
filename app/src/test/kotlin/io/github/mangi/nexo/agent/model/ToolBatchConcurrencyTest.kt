@@ -27,12 +27,12 @@ class ToolBatchConcurrencyTest {
         val result = AgentModelClient.complete(
             config = modelConfig(),
             prompt = "同时读取",
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
+            toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                 executed += call.id
                 bothStarted.countDown()
                 // Serial execution would wait for a call that can never start and fail this check.
                 assertTrue("Read calls did not overlap", bothStarted.await(3, TimeUnit.SECONDS))
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     JSONObject().put("ok", true).put("tool", call.id).toString(),
                 )
             },
@@ -59,9 +59,9 @@ class ToolBatchConcurrencyTest {
             assistant(content = "已根据回答继续", finishReason = "stop"),
         )
         val result = AgentModelClient.complete(config = modelConfig(), prompt = "先问我再继续", provider = provider,
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
+            toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                 executed += call.id
-                AgentModelClient.ToolResult(if (call.id == "ask") """{"ok":true,"status":"answered","answer":"B"}""" else """{"ok":true}""")
+                AgentToolProtocol.ToolResult(if (call.id == "ask") """{"ok":true,"status":"answered","answer":"B"}""" else """{"ok":true}""")
             })
         assertEquals(listOf("ask", "fresh"), executed)
         val tools = result.transcript.filter { it.role == "tool" }.associateBy { it.toolCallId }
@@ -78,9 +78,9 @@ class ToolBatchConcurrencyTest {
             val failure = runCatching {
                 AgentModelClient.complete(config = modelConfig(), prompt = "需要确认", provider = ScriptedProvider(
                     assistant(finishReason = "tool_calls", toolCalls = decisionBatch())),
-                    toolExecutor = AgentModelClient.ToolExecutor { call ->
+                    toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                         executed += call.id
-                        AgentModelClient.ToolResult("""{"ok":false,"status":"$status"}""")
+                        AgentToolProtocol.ToolResult("""{"ok":false,"status":"$status"}""")
                     })
             }.exceptionOrNull()
             val typed = generateSequence(failure) { it.cause }.filterIsInstance<AgentModelFailure>().firstOrNull()
@@ -95,7 +95,7 @@ class ToolBatchConcurrencyTest {
         toolCall("after", "write_file", "{}"),
     )
 
-    private fun modelConfig(): AgentModelClient.ModelConfig = AgentModelClient.ModelConfig(
+    private fun modelConfig(): ModelConfig = ModelConfig(
         baseUrl = "https://example.invalid/v1",
         apiKey = "test-key",
         model = "test-model",

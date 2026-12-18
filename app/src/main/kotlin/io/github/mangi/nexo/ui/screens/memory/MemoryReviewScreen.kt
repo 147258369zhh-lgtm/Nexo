@@ -54,7 +54,7 @@ import java.util.Date
 
 private const val DRAWING_DOMAIN = "drawing-domain"
 private const val EXPERIENCE_DOMAIN = "experience-domain"
-private enum class MemoryPage { Home, Layer, Scope, Entry, Edit, Graph, KnowledgeBase, Conflicts, Persona, Skills, Activity, Settings, Import }
+private enum class MemoryPage { Home, Layer, Scope, Entry, Edit, Graph, KnowledgeGraph, KnowledgeBase, Conflicts, Persona, Skills, Activity, Settings, Import }
 
 @Composable
 internal fun AgentMemoryScreen(
@@ -228,13 +228,20 @@ internal fun AgentMemoryScreen(
         }, { message = "已导出 Markdown" })
     }
     EntryBackHandler(enabled = page != MemoryPage.Home) { back() }
-    if (page == MemoryPage.Graph) {
+    if (page == MemoryPage.Graph || page == MemoryPage.KnowledgeGraph) {
         var readingId by rememberSaveable { mutableStateOf<String?>(null) }
         val graphState = rememberSaveableStateHolder()
         val openId = readingId
         if (openId == null) {
-            graphState.SaveableStateProvider("graph") {
-                MemoryGraphScreen(names = names, onBack = ::back, onOpenEntry = ::openEntry, onOpenKnowledgeDocument = { readingId = it })
+            val knowledgeGraph = page == MemoryPage.KnowledgeGraph
+            graphState.SaveableStateProvider(if (knowledgeGraph) "knowledge_graph" else "graph") {
+                MemoryGraphScreen(
+                    names = names,
+                    onBack = ::back,
+                    onOpenEntry = ::openEntry,
+                    onOpenKnowledgeDocument = { readingId = it },
+                    initialFilter = if (knowledgeGraph) GraphFilter.DOCUMENTS else GraphFilter.ALL,
+                )
             }
         } else {
             KnowledgeDocumentReader(openId, onBack = { readingId = null })
@@ -341,11 +348,12 @@ internal fun AgentMemoryScreen(
         return
     }
     val title = when (page) {
-        MemoryPage.Home -> "记忆与自学习"
+        MemoryPage.Home -> "记忆与知识库"
         MemoryPage.Layer, MemoryPage.Scope -> scopeTitle
         MemoryPage.Entry -> "记忆详情"
         MemoryPage.Edit -> "编辑记忆"
         MemoryPage.Graph -> "记忆关系图谱"
+        MemoryPage.KnowledgeGraph -> "知识库图谱"
         MemoryPage.KnowledgeBase -> "本地知识库"
         MemoryPage.Conflicts -> "冲突收件箱"
         MemoryPage.Persona -> "人格设定"
@@ -425,7 +433,7 @@ internal fun AgentMemoryScreen(
                     layer = it; subject = null; open(MemoryPage.Layer)
                 },
             )
-            MemoryPage.Layer, MemoryPage.Scope, MemoryPage.Graph, MemoryPage.KnowledgeBase, MemoryPage.Skills -> Unit
+            MemoryPage.Layer, MemoryPage.Scope, MemoryPage.Graph, MemoryPage.KnowledgeGraph, MemoryPage.KnowledgeBase, MemoryPage.Skills -> Unit
             MemoryPage.Conflicts -> item {
                 MemoryConflictInboxPage(
                     conflicts = conflicts,
@@ -557,8 +565,8 @@ private fun LazyListScope.memoryHome(
     open: (MemoryPage) -> Unit,
     selectLayer: (MemoryWorkspaceLayer) -> Unit,
 ) {
-    item("memory_layers") {
-        NexoSettingsSmallTitle("分层记忆")
+    item("memory") {
+        NexoSettingsSmallTitle("记忆")
         MemoryWorkspaceChromeCard {
             MemoryWorkspaceLayer.entries.forEachIndexed { index, layer ->
                 if (index > 0) NotebookDivider()
@@ -578,29 +586,14 @@ private fun LazyListScope.memoryHome(
                 value = if (conflictCount > 0) "$conflictCount 条待处理" else "无冲突",
                 tone = if (conflictCount > 0) NexoIconTone.RISK else NexoIconTone.MEMORY,
             ) { open(MemoryPage.Conflicts) }
-        }
-    }
-    item("memory_graph") {
-        NexoSettingsSmallTitle("知识网络与本地知识库")
-        MemoryWorkspaceChromeCard {
+            NotebookDivider()
             DetailListRow(
                 title = "记忆关系图谱",
-                subtitle = "实体关联与跨项目知识网络",
+                subtitle = "探索记忆实体、项目与长期信息之间的关联",
                 icon = Icons.Rounded.Hub,
                 tone = NexoIconTone.MEMORY,
             ) { open(MemoryPage.Graph) }
             NotebookDivider()
-            DetailListRow(
-                title = "本地知识库",
-                subtitle = "PDF/DOCX/网页本地转 Markdown 分块检索与结构化微表",
-                icon = Icons.Rounded.LibraryBooks,
-                tone = NexoIconTone.MEMORY,
-            ) { open(MemoryPage.KnowledgeBase) }
-        }
-    }
-    item("memory_systems") {
-        NexoSettingsSmallTitle("自学习与助手")
-        MemoryWorkspaceChromeCard {
             DetailListRow(
                 title = "人格设定",
                 subtitle = "称呼、语气与长期守则",
@@ -617,9 +610,7 @@ private fun LazyListScope.memoryHome(
                 value = if (skillRecommendationCount > 0) "$skillRecommendationCount 条建议" else null,
             ) { open(MemoryPage.Skills) }
         }
-    }
-    item("memory_vector_index") {
-        NexoSettingsSmallTitle("本地向量语义索引")
+        Spacer(Modifier.size(6.dp))
         MemoryVectorIndexCard(
             status = vectorStatus,
             loadFailed = vectorLoadFailed,
@@ -628,6 +619,24 @@ private fun LazyListScope.memoryHome(
             onRetry = onRetryVectorStatus,
             onOpenLocalModels = onOpenLocalModels,
         )
+    }
+    item("knowledge") {
+        NexoSettingsSmallTitle("知识库")
+        MemoryWorkspaceChromeCard {
+            DetailListRow(
+                title = "本地知识库",
+                subtitle = "管理文档与结构化记录，支持关键词和语义混合检索",
+                icon = Icons.Rounded.LibraryBooks,
+                tone = NexoIconTone.MEMORY,
+            ) { open(MemoryPage.KnowledgeBase) }
+            NotebookDivider()
+            DetailListRow(
+                title = "知识库图谱",
+                subtitle = "浏览知识文档与主题之间的关联",
+                icon = Icons.Rounded.Hub,
+                tone = NexoIconTone.MEMORY,
+            ) { open(MemoryPage.KnowledgeGraph) }
+        }
     }
 }
 

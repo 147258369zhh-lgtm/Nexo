@@ -2,7 +2,10 @@ package io.github.mangi.nexo.agent.plugin2
 
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AgentToolSchema
 import io.github.mangi.nexo.agent.model.EndpointKind
@@ -45,9 +48,9 @@ class Plugin2ToolRecallTest {
         val call = JSONObject().put("id", "prior").put("type", "function")
             .put("function", JSONObject().put("name", name).put("arguments", "{}"))
         val history = listOf(
-            AgentModelClient.ConversationMessage("assistant", toolCallsJson = JSONArray().put(call).toString()),
-            AgentModelClient.ConversationMessage("tool", """{"ok":true}""", toolCallId = "prior"),
-            AgentModelClient.ConversationMessage("assistant", "Done"),
+            ConversationMessage("assistant", toolCallsJson = JSONArray().put(call).toString()),
+            ConversationMessage("tool", """{"ok":true}""", toolCallId = "prior"),
+            ConversationMessage("assistant", "Done"),
         )
         fun firstRequest(endpoint: EndpointKind): Set<String> {
             val requests = mutableListOf<Set<String>>()
@@ -63,8 +66,8 @@ class Plugin2ToolRecallTest {
                     return ProviderResponse(JSONObject().put("role", "assistant").put("content", "Done").put("finish_reason", "stop"))
                 }
             }
-            AgentModelClient.complete(AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture",
-                model = "fixture", systemPrompt = ""), "Check", AgentModelClient.ToolExecutor { error("Unexpected execution") },
+            AgentModelClient.complete(ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture",
+                model = "fixture", systemPrompt = ""), "Check", AgentToolProtocol.ToolExecutor { error("Unexpected execution") },
                 history = history, provider = provider, additionalTools = schemas, lazyToolCatalog = catalog())
             return requests.single()
         }

@@ -792,6 +792,7 @@ internal fun SentFileReferenceFlow(
 internal class InputPopupPositionProvider(
     private val inputContainerTopPxProvider: () -> Int,
     private val windowHorizontalInsetPx: Int? = null,
+    private val anchorLeftPx: Int? = null,
 ) : PopupPositionProvider {
     constructor(
         inputContainerTopPx: Int,
@@ -819,6 +820,7 @@ internal class InputPopupPositionProvider(
         }
         val physicalEnd = if (layoutDirection == LayoutDirection.Ltr) alignToEnd else !alignToEnd
         val requestedX = when {
+            anchorLeftPx != null -> anchorLeftPx
             windowHorizontalInsetPx != null && physicalEnd ->
                 windowBounds.right - popupContentSize.width - popupMargin.right - windowHorizontalInsetPx
 

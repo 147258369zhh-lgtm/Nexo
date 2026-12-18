@@ -42,7 +42,7 @@ internal object EmbeddedMagpieProcess {
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .build()
 
-    fun <T> withSession(config: AgentModelClient.ModelConfig, controller: AgentRunController, consume: (Session) -> T): T {
+    fun <T> withSession(config: ModelConfig, controller: AgentRunController, consume: (Session) -> T): T {
         val base = ProviderUrls.normalizeBaseUrl(config.baseUrl)
         if (config.authMode != ProviderAuthModes.API_KEY ||
             !EmbeddedMagpieConnection.validEndpoint(base) || !EmbeddedMagpieConnection.validKey(config.apiKey) ||

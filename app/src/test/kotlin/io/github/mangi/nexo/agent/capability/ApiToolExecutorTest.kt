@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.capability
 
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.CredentialVaultKind
 import io.github.mangi.nexo.data.repository.CredentialVaultDraft
 import io.github.mangi.nexo.data.repository.CredentialVaultPayload
@@ -98,7 +98,7 @@ class ApiToolExecutorTest {
         val executor = ApiToolExecutor(RuntimeEnvironment.getApplication(), snapshot, allowPrivateEndpoints = true)
 
         val result = executor.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call",
                 name = "api_test_tool",
                 argumentsJson = """{"projectId":"a b","expand":"members","X-Trace":"trace-1","name":"Demo"}""",
@@ -116,7 +116,7 @@ class ApiToolExecutorTest {
         assertTrue(result.sensitive)
 
         val rejected = executor.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-2",
                 name = "api_test_tool",
                 argumentsJson = """{"projectId":"p1","name":"Demo","unknown":true}""",
@@ -172,7 +172,7 @@ class ApiToolExecutorTest {
         ApiConnectorStore(RuntimeEnvironment.getApplication()).upsert(connector.copy(actions = listOf(action)))
 
         val result = executor.execute(
-            AgentModelClient.ToolCall("retry", "oauth_read", "{}"),
+            AgentToolProtocol.ToolCall("retry", "oauth_read", "{}"),
         )
 
         val payload = JSONObject(result.content)
@@ -204,7 +204,7 @@ class ApiToolExecutorTest {
             refreshes += force
             "fixture-token"
         }, allowPrivateEndpoints = true).use { executor ->
-            val receipt = JSONObject(executor.execute(AgentModelClient.ToolCall("write", "fixture_write", "{}")).content)
+            val receipt = JSONObject(executor.execute(AgentToolProtocol.ToolCall("write", "fixture_write", "{}")).content)
             assertEquals("ACTION_OUTCOME_UNKNOWN", receipt.getString("code"))
             assertTrue(receipt.getBoolean("outcome_unknown"))
             assertEquals(401, receipt.getInt("http_status"))
@@ -239,7 +239,7 @@ class ApiToolExecutorTest {
             val snapshot = ApiConnectorSnapshot(listOf(ApiConnectorRunTool("fixture_write", connector, action)))
             ApiToolExecutor(context, snapshot, baseClient = okhttp3.OkHttpClient.Builder()
                 .readTimeout(2, java.util.concurrent.TimeUnit.SECONDS).build(), allowPrivateEndpoints = true).use { executor ->
-                val receipt = JSONObject(executor.execute(AgentModelClient.ToolCall("write", "fixture_write", "{}")).content)
+                val receipt = JSONObject(executor.execute(AgentToolProtocol.ToolCall("write", "fixture_write", "{}")).content)
                 assertEquals(name, "ACTION_OUTCOME_UNKNOWN", receipt.getString("code"))
                 assertTrue(receipt.getBoolean("outcome_unknown"))
             }
@@ -264,10 +264,10 @@ class ApiToolExecutorTest {
         val action = ApiConnectorAction("read", "Read", ApiHttpMethod.GET, "/read", "{\"type\":\"object\"}", enabled = true, destructive = false)
         ApiConnectorStore(RuntimeEnvironment.getApplication()).upsert(connector.copy(actions = listOf(action)))
         val executor = ApiToolExecutor(RuntimeEnvironment.getApplication(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool("api_blocking", connector, action))), allowPrivateEndpoints = true)
-        val router = io.github.mangi.nexo.agent.mcp.RoutingToolExecutor(AgentModelClient.ToolExecutor { error("Unexpected local call") }, listOf(executor))
+        val router = io.github.mangi.nexo.agent.mcp.RoutingToolExecutor(AgentToolProtocol.ToolExecutor { error("Unexpected local call") }, listOf(executor))
         val controller = io.github.mangi.nexo.agent.runtime.AgentRunController()
         val binding = controller.register(router::close)
-        val call = AgentModelClient.ToolCall("call", "api_blocking", "{}")
+        val call = AgentToolProtocol.ToolCall("call", "api_blocking", "{}")
         val result = java.util.concurrent.FutureTask { runBlocking { router.execute(call) } }
         val worker = Thread(result, "api-cancel-test").apply { start() }
         try {
@@ -297,7 +297,7 @@ class ApiToolExecutorTest {
         val executor = ApiToolExecutor(context, ApiConnectorSnapshot(listOf(ApiConnectorRunTool("revoked_read", connector, action))), secretStore = secrets, allowPrivateEndpoints = true)
 
         ApiConnectorService(context, connectorStore = ApiConnectorStore(context), secretStore = secrets).disconnect(connector.id)
-        val result = JSONObject(executor.execute(AgentModelClient.ToolCall("after-disconnect", "revoked_read", "{}")).content)
+        val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("after-disconnect", "revoked_read", "{}")).content)
 
         assertFalse(result.getBoolean("ok"))
         assertEquals("API_CREDENTIAL_REVOKED", result.getString("code"))
@@ -315,7 +315,7 @@ class ApiToolExecutorTest {
         store.upsert(connector)
         ApiToolExecutor(context, ApiConnectorSnapshot(listOf(ApiConnectorRunTool("anonymous_read", connector, action))), allowPrivateEndpoints = true).use { executor ->
             store.delete(connector.id)
-            val result = JSONObject(executor.execute(AgentModelClient.ToolCall("deleted", "anonymous_read", "{}")).content)
+            val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("deleted", "anonymous_read", "{}")).content)
             assertEquals("API_CREDENTIAL_REVOKED", result.getString("code"))
             assertEquals(null, request.get())
         }
@@ -338,7 +338,7 @@ class ApiToolExecutorTest {
         }
         ApiToolExecutor(context, ApiConnectorSnapshot(listOf(ApiConnectorRunTool("oauth_revoke", connector, action))),
             oauthAccessTokenProvider = { _, force -> if (force) refreshes.incrementAndGet(); "old-token" }, allowPrivateEndpoints = true).use { executor ->
-            val result = JSONObject(executor.execute(AgentModelClient.ToolCall("revoked", "oauth_revoke", "{}")).content)
+            val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("revoked", "oauth_revoke", "{}")).content)
             assertEquals("API_CREDENTIAL_REVOKED", result.getString("code"))
             assertEquals(1, calls.get())
             assertEquals(0, refreshes.get())
@@ -370,7 +370,7 @@ class ApiToolExecutorTest {
             var caught: Throwable? = null
             val job = async(Dispatchers.IO) {
                 try {
-                    executor.execute(AgentModelClient.ToolCall("c-1", "api_slow_cancel", "{}"))
+                    executor.execute(AgentToolProtocol.ToolCall("c-1", "api_slow_cancel", "{}"))
                 } catch (e: Throwable) {
                     caught = e
                     throw e
@@ -423,7 +423,7 @@ class ApiToolExecutorTest {
         val loopbackConnector = ApiConnectorDefinition("ssrf-loopback", "Loopback", baseUrl = "http://127.0.0.1:${server.address.port}", actions = listOf(action))
         ApiConnectorStore(context).upsert(loopbackConnector)
         ApiToolExecutor(context, ApiConnectorSnapshot(listOf(ApiConnectorRunTool("api_ssrf", loopbackConnector, action)))).use { executor ->
-            val result = JSONObject(executor.execute(AgentModelClient.ToolCall("ssrf-1", "api_ssrf", "{}")).content)
+            val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("ssrf-1", "api_ssrf", "{}")).content)
             assertFalse(result.getBoolean("ok"))
             assertEquals(ApiConnectorSsrfGuard.CODE_SSRF_BLOCKED, result.getString("code"))
             assertEquals(0, loopbackHits.get())
@@ -440,7 +440,7 @@ class ApiToolExecutorTest {
             snapshot = ApiConnectorSnapshot(listOf(ApiConnectorRunTool("api_ssrf_dns", publicConnector, action))),
             baseClient = privateDnsClient,
         ).use { executor ->
-            val result = JSONObject(executor.execute(AgentModelClient.ToolCall("ssrf-dns", "api_ssrf_dns", "{}")).content)
+            val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("ssrf-dns", "api_ssrf_dns", "{}")).content)
             assertFalse(result.getBoolean("ok"))
             assertEquals(ApiConnectorSsrfGuard.CODE_SSRF_BLOCKED, result.getString("code"))
         }

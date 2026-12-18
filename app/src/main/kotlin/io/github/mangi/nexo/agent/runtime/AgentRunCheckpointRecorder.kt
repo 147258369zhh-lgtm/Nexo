@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +20,7 @@ internal class AgentRunCheckpointRecorder private constructor(
     private sealed interface Op {
         data class Append(val sortIndex: Int, val event: AgentEvent, val now: Long) : Op
         data class SaveContext(val snapshot: AgentContextSnapshot) : Op
-        data class SaveTranscript(val transcript: List<AgentModelClient.ConversationMessage>) : Op
+        data class SaveTranscript(val transcript: List<ConversationMessage>) : Op
         data class Flush(val done: CompletableDeferred<Unit>) : Op
         data class Discard(val done: CompletableDeferred<Unit>) : Op
     }
@@ -91,7 +91,7 @@ internal class AgentRunCheckpointRecorder private constructor(
         }
     }
 
-    fun saveTranscript(transcript: List<AgentModelClient.ConversationMessage>) {
+    fun saveTranscript(transcript: List<ConversationMessage>) {
         synchronized(lock) {
             if (closed) return
             flushPendingDeltaLocked()

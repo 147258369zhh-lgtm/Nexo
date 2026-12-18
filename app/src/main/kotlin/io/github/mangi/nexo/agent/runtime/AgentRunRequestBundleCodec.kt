@@ -4,7 +4,9 @@ import android.os.Bundle
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AssistantScreenContextProjection
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.config.Prefs
@@ -292,7 +294,7 @@ internal object AgentRunRequestBundleCodec {
             require(incoming.images.none { it.fileDescriptor != null }) { "包含文件描述符的请求必须先在 Runtime 后台物化" }
             incoming.materializeText().copy(
                 images = incoming.images.map { image ->
-                    AgentModelClient.ModelImage(
+                    AgentToolProtocol.ModelImage(
                         reference = image.remoteUrl.orEmpty(),
                         mimeType = image.mimeType,
                         bytes = image.bytes,
@@ -307,7 +309,7 @@ internal object AgentRunRequestBundleCodec {
 
     internal fun requestFromBundle(
         bundle: Bundle,
-        images: List<AgentModelClient.ModelImage>,
+        images: List<AgentToolProtocol.ModelImage>,
         readText: Boolean,
     ): AgentRuntimeWire.RunRequest = AgentRuntimeWire.RunRequest(
         runId = bundle.getString(KEY_RUN_ID).orEmpty(),
@@ -337,7 +339,7 @@ internal object AgentRunRequestBundleCodec {
             require(it.isNotBlank() && it.length <= 256) { "Invalid rewrite target" }
         },
         modelSessionId = bundle.getString(KEY_MODEL_SESSION_ID).orEmpty(),
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             providerId = bundle.getString(KEY_PROVIDER_ID).orEmpty(),
             providerName = bundle.getString(KEY_PROVIDER_NAME).orEmpty(),
             providerType = bundle.getString(KEY_PROVIDER_TYPE).orEmpty()
@@ -389,7 +391,7 @@ internal object AgentRunRequestBundleCodec {
         ),
         history = if (!readText) emptyList() else AgentWireText.read(bundle, "history_json")?.let(AgentConversationCodec::decodeTranscript)
             ?: bundle.getParcelableArrayList(KEY_HISTORY, Bundle::class.java).orEmpty().map { message ->
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = message.getString(KEY_ROLE).orEmpty(),
                     content = message.getString(KEY_CONTENT).orEmpty(),
                     contentJson = message.getString(KEY_CONTENT_JSON).orEmpty(),

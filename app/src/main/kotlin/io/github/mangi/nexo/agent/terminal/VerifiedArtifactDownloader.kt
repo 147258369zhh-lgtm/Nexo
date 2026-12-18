@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import io.github.mangi.nexo.agent.model.ModelHttpTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -75,7 +76,7 @@ internal class VerifiedArtifactDownloader(
     ): String? {
         val request = Request.Builder().url(url).get().build()
         return try {
-            httpClient.newCall(request).execute().use responseUse@ { response ->
+            ModelHttpTransport.googleFrontendClientForLargeResponse(httpClient, url.toString()).newCall(request).execute().use responseUse@ { response ->
                 if (!response.isSuccessful) {
                     logger.warn(
                         "Verified artifact action=download id=${artifact.id} attempt=$attempt " +

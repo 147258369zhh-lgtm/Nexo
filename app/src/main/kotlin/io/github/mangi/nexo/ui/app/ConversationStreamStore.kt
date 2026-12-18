@@ -2,12 +2,15 @@ package io.github.mangi.nexo.ui.app
 
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AutomaticTitleGenerator
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.workflow.OwnerGoalEdit
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
+import io.github.mangi.nexo.application.conversation.ManualRetryReview
+import io.github.mangi.nexo.application.conversation.RetryReview
+import io.github.mangi.nexo.ui.model.SystemNoticeMessageUi
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.AgentChatMessageUi
 import io.github.mangi.nexo.ui.model.QueuedMessageUi
@@ -297,10 +300,17 @@ internal class ConversationStreamStore(
         result: AgentRuntimeWire.RunResult,
         acknowledgeRuntimeResult: Boolean = false,
         autoTitle: AgentAppState.ChatTitleInput? = null,
+        failedBeforeDispatch: Boolean = false,
     ) {
         flushPendingRunDelta(runId)
         val completedConversationId = conversationIdForRun(runId) ?: return
         if (!runStore.beginSettlement(runId)) return
+        if (failedBeforeDispatch && !result.ok && result.runId == runId && result.operation == AgentRuntimeWire.OP_CHAT) {
+            neverDispatched[completedConversationId] = runId
+            if (neverDispatched.size > 64) neverDispatched.remove(neverDispatched.keys.first())
+        } else {
+            neverDispatched.remove(completedConversationId)
+        }
         if (result.ok) onConfirmOptimizedPrompt(completedConversationId, runId)
         val explicitlyStoppedByUser = runStore.wasStoppedByUser(runId)
         val rewriting = result.operation == AgentRuntimeWire.OP_REWRITE_REPLY || isReplyRewrite(runId)
@@ -491,7 +501,7 @@ internal class ConversationStreamStore(
         conversationId: String,
         runId: String,
         result: AgentRuntimeWire.RunResult,
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         val state = readConversationsById()[conversationId] ?: return emptyList()
         val streamedText = state.messages
             .filterIsInstance<io.github.mangi.nexo.ui.model.AgentMessageUi>()
@@ -510,7 +520,7 @@ internal class ConversationStreamStore(
         }
         if (displayContent.isBlank()) return emptyList()
         return listOf(
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "assistant",
                 content = displayContent,
                 messageId = "assistant-$runId",
@@ -522,7 +532,7 @@ internal class ConversationStreamStore(
 
     fun applyConversationHistoryResult(
         runId: String,
-        additions: List<AgentModelClient.ConversationMessage>,
+        additions: List<ConversationMessage>,
         snapshot: io.github.mangi.nexo.agent.model.AgentContextSnapshot? = null,
         retainPendingSupplements: Boolean = snapshot != null,
         onDeviceOnly: Boolean? = null,
@@ -635,9 +645,55 @@ internal class ConversationStreamStore(
         persistConversations(null)
     }
 
+    private val retryChecks = mutableSetOf<String>()
+    // Local evidence only. A restored or imported conversation must present a matching execution ledger.
+    private val neverDispatched = linkedMapOf<String, String>()
+
+    suspend fun retryFailedMessage(messageId: String): RetryReview? {
+        val conversationId = readSelectedConversationId() ?: return RetryReview.CHANGED
+        val current = readHomeState()
+        if (current.isStreaming || current.isCompacting || current.messageEdit != null || !current.isConversationLoaded ||
+            runStore.activeRunId(conversationId) != null || conversationId in pendingConversationDeletes ||
+            conversationId in pendingGoalEdits || isModelPickerChanging() || conversationId.isReadOnlyExternalArchiveConversation()
+        ) return RetryReview.CHANGED
+        val notice = current.messages.lastOrNull() as? SystemNoticeMessageUi ?: return RetryReview.CHANGED
+        if (notice.id != messageId || !ManualRetryReview.retryable(notice.code)) return RetryReview.CHANGED
+        val boundary = revisionBoundary(messageId) ?: return RetryReview.UNKNOWN
+        if (boundary.laterTurnCount != 0 || boundary.contextWasCompacted) return RetryReview.UNKNOWN
+        val user = current.journal.ifEmpty { current.history }.lastOrNull {
+            it.role == "user" && !it.contextSummary && it.messageId == boundary.userMessage.id
+        } ?: return RetryReview.UNKNOWN
+        val original = user.historyRunId
+        if (original.isBlank() || !(messageId == "interrupted-$original" || messageId == "assistant-$original" ||
+                messageId.startsWith("assistant-$original-")) || user.messageId.startsWith("user-$original-supplement-")
+        ) return RetryReview.UNKNOWN
+        if (!retryChecks.add(conversationId)) return RetryReview.CHANGED
+        try {
+            if (neverDispatched[conversationId] != original) gateway.reviewRetry(conversationId, original, notice.code)?.let { return it }
+            if (readSelectedConversationId() != conversationId || current !== readHomeState() ||
+                runStore.activeRunId(conversationId) != null || conversationId in pendingConversationDeletes ||
+                conversationId in pendingGoalEdits || isModelPickerChanging()
+            ) return RetryReview.CHANGED
+            val retry = ConversationMessageRevisionBuilder.buildStandardRegenerateParams(conversationId, current, boundary)
+            val files = io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec.parse(boundary.userMessage.content)
+            val params = retry.copy(
+                inheritedOnDeviceOnly = user.onDeviceOnly == true,
+                promptOptimizationFileReferences = files.references,
+                promptOptimizationSource = files.request,
+                previousOptimizedPrompt = boundary.userMessage.sentOptimizedPrompt,
+            )
+            if (!onLaunchRun(params)) return RetryReview.CHANGED
+            neverDispatched.remove(conversationId, original)
+            return null
+        } finally {
+            retryChecks.remove(conversationId)
+        }
+    }
+
     fun regenerateMessage(messageId: String) {
         val homeState = readHomeState()
         if (homeState.isStreaming || homeState.messageEdit != null) return
+        if (homeState.messages.any { it.id == messageId && it is SystemNoticeMessageUi }) return
         val conversationId = readSelectedConversationId() ?: return
         if (homeState.roleplay != null) {
             val params = ConversationMessageRevisionBuilder.buildRoleplayRegenerateParams(conversationId, homeState, messageId) ?: return

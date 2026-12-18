@@ -1,12 +1,14 @@
 package io.github.mangi.nexo.agent.workflow
 
+import org.junit.Assert.assertNull
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.control.NexoControlSchema
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentWorkflowToolCatalog
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -62,7 +64,7 @@ class PlanGoalAutoEscalationAuditTest {
             runId = "run-audit-1",
             prompt = prompt,
             images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://fixture.invalid",
                 apiKey = "fixture",
                 model = "fixture",
@@ -182,7 +184,7 @@ class PlanGoalAutoEscalationAuditTest {
         NexoControlSchema.validate(inputSchema, structuredInput)
 
         val planSchema = NexoToolDescriptors.schemas.getValue("plan_manage")
-        val rawCall = AgentModelClient.ToolCall(
+        val rawCall = AgentToolProtocol.ToolCall(
             id = "call-1",
             name = "plan_manage",
             argumentsJson = JSONObject()
@@ -207,7 +209,7 @@ class PlanGoalAutoEscalationAuditTest {
         NexoControlSchema.validate(planSchema, normalizedArgs)
 
         // Non-workflow tools are never altered by workflow null stripping.
-        val writeCall = AgentModelClient.ToolCall(
+        val writeCall = AgentToolProtocol.ToolCall(
             id = "call-2",
             name = "write_file",
             argumentsJson = JSONObject().put("path", "/tmp/a.txt").put("content", JSONObject.NULL).toString(),
@@ -234,7 +236,15 @@ class PlanGoalAutoEscalationAuditTest {
             ) { store.executionSnapshot(scope) }
             controller1.workflowPolicy = policy1
             try {
-                // Failed escalation (invalid expected_revision=9 on empty store) must revert policy back to CHAT.
+                // Failed Goal promotion rolls back. A Chat checklist alone never changes mode.
+                val failed = RuntimeInvocationScope.withControllerSuspend(controller1) {
+                    WorkflowToolExecutor.execute(context, scope, "goal_manage", JSONObject()
+                        .put("action", "create").put("objective", "")
+                        .put("completion_criteria", JSONArray().put("Checked")))
+                }
+                assertFalse(failed.getBoolean("ok"))
+                assertEquals(RunMode.CHAT, policy1.mode)
+                assertNull(store.executionSnapshot(scope).goal)
                 val badReplace = RuntimeInvocationScope.withControllerSuspend(controller1) {
                     WorkflowToolExecutor.execute(
                         context,
@@ -250,7 +260,7 @@ class PlanGoalAutoEscalationAuditTest {
                 assertEquals("PLAN_REVISION_CONFLICT", badReplace.getString("code"))
                 assertEquals(RunMode.CHAT, policy1.mode)
 
-                // Valid escalation without explicit expected_revision on brand-new scope succeeds with review_only=true.
+                // Chat accepts a lightweight checklist without an explicit revision.
                 val created = RuntimeInvocationScope.withControllerSuspend(controller1) {
                     WorkflowToolExecutor.execute(
                         context,
@@ -263,10 +273,9 @@ class PlanGoalAutoEscalationAuditTest {
                     )
                 }
                 assertTrue(created.toString(), created.getBoolean("ok"))
-                assertEquals("PLAN", created.getString("mode_escalated"))
-                assertTrue(created.getString("next_step_hint").isNotBlank())
-                assertEquals(RunMode.PLAN, policy1.mode)
-                assertTrue(store.executionSnapshot(scope).checklist?.reviewOnly == true)
+                assertFalse(created.has("mode_escalated"))
+                assertEquals(RunMode.CHAT, policy1.mode)
+                assertFalse(requireNotNull(store.executionSnapshot(scope).checklist).reviewOnly)
             } finally {
                 recorder1.finish(AgentRuntimeWire.RunResult(run1.runId.value, true, "plan presented"), false)
                 controller1.cancel()
@@ -292,7 +301,7 @@ class PlanGoalAutoEscalationAuditTest {
                     WorkflowToolExecutor.execute(context, scope, "plan_manage", JSONObject().put("action", "status"))
                 }
                 assertTrue(status.getBoolean("ok"))
-                assertEquals(1L, status.getLong("checklist_revision"))
+                assertEquals(1L, status.getJSONObject("plan").getLong("revision"))
                 assertEquals(1L, status.getLong("current_revision"))
 
                 assertTrue(policy2.allows("plan_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "adopt")))
@@ -305,8 +314,9 @@ class PlanGoalAutoEscalationAuditTest {
                     )
                 }
                 assertTrue(adopted.toString(), adopted.getBoolean("ok"))
-                assertEquals(RunMode.PLAN, policy2.mode)
-                assertEquals("PLAN", adopted.getString("mode_escalated"))
+                assertEquals(RunMode.CHAT, policy2.mode)
+                assertFalse(adopted.has("mode_escalated"))
+                assertEquals(run2.runId.value, store.executionSnapshot(scope).checklist?.executionRunId)
                 assertFalse(store.executionSnapshot(scope).checklist!!.reviewOnly)
             } finally {
                 recorder2.finish(AgentRuntimeWire.RunResult(run2.runId.value, true, "done"), false)
@@ -316,7 +326,7 @@ class PlanGoalAutoEscalationAuditTest {
     }
 
     @Test
-    fun lazyCatalogInPlanModeExposesPlanManageAndRequestUserInputBeforeActivationAndUnlocksCodeAuditToolsOnRunningReadStep() {
+    fun lazyCatalogInPlanModeExposesResearchBeforeAndDuringReadStepsWithoutGrantingWrites() {
         val directory = NexoCapabilityDirectory.get(context)
         val initialIds = RunToolRouter.computeInitialToolIds(
             request = baseWireRequest(),
@@ -354,15 +364,18 @@ class PlanGoalAutoEscalationAuditTest {
         val localNames = (0 until local.length()).map { local.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
 
         var snapshot = WorkflowSnapshot(scope)
-        val policy = WorkflowRunPolicy(RunMode.PLAN, "run-plan", scope, reviewOnly = false) { snapshot }
+        val policy = WorkflowRunPolicy(RunMode.PLAN, "run-plan", scope, reviewOnly = false, requirePlanReview = true) { snapshot }
         policy.beginModelRound()
-        // Round 1 (PREPARATION): plan_manage and request_user_input ARE immediately visible; file reads stay gated until step runs.
+        // Research and clarification are available immediately, before a checklist exists.
         val round1Visible = localNames.filter { policy.visible(it, NexoToolDescriptors.describe(it)!!.effectClass) }.toSet()
         assertTrue("plan_manage" in round1Visible)
         assertTrue("request_user_input" in round1Visible)
-        assertFalse("read_file" in round1Visible)
+        assertTrue(round1Visible.containsAll(setOf("read_file", "list_directory", "grep_files", "glob_files", "stat_file")))
+        assertTrue(policy.visible("subagent", EffectClass.HIGH_RISK))
+        assertTrue(policy.requiresReadOnlySubagent())
+        assertFalse(policy.visible("write_file", EffectClass.REVERSIBLE_WRITE))
 
-        // After saving checklist and marking READ step running: code audit tools unlock immediately with zero extra tool_activate calls.
+        // Updating the checklist must not change a read-only delegation into a writable one.
         snapshot = snapshot.copy(
             checklist = PlanDocument(
                 planId = PlanId("p1"),
@@ -380,14 +393,16 @@ class PlanGoalAutoEscalationAuditTest {
         assertTrue("grep_files" in round2Visible)
         assertTrue("glob_files" in round2Visible)
         assertTrue("stat_file" in round2Visible)
+        assertTrue(policy.requiresReadOnlySubagent())
+        assertFalse(policy.visible("write_file", EffectClass.REVERSIBLE_WRITE))
     }
 
     @Test
     fun stageDenialReasonGivesActionablePlanGuidance() = runBlocking {
         val controller = AgentRunController()
-        val policy = WorkflowRunPolicy(RunMode.PLAN, "run-1", scope, reviewOnly = false) { WorkflowSnapshot(scope) }
+        val policy = WorkflowRunPolicy(RunMode.PLAN, "run-1", scope, reviewOnly = false, requirePlanReview = true) { WorkflowSnapshot(scope) }
         controller.workflowPolicy = policy
-        val denied = NexoExecutionGate.authorize(
+        val allowed = NexoExecutionGate.authorize(
             context = context,
             request = baseWireRequest(),
             toolName = "read_file",
@@ -395,9 +410,20 @@ class PlanGoalAutoEscalationAuditTest {
             controller = controller,
             grantExpiresAt = System.currentTimeMillis() + 60_000L,
             workflowScopeId = scope,
+        )
+        assertEquals(CapabilityAuthorization.Allowed, allowed)
+        val denied = NexoExecutionGate.authorize(
+            context = context,
+            request = baseWireRequest(),
+            toolName = "write_file",
+            arguments = JSONObject().put("path", "/workspace/Main.kt").put("content", "draft"),
+            controller = controller,
+            grantExpiresAt = System.currentTimeMillis() + 60_000L,
+            workflowScopeId = scope,
         ) as CapabilityAuthorization.Denied
         assertEquals("WORKFLOW_STAGE_DENIED", denied.code)
-        assertTrue(denied.reason, denied.reason.contains("plan_manage"))
-        assertTrue(denied.reason, denied.reason.contains("request_user_input"))
+        assertTrue(denied.reason, denied.reason.contains("write_file"))
+        assertTrue(denied.reason, denied.reason.contains("只读") && denied.reason.contains("用户确认"))
+        assertFalse(denied.reason, denied.reason.contains("progress"))
     }
 }

@@ -182,7 +182,7 @@ class ModelCandidateRoutingTest {
     }
 
     @Test
-    fun dedicatedCompactionUsesSharedOrderWhenBindingIsUnavailable() = runBlocking {
+    fun dedicatedCompactionDoesNotSilentlyUseGlobalChatOrderWhenBindingIsUnavailable() = runBlocking {
         SettingsDataStore.setModelCandidateSettings(ModelCandidateSettings(globalOrder = true, candidates = listOf(
             ModelCandidateBinding(ROUTE_PROVIDER, ROUTE_MODEL), ModelCandidateBinding(PRIMARY_PROVIDER, PRIMARY_MODEL),
         )))
@@ -191,9 +191,9 @@ class ModelCandidateRoutingTest {
             requireNotNull(ProviderRepository.providerById(PRIMARY_PROVIDER)).models.single(),
         )
         SettingsDataStore.setModelRoleSettings(ModelRoleSettings(compactionProviderId = PRIMARY_PROVIDER, compactionModelId = PRIMARY_MODEL))
-        assertEquals("primary-api", RuntimeConfigRepository.compactionRuntimeConfig(primary).model)
+        assertEquals("primary-api", RuntimeConfigRepository.compactionRuntimeConfig(primary)?.model)
         SettingsDataStore.setModelRoleSettings(ModelRoleSettings(compactionProviderId = PRIMARY_PROVIDER, compactionModelId = "removed"))
-        assertEquals("route-vision-api", RuntimeConfigRepository.compactionRuntimeConfig(primary).model)
+        assertEquals(null, RuntimeConfigRepository.compactionRuntimeConfig(primary))
     }
 
     private fun option(
@@ -206,7 +206,7 @@ class ModelCandidateRoutingTest {
     ) = ModelCandidateRouteOption(
         providerId = "provider-$id",
         modelId = id,
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "",
             model = id,

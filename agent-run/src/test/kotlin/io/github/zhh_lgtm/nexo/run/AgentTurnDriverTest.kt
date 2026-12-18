@@ -1,5 +1,8 @@
 package io.github.zhh_lgtm.nexo.run
 
+import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalRequest
+import io.github.zhh_lgtm.nexo.kernel.api.RunId
+import io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -60,6 +63,32 @@ class AgentTurnDriverTest {
         )
     }
 
+    @Test
+    fun aCheckpointFailureDuringSuspensionDoesNotReplaceTheApprovalRequest() {
+        val host = FakeHost(reply(1, "wait", calls = listOf("a", "b", "c"))).apply {
+            suspendAt = "b"
+            failSuspensionCheckpoint = true
+        }
+        val failure = assertThrows(RunSuspendedForApprovalException::class.java) { run(host) }
+        assertEquals("approval", failure.request.approvalId)
+        assertEquals("checkpoint failed", failure.suppressed.single().message)
+        assertEquals(listOf("receipt:a"), host.trace.filter { it.startsWith("receipt:") })
+    }
+
+    @Test
+    fun approvalBeforeAnyExecutionRollsBackOnlyTheUnsettledAssistant() {
+        val host = FakeHost(reply(3, "wait", calls = listOf("a", "b"))).apply { suspendAt = "a" }
+        assertThrows(RunSuspendedForApprovalException::class.java) { run(host) }
+        assertEquals(listOf("tools:3", "rollback:3", "checkpoint"), host.trace.takeLast(3))
+    }
+
+    @Test
+    fun partialApprovalClosesOnlyPendingCallsInOriginalOrder() {
+        val host = FakeHost(reply(2, "wait", calls = listOf("a", "b", "c"))).apply { suspendAt = "b" }
+        assertThrows(RunSuspendedForApprovalException::class.java) { run(host) }
+        assertEquals(listOf("receipt:a", "checkpoint", "pending:b", "pending:c", "checkpoint"), host.trace.takeLast(5))
+    }
+
     private fun run(host: FakeHost) = runBlocking {
         AgentTurnDriver.run(1, acceptsSteering = true, trackFileChecks = true, host)
     }
@@ -73,6 +102,8 @@ class AgentTurnDriverTest {
         var pending = ArrayDeque<Boolean>()
         var sealing = ArrayDeque<Boolean>()
         var declined: String? = null
+        var suspendAt: String? = null
+        var failSuspensionCheckpoint = false
 
         override suspend fun beforeRound(round: Int) { trace += "before:$round" }
         override suspend fun consumeSteering(): Boolean = (pending.removeFirstOrNull() ?: false).also { trace += "steering" }
@@ -80,13 +111,30 @@ class AgentTurnDriverTest {
         override suspend fun advanceWorkflow(): Boolean = false.also { trace += "workflow" }
         override suspend fun requestModel(round: Int) = replies.removeFirst().also { trace += "model:$round" }
         override suspend fun publishAssistant(reply: AgentTurnDriver.Reply<String, String>) { trace += "assistant:${reply.round}" }
-        override suspend fun publishTranscript() { trace += "checkpoint" }
+        override suspend fun publishTranscript() {
+            if (failSuspensionCheckpoint && trace.lastOrNull()?.startsWith("pending:") == true) error("checkpoint failed")
+            trace += "checkpoint"
+        }
         override suspend fun executeTools(
             reply: AgentTurnDriver.Reply<String, String>,
             onReceipt: suspend (String) -> Unit,
         ) = reply.calls.also { receipts ->
             trace += "tools:${reply.round}"
-            for (receipt in receipts) onReceipt(receipt)
+            for (receipt in receipts) {
+                if (receipt == suspendAt) throw RunSuspendedForApprovalException(PendingApprovalRequest(
+                    approvalId = "approval", runId = RunId("run"), toolName = receipt, origin = "local_chat",
+                    riskClass = "WRITE", summaryJson = "{}", createdAtMs = 1L, expiresAtMs = 60_000L,
+                ))
+                onReceipt(receipt)
+            }
+        }
+        override fun callId(call: String) = call
+        override fun receiptCallId(receipt: String) = receipt
+        override suspend fun rollbackAssistant(reply: AgentTurnDriver.Reply<String, String>) {
+            trace += "rollback:${reply.round}"
+        }
+        override suspend fun recordPending(call: String) {
+            trace += "pending:$call"
         }
         override suspend fun recordReceipt(receipt: String) { trace += "receipt:$receipt" }
         override suspend fun attachToolObservations(round: Int, receipts: List<String>) { trace += "observations:$round:${receipts.joinToString(",")}" }

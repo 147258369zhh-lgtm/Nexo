@@ -53,7 +53,9 @@ class WorkflowAutoEscalationTest {
             allowAutoEscalation = false,
             snapshot = emptySnapshot,
         )
-        assertFalse(disabledPolicy.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "create")))
+        assertFalse(disabledPolicy.escalateFromChat(RunMode.GOAL))
+        assertEquals(RunMode.CHAT, disabledPolicy.mode)
+        assertTrue(disabledPolicy.allows("plan_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "set")))
         assertFalse(disabledPolicy.escalateFromChat(RunMode.PLAN))
 
         val reviewOnlyPolicy = WorkflowRunPolicy(

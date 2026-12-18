@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,18 +155,6 @@ private fun ConsoleGrid(
 
         val frame = state.frame
         val listState = rememberLazyListState()
-        val atBottom by remember {
-            derivedStateOf {
-                val layoutInfo = listState.layoutInfo
-                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: Int.MAX_VALUE
-                lastVisible >= layoutInfo.totalItemsCount - 1
-            }
-        }
-        LaunchedEffect(frame) {
-            if (atBottom && frame.lines.isNotEmpty()) {
-                listState.scrollToItem(frame.lines.lastIndex)
-            }
-        }
         val cursorLineIndex = frame.lines.size - frame.screenRows + frame.cursorRow
         LazyColumn(
             state = listState,
@@ -193,6 +180,7 @@ private fun ConsoleGrid(
             }
         }
 
+        TerminalFollowTail(listState, frame.sessionId)
         if (state.exited || state.failMessage != null) {
             placeholder(state.failMessage, Modifier.background(colors.surface))
         }

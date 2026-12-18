@@ -2,6 +2,8 @@ package io.github.mangi.nexo.agent.model
 
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling
+import io.github.mangi.nexo.agent.model.runtime.LocalEngineStopCoordinator
+import io.github.mangi.nexo.agent.model.runtime.LocalTextModelSelectionCoordinator
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import io.github.mangi.nexo.agent.voice.localSpeechKind
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -9,11 +11,8 @@ import io.github.mangi.nexo.data.model.AsrProvider
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.TtsProvider
 import io.github.mangi.nexo.data.repository.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import io.github.mangi.nexo.agent.voice.LocalSpeechKind
@@ -38,6 +37,29 @@ internal class LocalModelApplicationService(
         SpeechSettingsRepository.saveAfterWarmup(settings, revision)
     },
 ) {
+    private val localEngineStopCoordinator = LocalEngineStopCoordinator(
+        activeHostPid = { kind, recordId -> NexoLocalEngines.activeHostPid(kind, recordId) },
+        stopEngine = { kind, recordId ->
+            LocalInferenceScheduling.stopModel(recordId).use {
+                withContext(Dispatchers.IO) {
+                    withTimeout(5_000) {
+                        NexoLocalEngines.arbiter.stop(kind, recordId)
+                    }
+                }
+            }
+        },
+        reapHost = { pid -> LocalHostProcessReaper.reap(pid) },
+    )
+    private val textSelectionCoordinator = LocalTextModelSelectionCoordinator(
+        registerText = registerTextAction,
+        loadText = { record, automatic, beforeLoad ->
+            val loader = loadTextAction ?: ::loadText
+            loader(record, automatic, beforeLoad)
+        },
+        readSelectionRevision = readSelectionRevision,
+        selectBuiltInRuntime = selectBuiltInRuntimeAction,
+    )
+
     val speechStates get() = LocalSpeechRuntime.states
     val embeddingState get() = LocalEmbeddingRuntime.state
 
@@ -73,35 +95,17 @@ internal class LocalModelApplicationService(
         LocalModelRepository.recordBenchmark(record.id, result)
     }
 
-    private companion object { val textSelectionIntent = AtomicLong() }
-
     /**
      * Starts a built-in local text model and registers it in the model picker WITHOUT overwriting
      * the user's current primary model (`SELECTED_PROVIDER_ID` / `SELECTED_MODEL_ID`).
      */
     suspend fun startText(record: LocalModelRecord, automatic: Boolean = false): LocalModelRuntimeSnapshot {
-        val ticket = textSelectionIntent.incrementAndGet()
-        registerText(record.id)
-        val loader = loadTextAction ?: ::loadText
-        return loader(record, false) {
-            if (textSelectionIntent.get() != ticket) {
-                throw CancellationException("Local model start superseded")
-            }
-        }
+        return textSelectionCoordinator.start(record, automatic)
     }
 
     /** Explicitly promotes a built-in local text model to the global primary chat model. */
     suspend fun setAsPrimary(record: LocalModelRecord) {
-        val revision = readSelectionRevision()
-        val registered = record.runtime in setOf(
-            LocalModelRuntime.BUILT_IN_LITERT_LM,
-            LocalModelRuntime.BUILT_IN_LLAMA_CPP,
-            LocalModelRuntime.BUILT_IN_MNN,
-        ) && record.boundProviderId != null && record.boundModelSelectionId != null
-        if (!registered) {
-            registerText(record.id)
-        }
-        selectBuiltInRuntimeAction(record.id, revision)
+        textSelectionCoordinator.setAsPrimary(record)
     }
 
     private suspend fun loadText(
@@ -114,7 +118,7 @@ internal class LocalModelApplicationService(
         return LocalInferenceScheduling.warmUp(record.id, automatic = false) {
             beforeLoad()
             NexoLocalEngines.arbiter.acquireText(kind, record.id, NativeLaunchKind.USER)
-            LocalModelRepository.runtime.value
+            LocalModelRuntimeStateHost.runtime.value
         }
     }
 
@@ -145,26 +149,7 @@ internal class LocalModelApplicationService(
     }
 
     private suspend fun stopIsolatedEngine(kind: LocalEngineKind, recordId: String) {
-        val capturedPid = NexoLocalEngines.activeHostPid(kind, recordId)
-        var completed = false
-        try {
-            LocalInferenceScheduling.stopModel(recordId).use {
-                withContext(Dispatchers.IO) {
-                    withTimeout(5_000) {
-                        NexoLocalEngines.arbiter.stop(kind, recordId)
-                    }
-                }
-            }
-            completed = true
-        } finally {
-            withContext(NonCancellable) {
-                val currentPid = NexoLocalEngines.activeHostPid(kind, recordId)
-                val pidToReap = capturedPid ?: currentPid
-                if (pidToReap != null && (!completed || currentPid == pidToReap)) {
-                    LocalHostProcessReaper.reap(pidToReap)
-                }
-            }
-        }
+        localEngineStopCoordinator.stop(kind, recordId)
     }
 
     suspend fun delete(context: Context, record: LocalModelRecord) {

@@ -48,7 +48,7 @@ object WorkflowStateEngine {
         val next = when (transition) {
             GoalTransition.StartPlanning -> requireState(goal, GoalState.WAITING_PLAN_APPROVAL, GoalState.DRAFT)
             GoalTransition.StartRunning ->
-                requireState(goal, GoalState.RUNNING, GoalState.WAITING_PLAN_APPROVAL, GoalState.BUDGET_PAUSED, GoalState.WAITING_USER)
+                requireState(goal, GoalState.RUNNING, GoalState.DRAFT, GoalState.WAITING_PLAN_APPROVAL, GoalState.BUDGET_PAUSED, GoalState.WAITING_USER)
             GoalTransition.StartVerification -> requireState(goal, GoalState.VERIFYING, GoalState.RUNNING)
             GoalTransition.Pause -> requireState(goal, GoalState.PAUSED, GoalState.RUNNING, GoalState.VERIFYING)
             GoalTransition.PauseForBudget -> requireState(goal, GoalState.BUDGET_PAUSED, GoalState.RUNNING)

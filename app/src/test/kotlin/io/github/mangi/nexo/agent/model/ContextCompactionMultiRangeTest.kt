@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextCompactionMultiRangeTest {
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         baseUrl = "https://example.invalid",
         apiKey = "fixture",
         model = "fixture",
@@ -20,8 +20,8 @@ class ContextCompactionMultiRangeTest {
     fun compactMultipleCompactsTwoNonOverlappingRangesFromTailBackward() {
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "固定规则"))
         repeat(6) { turn ->
-            messages.put(AgentConversationCodec.toJsonObject(AgentModelClient.ConversationMessage("user", "问题 ${turn + 1}")))
-            messages.put(AgentConversationCodec.toJsonObject(AgentModelClient.ConversationMessage("assistant", "答案细节 ".repeat(200) + "#${turn + 1}")))
+            messages.put(AgentConversationCodec.toJsonObject(ConversationMessage("user", "问题 ${turn + 1}")))
+            messages.put(AgentConversationCodec.toJsonObject(ConversationMessage("assistant", "答案细节 ".repeat(200) + "#${turn + 1}")))
         }
         val provider = object : AgentProviderClient {
             override val id = "fixture"
@@ -61,8 +61,8 @@ class ContextCompactionMultiRangeTest {
     fun compactMultipleRejectsOverlappingRanges() {
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "固定规则"))
         repeat(4) { turn ->
-            messages.put(AgentConversationCodec.toJsonObject(AgentModelClient.ConversationMessage("user", "问题 ${turn + 1}")))
-            messages.put(AgentConversationCodec.toJsonObject(AgentModelClient.ConversationMessage("assistant", "内容 ".repeat(100))))
+            messages.put(AgentConversationCodec.toJsonObject(ConversationMessage("user", "问题 ${turn + 1}")))
+            messages.put(AgentConversationCodec.toJsonObject(ConversationMessage("assistant", "内容 ".repeat(100))))
         }
         val provider = object : AgentProviderClient {
             override val id = "fixture"

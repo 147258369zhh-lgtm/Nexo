@@ -39,19 +39,17 @@ class LocalModelCrashGuardUiApiTest {
     fun setup() {
         app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("nexo_local_model_native_crash_guard", Context.MODE_PRIVATE).edit().clear().commit()
-        LocalModelNativeCrashGuard.nowMs = System::currentTimeMillis
     }
 
     @After
     fun teardown() {
-        LocalModelNativeCrashGuard.nowMs = System::currentTimeMillis
         app.getSharedPreferences("nexo_local_model_native_crash_guard", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
     fun statusForModelExposesActiveCooldownAndResetClearsProtection() {
         val baseTime = 1_700_000_000_000L
-        LocalModelNativeCrashGuard.nowMs = { baseTime + 2L * 60L * 60L * 1_000L }
+        val guard = NativeModelCrashGuard("2.0/1") { baseTime + 2L * 60L * 60L * 1_000L }
 
         val failureRow = JSONObject()
             .put("recordId", sampleRecord.id)
@@ -69,7 +67,7 @@ class LocalModelCrashGuardUiApiTest {
             .putString("native_failures", JSONArray().put(failureRow).toString())
             .commit()
 
-        val status = LocalModelNativeCrashGuard.statusForModel(app, sampleRecord)
+        val status = guard.statusForModel(app, sampleRecord)
         assertNotNull(status)
         assertTrue(status!!.hasActiveProtection)
         assertTrue(status.gpuForcedCpuFallback)
@@ -78,12 +76,12 @@ class LocalModelCrashGuardUiApiTest {
         assertEquals(22L * 60L * 60L * 1_000L, status.remainingCooldownMs)
         assertTrue(formatCrashGuardRemainingCooldown(status.remainingCooldownMs).contains("22 小时"))
 
-        val activeMap = LocalModelNativeCrashGuard.activeStatuses(app, listOf(sampleRecord))
+        val activeMap = guard.activeStatuses(app, listOf(sampleRecord))
         assertEquals(1, activeMap.size)
 
-        assertTrue(LocalModelNativeCrashGuard.resetCrashGuard(app, sampleRecord.id, sampleRecord.sha256))
-        assertNull(LocalModelNativeCrashGuard.statusForModel(app, sampleRecord))
-        assertFalse(LocalModelNativeCrashGuard.resetCrashGuard(app, sampleRecord.id, sampleRecord.sha256))
+        assertTrue(guard.resetCrashGuard(app, sampleRecord.id, sampleRecord.sha256))
+        assertNull(guard.statusForModel(app, sampleRecord))
+        assertFalse(guard.resetCrashGuard(app, sampleRecord.id, sampleRecord.sha256))
     }
 
     @Test
@@ -105,8 +103,8 @@ class LocalModelCrashGuardUiApiTest {
             .putString("native_failures", JSONArray().put(failureRow).toString())
             .commit()
 
-        LocalModelNativeCrashGuard.nowMs = { baseTime + LocalModelNativeCrashGuard.FAILURE_COOLDOWN_MS + 1_000L }
-        assertNull(LocalModelNativeCrashGuard.statusForModel(app, sampleRecord))
+        val guard = NativeModelCrashGuard("2.0/1") { baseTime + NativeModelFailurePolicy.FAILURE_COOLDOWN_MS + 1_000L }
+        assertNull(guard.statusForModel(app, sampleRecord))
 
         assertEquals("LiteRT-LM", localEngineKindLabel(LocalEngineKind.LITERT_TEXT))
         assertEquals("GGUF (llama.cpp)", localEngineKindLabel(LocalEngineKind.GGUF_TEXT))

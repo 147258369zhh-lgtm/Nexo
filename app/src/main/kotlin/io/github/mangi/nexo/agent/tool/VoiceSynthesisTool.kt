@@ -4,9 +4,9 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import android.content.Context
 import androidx.core.content.FileProvider
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.RunArtifactCapture
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import io.github.mangi.nexo.agent.voice.synthesizeSpeech
 import io.github.mangi.nexo.agent.voice.validateSpeechSettings
 import io.github.mangi.nexo.data.model.TtsProvider
@@ -29,14 +29,14 @@ internal object VoiceSynthesisTool {
 
     suspend fun execute(context: Context, args: JSONObject): JSONObject = executeOwned(context, args, synthesis = ::synthesizeSpeech)
 
-    suspend fun executeDirect(context: Context, call: AgentModelClient.ToolCall, provider: TtsProvider,
-        subjectType: String, subjectId: String): AgentModelClient.ToolResult {
+    suspend fun executeDirect(context: Context, call: AgentToolProtocol.ToolCall, provider: TtsProvider,
+        subjectType: String, subjectId: String): AgentToolProtocol.ToolResult {
         val raw = executeOwned(context, JSONObject(call.argumentsJson), pinnedProvider = provider, synthesis = ::synthesizeSpeech)
-        if (!raw.optBoolean("ok")) return AgentModelClient.ToolResult(raw.toString(), sensitive = true)
+        if (!raw.optBoolean("ok")) return AgentToolProtocol.ToolResult(raw.toString(), sensitive = true)
         val captured = JSONObject(RunArtifactCapture.fileResult(context, call, raw.toString(), subjectType, subjectId))
         val id = captured.optString("artifact_id").takeIf { captured.optBoolean("ok") && it.isNotBlank() }
         val name = File(captured.optString("path")).name.take(255).ifBlank { "voice.wav" }
-        return AgentModelClient.ToolResult(captured.toString(), sensitive = true,
+        return AgentToolProtocol.ToolResult(captured.toString(), sensitive = true,
             artifacts = id?.let { listOf(RunArtifactReference(it, name, "audio/wav")) }.orEmpty())
     }
 

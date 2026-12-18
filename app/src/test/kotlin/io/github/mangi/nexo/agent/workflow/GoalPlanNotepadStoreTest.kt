@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -38,6 +39,36 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class GoalPlanNotepadStoreTest {
+    @Test fun onlyBudgetPauseIsReleasedByOwnerIncreaseAndKeepsCheckpoint() {
+        val store = GoalPlanNotepadStore.get(context)
+        for (limited in listOf(true, false)) {
+            val id = "$scope-$limited"
+            val owner = policy(store, RunMode.GOAL, "budget-$limited", true, id)
+            assertTrue(store.goalManage(id, JSONObject().put("action", "create").put("objective", "Report")
+                .put("completion_criteria", JSONArray().put("File opens"))).getBoolean("ok"))
+            val goal = checkNotNull(store.executionSnapshot(id).goal)
+            assertTrue(checklist(store, owner, "replace") { put("steps", JSONArray().put(step("check", "READ"))) }.getBoolean("ok"))
+            for (name in listOf("start_planning", "start_running")) {
+                val approval = WorkflowLocalApproval(id, store.fingerprint(store.executionSnapshot(id)))
+                assertTrue(store.goalManage(id, JSONObject().put("action","transition").put("goal_id",goal.goalId.value)
+                    .put("transition",name), approval, owner).getBoolean("ok"))
+            }
+            owner.activateGoal(goal.goalId, goal.revision)
+            store.interrupt(owner, "stop", limited, false)
+            val paused = store.executionSnapshot(id)
+            assertEquals(if (limited) GoalState.BUDGET_PAUSED else GoalState.PAUSED, paused.goal?.state)
+            val limits = GoalBudgetLimits.from(goal.budget)
+            store.editOwnerGoal(id, OwnerGoalEdit(goal.goalId, goal.revision, goal.budget, goal.objective,
+                goal.completionCriteria, limits.copy(rounds = limits.rounds + 10)))
+            val saved = store.executionSnapshot(id)
+            assertEquals(GoalState.PAUSED, saved.goal?.state)
+            assertEquals(paused.plan, saved.plan)
+            assertEquals(goal.budget.hardToolCalls, saved.goal?.budget?.hardToolCalls)
+            assertEquals(limits.rounds + 10, saved.goal?.budget?.hardRounds)
+            store.deleteScope(id)
+        }
+    }
+
     @Test fun subscribedPlanCardSourceEmitsCommittedChecklistForItsConversation() = runBlocking {
         val store = GoalPlanNotepadStore.get(context)
         val subscribed = CompletableDeferred<Unit>()
@@ -62,7 +93,9 @@ class GoalPlanNotepadStoreTest {
 
     @Test fun checklistCommitPrecedesDependentsAndEffectDispatch() {
         val store = GoalPlanNotepadStore.get(context)
-        val owner = policy(store, RunMode.PLAN, "ordered")
+        val owner = WorkflowRunPolicy(RunMode.PLAN, "ordered", scope, false, requirePlanReview = true) {
+            store.executionSnapshot(scope)
+        }
         var writes = 0
         fun dispatch(): Boolean {
             if (!owner.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject())) return false
@@ -75,15 +108,19 @@ class GoalPlanNotepadStoreTest {
                 .put("depends_on", JSONArray().put("read"))))
         }.getBoolean("ok"))
         assertFalse(dispatch())
+        val draft = requireNotNull(store.executionSnapshot(scope).checklist)
+        assertTrue(draft.reviewOnly)
+        assertEquals("CHECKLIST_REVIEW_ONLY", progress(store, owner, "read", "running").getString("code"))
+        owner.grantPlan(draft.copy(reviewOnly = false))
         assertEquals("CHECKLIST_STEP_NOT_READY", progress(store, owner, "write", "running").getString("code"))
         assertTrue(progress(store, owner, "read", "running").getBoolean("ok"))
-        assertFalse(dispatch())
+        assertEquals(0, writes)
         assertTrue(progress(store, owner, "read", "done", "Read prerequisites").getBoolean("ok"))
         assertTrue(progress(store, owner, "write", "running").getBoolean("ok"))
         assertTrue(dispatch())
         owner.observe(AgentEvent.ToolFinished(1, "write", "write_file", "Result committed", 0, 0, success = true))
         assertTrue(progress(store, owner, "write", "done", "Result committed", owner.receiptLabel("write")).getBoolean("ok"))
-        assertFalse(dispatch())
+        assertEquals(1, WorkflowStepRecovery.requiredReceipts(store.executionSnapshot(scope).checklist).size)
         assertEquals(1, writes)
         assertNull(owner.nextInstruction())
         assertNull(owner.incompleteOutcome())
@@ -129,8 +166,9 @@ class GoalPlanNotepadStoreTest {
             assertTrue(transition("start_planning").getBoolean("ok"))
             assertTrue(transition("start_running").getBoolean("ok"))
             owner.activateGoal(initial.goalId, revision)
-            assertFalse(owner.allows("goal_manage", EffectClass.REVERSIBLE_WRITE,
-                JSONObject().put("action", "transition").put("transition", "start_verification").put("goal_id", initial.goalId.value)))
+            assertTrue(owner.ownsActiveGoal(initial.goalId))
+            assertEquals(GoalState.RUNNING, store.executionSnapshot(scope).goal?.state)
+            assertNull(store.executionSnapshot(scope).goal?.completionNote)
             assertTrue(progress(store, owner, "inspect", "running").getBoolean("ok"))
             assertTrue(progress(store, owner, "inspect", "done", "Read current requirements").getBoolean("ok"))
             assertTrue(transition("start_verification").getBoolean("ok"))
@@ -279,6 +317,24 @@ class GoalPlanNotepadStoreTest {
             runCatching { store.ownerGoalEditChangesContent(scope, edit) }.exceptionOrNull()?.message)
     }
 
+    @Test fun independentProgressMergesButSameStepConflictAndUnverifiedWritesAreRejected() {
+        val store = GoalPlanNotepadStore.get(context)
+        val owner = policy(store, RunMode.PLAN, "direct")
+        assertTrue(checklist(store, owner, "replace") {
+            put("steps", JSONArray().put(step("a", "READ")).put(step("b", "REVERSIBLE_WRITE")))
+        }.getBoolean("ok"))
+        fun done(id: String) = store.checklistManage(scope, JSONObject().put("action", "progress")
+            .put("expected_revision", 1).put("status", "done").put("step_id", id).put("detail", "actual result"), owner)
+        assertTrue(done("a").getBoolean("ok"))
+        assertEquals("PLAN_REVISION_CONFLICT", done("a").getString("code"))
+        assertEquals("CHECKLIST_EVIDENCE_REQUIRED", done("b").getString("code"))
+        assertTrue(progress(store, owner, "b", "running").getBoolean("ok"))
+        owner.observe(AgentEvent.ToolFinished(1, "save", "write_file", "Saved", 0, 0, success = true))
+        assertTrue(progress(store, owner, "b", "done", "actual result").getBoolean("ok"))
+        assertTrue(store.executionSnapshot(scope).checklist!!.progress["b"]!!.evidenceRef!!.isNotEmpty())
+        assertNull(owner.incompleteOutcome())
+    }
+
     @Test fun checklistConflictsReturnARecoverableRevisionAndRepeatedRunningIsANoOp() {
         val store = GoalPlanNotepadStore.get(context)
         val owner = WorkflowRunPolicy(RunMode.PLAN, "run", scope, false) { store.executionSnapshot(scope) }
@@ -290,8 +346,6 @@ class GoalPlanNotepadStoreTest {
         assertEquals("PLAN_REVISION_CONFLICT", stale.getString("code"))
         assertEquals(1, stale.getInt("current_revision"))
         assertTrue(stale.getString("hint").isNotBlank())
-        val premature = call("action" to "progress", "status" to "done", "step_id" to "a", "expected_revision" to 1, "detail" to "result")
-        assertEquals("CHECKLIST_STEP_NOT_RUNNING", premature.getString("code"))
         val activated = call("action" to "progress", "status" to "running", "step_id" to "a", "expected_revision" to 1)
         assertEquals(2, activated.getInt("current_revision"))
         val resumed = call("action" to "progress", "status" to "running", "step_id" to "a", "expected_revision" to 2)

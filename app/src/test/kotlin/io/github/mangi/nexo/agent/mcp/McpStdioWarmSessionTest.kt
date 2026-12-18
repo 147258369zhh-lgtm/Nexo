@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.mcp
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.model.McpProtocolMode
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpToolDefinition
@@ -96,8 +96,8 @@ class McpStdioWarmSessionTest {
         )
 
         try {
-            val first = JSONObject(executor.execute(AgentModelClient.ToolCall("c1", runTool.modelName, """{"tag":"one"}""")).content)
-            val second = JSONObject(executor.execute(AgentModelClient.ToolCall("c2", runTool.modelName, """{"tag":"two"}""")).content)
+            val first = JSONObject(executor.execute(AgentToolProtocol.ToolCall("c1", runTool.modelName, """{"tag":"one"}""")).content)
+            val second = JSONObject(executor.execute(AgentToolProtocol.ToolCall("c2", runTool.modelName, """{"tag":"two"}""")).content)
 
             assertTrue(first.getBoolean("ok"))
             assertTrue(second.getBoolean("ok"))
@@ -109,7 +109,7 @@ class McpStdioWarmSessionTest {
 
             // Simulate process death: next call recreates a warm process automatically.
             processes.first().killExternally()
-            val third = JSONObject(executor.execute(AgentModelClient.ToolCall("c3", runTool.modelName, """{"tag":"three"}""")).content)
+            val third = JSONObject(executor.execute(AgentToolProtocol.ToolCall("c3", runTool.modelName, """{"tag":"three"}""")).content)
             assertTrue(third.getBoolean("ok"))
             assertEquals("gen=2:three", third.getJSONArray("content").getString(0))
             assertEquals(2, launches.get())

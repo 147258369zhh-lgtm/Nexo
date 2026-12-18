@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.plugin2
 
 import android.util.Base64
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AssistantBlockKind
 import io.github.mangi.nexo.agent.model.AssistantStopReason
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
@@ -27,7 +28,7 @@ import org.json.JSONObject
 internal data class MiniAppModelGenerateRequest(
     val systemPrompt: String,
     val userPrompt: String,
-    val images: List<AgentModelClient.ModelImage> = emptyList(),
+    val images: List<AgentToolProtocol.ModelImage> = emptyList(),
     val maxTokens: Int = MiniAppVisionModelHelper.DEFAULT_MAX_TOKENS,
 )
 
@@ -66,7 +67,7 @@ internal object MiniAppVisionModelHelper {
     private val SLIPPY_TILE_PATH = Regex("""(?:/\d{1,2}/\d+/\d+\.(?:png|jpe?g|webp|pbf|mvt)|/appmaptile\b|/vt/lyrs=)""", RegexOption.IGNORE_CASE)
     private val LOCATION_QUERY_KEY_REGEX = Regex("""(?:^|[?&])(?:lat|lng|lon|latitude|longitude|location|coords|coord|gps)=""", RegexOption.IGNORE_CASE)
 
-    fun parseModelImages(params: JSONObject): List<AgentModelClient.ModelImage> {
+    fun parseModelImages(params: JSONObject): List<AgentToolProtocol.ModelImage> {
         val rawItems = mutableListOf<Any?>()
         params.optJSONArray("images")?.let { arr ->
             require(arr.length() <= MAX_IMAGES_PER_REQUEST) { "单次最多附加 $MAX_IMAGES_PER_REQUEST 张图片" }
@@ -78,7 +79,7 @@ internal object MiniAppVisionModelHelper {
         return rawItems.mapNotNull(::parseSingleImage)
     }
 
-    private fun parseSingleImage(raw: Any?): AgentModelClient.ModelImage? {
+    private fun parseSingleImage(raw: Any?): AgentToolProtocol.ModelImage? {
         val (value, explicitMime) = when (raw) {
             is String -> raw.trim() to null
             is JSONObject -> {
@@ -110,7 +111,7 @@ internal object MiniAppVisionModelHelper {
             normalizedRef = "data:$mimeType;base64,${Base64.encodeToString(decoded, Base64.NO_WRAP)}"
             approxBytes = decoded.size
         }
-        return AgentModelClient.ModelImage(
+        return AgentToolProtocol.ModelImage(
             reference = normalizedRef,
             mimeType = mimeType,
             bytes = approxBytes,
@@ -135,7 +136,7 @@ internal object MiniAppVisionModelHelper {
 
     fun sniffImageMime(bytes: ByteArray): String = sniffImageMimeOrNull(bytes) ?: "image/jpeg"
 
-    suspend fun resolvePrimaryOrFallbackConfig(): AgentModelClient.ModelConfig? =
+    suspend fun resolvePrimaryOrFallbackConfig(): ModelConfig? =
         runCatching { RuntimeConfigRepository.currentRuntimeConfig() }.getOrNull()
             ?: runCatching { RuntimeConfigRepository.entryTextRuntimeConfig(EntryTextModelRole.NOTEBOOK) }.getOrNull()
 
@@ -197,9 +198,9 @@ internal object MiniAppVisionModelHelper {
     }
 
     private suspend fun resolveVisionCapableConfig(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         promptChars: Int,
-    ): AgentModelClient.ModelConfig {
+    ): ModelConfig {
         if (primary.supportsImageInput) return primary
         val routed = runCatching {
             RuntimeConfigRepository.routeChatRuntimeConfig(

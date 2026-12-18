@@ -1,0 +1,51 @@
+package io.github.mangi.nexo.agent.model
+
+import io.github.mangi.nexo.agent.memory.AgentMemoryContext
+import io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection
+import io.github.mangi.nexo.agent.prompt.TestPromptModel
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PromptSystemAssemblerTest {
+    @Test
+    fun simpleChatPreservesProviderInstructionOrderAndSkipsPlatformLookup() {
+        var lookedUp = false
+        val messages = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("provider", "model", "provider system", supportsTools = false),
+            skillPrompt = PromptSkillProvider.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            promptInjection = ResolvedPromptInjection(systemTopText = "template top"),
+            simpleChat = true,
+            resolvePlatformSummary = { lookedUp = true; PromptPlatformSummary() },
+        )
+        assertEquals(2, messages.length())
+        assertEquals("template top", messages.getJSONObject(0).getString("content"))
+        assertEquals("provider system", messages.getJSONObject(1).getString("content"))
+        assertFalse(lookedUp)
+    }
+
+    @Test
+    fun skillPromptComesFromTheHostPortAtTheOriginalSystemMessageBoundary() {
+        val provider = object : PromptSkillProvider {
+            override val hasInstalledSkills = true
+            override fun compactTaskMessage(task: String): JSONObject? = JSONObject().put("role", "system").put("content", "compact skill")
+            override fun systemMessage(task: String): JSONObject? = JSONObject().put("role", "system").put("content", "skill guidance").put("required", "skills_read")
+        }
+        val messages = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("provider", "model", "provider system"),
+            skillPrompt = provider,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            taskPrompt = "task",
+            simpleChat = false,
+            runtimeSummary = PromptPlatformSummary(linuxReady = false),
+        )
+        assertTrue((0 until messages.length()).map(messages::getJSONObject).any { it.optString("content") == "skill guidance" })
+        assertFalse((0 until messages.length()).map(messages::getJSONObject).any { it.optString("content") == "compact skill" })
+    }
+}

@@ -44,18 +44,18 @@ class BuiltinProvidersTest {
     fun tokenHubResolvesTheBuiltinAndExactRegionalHosts() {
         assertEquals(
             ProviderSourceTypes.TENCENT_TOKENHUB,
-            ProviderSourceRegistry.resolve(
+            ProviderSourceResolver.resolve(
                 providerId = BuiltinProviders.TENCENT_TOKENHUB_ID,
                 baseUrl = "https://tokenhub.tencentmaas.com/v1",
                 providerType = "openai_compatible",
             ),
         )
         for (host in listOf("tokenhub.tencentmaas.com", "tokenhub-intl.tencentmaas.com")) {
-            assertEquals(ProviderSourceTypes.TENCENT_TOKENHUB, ProviderSourceRegistry.resolve(
+            assertEquals(ProviderSourceTypes.TENCENT_TOKENHUB, ProviderSourceResolver.resolve(
                 providerId = "custom", baseUrl = "https://$host/v1", providerType = "openai_compatible",
             ))
         }
-        assertEquals(ProviderSourceTypes.CUSTOM, ProviderSourceRegistry.resolve(
+        assertEquals(ProviderSourceTypes.CUSTOM, ProviderSourceResolver.resolve(
             providerId = "custom", baseUrl = "https://tokenhub.tencentmaas.com.example.invalid/v1", providerType = "openai_compatible",
         ))
     }
@@ -63,11 +63,11 @@ class BuiltinProvidersTest {
     @Test
     fun xaiBrandingUsesExactOfficialHosts() {
         for (host in listOf("api.x.ai", "cli-chat-proxy.grok.com")) {
-            assertEquals(ProviderSourceTypes.XAI, ProviderSourceRegistry.resolve(
+            assertEquals(ProviderSourceTypes.XAI, ProviderSourceResolver.resolve(
                 providerId = "custom", baseUrl = "https://$host/v1", providerType = "openai_compatible",
             ))
         }
-        assertEquals(ProviderSourceTypes.CUSTOM, ProviderSourceRegistry.resolve(
+        assertEquals(ProviderSourceTypes.CUSTOM, ProviderSourceResolver.resolve(
             providerId = "custom", baseUrl = "https://api.x.ai.example.invalid/v1", providerType = "openai_compatible",
         ))
     }

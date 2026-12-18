@@ -7,12 +7,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
 import io.github.zhh_lgtm.nexo.metrics.MetricRun
-import io.github.mangi.nexo.fork.meeting.MeetingRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
 
 @Composable
@@ -25,7 +20,7 @@ internal fun AgentMetricSourceLinks(record: MetricRun, onOpenConversation: (Stri
     }.collectAsStateWithLifecycle(initialValue = false)
     val roomExists by remember(context, record.roomId) {
         if (record.roomId.isBlank()) flowOf(false)
-        else MeetingRepository.room(context, record.roomId).map { it != null }.catch { emit(false) }.flowOn(Dispatchers.IO)
+        else RunMetricsActions.meetingExistsFlow(context, record.roomId)
     }.collectAsStateWithLifecycle(initialValue = false)
     if (record.conversationId.isNotBlank()) ArrowPreference(title = stringResource(R.string.metrics_open_chat),
         summary = if (chatExists) null else stringResource(R.string.metrics_source_unavailable), enabled = chatExists,

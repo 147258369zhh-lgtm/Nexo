@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
 import android.app.Application
 import org.json.JSONArray
 import org.json.JSONException
@@ -29,7 +30,7 @@ class FileToolDispatcherTest {
         }
         val args = JSONObject().put("path", input.name).put("csv_summary",
             JSONObject().put("group_by", "类别").put("sum_column", "金额"))
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         fun read() = JSONObject(FileToolDispatcher.execute(backend, "read_file", args))
         val result = read()
         assertTrue(result.toString(), result.getBoolean("ok"))
@@ -46,7 +47,7 @@ class FileToolDispatcherTest {
 
     @Test fun csvSummaryRefusesPartialOrAmbiguousTotals() {
         val input = temporary.newFile("values.csv")
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         val args = JSONObject().put("path", input.name).put("csv_summary",
             JSONObject().put("group_by", "group").put("sum_column", "amount"))
         fun read() = JSONObject(FileToolDispatcher.execute(backend, "read_file", args))
@@ -69,7 +70,7 @@ class FileToolDispatcherTest {
     @Test
     fun missingOrNonTextFileArgumentsNeverWrite() {
         val file = temporary.newFile("memo.txt").apply { writeText("original") }
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         val nonTextValues = listOf(JSONObject.NULL, JSONObject().put("text", "changed"), JSONArray().put("changed"))
         listOf("path", "content").forEach { key ->
             listOf<Any?>(null).plus(nonTextValues).forEach { value ->
@@ -85,7 +86,7 @@ class FileToolDispatcherTest {
     @Test
     fun missingOrNonTextReplacementNeverEdits() {
         val file = temporary.newFile("memo.txt").apply { writeText("original") }
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         listOf("old_text", "new_text").forEach { key ->
             listOf(null, JSONObject.NULL, JSONObject().put("text", "changed")).forEach { value ->
                 val args = JSONObject().put("path", file.name).put("old_text", "original").put("new_text", "changed")
@@ -99,7 +100,7 @@ class FileToolDispatcherTest {
     @Test
     fun explicitEmptyTextStillClearsFilesAndDeletesMatches() {
         val file = temporary.newFile("memo.txt").apply { writeText("original") }
-        val backend = LocalFileToolBackend(temporary.root)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         val edited = JSONObject(FileToolDispatcher.execute(backend, "edit_file", JSONObject()
             .put("path", file.name).put("old_text", "origin").put("new_text", "")))
         assertTrue(edited.toString(), edited.getBoolean("ok"))

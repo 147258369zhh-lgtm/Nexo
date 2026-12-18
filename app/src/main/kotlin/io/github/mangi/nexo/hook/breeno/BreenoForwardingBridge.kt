@@ -114,9 +114,9 @@ internal object BreenoForwardingBridge {
                     if (!result.ok) {
                         error(result.error ?: BreenoDirectiveAdapter.injected(context, R.string.injected_runtime_failed, "Agent Runtime failed"))
                     }
-                    AgentModelClient.ModelResponse.Text(content = result.content, reasoningContent = result.reasoningContent)
+                    io.github.mangi.nexo.agent.model.AgentModelResponse.Text(content = result.content, reasoningContent = result.reasoningContent)
                 }.getOrElse { throwable ->
-                    AgentModelClient.ModelResponse.Text(
+                    io.github.mangi.nexo.agent.model.AgentModelResponse.Text(
                         BreenoDirectiveAdapter.injected(
                             AgentAppContext.resolve(),
                             R.string.injected_breeno_failed,
@@ -175,7 +175,7 @@ internal object BreenoForwardingBridge {
         request: BreenoTextRequest,
         prompt: String,
         ackRunId: String?,
-        modelResponse: AgentModelClient.ModelResponse.Text,
+        modelResponse: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
     ) {
         if (activeAgentRun.get() !== runState) {
             streamRenderer.cancel()
@@ -261,7 +261,7 @@ internal object BreenoForwardingBridge {
                 result.error ?: BreenoDirectiveAdapter.injected(AgentAppContext.resolve(), R.string.injected_runtime_failed, "Agent Runtime failed"),
             )
         }
-        val response = AgentModelClient.ModelResponse.Text(content = content, reasoningContent = if (result.ok) result.reasoningContent else "")
+        val response = io.github.mangi.nexo.agent.model.AgentModelResponse.Text(content = content, reasoningContent = if (result.ok) result.reasoningContent else "")
         var deliveryMarked = false
         runCatching {
             if (!BreenoHookTrackers.markRunDelivered(runId)) {
@@ -284,7 +284,7 @@ internal object BreenoForwardingBridge {
         classLoader: ClassLoader,
         targets: BreenoTargets?,
         request: BreenoTextRequest,
-        response: AgentModelClient.ModelResponse.Text,
+        response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
         runId: String,
     ) {
         if (runId.isBlank()) {

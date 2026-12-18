@@ -17,6 +17,7 @@ object ParallelToolBatch {
         executeCall: suspend (Call) -> Outcome,
     ): List<Outcome> {
         val completed = AtomicReferenceArray<Outcome?>(calls.size)
+        var primaryFailure: Throwable? = null
         return try {
             withContext(Dispatchers.IO) {
                 supervisorScope {
@@ -30,11 +31,25 @@ object ParallelToolBatch {
                     }.awaitAll()
                 }
             }
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
         } finally {
-            // Keep a receipt even when a sibling or the finish-event sink fails.
-            withContext(NonCancellable) {
-                for (index in calls.indices) completed.get(index)?.let { onSettled(it) }
+            // Never let a publication failure hide cancellation or an approval suspension.
+            val settlementFailure = withContext(NonCancellable) {
+                var first = primaryFailure
+                for (index in calls.indices) {
+                    val receipt = completed.get(index) ?: continue
+                    try {
+                        onSettled(receipt)
+                    } catch (failure: Exception) {
+                        if (first == null) first = failure
+                        else if (first !== failure) first.addSuppressed(failure)
+                    }
+                }
+                first
             }
+            if (primaryFailure == null && settlementFailure != null) throw settlementFailure
         }
     }
 }

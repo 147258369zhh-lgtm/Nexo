@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -242,7 +242,7 @@ class RuntimeRunRegistryTest {
     private fun request(runId: String, conversationId: String) = AgentRuntimeWire.RunRequest(
         runId = runId,
         prompt = "测试请求",
-        config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
+        config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
         images = emptyList(),
         handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, conversationId),
     )

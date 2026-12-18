@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 
 /** Keep an active compacted prefix only when it can be aligned to a known raw message. */
 internal object CompactedConversationPrefix {

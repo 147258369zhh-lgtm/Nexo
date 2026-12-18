@@ -40,7 +40,7 @@ import io.github.mangi.nexo.agent.prompt.PromptImportNoticeKind
 import io.github.mangi.nexo.agent.prompt.PromptImportPreview
 import io.github.mangi.nexo.agent.prompt.PromptImportResult
 import io.github.mangi.nexo.agent.prompt.PromptInjectionConfig
-import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptModuleMeta
 import io.github.mangi.nexo.agent.prompt.PromptModulePackCodec
 import io.github.mangi.nexo.agent.prompt.PromptModuleScaffolds
@@ -432,7 +432,7 @@ internal suspend fun appendImportedTemplates(
 ): Int? {
     if (preview.templates.isEmpty()) return null
     val current = store.config.templates
-    if (current.size + preview.templates.size > PromptInjectionStore.MAX_TEMPLATES) return null
+    if (current.size + preview.templates.size > PromptTemplateStore.MAX_TEMPLATES) return null
     val usedNames = current.mapTo(hashSetOf(), PromptTemplate::name)
     val now = System.currentTimeMillis()
     val imported = preview.templates.map { template ->
@@ -457,12 +457,12 @@ private fun uniquePromptImportedName(
 ): String {
     val base = name.trim()
         .ifBlank { fallbackName }
-        .take(PromptInjectionStore.MAX_TEMPLATE_NAME_CHARS)
+        .take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS)
     if (base !in used) return base
     var index = 2
     while (true) {
         val suffix = " ($index)"
-        val stem = base.take((PromptInjectionStore.MAX_TEMPLATE_NAME_CHARS - suffix.length).coerceAtLeast(1))
+        val stem = base.take((PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS - suffix.length).coerceAtLeast(1))
         val candidate = stem + suffix
         if (candidate !in used) return candidate
         index += 1

@@ -4,6 +4,8 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferencePolicy
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
+import io.github.mangi.nexo.application.prompt.PreparedPromptPreset
+import io.github.mangi.nexo.application.prompt.PresetUnavailable
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.data.model.ConversationSubject
@@ -84,6 +86,7 @@ internal class ComposerDraftStore(
     internal lateinit var gateway: ComposerDraftGateway
 
     private val pendingQueueCommits = mutableMapOf<String, String>()
+    private val preparingPresets = mutableSetOf<ConversationSubject>()
     private val deferredQueueDispatch = mutableSetOf<String>()
 
     private val submissionDelivery = ChatSubmissionDelivery(
@@ -219,6 +222,47 @@ internal class ComposerDraftStore(
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = true)
 
     fun submitComposerMessage(text: String, interrupt: Boolean, onSettled: (Boolean) -> Unit) {
+        val subject = ConversationSubject.chat(readSelectedConversationId())
+        val current = readHomeState()
+        val draft = gateway.activeDraft(subject)?.takeIf { current.messageEdit == null && it.text == text }
+        val preset = draft?.preset
+        if (preset != null) {
+            if (current.isStreaming || current.isCompacting || !preparingPresets.add(subject)) {
+                gateway.showToastText("请等当前任务结束后再使用模板")
+                onSettled(false)
+                return
+            }
+            val owner = attachmentIntake.capture()
+            scope.launch {
+                var accepted = false
+                try {
+                    val prepared = gateway.preparePreset(preset, text)
+                    val live = readHomeState()
+                    if (!attachmentIntake.isCurrent(owner) || ConversationSubject.chat(readSelectedConversationId()) != subject ||
+                        gateway.activeDraft(subject) != draft || live.isStreaming || live.isCompacting || live.messageEdit != null ||
+                        live.pendingImages != current.pendingImages || live.pendingFileReferences != current.pendingFileReferences ||
+                        live.workflowMode != current.workflowMode
+                    ) return@launch
+                    if (prepared.request.isBlank() && prepared.files.isEmpty() && live.pendingImages.isEmpty() &&
+                        live.pendingFileReferences.isEmpty()
+                    ) {
+                        gateway.showToastText("请补充本轮要求")
+                        return@launch
+                    }
+                    accepted = submitOrQueueCurrentMessage(text, interrupt, prepared.copy(mode = preset.mode))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: PresetUnavailable) {
+                    gateway.showToastText(error.message ?: "模板不可用")
+                } catch (_: Exception) {
+                    gateway.showToastText("无法读取模板资料，请检查授权后重试")
+                } finally {
+                    preparingPresets.remove(subject)
+                    onSettled(accepted)
+                }
+            }
+            return
+        }
         var queuedReceipt: Deferred<Boolean>? = null
         val accepted = submitOrQueueCurrentMessage(text, interrupt) { queuedReceipt = it }
         val receipt = queuedReceipt
@@ -316,18 +360,24 @@ internal class ComposerDraftStore(
     fun submitOrQueueCurrentMessage(
         submittedText: String?,
         immediateInterrupt: Boolean,
+        prepared: PreparedPromptPreset? = null,
         onQueuedCommit: (Deferred<Boolean>) -> Unit = {},
     ): Boolean {
         val selectedId = readSelectedConversationId()
         if (selectedId in pendingQueueCommits) return false
         val homeState = readHomeState()
-        val prompt = (submittedText ?: homeState.input).trim()
-        val submittedDraft = if (homeState.messageEdit != null || prompt.isEmpty()) null else {
+        val raw = (submittedText ?: homeState.input).trim()
+        val prompt = prepared?.request ?: raw
+        val submittedDraft = if (homeState.messageEdit != null || raw.isEmpty()) null else {
             val subject = ConversationSubject.chat(selectedId)
-            gateway.activeDraft(subject)?.takeIf { it.text.trim() == prompt } ?: gateway.cachedDraft(subject, prompt)
+            gateway.activeDraft(subject)?.takeIf { it.text.trim() == raw } ?: gateway.cachedDraft(subject, raw)
         }
         val pendingImages = homeState.pendingImages
-        val pendingFileReferences = homeState.pendingFileReferences
+        val pendingFileReferences = if (prepared == null) homeState.pendingFileReferences else {
+            (homeState.pendingFileReferences + prepared.files.map {
+                PendingFileReferenceUi("file-${UUID.randomUUID()}", it)
+            }).distinctBy { it.reference.absolutePath }
+        }
         val route = ChatSubmission.route(
             loaded = homeState.isConversationLoaded,
             compacting = homeState.isCompacting,
@@ -432,32 +482,46 @@ internal class ComposerDraftStore(
         }
 
         val wasNew = readSelectedConversationId() == null
-        val conversationId = readSelectedConversationId() ?: newConversationId().also {
-            if (!gateway.bindNewConversationDefault(it)) {
+        val conversationId = readSelectedConversationId() ?: newConversationId()
+        val binding = prepared?.let {
+            gateway.bindPreset(it.template, conversationId) ?: run {
+                gateway.showToastText("模板已更改或无法绑定，请重新选择")
+                return false
+            }
+        }
+        if (wasNew) {
+            if (binding == null && !gateway.bindNewConversationDefault(conversationId)) {
                 gateway.showToastText("无法保存新会话的默认提示词，请检查提示词设置后重试。", long = true)
                 return false
             }
-            setSelectedConversationId(it)
-            gateway.markAttachmentDraftLoaded(ConversationSubject.chat(it))
+            setSelectedConversationId(conversationId)
+            gateway.markAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
         }
-        val accepted = dispatchMessageToConversation(
-            conversationId = conversationId,
-            state = currentHome,
-            prompt = prompt,
-            pendingImages = pendingImages,
-            pendingFileReferences = pendingFileReferences,
-            editBoundary = editBoundary,
-            selectedSkillIds = currentHome.selectedSkillIds,
-            sourcePluginIds = submittedDraft?.sourcePluginIds.orEmpty(),
-            sourcePluginRequestIds = submittedDraft?.sourcePluginRequestIds.orEmpty(),
-        )
-        if (!accepted && wasNew) {
-            invalidateAutoTitle(conversationId)
-            setSelectedConversationId(null)
-            removeConversationTitle(conversationId)
-            gateway.forgetAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
-            if (!gateway.unbindPrompt(conversationId)) {
-                AndroidAgentLogger.warn("New conversation prompt binding rollback failed")
+        var accepted = false
+        try {
+            accepted = dispatchMessageToConversation(
+                conversationId = conversationId,
+                state = prepared?.mode?.let { currentHome.copy(workflowMode = it) } ?: currentHome,
+                prompt = prompt,
+                pendingImages = pendingImages,
+                pendingFileReferences = pendingFileReferences,
+                editBoundary = editBoundary,
+                selectedSkillIds = currentHome.selectedSkillIds,
+                sourcePluginIds = submittedDraft?.sourcePluginIds.orEmpty(),
+                sourcePluginRequestIds = submittedDraft?.sourcePluginRequestIds.orEmpty(),
+            )
+        } finally {
+            if (!accepted && binding != null && !gateway.rollbackPreset(binding)) {
+                gateway.showToastText("未发出，原模板绑定未能恢复，请检查指令注入")
+            }
+            if (!accepted && wasNew) {
+                invalidateAutoTitle(conversationId)
+                setSelectedConversationId(null)
+                removeConversationTitle(conversationId)
+                gateway.forgetAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
+                if (binding == null && !gateway.unbindPrompt(conversationId)) {
+                    AndroidAgentLogger.warn("New conversation prompt binding rollback failed")
+                }
             }
         }
         if (accepted && wasNew) gateway.clearAttachmentDraft(ConversationSubject.chat(null))

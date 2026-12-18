@@ -14,11 +14,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-public enum class StepAction { AGENT, SKILL, WAIT, CONDITION, NOTIFY }
+public enum class StepAction(val canCreate: Boolean = true) {
+    AGENT, SKILL, WAIT, CONDITION, NOTIFY, CLI(false), CAPABILITY(false), PLUGIN2(false),
+}
 
 private val StepAction.icon get() = when (this) {
     StepAction.AGENT -> Icons.Rounded.SupportAgent
-    StepAction.SKILL -> Icons.Rounded.Extension
+    StepAction.SKILL, StepAction.CLI, StepAction.CAPABILITY, StepAction.PLUGIN2 -> Icons.Rounded.Extension
     StepAction.WAIT -> Icons.Rounded.HourglassTop
     StepAction.CONDITION -> Icons.AutoMirrored.Rounded.CallSplit
     StepAction.NOTIFY -> Icons.Rounded.Notifications
@@ -44,7 +46,9 @@ fun <C, Step> AutomationWorkflowStepEditor(
     condition: @Composable (C, (C) -> Unit) -> Unit,
     notice: @Composable (String) -> Unit,
 ) {
-    var step by remember { mutableStateOf(initial) }
+    var step by remember(initial) { mutableStateOf(initial) }
+    // Keep the original action selectable without offering new actions whose parameters this editor cannot create.
+    val actions = remember(initial.kind) { StepAction.entries.filter { it.canCreate || it == initial.kind } }
     var message by remember { mutableStateOf("") }
     page({ runCatching { validate(step) }.onSuccess(onSave).onFailure { message = it.message.orEmpty() } }) {
         item(key = "step_action") {
@@ -52,9 +56,9 @@ fun <C, Step> AutomationWorkflowStepEditor(
                 chrome.Field(step.title, { step = step.copy(title = it) }, "步骤名称", 1)
                 chrome.Dropdown(
                     title = "动作",
-                    items = StepAction.entries.map(kindLabels::getValue),
-                    selectedIndex = step.kind.ordinal,
-                    onSelect = { step = step.copy(kind = StepAction.entries[it]) },
+                    items = actions.map(kindLabels::getValue),
+                    selectedIndex = actions.indexOf(step.kind),
+                    onSelect = { step = step.copy(kind = actions[it]) },
                 )
                 if (step.kind in setOf(StepAction.AGENT, StepAction.SKILL, StepAction.NOTIFY)) {
                     chrome.Field(

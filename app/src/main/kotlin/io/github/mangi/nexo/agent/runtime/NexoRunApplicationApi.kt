@@ -32,14 +32,14 @@ internal class NexoRunApplicationApi(
         val app = context.applicationContext
         restorePending = { io.github.mangi.nexo.data.repository.NexoFullBackupArchive.hasPendingRestore(app) }
     }
-    private var modelPriceResolver: (io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig) -> AgentTokenPrice? = { null }
+    private var modelPriceResolver: (io.github.mangi.nexo.agent.model.ModelConfig) -> AgentTokenPrice? = { null }
     private val modelBudgets by lazy { (store as? ModelBudgetStore)?.let { ledger ->
         RunModelBudgetCoordinator(ledger, { modelPriceResolver(it) }) { runId, failure ->
             familyRecorders(runId).forEach { it.abort(failure) }
         }
     } }
 
-    fun configureModelPrices(resolver: (io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig) -> AgentTokenPrice?) = synchronized(submissionLock) {
+    fun configureModelPrices(resolver: (io.github.mangi.nexo.agent.model.ModelConfig) -> AgentTokenPrice?) = synchronized(submissionLock) {
         check(recorders.isEmpty()) { "RUNS_ALREADY_ACTIVE" }
         modelPriceResolver = resolver
     }

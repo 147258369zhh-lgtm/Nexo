@@ -2,6 +2,7 @@ package io.github.mangi.nexo.agent.subagent
 
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,8 +19,8 @@ internal object SubagentDraftGenerator {
         val response = AgentModelClient.completeSuspend(
             config = config,
             prompt = SubagentRoleAuthoring.generationPrompt(seed),
-            toolExecutor = AgentModelClient.ToolExecutor {
-                AgentModelClient.ToolResult("草稿生成阶段不允许调用工具")
+            toolExecutor = AgentToolProtocol.ToolExecutor {
+                AgentToolProtocol.ToolResult("草稿生成阶段不允许调用工具")
             },
             memoryContext = AgentMemoryContext.DISABLED,
             textOnlyFallback = true,

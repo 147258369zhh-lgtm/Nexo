@@ -2,7 +2,8 @@ package io.github.mangi.nexo.fork.a2a
 
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentExecutionPort
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -45,7 +46,7 @@ internal data class A2AInboundExecutionRequest(
     val taskId: String,
     val contextId: String,
     val prompt: String,
-    val history: List<AgentModelClient.ConversationMessage>,
+    val history: List<ConversationMessage>,
     val access: A2AToolAccess = A2AToolAccess.readOnly("default"),
     /** True when [prompt] is a follow-up turn rather than the task's original prompt. */
     val continuation: Boolean = false,
@@ -120,7 +121,7 @@ internal class AgentRuntimeA2AInboundExecutor(
         }
         // Main-process AgentRuntimeService resolves the real model & credentials for A2A_HANDOFF_SOURCE,
         // keeping the isolated :a2a process free of main-process DataStore/repository access.
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             baseUrl = "https://nexo-a2a.invalid",
             apiKey = "",
             model = "nexo-a2a-deferred",
@@ -717,7 +718,7 @@ internal class PersistentA2AInboundTaskHandler(
                 resumeSummary = null
                 localApproval = null
             }
-            val history = if (followingUp) historyFor(task) + continuationHistory(task) else historyFor(task)
+            val history = dao.inboundHistory(task, followingUp)
             if (dao.inboundTask(task.taskId)?.state != A2ATaskState.WORKING.name) return
             // Atomic fence immediately before Runtime starts. The approval transaction writes
             // WORKING first, so a remote cancel (or a recovery owner) that terminalized the row
@@ -859,32 +860,6 @@ internal class PersistentA2AInboundTaskHandler(
             .firstOrNull { it.isNotBlank() }
             ?.trim()
 
-    private suspend fun historyFor(task: A2AInboundTaskEntity): List<AgentModelClient.ConversationMessage> =
-        dao.inboundTasksByContext(task.contextId)
-            .filter { it.taskId != task.taskId && it.state == A2ATaskState.COMPLETED.name }
-            .filter { !it.answer.isNullOrBlank() }
-            .takeLast(MAX_HISTORY_TASKS)
-            .flatMap { previous ->
-                listOf(
-                    AgentModelClient.ConversationMessage(role = "user", content = previous.prompt),
-                    AgentModelClient.ConversationMessage(
-                        role = "assistant",
-                        content = previous.answer.orEmpty(),
-                    ),
-                )
-            }
-
-    /** Rebuilds the earlier user turns of the task; the newest continuation becomes the prompt. */
-    private suspend fun continuationHistory(
-        task: A2AInboundTaskEntity,
-    ): List<AgentModelClient.ConversationMessage> = buildList {
-        add(AgentModelClient.ConversationMessage(role = "user", content = task.prompt))
-        dao.inboundContinuations(task.taskId)
-            .filter { it.messageId != task.continuationMessageId }
-            .map { it.input.trim().ifBlank { A2A_CONTINUATION_FALLBACK_PROMPT } }
-            .forEach { input -> add(AgentModelClient.ConversationMessage(role = "user", content = input)) }
-    }
-
     private suspend fun toTask(task: A2AInboundTaskEntity, historyLength: Int?): A2ATask {
         val artifacts = dao.inboundArtifacts(task.taskId).mapNotNull { artifact ->
             runCatching { A2A_JSON.decodeFromString<A2AArtifact>(artifact.rawJson) }.getOrNull()
@@ -975,16 +950,11 @@ internal class PersistentA2AInboundTaskHandler(
         private const val MAX_PROMPT_CHARS = 32_000
         private const val MAX_IDENTIFIER_CHARS = 256
         private const val MAX_STATUS_CHARS = 2_000
-        private const val MAX_HISTORY_TASKS = 12
         private const val RECOVERED_PEER_ID = "recovered-task"
         private const val A2A_REQUESTED_TOOLS_KEY = "nexo.requestedTools"
         private const val CONTINUATION_ACCEPTED = "ACCEPTED"
         private const val CONTINUATION_AUTH_REQUIRED = "AUTH_REQUIRED"
         private const val APPROVAL_PENDING = "AUTH_REQUIRED_PENDING"
-        private const val A2A_CONTINUATION_FALLBACK_PROMPT =
-            "Authorization confirmed by the device owner. Continue the original task from the last " +
-                "completed step. Do not repeat any tool call whose result already appears in the " +
-                "conversation; an approval-pending call that is marked not executed may be retried once."
         private const val GENERIC_AUTHORIZATION_MESSAGE =
             "Authorization required: the device owner must review this continuation."
         private const val GENERIC_EXECUTION_FAILURE_MESSAGE =
@@ -1013,10 +983,10 @@ internal class A2AInboundApprovalRepository(context: Context) {
 }
 
 internal class LegacyA2AInboundMessageHandler(
-    private val complete: (prompt: String, history: List<AgentModelClient.ConversationMessage>) -> String,
+    private val complete: (prompt: String, history: List<ConversationMessage>) -> String,
 ) : A2AInboundTaskHandler {
     override val persistentTasks: Boolean = false
-    private val histories = ConcurrentHashMap<String, MutableList<AgentModelClient.ConversationMessage>>()
+    private val histories = ConcurrentHashMap<String, MutableList<ConversationMessage>>()
 
     override suspend fun sendMessage(
         request: A2ASendMessageRequest,
@@ -1032,8 +1002,8 @@ internal class LegacyA2AInboundMessageHandler(
         if (answer.isBlank()) throw A2AProtocolException("The local Agent returned an empty answer")
         synchronized(histories) {
             val turns = histories.computeIfAbsent(contextId) { mutableListOf() }
-            turns += AgentModelClient.ConversationMessage(role = "user", content = prompt)
-            turns += AgentModelClient.ConversationMessage(role = "assistant", content = answer)
+            turns += ConversationMessage(role = "user", content = prompt)
+            turns += ConversationMessage(role = "assistant", content = answer)
             while (turns.size > 24) turns.removeAt(0)
             if (histories.size > 32) {
                 histories.keys.take(histories.size - 32).forEach(histories::remove)

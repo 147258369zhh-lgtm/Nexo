@@ -48,7 +48,7 @@ class AgentCompactionProviderTest {
                 val source = JSONArray().put(context.personaMessage())
                     .put(AgentConversationCodec.userTextMessage("第一句").put("_nexo_message_id", "first"))
                     .put(JSONObject().put("role", "assistant").put("content", "第二句"))
-                val config = AgentModelClient.ModelConfig(
+                val config = ModelConfig(
                     baseUrl = "http://127.0.0.1:${server.address.port}", apiKey = "fixture",
                     model = "fixture", systemPrompt = "",
                 )
@@ -79,7 +79,7 @@ class AgentCompactionProviderTest {
             }
             server.start()
             try {
-                val config = AgentModelClient.ModelConfig(
+                val config = ModelConfig(
                     baseUrl = "http://127.0.0.1:${server.address.port}", apiKey = "fixture",
                     model = "fixture", openAiEndpointMode = if (provider === OpenAiResponsesProvider) io.github.mangi.nexo.data.model.OpenAiEndpointMode.RESPONSES
                         else io.github.mangi.nexo.data.model.OpenAiEndpointMode.CHAT_COMPLETIONS, systemPrompt = "总结规则", hostedWebSearchEnabled = true,

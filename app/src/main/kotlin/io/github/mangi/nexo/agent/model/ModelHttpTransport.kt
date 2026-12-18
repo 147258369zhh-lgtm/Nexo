@@ -6,6 +6,7 @@ import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -27,20 +28,37 @@ internal object ModelHttpTransport {
 
     fun forEndpoint(client: OkHttpClient, endpoint: String, allowInsecureHttp: Boolean = false): OkHttpClient {
         val url = endpoint.toHttpUrlOrNull() ?: return client
-        if (url.isHttps) return client
+        val endpointClient = googleFrontendClientForLargeResponse(client, url)
+        if (url.isHttps) return endpointClient
         if (allowInsecureHttp) {
             require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
                 "HTTP model endpoint must not contain credentials, query, or fragment"
             }
-            return configuredCleartext(client.newBuilder(), url).build()
+            return configuredCleartext(endpointClient.newBuilder(), url).build()
         }
         if (isTailnetHttp(url)) {
-            return tailnetCleartext(client.newBuilder(), url.host, url.port).build()
+            return tailnetCleartext(endpointClient.newBuilder(), url.host, url.port).build()
         }
         require(isLoopbackHttp(url)) {
             "非本机模型服务必须使用 HTTPS；如需使用明文 HTTP，请在服务商设置中开启「允许此服务商使用 HTTP」"
         }
-        return loopback(client.newBuilder(), url.host, url.port).build()
+        return loopback(endpointClient.newBuilder(), url.host, url.port).build()
+    }
+
+    /**
+     * OkHttp's currently released version does not count HTTP/2 DATA-frame padding towards its
+     * inbound connection window. Google Frontend pads frames, so responses on a reused model or
+     * media-download connection can stall after the 16 MiB flow-control window. Keep other hosts
+     * on their configured protocol list. Remove this workaround after the upstream fix ships.
+     */
+    fun googleFrontendClientForLargeResponse(client: OkHttpClient, endpoint: String): OkHttpClient {
+        val url = endpoint.toHttpUrlOrNull() ?: return client
+        return googleFrontendClientForLargeResponse(client, url)
+    }
+
+    private fun googleFrontendClientForLargeResponse(client: OkHttpClient, url: HttpUrl): OkHttpClient {
+        if (!url.isHttps || (url.host != "googleapis.com" && !url.host.endsWith(".googleapis.com"))) return client
+        return client.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()
     }
 
     private fun configuredCleartext(builder: OkHttpClient.Builder, endpoint: HttpUrl): OkHttpClient.Builder =

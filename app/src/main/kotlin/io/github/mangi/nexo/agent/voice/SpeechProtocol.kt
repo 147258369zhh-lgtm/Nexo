@@ -9,12 +9,8 @@ import io.github.mangi.nexo.data.repository.SpeechCredentialsUnavailable
 import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal enum class SpeechErrorCode {
-    CONFIGURATION, CREDENTIALS, PERMISSION, AUDIO, NETWORK, TIMEOUT, AUTHENTICATION,
-    RATE_LIMITED, SERVER, PROTOCOL, NO_SPEECH, BACKPRESSURE, STORAGE,
-}
-
-internal class SpeechFailure(val code: SpeechErrorCode, val userMessage: String) : IOException(userMessage)
+internal typealias SpeechErrorCode = io.github.zhh_lgtm.nexo.voice.SpeechErrorCode
+internal typealias SpeechFailure = io.github.zhh_lgtm.nexo.voice.SpeechFailure
 
 internal fun Throwable.speechFailure(): SpeechFailure = when (this) {
     is SpeechFailure -> this

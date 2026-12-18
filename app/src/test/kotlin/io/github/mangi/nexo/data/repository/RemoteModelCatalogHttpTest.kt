@@ -9,6 +9,7 @@ import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
+import io.github.mangi.nexo.data.provider.modelsUrl
 import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger

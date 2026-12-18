@@ -8,7 +8,7 @@ import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityClient
 import io.github.mangi.nexo.agent.device.privileged.PrivilegedDeviceBridge
 import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
 import io.github.mangi.nexo.agent.media.AgentImageCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
@@ -19,7 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class ScreenCapture(
-    val image: AgentModelClient.ModelImage?,
+    val image: AgentToolProtocol.ModelImage?,
     val source: String,
     val complete: Boolean,
     val partial: Boolean,

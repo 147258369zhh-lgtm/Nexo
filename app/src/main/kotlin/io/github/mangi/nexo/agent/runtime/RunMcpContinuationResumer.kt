@@ -1,9 +1,12 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.mcp.McpContinuationRecovery
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentToolBatchRecovery
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
 import io.github.mangi.nexo.data.repository.RunArtifactCapture
@@ -19,11 +22,11 @@ internal object RunMcpContinuationResumer {
 
     suspend fun resumeIfNeeded(
         appContext: Context,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         env: PreparedRunEnvironment,
         runController: AgentRunController,
         runBudgetGuard: AgentRunBudgetGuard,
-        authorizeToolCall: suspend (AgentModelClient.ToolCall, AgentRunController) -> AgentModelClient.ToolResult?,
+        authorizeToolCall: suspend (AgentToolProtocol.ToolCall, AgentRunController) -> AgentToolProtocol.ToolResult?,
         onEvent: (AgentEvent) -> Unit,
     ) {
         val recovery = env.recoveredInput?.takeIf { it.mcpContinuationId != null } ?: return
@@ -84,13 +87,13 @@ internal object RunMcpContinuationResumer {
         }
         val dataBoundary = runController.dataBoundary
         dataBoundary.recordResult(originalCall.name, actual)
-        val receipt = AgentModelClient.ConversationMessage(
+        val receipt = ConversationMessage(
             "tool",
             actual.content,
             toolCallId = recovery.toolCallId,
             dataOrigins = dataBoundary.originNames(),
         )
-        var continued = AgentToolBatchRecovery.completeInterrupted(recovery.messages + receipt)
+        var continued = AgentToolBatchRecovery.completeInterrupted(recovery.messages + receipt, NexoToolDescriptors::replayVerdict)
         if (actual.images.isNotEmpty() && config.supportsImageInput) {
             continued = continued + AgentConversationCodec.fromJsonObject(
                 AgentConversationCodec.userMessage("MCP续传返回的真实工具观察图片", actual.images),

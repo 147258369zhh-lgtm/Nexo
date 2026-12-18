@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.data.repository.EffectReviewDecision
 import io.github.mangi.nexo.data.repository.NexoExecutionDetail
@@ -81,13 +84,23 @@ internal fun NexoExecutionReferenceDetail(itemId: String, modifier: Modifier = M
             Text("$state · $time${record.completedAt?.let { " · ${((it - record.startedAt).coerceAtLeast(0)) / 1000.0} 秒" }.orEmpty()}",
                 style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             if (record.revisionKind == "plan") {
-                Text("执行计划${record.revision?.let { " · r$it" }.orEmpty()}", style = MiuixTheme.textStyles.body2)
+                Text("执行计划${record.revision?.let { " · r$it" }.orEmpty()}", style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold))
                 record.steps.forEachIndexed { index, step ->
-                    Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("${index + 1}. ${step.title}", style = MiuixTheme.textStyles.body2)
-                        step.description.takeIf(String::isNotBlank)?.let { Text(it, style = MiuixTheme.textStyles.footnote1) }
-                        step.verification.takeIf(String::isNotBlank)?.let { Text("验证：$it", style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(smoothShape(10.dp))
+                            .background(io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current.surface.nestedWell)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("${index + 1}. ${step.title}", style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium))
+                        step.description.takeIf(String::isNotBlank)?.let {
+                            Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        }
+                        step.verification.takeIf { it.isNotBlank() && it != "核对执行结果" }?.let {
+                            Text("核验：$it", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
@@ -103,17 +116,15 @@ internal fun NexoExecutionReferenceDetail(itemId: String, modifier: Modifier = M
                     Text("副作用待核对（${review.effectClass.reviewLabel()}）：外部操作可能已经发生，"
                         + "本次结果无法确认。禁止自动重放，请先在本机核对实际状态。",
                         style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton("已核对", onClick = { resolve(EffectReviewDecision.ACKNOWLEDGED) },
-                            enabled = !reviewBusy, colors = ButtonDefaults.textButtonColorsPrimary(), minHeight = 34.dp,
-                            textStyle = MiuixTheme.textStyles.footnote2)
-                        TextButton("重新发起", onClick = { resolve(EffectReviewDecision.RERUN_REQUESTED) },
-                            enabled = !reviewBusy, colors = ButtonDefaults.textButtonColorsPrimary(), minHeight = 34.dp,
-                            textStyle = MiuixTheme.textStyles.footnote2)
-                        TextButton("取消", onClick = { resolve(EffectReviewDecision.CANCELLED) },
-                            enabled = !reviewBusy, colors = ButtonDefaults.textButtonColorsPrimary(), minHeight = 34.dp,
-                            textStyle = MiuixTheme.textStyles.footnote2)
-                    }
+                    NexoEqualButtonRow(
+                        actions = listOf(
+                            NexoDialogActionSpec("已核对", onClick = { resolve(EffectReviewDecision.ACKNOWLEDGED) }, enabled = !reviewBusy, primary = true),
+                            NexoDialogActionSpec("重新发起", onClick = { resolve(EffectReviewDecision.RERUN_REQUESTED) }, enabled = !reviewBusy),
+                            NexoDialogActionSpec("取消", onClick = { resolve(EffectReviewDecision.CANCELLED) }, enabled = !reviewBusy),
+                        ),
+                        buttonHeight = 36.dp,
+                        spacing = 6.dp,
+                    )
                 } else {
                     Text("核对已记录：${review.decision?.reviewLabel()}。未自动执行或重放原操作。",
                         style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

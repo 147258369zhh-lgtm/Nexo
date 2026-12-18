@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeRunExecutor
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeSession
@@ -90,7 +90,7 @@ class RuntimeLayeredMemoryProviderTest {
                 requireNotNull(repository.writeActive(foreign, "working", topic, foreignFact, foreignFact,
                     "fixture:other-chat", MemoryWriteOrigin.USER))
             }
-            val config = AgentModelClient.ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}",
+            val config = ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}",
                 apiKey = "fixture", model = "fixture", systemPrompt = "Original system instruction",
                 terminalTools = false, browserTools = false, deviceDirectTools = false,
                 autoCompactionEnabled = false, subagentTools = false)

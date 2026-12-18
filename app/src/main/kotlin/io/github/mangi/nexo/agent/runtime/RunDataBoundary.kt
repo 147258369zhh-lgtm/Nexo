@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.approval.DataSensitivityClassifier
 import io.github.zhh_lgtm.nexo.approval.OtpPlaceholderVault
 import io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity
@@ -13,7 +15,6 @@ import org.json.JSONObject
 
 /** Records which data the model has received and applies the same boundary to child runs. */
 internal class RunDataBoundary {
-    enum class Origin { FILE_CONTENT, WEB_CONTENT, EXTERNAL_TOOL, SENSITIVE_RESULT }
     enum class Reason(val code: String, val explanation: String) {
         UNTRUSTED_INPUT("UNTRUSTED_DATA_ACTION_REQUIRES_APPROVAL", "当前上下文含外部内容，本次高权限操作需要独立授权"),
         SENSITIVE_EGRESS("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", "当前上下文含高敏隐私数据，本次外发操作命中红线 4，需要你明确确认"),
@@ -29,7 +30,7 @@ internal class RunDataBoundary {
 
     fun recordHostedResult() { origins.add(Origin.WEB_CONTENT) }
 
-    fun recordResult(toolName: String, result: AgentModelClient.ToolResult) {
+    fun recordResult(toolName: String, result: AgentToolProtocol.ToolResult) {
         val containsSensitiveData = result.boundarySensitive ?: isSensitiveTool(toolName)
         recordResult(toolName, result.content, containsSensitiveData, hasImage = result.images.isNotEmpty())
     }
@@ -47,7 +48,7 @@ internal class RunDataBoundary {
     }
 
     fun recordTranscript(
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
         activeRunId: String? = null,
     ) {
         recordHistory(JSONArray(history.map(AgentConversationCodec::toJsonObject)), activeRunId)
@@ -84,7 +85,7 @@ internal class RunDataBoundary {
         }
 
         val normalizedActiveRunId = activeRunId?.trim()?.takeIf(String::isNotEmpty)
-        val calls = mutableMapOf<String, AgentModelClient.ToolCall>()
+        val calls = mutableMapOf<String, AgentToolProtocol.ToolCall>()
         for (index in 0 until total) {
             val message = messages.optJSONObject(index) ?: continue
             val role = message.optString("role")
@@ -169,11 +170,11 @@ internal class RunDataBoundary {
     }
 
     companion object {
-        const val HISTORY_ORIGINS = "_nexo_data_origins"
+        const val HISTORY_ORIGINS = AgentConversationCodec.HISTORY_ORIGINS
         /** Number of subsequent completed user turns after which prior-turn RL4 taint expires. */
         internal const val MAX_SENSITIVE_HISTORY_USER_TURNS = 0
         private val LABELED_ROLES = setOf("assistant", "tool")
-        private val ORIGIN_NAMES = Origin.entries.mapTo(hashSetOf()) { it.name }
+
         private val REDACTED_CONTENT_MARKERS = listOf(
             "[敏感工具参数与原始结果仅供当前回合使用，未写入持久会话]",
             "[已脱敏：",
@@ -187,11 +188,7 @@ internal class RunDataBoundary {
             }
         }
 
-        fun readOrigins(message: JSONObject): Set<String> {
-            val names = message.optJSONArray(HISTORY_ORIGINS) ?: return emptySet()
-            return (0 until minOf(names.length(), ORIGIN_NAMES.size))
-                .mapNotNullTo(linkedSetOf()) { index -> names.optString(index).takeIf(ORIGIN_NAMES::contains) }
-        }
+        fun readOrigins(message: JSONObject): Set<String> = AgentConversationCodec.readOrigins(message)
 
         fun isSensitiveTool(toolName: String, argumentsJson: String = ""): Boolean =
             DataSensitivityClassifier.isPrivateReadOnly(toolName, argumentsJson)

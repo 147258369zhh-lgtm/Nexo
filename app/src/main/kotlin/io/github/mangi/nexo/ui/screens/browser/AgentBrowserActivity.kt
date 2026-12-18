@@ -28,6 +28,7 @@ import org.json.JSONObject
 /** WebView 保持在固定窗口内，进出动画由系统合成窗口，避免整页绘制裁剪介入网页渲染。 */
 open class AgentBrowserActivity : ComponentActivity() {
     private var interactionController: BrowserInteractionController? = null
+    private var downloadObserver: AutoCloseable? = null
     private var browserSession: AgentBrowserSession? = null
     private val initialNavigation = MutableStateFlow<Pair<Long, String>?>(null)
     private var navigationId = 0L
@@ -43,7 +44,7 @@ open class AgentBrowserActivity : ComponentActivity() {
         val session = appBrowserSessions.get(sessionKey)
         browserSession = session
         session.ensureDefaultDownloadDir(applicationContext)
-        session.setUserDownloadListener { record ->
+        downloadObserver = session.observeUserDownloads { record ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val text = if (record.status.equals("completed", ignoreCase = true)) {
@@ -133,7 +134,8 @@ open class AgentBrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        browserSession?.setUserDownloadListener(null)
+        downloadObserver?.close()
+        downloadObserver = null
         interactionController?.let { controller ->
             controller.cancelPageRequests()
             browserSession?.unbindInteractionHost(controller)

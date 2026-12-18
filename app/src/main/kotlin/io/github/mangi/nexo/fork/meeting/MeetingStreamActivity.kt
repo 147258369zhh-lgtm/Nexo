@@ -4,6 +4,7 @@ import io.github.mangi.nexo.agent.runtime.AgentArtifactReferenceCodec
 import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import io.github.mangi.nexo.agent.runtime.AgentEvent
+import java.util.UUID
 import org.json.JSONObject
 
 internal enum class MeetingStreamPhase(val wireValue: String) {
@@ -24,9 +25,22 @@ internal data class MeetingStreamActivity(
     val messageId: String = "meeting-stream-" + MeetingToolActivity.idFor(runId, round,
         "stream:$attempt:${kind.name}", false).removePrefix("meeting-tool-")
     val eventType: String get() = "$EVENT_PREFIX$messageId"
+    // A failed or missed write invalidates the append cursor. The full snapshot is always
+    // available for recovery and block replacements, without retaining an older body here.
+    internal class Patch(val revision: String, val base: String?, val offset: Int)
+    internal var patch: Patch? = null
+        private set
+
+    internal fun after(previous: MeetingStreamActivity?): MeetingStreamActivity {
+        val base = previous?.takeIf { content.startsWith(it.content) && it.content.lastOrNull()?.isHighSurrogate() != true }
+        patch = Patch(UUID.randomUUID().toString(), base?.patch?.revision, base?.content?.length ?: 0)
+        return this
+    }
+
     fun encode(isHost: Boolean): String = JSONObject()
         .put("version", 1).put("run_id", runId).put("round", round).put("attempt", attempt)
         .put("kind", kind.name).put("phase", phase.wireValue).put("truncated", truncated)
+        .put("revision", patch?.revision)
         .put("is_host", isHost).put("artifacts", AgentArtifactReferenceCodec.encode(artifacts)).toString()
 
     companion object {
@@ -64,9 +78,28 @@ internal class MeetingStreamReducer(private val runId: String) {
     private val published = mutableMapOf<Key, MeetingStreamActivity>()
     private val dirty = linkedSetOf<Key>()
     private var finished = false
+    private var latestRound = -1
+    internal val retainedSegmentCount: Int get() = segments.size
 
     fun accept(event: AgentEvent) {
         if (finished) return
+        val round = when (event) {
+            is AgentEvent.AssistantBlockStart -> event.round
+            is AgentEvent.AssistantBlockDelta -> event.round
+            is AgentEvent.AssistantBlockEnd -> event.round
+            is AgentEvent.AssistantReceived -> event.round
+            is AgentEvent.RoundStarted -> event.round
+            is AgentEvent.ModelRetryScheduled -> event.round
+            else -> null
+        }
+        if (round != null) {
+            if (round < latestRound) return
+            if (round > latestRound) {
+                latestRound = round
+                segments.keys.filter { it.round < round }.forEach { complete(it, false) }
+                attempts.keys.removeAll { it < round }
+            }
+        }
         when (event) {
             is AgentEvent.AssistantBlockStart -> if (event.kind != AgentEvent.AssistantBlockKind.TOOL_CALL) {
                 block(event.round, event.kind, event.index)
@@ -112,7 +145,6 @@ internal class MeetingStreamReducer(private val runId: String) {
             }
             is AgentEvent.ToolStarted -> completeRound(event.round)
             is AgentEvent.HostedToolStarted -> completeRound(event.round)
-            is AgentEvent.RoundStarted -> segments.keys.filter { it.round < event.round }.forEach { complete(it, false) }
             is AgentEvent.ModelRetryScheduled -> {
                 segments.keys.filter { it.round == event.round }.forEach { complete(it, true) }
                 attempts[event.round] = (attempts[event.round] ?: 0) + 1
@@ -150,6 +182,12 @@ internal class MeetingStreamReducer(private val runId: String) {
         }, content.take(MeetingStreamActivity.MAX_PREVIEW_CHARS),
             content.length > MeetingStreamActivity.MAX_PREVIEW_CHARS || segment.blocks.values.any { it.truncated },
             segment.artifacts)
-        if (published[key] == state) null else state.also { published[key] = it }
+        val last = published[key]
+        val retired = finished || key.round < latestRound || key.attempt < (attempts[key.round] ?: 0)
+        if (retired) {
+            segments.remove(key)
+            published.remove(key)
+        }
+        if (last == state) null else state.after(last).also { if (!retired) published[key] = it }
     }.also { dirty.clear() }
 }

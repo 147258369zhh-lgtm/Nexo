@@ -275,6 +275,9 @@ internal object SwitchPhoneBackupRestorer {
                 SwitchPhoneRestoreRollback.clearLiveResourceUnits(appContext, journal)
                 applyLogicalDatabases(appContext, selectedModules, payloads, manifest.includeNotepad)
                 applySelectedResources(appContext, staged, manifest, selectedModules)
+                payloads[BackupModuleId.APP_SETTINGS]?.browserBookmarks?.let {
+                    SwitchPhoneBookmarks.restore(appContext.filesDir, it)
+                }
                 payloads.values.forEach { payload ->
                     payload.prefs.forEach { SwitchPhoneModuleLayout.restoreSharedPreferences(appContext, it) }
                 }
@@ -401,13 +404,17 @@ internal object SwitchPhoneBackupRestorer {
         if (coreModules.isNotEmpty()) {
             val coreDb = NexoCoreDatabase.get(context)
             inSqliteTransaction(coreDb.openHelper.writableDatabase) { sqlite ->
-                val tablesToClear = coreModules.flatMap {
-                    SwitchPhoneModuleLayout.coreTablesInInsertOrder(it, includeNotepad)
-                }.reversed()
                 val snapshots = coreModules.flatMap { module ->
                     payloads[module]?.tables.orEmpty().filter { it.database == DatabaseRegistry.CORE_DB_NAME }
                 }
+                // v1 snapshots predate the knowledge library. Missing tables and explicitly
+                // empty tables have different restore semantics.
+                val present = snapshots.mapTo(hashSetOf()) { it.table }
+                val tablesToClear = coreModules.flatMap {
+                    SwitchPhoneModuleLayout.coreTablesInInsertOrder(it, includeNotepad)
+                }.filter { it in present }.reversed()
                 LogicalSqlSnapshot.restoreTables(sqlite, tablesToClear, snapshots)
+                if ("kb_documents" in present) SwitchPhoneKnowledge.rebuild(sqlite, snapshots)
             }
         }
         if (BackupModuleId.TASKS_AND_AUTOMATION in selectedModules) {

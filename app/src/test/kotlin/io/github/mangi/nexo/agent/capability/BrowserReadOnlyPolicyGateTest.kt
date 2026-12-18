@@ -4,7 +4,7 @@ import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlSchema
 import io.github.mangi.nexo.agent.model.AgentBrowserToolCatalog
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -42,7 +42,7 @@ class BrowserReadOnlyPolicyGateTest {
         runId = "browser-policy-test",
         prompt = "inspect page",
         images = emptyList(),
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://fixture.invalid",
             apiKey = "fixture",
             model = "fixture",

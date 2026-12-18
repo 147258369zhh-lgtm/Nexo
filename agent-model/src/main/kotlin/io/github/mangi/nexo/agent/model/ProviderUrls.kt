@@ -14,10 +14,22 @@ object ProviderUrls {
         appendEndpoint(baseUrl, "models")
 
     fun anthropicMessagesUrl(baseUrl: String): String =
-        appendPath(baseUrl, "v1/messages")
+        anthropicEndpoint(baseUrl, "messages")
 
     fun anthropicModelsUrl(baseUrl: String): String =
-        appendPath(baseUrl, "v1/models")
+        anthropicEndpoint(baseUrl, "models")
+
+    private fun anthropicEndpoint(baseUrl: String, endpoint: String): String {
+        val raw = baseUrl.trim()
+        val url = raw.substringBefore('#').substringBefore('?')
+        val base = normalizeBaseUrl(url)
+        val versioned = when {
+            base.endsWith("/v1/messages") || base.endsWith("/v1/models") -> base.substringBeforeLast('/')
+            base.endsWith("/v1") -> base
+            else -> "$base/v1"
+        }
+        return "$versioned/$endpoint" + raw.substring(url.length)
+    }
 
     fun geminiInteractionsUrl(baseUrl: String): String =
         appendPath(baseUrl, "interactions")

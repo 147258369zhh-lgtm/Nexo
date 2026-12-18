@@ -934,7 +934,7 @@ internal class NexoCliBridgeServer(
             }
             return when (namespace.trim().lowercase()) {
                 "llm", "speech", "vision" -> DEFAULT_AI_TIMEOUT_MS
-                "embed", "bus", "mcp", "browser", "plugin" -> DEFAULT_IO_TIMEOUT_MS
+                "embed", "bus", "mcp", "browser", "plugin", "web", "mail", "drive", "automation" -> DEFAULT_IO_TIMEOUT_MS
                 else -> DEFAULT_FAST_TIMEOUT_MS
             }
         }
@@ -962,6 +962,16 @@ internal class NexoCliBridgeServer(
                 "schedule" -> setOf("schedule_list", "list_schedules")
                 "app" -> setOf("launch_app", "search_apps")
                 "intent" -> setOf("open_uri")
+                "web" -> setOf("web_search", "fetch_url")
+                "note" -> setOf("search_notes", "read_note", "create_note")
+                "calendar" -> setOf("list_calendars", "search_calendar", "read_calendar_event", "create_calendar_event")
+                "knowledge" -> setOf("knowledge_search", "knowledge_read_section", "knowledge_table_query")
+                "control" -> setOf("nexo_control")
+                "workflow" -> setOf("plan_manage", "goal_manage", "notepad_manage")
+                "automation" -> setOf("automation_manage")
+                "personal" -> setOf("search_notification_history", "app_usage_summary", "search_contacts", "search_messages")
+                "mail" -> setOf("mail_list_accounts", "mail_check_inbox")
+                "drive" -> setOf("drive_status", "drive_list_folder")
                 else -> setOf(ns, "${ns}_$act")
             }
             return mapped + fullCli

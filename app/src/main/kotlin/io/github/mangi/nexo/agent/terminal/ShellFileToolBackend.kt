@@ -1,5 +1,11 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolWriteResult
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolStat
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolDirectoryPage
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
 import java.io.File
 import java.security.MessageDigest
 
@@ -51,7 +57,7 @@ internal class ShellFileToolBackend(
             requireBoundPath(path, input)
             return statMountedInput(input.mapping, input.rootId, input.fileId)
         }
-        val result = run(statScript(shellQuote(path)), maxOutputBytes = MAX_STAT_BYTES)
+        val result = run(statScript(shellQuote(path), checkDirectoryAccess = true), maxOutputBytes = MAX_STAT_BYTES)
         return parseStat(path, decode(result.output))
     }
 
@@ -76,15 +82,19 @@ internal class ShellFileToolBackend(
         if (path != input.mapping.guestPath) fail("LINUX_INPUT_UNMAPPED", "文件不匹配本次运行的 Android 附件")
     }
 
-    private fun statScript(quotedPath: String): String {
+    private fun statScript(quotedPath: String, checkDirectoryAccess: Boolean = false): String {
         val format = shellQuote("%s\n%d:%i:%s:%Y:%Z:%y:%z")
         return """
+            nexo_format=$format
             if [ -L $quotedPath ]; then printf 'symlink\n'
             elif [ -f $quotedPath ]; then printf 'file\n'
-            elif [ -d $quotedPath ]; then printf 'directory\n'
+            elif [ -d $quotedPath ]; then
+              ${if (checkDirectoryAccess) "[ -r $quotedPath ] && [ -x $quotedPath ] || exit 43" else ""}
+              printf 'directory\n'
+              nexo_format=${shellQuote("%s\n%d:%i:%s:%Y:%Z:%y")}
             elif [ -e $quotedPath ]; then printf 'other\n'
             else exit 41; fi
-            LC_ALL=C stat -c $format -- $quotedPath
+            LC_ALL=C stat -c "${'$'}nexo_format" -- $quotedPath
         """.trimIndent()
     }
 
@@ -105,7 +115,14 @@ internal class ShellFileToolBackend(
         if (expectedFileId != null && (kind != FileToolKind.FILE || versionFields.take(2).joinToString(":") != expectedFileId)) {
             fail("LINUX_INPUT_UNMAPPED", "附件的文件身份已变化，请重新选择附件")
         }
-        return FileToolStat(path, File(path).name.ifEmpty { "/" }, kind, size, digest(metadata.toByteArray()))
+        // chown/chcon 会改变 ctime，目录翻页仅绑定目录身份、精确 mtime 与成员名。
+        // 普通文件仍保留完整的 ctime、大小和时间戳，写入冲突检查不能减弱。
+        val revision = if (kind == FileToolKind.DIRECTORY) {
+            val id = digest(versionFields.take(2).joinToString(":").toByteArray())
+            val modified = versionFields[5]
+            "$id.${digest("${versionFields[3]}:$modified".toByteArray())}"
+        } else digest(metadata.toByteArray())
+        return FileToolStat(path, File(path).name.ifEmpty { "/" }, kind, size, revision)
     }
 
     override fun readBytes(path: String, offset: Long, limit: Int): ByteArray {
@@ -140,9 +157,19 @@ internal class ShellFileToolBackend(
 
     override fun list(path: String, offset: Int, limit: Int, expectedRevision: String?): FileToolDirectoryPage {
         if (offset < 0 || limit !in 1..200) fail("INVALID_ARGUMENT", "目录分页范围无效")
+        return try {
+            listOnce(path, offset, limit, expectedRevision)
+        } catch (failure: FileToolException) {
+            if (offset != 0 || expectedRevision != null || failure.code != "STALE_CURSOR") throw failure
+            checkActive()
+            listOnce(path, offset, limit, null)
+        }
+    }
+
+    private fun listOnce(path: String, offset: Int, limit: Int, expectedRevision: String?): FileToolDirectoryPage {
         val before = stat(path)
         if (before.kind != FileToolKind.DIRECTORY) fail("NOT_DIRECTORY", "目标不是目录")
-        if (expectedRevision != null && expectedRevision != before.revision) {
+        if (expectedRevision != null && expectedRevision.substringBefore('#') != before.revision) {
             fail("STALE_CURSOR", "目录已变化，请从第一页重新读取")
         }
         val quoted = shellQuote(path)
@@ -157,10 +184,18 @@ internal class ShellFileToolBackend(
         val names = decode(result.output).split('\u0000').filter(String::isNotEmpty)
         if (names.size > MAX_DIRECTORY_ENTRIES) fail("DIRECTORY_TOO_LARGE", "目录条目过多，请缩小范围")
         val sorted = names.sorted()
+        val revision = before.revision + "#" + digest(sorted.joinToString("\u0000").toByteArray())
+        if (expectedRevision != null && '#' in expectedRevision && revision != expectedRevision) {
+            fail("STALE_CURSOR", "目录成员已变化，请从第一页重新读取")
+        }
         val selected = statPage(sorted.drop(offset).take(limit))
-        if (stat(path).revision != before.revision) fail("STALE_CURSOR", "目录读取期间已变化，请重新读取")
+        val after = stat(path)
+        if (after.revision.substringBefore('.') != before.revision.substringBefore('.')) {
+            fail("DIRECTORY_REPLACED", "目录已被替换，请重新确认目录")
+        }
+        if (after.revision != before.revision) fail("STALE_CURSOR", "目录读取期间已变化，请重新读取")
         val next = (offset.toLong() + selected.size).coerceAtMost(sorted.size.toLong()).toInt()
-        return FileToolDirectoryPage(selected, next, next < sorted.size, before.revision)
+        return FileToolDirectoryPage(selected, next, next < sorted.size, revision)
     }
 
     /** 一页条目的元数据共用一次命名空间；路径经 stdin 传入，避免撑满 exec 参数。 */

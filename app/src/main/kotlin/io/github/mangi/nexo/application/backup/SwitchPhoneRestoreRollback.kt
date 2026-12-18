@@ -122,6 +122,8 @@ internal object SwitchPhoneRestoreRollback {
     fun clearLiveResourceUnits(context: Context, journal: RollbackJournal) {
         val filesDir = context.filesDir
         journal.resourceUnits.forEach { rel ->
+            // The browser store needs live history for a field-level replacement.
+            if (rel == SwitchPhoneBookmarks.RELATIVE_FILE) return@forEach
             val live = File(filesDir, rel)
             if (Files.exists(live.toPath(), NOFOLLOW_LINKS)) {
                 NexoBackupFileTree.requireSafeParents(context.dataDir, live.toPath())
@@ -484,6 +486,9 @@ internal object SwitchPhoneRestoreRollback {
         includeNotepad: Boolean,
     ): List<String> {
         val units = linkedSetOf<String>()
+        if (payloads[BackupModuleId.APP_SETTINGS]?.browserBookmarks?.initialized == true) {
+            units += SwitchPhoneBookmarks.RELATIVE_FILE
+        }
         selectedModules.forEach { module ->
             val declaredRoots = (
                 SwitchPhoneModuleLayout.resourceRoots(filesDir, module, includeNotepad) +

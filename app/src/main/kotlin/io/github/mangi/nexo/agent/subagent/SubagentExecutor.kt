@@ -4,7 +4,12 @@ import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDiscoveryCatalog
 import io.github.mangi.nexo.agent.capability.NexoCapabilityPolicyAdapter
+import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.run.AgentRunBudgets
 import io.github.mangi.nexo.agent.model.AgentRunExtensions
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
@@ -48,7 +53,7 @@ internal class SubagentExecutor(
         estimatedInputTokens: Int,
     ) -> ResolvedSubagentConfig,
     private val capabilitiesProvider: () -> AgentToolCapabilities,
-    private val baseToolExecutor: AgentModelClient.ToolExecutor,
+    private val baseToolExecutor: AgentToolProtocol.ToolExecutor,
     private val skillContext: SkillContext,
     private val memoryContext: AgentMemoryContext,
     private val memoryContextForTask: suspend (String, Int?) -> AgentMemoryContext = { _, _ -> memoryContext },
@@ -61,14 +66,14 @@ internal class SubagentExecutor(
     private val currentToolPolicy: () -> io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy = { inheritedToolPolicy },
     private val capabilityDirectory: io.github.zhh_lgtm.nexo.application.api.CapabilityDirectory? = null,
     private val toolAvailable: (String) -> Boolean = { true },
-    private val authorizeChildTool: suspend (AgentModelClient.ToolCall, AgentRunController) -> AgentModelClient.ToolResult? = { _, _ -> null },
-    private val recordRejectedChildTool: (AgentModelClient.ToolCall, AgentRunController) -> Unit = { _, _ -> },
+    private val authorizeChildTool: suspend (AgentToolProtocol.ToolCall, AgentRunController) -> AgentToolProtocol.ToolResult? = { _, _ -> null },
+    private val recordRejectedChildTool: (AgentToolProtocol.ToolCall, AgentRunController) -> Unit = { _, _ -> },
     private val childExecutionFactory: (String,String,RunBudget,AgentRunController) -> NexoExecutionRecorder? = { _,_,_,_ -> null },
     private val allowHighRiskTools: Boolean = true,
-    private val providerFactory: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
-    private val extensionsFactory: (AgentRunController, AgentModelClient.ToolExecutor, String) -> AgentRunExtensions = { _, _, _ -> AgentRunExtensions.NONE },
+    private val providerFactory: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    private val extensionsFactory: (AgentRunController, AgentToolProtocol.ToolExecutor, String) -> AgentRunExtensions = { _, _, _ -> AgentRunExtensions.NONE },
     private val registeredSchema: (String) -> JSONObject? = { null },
-    private val fallbackConfigsProvider: suspend (AgentModelClient.ModelConfig) -> List<AgentModelClient.ModelConfig> = { emptyList() },
+    private val fallbackConfigsProvider: suspend (ModelConfig) -> List<ModelConfig> = { emptyList() },
 ) {
     private val latestSnapshots = ConcurrentHashMap<String, String>()
 
@@ -76,8 +81,8 @@ internal class SubagentExecutor(
 
     suspend fun execute(
         parentRound: Int,
-        toolCall: AgentModelClient.ToolCall,
-    ): AgentModelClient.ToolResult {
+        toolCall: AgentToolProtocol.ToolCall,
+    ): AgentToolProtocol.ToolResult {
         parentController.throwIfCancelled()
         val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
             ?: return errorResult("INVALID_ARGUMENTS", "subagent 参数必须是合法的 JSON 对象")
@@ -129,22 +134,21 @@ internal class SubagentExecutor(
             )
         }
 
+        // Capture before config resolution or any suspension. Approval later in this run cannot
+        // promote an already delegated research task into an executor.
+        val readOnly = parentController.workflowPolicy?.requiresReadOnlySubagent() == true
         val entry: SubagentSessionStore.Entry
-        val priorHistory: List<AgentModelClient.ConversationMessage>
         if (isResume) {
             val existing = SubagentSessionStore.get(conversationKey, resumeId)
                 ?: return errorResult(
                     "SUBAGENT_NOT_FOUND",
                     "未找到可续接的 Subagent：$resumeId（可能已过期或不属于当前会话）",
                 )
-            if (!existing.running.compareAndSet(false, true)) {
-                return errorResult(
+            entry = SubagentSessionStore.resume(conversationKey, existing)
+                ?: return errorResult(
                     "SUBAGENT_ALREADY_RUNNING",
                     "Subagent $resumeId 当前正在运行中，无法并发续接",
                 )
-            }
-            entry = existing
-            priorHistory = existing.history
         } else {
             val catalog = SubagentProfileCatalog.listAll()
             val customRole = args.optString("role").trim()
@@ -155,20 +159,47 @@ internal class SubagentExecutor(
                 customTools = explicitTools.takeIf { hasExplicitTools },
             )
             entry = SubagentSessionStore.create(conversationKey, profile)
-            priorHistory = emptyList()
         }
 
+        var controllerBinding: AgentRunController.ResourceBinding? = null
+        return try {
+            val childController = AgentRunController(instructionParent = parentController)
+            controllerBinding = parentController.register {
+                val failure = parentController.abortFailure
+                if (failure == null) childController.cancel() else childController.abort(failure)
+            }
+            executeRegistered(
+                entry, childController, parentRound, toolCall, prompt, description, isResume, readOnly,
+                explicitProviderId, explicitModelId, explicitReasoningEffort,
+                explicitTools.takeIf { isResume && hasExplicitTools },
+            )
+        } finally {
+            // complete() also releases this exact attempt. A late finally cannot release a newer resume.
+            SubagentSessionStore.releaseRunning(conversationKey, entry)
+            controllerBinding?.close()
+        }
+    }
+
+    private suspend fun executeRegistered(
+        entry: SubagentSessionStore.Entry,
+        childController: AgentRunController,
+        parentRound: Int,
+        toolCall: AgentToolProtocol.ToolCall,
+        prompt: String,
+        description: String,
+        isResume: Boolean,
+        readOnly: Boolean,
+        explicitProviderId: String?,
+        explicitModelId: String?,
+        explicitReasoningEffort: ReasoningEffort?,
+        requestedTools: List<String>?,
+    ): AgentToolProtocol.ToolResult {
+        val priorHistory = entry.history
         val baseProfile = entry.profile
         // The child's answer and tool activity go back to its parent, even when the child uses an embedded model.
         val replayHistory = if (parentController.isOnDeviceOnly) priorHistory
             else io.github.mangi.nexo.agent.model.ChatHistoryPrivacy.cloudHistory(priorHistory)
         val subagentId = entry.subagentId
-        val childController = AgentRunController(instructionParent = parentController)
-        val controllerBinding = parentController.register {
-            val failure=parentController.abortFailure
-            if(failure == null) childController.cancel() else childController.abort(failure)
-        }
-
         val resolved = runCatching {
             // 子 Agent 的请求由 prompt、续接历史与 Profile 系统提示组成；在选出模型前
             // 已可完整估算，因此与主聊天使用同一份输入预算。
@@ -184,8 +215,6 @@ internal class SubagentExecutor(
                 estimatedInputTokens,
             )
         }.getOrElse { throwable ->
-            SubagentSessionStore.releaseRunning(conversationKey, subagentId)
-            controllerBinding.close()
             if (throwable is kotlinx.coroutines.CancellationException || throwable is AgentRunCancelledException) {
                 throw throwable
             }
@@ -194,10 +223,15 @@ internal class SubagentExecutor(
             }
             return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载 Subagent 模型配置")
         }
+        val readOnlyToolsForSubagent = if (readOnly) {
+            io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier.readOnlyToolIds() +
+                listOf("browser_use", "nexo_control", "plugin", "automation_manage", "terminal_job", "terminal_daemon", "cloud_document", "cloud_media", "connector_call", "skills_inspect_github")
+        } else null
         val profile = baseProfile.withRuntimeToolPolicy(
             toolsOverride = resolved.toolsOverride,
             additionalDisallowedTools = resolved.disallowedTools,
-        ).withRequestedTools(explicitTools.takeIf { isResume && hasExplicitTools })
+        ).withRequestedTools(requestedTools)
+            .withRequestedTools(readOnlyToolsForSubagent)
         val resolvedConfig = resolved.config.let { cfg ->
             if (cfg.contextWindow != null) cfg
             else cfg.copy(contextWindow = AgentRuntimeLimitsStore.current().subagentDefaultContextTokens)
@@ -242,14 +276,34 @@ internal class SubagentExecutor(
         val usedToolCalls = AtomicInteger(0)
         var extensions: AgentRunExtensions = AgentRunExtensions.NONE
         fun childPolicy() = io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary.restrict(currentToolPolicy(), childController)
-        lateinit var childToolExecutor: AgentModelClient.ToolExecutor
-        childToolExecutor = AgentModelClient.ToolExecutor { subCall -> RuntimeInvocationScope.withControllerSuspend(childController) {
+        fun workflowAllows(tool: String): Boolean {
+            if (!readOnly && parentController.workflowPolicy?.requiresReadOnlySubagent() != true) return true
+            return io.github.mangi.nexo.agent.capability.ToolEffectResolver.isVisibleInReadOnlyStage(
+                toolId = tool,
+                descriptor = capabilityDirectory?.describe(tool),
+                allowWorkflowTools = false,
+                allowSubagent = false,
+            )
+        }
+        fun workflowAllowsCall(tool: String, argumentsJson: String): Boolean {
+            if (!readOnly && parentController.workflowPolicy?.requiresReadOnlySubagent() != true) return true
+            if (!workflowAllows(tool)) return false
+            val parsed = runCatching { JSONObject(argumentsJson) }.getOrDefault(JSONObject())
+            return io.github.mangi.nexo.agent.capability.ToolEffectResolver.isProvenReadOnlyCall(
+                toolId = tool,
+                arguments = parsed,
+                descriptor = capabilityDirectory?.describe(tool),
+                allowFixedTerminalRead = false,
+            )
+        }
+        lateinit var childToolExecutor: AgentToolProtocol.ToolExecutor
+        childToolExecutor = AgentToolProtocol.ToolExecutor { subCall -> RuntimeInvocationScope.withControllerSuspend(childController) {
             RuntimeInvocationScope.withNestedToolsSuspend(childToolExecutor) {
             childController.awaitIfPaused()
-            if (!profile.isToolAllowed(subCall.name) || !childPolicy().isAllowed(subCall.name)) {
+            if (!profile.isToolAllowed(subCall.name) || !childPolicy().isAllowed(subCall.name) || !workflowAllowsCall(subCall.name, subCall.argumentsJson)) {
                 extensions.permissionChecked(subCall, false)
                 recordRejectedChildTool(subCall, childController)
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", false)
                         .put("code", "SUBAGENT_TOOL_FORBIDDEN")
@@ -265,7 +319,7 @@ internal class SubagentExecutor(
             ) {
                 extensions.permissionChecked(subCall, false)
                 recordRejectedChildTool(subCall, childController)
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", false)
                         .put("code", "SUBAGENT_TOOL_BUDGET_EXCEEDED")
@@ -276,7 +330,9 @@ internal class SubagentExecutor(
                         .toString(),
                 )
             } else {
-                val denied = authorizeChildTool(subCall, childController)
+                val denied = authorizeChildTool(subCall, childController) ?: if (!workflowAllowsCall(subCall.name, subCall.argumentsJson)) {
+                    errorResult("SUBAGENT_TOOL_FORBIDDEN", "主任务已进入只读阶段，该操作未执行")
+                } else null
                 extensions.permissionChecked(subCall, denied == null)
                 if (denied != null) {
                     recordRejectedChildTool(subCall, childController)
@@ -289,7 +345,8 @@ internal class SubagentExecutor(
         } } }
 
         val subagentConfig = resolvedConfig.copy(
-            systemPrompt = profile.buildSystemPrompt() + SubagentProfile.buildHandoffContextSuffix(promptScope),
+            systemPrompt = profile.buildSystemPrompt() + SubagentProfile.buildHandoffContextSuffix(promptScope) +
+                if (readOnly) "\n本次子任务仅可只读调研，向主助手汇报依据。需要写入或授权时请说明原因并停止。" else "",
             subagentTools = false,
             supportsSearchSuggestions = false,
         )
@@ -297,7 +354,7 @@ internal class SubagentExecutor(
         val metric = metricsScope?.child("subagent", subagentConfig, parentRound, toolCall.id)
         val operationId="${toolCall.id}-$subagentId"
         var childExecution: NexoExecutionRecorder? = null
-        var childTranscript=emptyList<AgentModelClient.ConversationMessage>()
+        var childTranscript=emptyList<ConversationMessage>()
         var childContext: AgentContextSnapshot? = null
         var childBudgetBinding: AutoCloseable? = null
         var childBudgetLimitBinding: AutoCloseable? = null
@@ -317,30 +374,34 @@ internal class SubagentExecutor(
                 return if (duration >= Long.MAX_VALUE - childStartedAt) Long.MAX_VALUE else childStartedAt + duration
             }
             val additional = profile.filterTools(mcpTools)
+            fun authorizeSchema(descriptor: io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor, capabilities: AgentToolCapabilities) =
+                NexoCapabilityPolicyAdapter.authorize(
+                    descriptor, capabilities, childExecution?.request?.runId?.value
+                        ?: NexoRunMapper.canonicalRunId(operationId).value,
+                    highRiskApproved = allowHighRiskTools, validUntil = childGrantExpiresAt(),
+                )
             val lazyToolCatalog = capabilityDirectory?.takeIf {
-                subagentConfig.supportsTools && !subagentConfig.isEmbeddedLocalTextModel()
+                subagentConfig.supportsTools
             }?.let { directory ->
                 NexoLazyToolCatalog(
                     directory = directory,
                     toolAllowed = { name -> childPolicy().isAllowed(name) && profile.isToolAllowed(name) && toolAvailable(name) },
+                    stageAllowed = ::workflowAllows,
                     discoveryAllowed = { childPolicy().allowsToolDiscovery(NexoToolDiscoveryCatalog.NAMES) },
                     additionalSchemas = additional,
                     registeredSchema = registeredSchema,
                     validUntil = childGrantExpiresAt(),
                     validUntilProvider = ::childGrantExpiresAt,
                     initialToolIdsProvider = { SubagentProfile.initialToolIds(profile, childPolicy(), toolAvailable) },
-                    authorize = { descriptor -> NexoCapabilityPolicyAdapter.authorize(
-                        descriptor, capabilitiesProvider(), childExecution?.request?.runId?.value
-                            ?: NexoRunMapper.canonicalRunId(operationId).value,
-                        highRiskApproved = allowHighRiskTools, validUntil = childGrantExpiresAt(),
-                    ) },
+                    authorize = { descriptor -> authorizeSchema(descriptor, capabilitiesProvider()) },
+                    modelAuthorization = ::authorizeSchema,
                 )
             }
             extensions = extensionsFactory(childController, childToolExecutor, subagentConfig.model)
             val fallbackModels = runCatching { fallbackConfigsProvider(subagentConfig) }.getOrDefault(emptyList())
                 .map { fb -> fb.copy(systemPrompt = subagentConfig.systemPrompt, subagentTools = false, supportsSearchSuggestions = false) }
             val candidateAttempts = listOf(subagentConfig) + fallbackModels
-            var response: AgentModelClient.ModelResponse.Text? = null
+            var response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null
             var lastError: Exception? = null
             for ((idx, attemptConfig) in candidateAttempts.withIndex()) {
                 val progress = io.github.mangi.nexo.agent.model.ModelFallbackProgress()
@@ -349,7 +410,7 @@ internal class SubagentExecutor(
                         config = attemptConfig,
                         provider = providerFactory(attemptConfig),
                         prompt = prompt,
-                        toolExecutor = AgentModelClient.ToolExecutor { call ->
+                        toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                             extensions.executeToolSuspend(call) { childToolExecutor.execute(call) }
                         },
                         extensions = extensions,
@@ -399,16 +460,16 @@ internal class SubagentExecutor(
             }
             val finalResponse = response ?: throw (lastError ?: IllegalStateException("Subagent completed without response"))
             val updatedHistory = priorHistory +
-                AgentModelClient.buildUserHistoryMessage(prompt, emptyList()).copy(
+                AgentConversationCodec.durableUserMessage(prompt, emptyList()).copy(
                     historyRunId = operationId, onDeviceOnly = childController.isOnDeviceOnly) +
                 finalResponse.transcript
-            SubagentSessionStore.complete(conversationKey, subagentId, updatedHistory)
+            SubagentSessionStore.complete(conversationKey, entry, updatedHistory)
             childExecution?.finish(AgentRuntimeWire.RunResult(operationId,true,finalResponse.content),cancelled=false)
             metric?.finish(true)
             tracker.markCompleted(finalResponse.content)
             publishSnapshot(force = true)
 
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 content = JSONObject()
                     .put("ok", true)
                     .put("subagent_id", subagentId)
@@ -435,7 +496,6 @@ internal class SubagentExecutor(
                 command = latestSnapshots[toolCall.id],
             )
         } catch (suspended: io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException) {
-            SubagentSessionStore.releaseRunning(conversationKey, subagentId)
             val childRunIdValue = childExecution?.request?.runId?.value ?: operationId
             val rootRunId = parentController.executionIdentity?.runId
                 ?: childExecution?.request?.parentRunId
@@ -474,15 +534,12 @@ internal class SubagentExecutor(
         } catch (throwable: Throwable) {
             val partial = (throwable as? AgentModelExecutionException)?.let { ex ->
                 val partialHistory = priorHistory +
-                    AgentModelClient.buildUserHistoryMessage(prompt, emptyList()).copy(
+                    AgentConversationCodec.durableUserMessage(prompt, emptyList()).copy(
                         historyRunId = operationId, onDeviceOnly = childController.isOnDeviceOnly) +
                     ex.transcript
-                SubagentSessionStore.complete(conversationKey, subagentId, partialHistory)
+                SubagentSessionStore.complete(conversationKey, entry, partialHistory)
                 tracker.partialOutput()
-            } ?: run {
-                SubagentSessionStore.releaseRunning(conversationKey, subagentId)
-                tracker.partialOutput()
-            }
+            } ?: tracker.partialOutput()
 
             val rootCause = (throwable as? AgentModelExecutionException)?.cause ?: throwable
             val cancelled = parentController.abortFailure == null && childController.abortFailure == null && (
@@ -514,7 +571,7 @@ internal class SubagentExecutor(
                 throw rootCause
             }
 
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 content = JSONObject()
                     .put("ok", false)
                     .put("code", if (cancelled) "SUBAGENT_CANCELLED" else "SUBAGENT_FAILED")
@@ -557,11 +614,10 @@ internal class SubagentExecutor(
             childBudgetLimitBinding?.close()
             runCatching { extensions.close() }
             metric?.finish(false, parentController.isUserCancelled || childController.isUserCancelled)
-            controllerBinding.close()
         }
     }
 
-    fun executeProfileManagement(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    fun executeProfileManagement(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         parentController.throwIfCancelled()
         val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
             ?: return errorResult("INVALID_ARGUMENTS", "subagent_profile 参数必须是合法的 JSON 对象")
@@ -583,7 +639,7 @@ internal class SubagentExecutor(
                         )
                     }
                 }
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", true)
                         .put("action", "list")
@@ -598,7 +654,7 @@ internal class SubagentExecutor(
                 if (name.isEmpty()) return errorResult("INVALID_ARGUMENTS", "get 需要提供 name")
                 val profile = SubagentProfileCatalog.get(name)
                     ?: return errorResult("SUBAGENT_NOT_FOUND", "未找到 Subagent Profile：$name")
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", true)
                         .put("action", "get")
@@ -650,7 +706,7 @@ internal class SubagentExecutor(
                     )
                 }.fold(
                     onSuccess = { saved ->
-                        AgentModelClient.ToolResult(
+                        AgentToolProtocol.ToolResult(
                             content = JSONObject()
                                 .put("ok", true)
                                 .put("action", "save")
@@ -678,7 +734,7 @@ internal class SubagentExecutor(
                 if (!deleted) {
                     return errorResult("SUBAGENT_NOT_FOUND", "未找到可删除的自定义 Subagent：$name")
                 }
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", true)
                         .put("action", "delete")
@@ -697,8 +753,8 @@ internal class SubagentExecutor(
             .mapNotNull { optString(it)?.trim()?.takeIf(String::isNotEmpty) }
     }
 
-    private fun errorResult(code: String, message: String): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(
+    private fun errorResult(code: String, message: String): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", false)
                 .put("code", code)

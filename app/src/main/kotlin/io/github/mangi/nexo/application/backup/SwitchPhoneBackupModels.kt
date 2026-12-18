@@ -18,7 +18,9 @@ import io.github.zhh_lgtm.nexo.kernel.api.BackupModuleId
 import kotlinx.serialization.Serializable
 
 internal const val SWITCH_BACKUP_FORMAT: String = "nexo-switch-backup"
-internal const val SWITCH_BACKUP_SCHEMA_VERSION: Int = 1
+// v1 did not carry knowledge tables or browser bookmarks. Older readers must not
+// report successful recovery of a v2 archive while silently dropping these fields.
+internal const val SWITCH_BACKUP_SCHEMA_VERSION: Int = 2
 internal const val SWITCH_MANIFEST_ENTRY: String = "manifest.json"
 internal const val SWITCH_SECRETS_ENTRY: String = "modules/secrets.json"
 
@@ -81,32 +83,6 @@ internal data class SwitchPhoneEntryManifest(
 )
 
 @Serializable
-internal data class LogicalCell(
-    val type: Int,
-    val longValue: Long? = null,
-    val doubleValue: Double? = null,
-    val stringValue: String? = null,
-    val blobBase64: String? = null,
-)
-
-@Serializable
-internal data class LogicalTableSnapshot(
-    val database: String,
-    val table: String,
-    val columns: List<String>,
-    val rows: List<List<LogicalCell>>,
-)
-
-@Serializable
-internal data class MiniAppLogicalDatabase(
-    val safePluginDir: String,
-    val ddlStatements: List<String> = emptyList(),
-    val tables: List<LogicalTableSnapshot> = emptyList(),
-    val sqliteSequence: Map<String, Long> = emptyMap(),
-    val userVersion: Int = 0,
-)
-
-@Serializable
 internal data class LogicalPrefValue(
     val type: String,
     val stringValue: String? = null,
@@ -164,6 +140,7 @@ internal data class SwitchPhoneModulePayload(
     val approvalEvidence: ApprovalPreferenceBackup? = null,
     val miniAppDatabases: List<MiniAppLogicalDatabase> = emptyList(),
     val resourceRoots: List<String> = emptyList(),
+    val browserBookmarks: BrowserBookmarkSnapshot? = null,
 )
 
 @Serializable

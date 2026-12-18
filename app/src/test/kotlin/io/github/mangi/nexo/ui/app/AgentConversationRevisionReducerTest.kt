@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.ui.model.AgentChatUiState
 import io.github.mangi.nexo.ui.model.AgentMessageUi
 import io.github.mangi.nexo.ui.model.ThinkingMessageUi
@@ -16,7 +16,7 @@ import org.junit.Test
 class AgentConversationRevisionReducerTest {
     @Test
     fun regenerationUsesPluginOriginFromTheMatchingUserMessageInTheJournal() {
-        val first = AgentModelClient.ConversationMessage(
+        val first = ConversationMessage(
             "user", "same text", messageId = "plugin-turn", sourcePluginIds = setOf("fixture.plugin"),
         )
         val second = first.copy(messageId = "manual-turn", sourcePluginIds = emptySet())
@@ -24,7 +24,7 @@ class AgentConversationRevisionReducerTest {
             messages = listOf(UserMessageUi("plugin-turn", "same text"), AgentMessageUi("plugin-answer", "ok"),
                 UserMessageUi("manual-turn", "same text"), AgentMessageUi("manual-answer", "ok")),
             history = listOf(second),
-            journal = listOf(first, AgentModelClient.ConversationMessage("assistant", "ok"), second),
+            journal = listOf(first, ConversationMessage("assistant", "ok"), second),
             input = "", isStreaming = false, thinkingEnabled = false,
         )
         assertEquals(setOf("fixture.plugin"),
@@ -34,18 +34,18 @@ class AgentConversationRevisionReducerTest {
 
     @Test
     fun editingUserTurnCoveredBySummaryDropsStaleSummary() {
-        val summary = AgentModelClient.ConversationMessage("assistant", "旧操作结果", contextSummary = true,
+        val summary = ConversationMessage("assistant", "旧操作结果", contextSummary = true,
             compactedUserTurns = 1, summaryThroughUserTurn = 2)
         val state = AgentChatUiState(
             messages = listOf(UserMessageUi("old", "旧请求"), UserMessageUi("latest", "最新请求")),
-            history = listOf(summary, AgentModelClient.ConversationMessage("user", "最新请求")),
+            history = listOf(summary, ConversationMessage("user", "最新请求")),
             input = "", isStreaming = false, thinkingEnabled = false,
         )
         val boundary = AgentConversationRevisionReducer.boundary(state, "latest")!!
         assertTrue(boundary.contextWasCompacted)
         assertTrue(boundary.historyPrefix.isEmpty())
         val next = state.copy(messages = state.messages + UserMessageUi("next", "后续请求"),
-            history = state.history + AgentModelClient.ConversationMessage("user", "后续请求"))
+            history = state.history + ConversationMessage("user", "后续请求"))
         assertTrue(AgentConversationRevisionReducer.boundary(next, "next")!!.historyPrefix.contains(summary))
     }
 
@@ -84,11 +84,11 @@ class AgentConversationRevisionReducerTest {
         val full = conversationState()
         val compacted = full.copy(
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "system", content = "已压缩"),
-                AgentModelClient.ConversationMessage(role = "user", content = "第二问"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第二答"),
-                AgentModelClient.ConversationMessage(role = "user", content = "第三问"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第三答"),
+                ConversationMessage(role = "system", content = "已压缩"),
+                ConversationMessage(role = "user", content = "第二问"),
+                ConversationMessage(role = "assistant", content = "第二答"),
+                ConversationMessage(role = "user", content = "第三问"),
+                ConversationMessage(role = "assistant", content = "第三答"),
             )
         )
 
@@ -104,7 +104,7 @@ class AgentConversationRevisionReducerTest {
     @Test fun editingAfterASummaryPreservesActivePrefixAndSeparatelyTrimsRawJournal() {
         val full = conversationState()
         val raw = full.history
-        val summary = AgentModelClient.ConversationMessage("assistant", "第一轮摘要", contextSummary = true,
+        val summary = ConversationMessage("assistant", "第一轮摘要", contextSummary = true,
             compactedUserTurns = 1, summaryThroughUserTurn = 1)
         val state = full.copy(history = listOf(summary) + raw.drop(4), journal = raw)
         val boundary = AgentConversationRevisionReducer.boundary(state, "user-2")!!
@@ -154,14 +154,14 @@ class AgentConversationRevisionReducerTest {
             AgentMessageUi(id = "assistant-3", content = "第三答"),
         ),
         history = listOf(
-            AgentModelClient.ConversationMessage(role = "user", content = "第一问"),
-            AgentModelClient.ConversationMessage(role = "assistant", toolCallsJson = "[]"),
-            AgentModelClient.ConversationMessage(role = "tool", content = "结果"),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "第一答"),
-            AgentModelClient.ConversationMessage(role = "user", content = "第二问"),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "第二答"),
-            AgentModelClient.ConversationMessage(role = "user", content = "第三问"),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "第三答"),
+            ConversationMessage(role = "user", content = "第一问"),
+            ConversationMessage(role = "assistant", toolCallsJson = "[]"),
+            ConversationMessage(role = "tool", content = "结果"),
+            ConversationMessage(role = "assistant", content = "第一答"),
+            ConversationMessage(role = "user", content = "第二问"),
+            ConversationMessage(role = "assistant", content = "第二答"),
+            ConversationMessage(role = "user", content = "第三问"),
+            ConversationMessage(role = "assistant", content = "第三答"),
         ),
         input = "草稿",
         isStreaming = false,

@@ -21,8 +21,10 @@ import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentConversationToolCatalog
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
+import io.github.mangi.nexo.agent.model.PromptSystemAssembler
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
 import io.github.mangi.nexo.agent.model.AgentRunExtensions
 import io.github.mangi.nexo.agent.model.beforeChildToolCall
@@ -56,8 +58,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedTier
 import io.github.zhh_lgtm.nexo.kernel.api.RunMode
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -79,11 +79,13 @@ internal class RunToolRouter(
     private val browserKey: String,
     private val onEvent: (AgentEvent) -> Unit,
 ) {
-    val usedSkillIds = linkedSetOf<String>()
-    var skillEvidenceTools: List<String> = emptyList()
+    val usedSkillIds = ConcurrentHashMap.newKeySet<String>()
+    @Volatile var skillEvidenceTools: List<String> = emptyList()
         private set
-    var selectedSkillPolicy: AgentToolPolicy? = null
-        private set
+    private val selectedSkillPolicy = SkillCoordination.executionPolicy(
+        env.skillContext,
+        request.preloadedWorkflowSkill?.id?.takeIf { request.handoff?.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE },
+    )
     private val authorizedModes = ConcurrentHashMap<String, AgentPermissionMode>()
     private val executionAudit = AgentToolExecutionAudit(env.approvalStore)
     val plugin2Runtime: Plugin2RuntimeManager = Plugin2RuntimeManager.get(appContext)
@@ -214,13 +216,14 @@ internal class RunToolRouter(
             }
             val code = when {
                 System.currentTimeMillis() >= grantExpiresAt() -> "GRANT_EXPIRED"
+                !modelToolAvailable(call.name) -> "TOOL_NOT_OFFERED"
                 !currentRunToolPolicy().isAllowed(call.name) -> "TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY"
                 authorizedModes[call.id]?.let { it != AgentPermissionPolicy.effectiveMode(runController) } == true ->
                     "APPROVAL_POLICY_CHANGED"
                 else -> null
             }
             code?.let {
-                AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", it)
+                AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", it)
                     .put("message", "等待期间工具授权已变化，本次未执行").toString())
             }
         },
@@ -273,32 +276,39 @@ internal class RunToolRouter(
     fun currentRunToolPolicy(controller: AgentRunController = RuntimeInvocationScope.controller ?: runController): AgentToolPolicy =
         OnDeviceToolBoundary.restrict(
             request.toolPolicy.intersect(env.approvalPolicy.toolPolicy).intersect(env.learningIsolation)
-                .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED),
+                .intersect(AgentBoundaryStore.load()).intersect(selectedSkillPolicy),
             controller,
         )
 
-    fun modelToolAvailable(name: String): Boolean {
+    fun modelToolAvailable(name: String): Boolean =
+        RuntimeToolGroups.allowed(name, request.config, currentPermissions) && visibleToRun(name)
+
+    private fun visibleToRun(name: String): Boolean {
         if (env.simpleChatMode) return false
         val plugin = plugin2Tools[name]
         return env.memoryToolAvailable(name) && runHosts.isAvailable(name) &&
             (plugin == null || Plugin2ToolCatalog.isCurrent(plugin, plugin2Runtime.store))
     }
 
-    val lazyToolCatalog: NexoLazyToolCatalog? = if (!env.simpleChatMode && request.config.supportsTools && !request.config.isEmbeddedLocalTextModel()) {
+    private fun authorizeSchema(descriptor: io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor, capabilities: AgentToolCapabilities) =
+        NexoCapabilityPolicyAdapter.authorize(
+            descriptor = descriptor,
+            capabilities = capabilities,
+            taskId = env.canonicalRun.runId.value,
+            highRiskApproved = request.handoff?.source != "a2a",
+            validUntil = grantExpiresAt(),
+            resolvedHostId = runHosts.hostId(descriptor.id),
+        )
+
+    val lazyToolCatalog: NexoLazyToolCatalog? = if (!env.simpleChatMode && request.config.supportsTools) {
         NexoLazyToolCatalog(
             directory = runHosts,
-            toolAllowed = { toolName -> currentRunToolPolicy().isAllowed(toolName) && modelToolAvailable(toolName) },
+            toolAllowed = { name -> currentRunToolPolicy().isAllowed(name) && visibleToRun(name) },
+            groupEnabled = { name -> RuntimeToolGroups.allowed(name, request.config, currentPermissions) },
+            stageAllowed = { name -> env.workflowPolicy?.visible(name, runHosts.describe(name)) != false },
             discoveryAllowed = { currentRunToolPolicy().allowsToolDiscovery(NexoToolDiscoveryCatalog.NAMES) },
-            authorize = { descriptor ->
-                NexoCapabilityPolicyAdapter.authorize(
-                    descriptor = descriptor,
-                    capabilities = AgentToolCapabilities.capture(appContext),
-                    taskId = env.canonicalRun.runId.value,
-                    highRiskApproved = request.handoff?.source != "a2a",
-                    validUntil = grantExpiresAt(),
-                    resolvedHostId = runHosts.hostId(descriptor.id),
-                )
-            },
+            authorize = { descriptor -> authorizeSchema(descriptor, AgentToolCapabilities.capture(appContext)) },
+            modelAuthorization = ::authorizeSchema,
             additionalSchemas = runTools,
             registeredSchema = runHosts::modelSchema,
             validUntil = grantExpiresAt(),
@@ -321,7 +331,7 @@ internal class RunToolRouter(
                     trustedMemoryTurn = env.trustedMemoryTurn,
                     subagentAllowed = subagentAllowed(),
                     cloudMediaReady = runHosts.isAvailable("cloud_media"),
-                )
+                ) + skillEvidenceTools.take(6)
             },
         )
     } else null
@@ -340,7 +350,7 @@ internal class RunToolRouter(
             resolved.copy(config = AgentRuntimePolicy.constrain(resolved.config, currentPermissions()))
         },
         capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
-        baseToolExecutor = AgentModelClient.ToolExecutor { call ->
+        baseToolExecutor = AgentToolProtocol.ToolExecutor { call ->
             val owner = requireNotNull(RuntimeInvocationScope.controller)
             val childRunId = requireNotNull(owner.executionIdentity).runId.value
             executionAudit.executeSuspend(childRunId, owner, call) { onDispatch ->
@@ -384,7 +394,7 @@ internal class RunToolRouter(
         inheritedToolPolicy = currentRunToolPolicy(),
         currentToolPolicy = { currentRunToolPolicy() },
         capabilityDirectory = runHosts,
-        toolAvailable = runHosts::isAvailable,
+        toolAvailable = ::modelToolAvailable,
         allowHighRiskTools = request.handoff?.source != "a2a",
         extensionsFactory = { _, _, _ -> AgentRunExtensions.NONE },
         registeredSchema = runHosts::modelSchema,
@@ -401,34 +411,38 @@ internal class RunToolRouter(
     )
 
     suspend fun authorizeToolCall(
-        call: AgentModelClient.ToolCall,
+        call: AgentToolProtocol.ToolCall,
         controller: AgentRunController = runController,
-    ): AgentModelClient.ToolResult? {
+    ): AgentToolProtocol.ToolResult? {
         controller.throwIfCancelled()
-        if (env.simpleChatMode) return AgentModelClient.ToolResult(
+        if (env.simpleChatMode) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "SIMPLE_MODE_TOOLS_DISABLED")
                 .put("message", "当前处于简单模式（纯聊天），不允许调用任何工具").toString(),
         )
         if (controller.instructionsPending) return deferredForSteering(call)
         if (controller.approvalPolicy == null) controller.bindApprovalPolicy(env.approvalPolicy, session = env.approvalSession)
+        if (!RuntimeToolGroups.allowed(call.name, request.config, currentPermissions)) return AgentToolProtocol.ToolResult(
+            JSONObject().put("ok", false).put("code", "TOOL_GROUP_DISABLED")
+                .put("message", "当前运行未启用该工具组，请先核对工具开关").toString(),
+        )
         if (call.name == "skills_read") {
             val identifier = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }).optString("skillId") }.getOrDefault("")
             env.skillCoordination.blockFor(identifier)?.let { blocked ->
-                return AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", blocked.code).put("message", blocked.message).toString())
+                return AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", blocked.code).put("message", blocked.message).toString())
             }
         }
-        if (!env.memoryToolAvailable(call.name)) return AgentModelClient.ToolResult(
+        if (!env.memoryToolAvailable(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "MEMORY_SCOPE_UNAVAILABLE").put("message", "当前运行没有可用的记忆权限").toString(),
             sensitive = true,
         )
-        if (!currentRunToolPolicy(controller).isAllowed(call.name)) return AgentModelClient.ToolResult(
+        if (!currentRunToolPolicy(controller).isAllowed(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY").put("message", "工具不在本次运行权限范围内").toString(),
         )
-        if (!runHosts.isAvailable(call.name)) return AgentModelClient.ToolResult(
+        if (!runHosts.isAvailable(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "HOST_TOOL_UNAVAILABLE").put("message", "该外部工具已停用或连接配置已变化").toString(),
         )
         val arguments = if (call.invalidArgumentShape) null else runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }.getOrNull()
-        if (arguments == null) return AgentModelClient.ToolResult(
+        if (arguments == null) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "INVALID_TOOL_ARGUMENT").put("argument_error", "not_object")
                 .put("message", "工具参数必须是完整的 JSON object，请按该工具的定义重新生成参数。").toString(),
         )
@@ -437,19 +451,19 @@ internal class RunToolRouter(
                 (recoveredInput != null && !env.safeInputReplay && env.canonicalRun.mode !in setOf(RunMode.CHAT, RunMode.SIMPLE))) &&
             call.name != "request_user_input" &&
             runHosts.descriptor(call.name, arguments)?.effectClass != EffectClass.READ
-        ) return AgentModelClient.ToolResult(
+        ) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "RECOVERY_EFFECT_VERIFICATION_REQUIRED")
                 .put("message", "中断批次含执行状态未知的操作，本次恢复仅核对资料和整理答复；需用户检查后另行明确下达操作，未重放副作用").toString(),
         )
         val effect = runHosts.descriptor(call.name, arguments)?.effectClass ?: NexoToolEffectClassifier.classify(call.name)
         recoveredInput?.settledReplayDenial(call, effect)?.let { return it }
         if (controller.isSettledA2ACall(call.name, effect, A2AToolCallIdentity.canonicalArgumentsDigest(call.argumentsJson))) {
-            return AgentModelClient.ToolResult(
+            return AgentToolProtocol.ToolResult(
                 JSONObject().put("ok", false).put("code", "A2A_ALREADY_SETTLED").put("status", "already_settled")
                     .put("message", "该调用在本机审批前已经执行；为避免重复副作用，本次未再次执行。").toString(),
             )
         }
-        if (!runHosts.isAvailable(call.name, arguments)) return AgentModelClient.ToolResult(
+        if (!runHosts.isAvailable(call.name, arguments)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "HOST_TOOL_UNAVAILABLE")
                 .put("message", "所选 Linux 环境未就绪、权限已变化或连接不可用，本次未执行").toString(),
         )
@@ -462,22 +476,26 @@ internal class RunToolRouter(
             resolveRecipient = { runHosts.recipientDigest(call.name) },
             onSensitiveEgressApproved = { runHosts.approveSensitiveEgress(controller, call.id, it) },
         )
-        if (authorization is CapabilityAuthorization.Denied) return AgentModelClient.ToolResult(
+        if (authorization is CapabilityAuthorization.Denied) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", authorization.code).put("message", authorization.reason).toString(),
         )
         controller.throwIfCancelled()
         if (controller.instructionsPending) return deferredForSteering(call)
-        if (selectedSkillPolicy?.isAllowed(call.name) == false) return AgentModelClient.ToolResult(
+        if (!selectedSkillPolicy.isAllowed(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "SKILL_POLICY_REVOKED").toString(),
         )
-        if (!currentRunToolPolicy(controller).isAllowed(call.name)) return AgentModelClient.ToolResult(
+        if (!modelToolAvailable(call.name)) return AgentToolProtocol.ToolResult(
+            JSONObject().put("ok", false).put("code", "TOOL_NOT_OFFERED")
+                .put("message", "等待期间工具或权限已变化，本次未执行").toString(),
+        )
+        if (!currentRunToolPolicy(controller).isAllowed(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY").toString(),
         )
         authorizedModes[call.id] = AgentPermissionPolicy.effectiveMode(controller)
         return null
     }
 
-    private fun recordSettledA2AToolCall(call: AgentModelClient.ToolCall) {
+    private fun recordSettledA2AToolCall(call: AgentToolProtocol.ToolCall) {
         if (!runController.isRemoteA2AInbound) return
         val args = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }.getOrNull()
         val effect = args?.let { runHosts.descriptor(call.name, it)?.effectClass } ?: NexoToolEffectClassifier.classify(call.name)
@@ -485,13 +503,13 @@ internal class RunToolRouter(
     }
 
     private suspend fun executeRoutedToolCall(
-        call: AgentModelClient.ToolCall,
-        onDispatch: (AgentModelClient.ToolCall, String) -> Unit,
-    ): AgentModelClient.ToolResult {
+        call: AgentToolProtocol.ToolCall,
+        onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
+    ): AgentToolProtocol.ToolResult {
         authorizeToolCall(call)?.let { return it }
         if (call.name in AgentSubagentToolCatalog.names) {
             return if (!subagentAllowed()) {
-                AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "SUBAGENT_DISABLED").put("message", "Subagent 权限已关闭").toString())
+                AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "SUBAGENT_DISABLED").put("message", "Subagent 权限已关闭").toString())
             } else if (call.name == AgentSubagentToolCatalog.PROFILE_TOOL_NAME) {
                 onDispatch(call, "subagent"); subagentExecutor.executeProfileManagement(call)
             } else {
@@ -505,7 +523,7 @@ internal class RunToolRouter(
             onDispatch(call, "character-memory"); return env.characterMemoryTools.execute(call)
         }
         if (call.name in AgentLearningTools.NAMES) {
-            return AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "LEARNING_DISABLED")
+            return AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "LEARNING_DISABLED")
                 .put("message", "旧经验工具已停用，请使用记忆工具或 Skill").toString())
         }
         if (call.name == "memory_search" && env.roleplayContext == null && env.memoryEnabled) {
@@ -530,18 +548,13 @@ internal class RunToolRouter(
                 ?.takeIf { it.optBoolean("ok") }?.optString("id")?.takeIf(String::isNotBlank)?.let { id ->
                     usedSkillIds.add(id)
                     val recipe = SkillEvolution.runtimeRecipe(appContext, id)
-                    val declaredTools = withContext(Dispatchers.IO) { env.skillIndexService.findInstalledSkill(id) }?.declaration?.allowedTools.orEmpty()
-                    val allowedTools = (recipe?.tools?.lines()?.filter(String::isNotBlank).orEmpty() + declaredTools).distinct()
-                    skillEvidenceTools = allowedTools
-                    if (allowedTools.isNotEmpty()) {
-                        val skillPolicy = AgentToolPolicy(allowedTools + SkillCoordination.controlTools())
-                        selectedSkillPolicy = selectedSkillPolicy?.union(skillPolicy) ?: skillPolicy
-                    }
+                    val declared = env.skillContext.installedSkills.firstOrNull { it.id == id }?.declaration?.allowedTools.orEmpty()
+                    skillEvidenceTools = (declared + recipe?.tools.orEmpty().lines()).filter(String::isNotBlank).distinct()
                 }
         }
     }
 
-    private val routedRunToolExecutor = AgentModelClient.ToolExecutor { requestedCall ->
+    private val routedRunToolExecutor = AgentToolProtocol.ToolExecutor { requestedCall ->
         val normalized = normalizeWorkflowToolCall(requestedCall)
         val call = RunToolArguments.bindExplicitFile(normalized, env.promptScope.explicitFilePaths)
         executionAudit.executeSuspend(env.canonicalRun.runId.value, runController, call, ::recordSettledA2AToolCall) { onDispatch ->
@@ -549,9 +562,9 @@ internal class RunToolRouter(
         }
     }
 
-    val runToolExecutor = AgentModelClient.ToolExecutor { call ->
+    val runToolExecutor = AgentToolProtocol.ToolExecutor { call ->
         RuntimeInvocationScope.withControllerSuspend(runController) {
-            RuntimeInvocationScope.withNestedToolsSuspend(AgentModelClient.ToolExecutor { nested ->
+            RuntimeInvocationScope.withNestedToolsSuspend(AgentToolProtocol.ToolExecutor { nested ->
                 runBudgetGuard.beforeToolCall()
                 routedRunToolExecutor.execute(nested)
             }) {
@@ -560,7 +573,7 @@ internal class RunToolRouter(
         }
     }
 
-    suspend fun resumeMcpContinuationIfNeeded(config: AgentModelClient.ModelConfig) =
+    suspend fun resumeMcpContinuationIfNeeded(config: ModelConfig) =
         RunMcpContinuationResumer.resumeIfNeeded(
             appContext = appContext,
             config = config,
@@ -595,8 +608,7 @@ internal class RunToolRouter(
             cloudMediaReady: Boolean = false,
         ): Set<String> = buildSet {
             if (mode == RunMode.SIMPLE) return@buildSet
-            if (subagentAllowed) { add("subagent"); add("subagent_profile") }
-            if (cloudMediaReady) add("cloud_media")
+            if (subagentAllowed) add("subagent")
             if (hasInstalledSkills) add("skills_read")
             if (hasWorkflowPolicy || hasMeeting) {
                 add("request_user_input")
@@ -605,21 +617,29 @@ internal class RunToolRouter(
                 addAll(listOf("read_file", "list_directory", "grep_files", "glob_files", "stat_file",
                     "web_search", "fetch_url", "get_current_context", "knowledge_search"))
             }
+            if (hasUiPayload && !hasRoleplay) {
+                add("get_current_context")
+                if (request.config.deviceDirectTools) add("device_status")
+                if (request.config.browserTools) {
+                    add("web_search")
+                    add("fetch_url")
+                }
+            }
             when (mode) {
                 RunMode.PLAN -> {
                     add("plan_manage")
                     add("notepad_manage")
-                    add("goal_manage")
                 }
                 RunMode.GOAL -> {
                     add("goal_manage")
                     add("plan_manage")
                     add("notepad_manage")
                 }
-                RunMode.CHAT -> if (allowAutoEscalation && hasWorkflowScope) {
+                RunMode.CHAT -> if (hasWorkflowScope) {
+                    // Always expose lightweight plan_manage so complex chat tasks can display live step progress.
                     add("plan_manage")
-                    add("goal_manage")
                     add("notepad_manage")
+                    if (allowAutoEscalation) add("goal_manage")
                 }
                 else -> Unit
             }
@@ -630,8 +650,8 @@ internal class RunToolRouter(
                 val input = if (request.operation == AgentRuntimeWire.OP_CHAT && !hasRecoveredInput) {
                     AgentFileReferencePromptCodec.parse(request.prompt)
                 } else null
-                if (input != null && AgentPromptBuilder.isMediaProcessingTask(input.request)) add("terminal")
-                if (mode in setOf(RunMode.PLAN, RunMode.GOAL) || input?.references?.isNotEmpty() == true || hasProject) {
+                if (input != null && PromptSystemAssembler.isMediaProcessingTask(input.request)) add("terminal")
+                if (mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL) || input?.references?.isNotEmpty() == true || hasProject) {
                     add("read_file")
                     add("list_directory")
                     add("grep_files")
@@ -656,7 +676,7 @@ internal class RunToolRouter(
         )
         private val REQUEST_USER_INPUT_OPTION_KEYS = setOf("id", "label", "description")
         private val PLAN_STEP_KEYS = setOf(
-            "id", "title", "description", "depends_on", "required_capabilities",
+            "id", "title", "status", "description", "detail", "depends_on", "required_capabilities",
             "effect", "estimated_cost", "verification", "reversible",
         )
 
@@ -665,7 +685,7 @@ internal class RunToolRouter(
          * on workflow/input tools. Normalize them cleanly before strict `additionalProperties=false` validation
          * without relaxing security or range invariants.
          */
-        internal fun normalizeWorkflowToolCall(call: AgentModelClient.ToolCall): AgentModelClient.ToolCall {
+        internal fun normalizeWorkflowToolCall(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolCall {
             if (call.invalidArgumentShape || call.name !in WORKFLOW_AND_INPUT_TOOLS) return call
             val raw = call.argumentsJson.trim()
             if (raw.isEmpty()) return call
@@ -948,43 +968,6 @@ internal class RunToolRouter(
                     }
                 }
                 if (stripUnknownKeys(q, REQUEST_USER_INPUT_QUESTION_KEYS)) changed = true
-            }
-            return changed
-        }
-
-        private fun stripUnknownKeys(obj: JSONObject, allowed: Set<String>): Boolean {
-            val toRemove = mutableListOf<String>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                if (key !in allowed) toRemove += key
-            }
-            if (toRemove.isEmpty()) return false
-            toRemove.forEach(obj::remove)
-            return true
-        }
-
-        private fun stripNullFields(obj: JSONObject): Boolean {
-            var changed = false
-            val toRemove = mutableListOf<String>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val value = obj.opt(key)
-                when {
-                    value == null || value === JSONObject.NULL -> toRemove += key
-                    value is JSONObject -> if (stripNullFields(value)) changed = true
-                    value is JSONArray -> {
-                        for (i in 0 until value.length()) {
-                            val elem = value.opt(i)
-                            if (elem is JSONObject && stripNullFields(elem)) changed = true
-                        }
-                    }
-                }
-            }
-            if (toRemove.isNotEmpty()) {
-                toRemove.forEach(obj::remove)
-                changed = true
             }
             return changed
         }

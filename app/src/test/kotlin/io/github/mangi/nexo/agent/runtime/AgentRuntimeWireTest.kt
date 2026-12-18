@@ -9,7 +9,10 @@ import android.os.Parcel
 import android.util.Base64
 import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.agent.media.AgentImageCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentTraceFormatter
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.data.model.ModelReasoningCapabilities
 import io.github.mangi.nexo.data.model.ProviderAuthModes
@@ -34,7 +37,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33, 36])
 class AgentRuntimeWireTest {
     @Test fun onDeviceRestrictionSurvivesIpcAndDefaultsOffForOlderRequests() {
-        val request = AgentRuntimeWire.RunRequest("user-run", "整理附件", AgentModelClient.ModelConfig(
+        val request = AgentRuntimeWire.RunRequest("user-run", "整理附件", ModelConfig(
             baseUrl = "https://example.invalid", apiKey = "", model = "fixture", systemPrompt = ""),
             images = emptyList(), onDeviceOnly = true)
         val bundle = AgentRuntimeWire.toBundle(request, emptyList())
@@ -50,7 +53,7 @@ class AgentRuntimeWireTest {
     fun compactionSelectionRoundTripsThroughLegacyWire() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "compact-range", prompt = "", images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
             ),
             operation = AgentRuntimeWire.OP_COMPACT,
@@ -78,7 +81,7 @@ class AgentRuntimeWireTest {
         val settledDigest = "d".repeat(64)
         val request = AgentRuntimeWire.RunRequest(
             runId = "peer-task", prompt = "continue", images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
             ),
             toolPolicy = AgentToolPolicy(setOf("write_file", "request_user_input").sorted()),
@@ -163,7 +166,7 @@ class AgentRuntimeWireTest {
     fun searchSuggestionsCapabilityIsOptionalAndHtmlIsNeverDurable() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "search", prompt = "测试", images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
                 supportsSearchSuggestions = true,
             ),
@@ -188,7 +191,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun modelToolCapabilitySurvivesIpcAndOldRequestsDefaultClosed() {
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             baseUrl = "http://127.0.0.1:9379/v1",
             apiKey = "",
             model = "local-model",
@@ -217,7 +220,7 @@ class AgentRuntimeWireTest {
     fun oauthWireCarriesOnlyAuthenticationModeAndDropsLegacySecrets() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "oauth-wire", prompt = "测试", images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 providerId = "oauth-provider", authMode = ProviderAuthModes.OPENAI_CHATGPT,
                 baseUrl = "https://api.openai.com/v1", apiKey = "fixture-must-not-cross-ipc",
                 model = "fixture", systemPrompt = "",
@@ -239,7 +242,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun automaticCompactionSettingSurvivesIpcAndDefaultsForOldRequests() {
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
             contextWindow = 900_000,
             reasoningEffort = ReasoningEffort.OFF,
@@ -261,7 +264,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "meeting-policy",
             prompt = "检查项目",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid",
                 apiKey = "fixture",
                 model = "fixture",
@@ -298,7 +301,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "prompt-scope",
             prompt = "继续",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid",
                 apiKey = "fixture",
                 model = "fixture",
@@ -327,6 +330,7 @@ class AgentRuntimeWireTest {
         for (event in listOf(
             AgentEvent.ContextCompaction("manual", "started"),
             AgentEvent.ContextCompaction("automatic", "completed", tokensBefore = 765_000),
+            AgentEvent.ContextCompaction("summary", "completed", tokensBefore = 50_000, summary = "第一段\n第二段"),
             AgentEvent.ContextCompaction("legacy", "completed", tokensBefore = 9_000, tokensAfter = 2_000),
         )) {
             val bundle = AgentRuntimeWire.eventToBundle(event)
@@ -355,7 +359,7 @@ class AgentRuntimeWireTest {
                 val image = AgentImageCodec.fromScreenBytes(original, "custom_capture_label", mime)
                 val request = AgentRuntimeWire.RunRequest(
                     runId = "raw-screen", prompt = "解释当前屏幕", images = listOf(image),
-                    config = AgentModelClient.ModelConfig(
+                    config = ModelConfig(
                         baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
                         reasoningEffort = ReasoningEffort.OFF,
                     ),
@@ -389,7 +393,7 @@ class AgentRuntimeWireTest {
     fun assistantScreenContextRoundTripsSeparatelyFromPromptAndDefaultsForOldSenders() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "assistant-context", prompt = "这是什么？", images = emptyList(),
-            config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test", model = "test", systemPrompt = "", reasoningEffort = ReasoningEffort.OFF),
+            config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "test", model = "test", systemPrompt = "", reasoningEffort = ReasoningEffort.OFF),
             assistantScreenContext = "当前应用与画面内容",
         )
         val bundle = AgentRuntimeWire.toLegacyBundle(request)
@@ -409,7 +413,7 @@ class AgentRuntimeWireTest {
     fun replyRewriteTargetSurvivesRequestResultAndDrain() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "rewrite-1", prompt = "原回复", images = emptyList(),
-            config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test", model = "test", systemPrompt = "",
+            config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "test", model = "test", systemPrompt = "",
                 reasoningEffort = ReasoningEffort.OFF),
             operation = AgentRuntimeWire.OP_REWRITE_REPLY, rewriteTargetMessageId = "assistant-1",
         )
@@ -436,7 +440,7 @@ class AgentRuntimeWireTest {
     fun contextSnapshotRoundTripsDirectlyAndDrainOnlyCarriesReference() {
         val snapshot = io.github.mangi.nexo.agent.model.AgentContextSnapshot(
             operationId = "compact-1", consumedUserTurns = 4, coveredUserTurns = 3,
-            messages = listOf(AgentModelClient.ConversationMessage("assistant", "摘要内容", contextSummary = true, compactedUserTurns = 3)),
+            messages = listOf(ConversationMessage("assistant", "摘要内容", contextSummary = true, compactedUserTurns = 3)),
         )
         val result = AgentRuntimeWire.RunResult("compact-1", true, "", contextSnapshot = snapshot,
             operation = AgentRuntimeWire.OP_COMPACT)
@@ -500,7 +504,7 @@ class AgentRuntimeWireTest {
     fun modelSessionSurvivesIpcAndLegacyRequestsUseConversationIdentity() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-session", prompt = "测试",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1", apiKey = "test-key",
                 model = "test-model", systemPrompt = "", reasoningEffort = ReasoningEffort.OFF,
             ),
@@ -523,7 +527,7 @@ class AgentRuntimeWireTest {
     fun scheduledSkillUsageIdentitySurvivesIpcAndDefaultsAbsent() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "step", prompt = "synthetic workflow",
-            config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid/v1", apiKey = "test-key",
+            config = ModelConfig(baseUrl = "https://example.invalid/v1", apiKey = "test-key",
                 model = "test-model", systemPrompt = "", reasoningEffort = ReasoningEffort.OFF),
             images = emptyList(),
             handoff = AgentRuntimeWire.EntryHandoff("step", AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE, "task"),
@@ -558,7 +562,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-large-image",
             prompt = "分析图片",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -566,7 +570,7 @@ class AgentRuntimeWireTest {
                 reasoningEffort = ReasoningEffort.OFF,
             ),
             images = listOf(
-                AgentModelClient.ModelImage(
+                AgentToolProtocol.ModelImage(
                     reference = "data:image/png;base64,${"A".repeat(500_000)}",
                     mimeType = "image/png",
                     bytes = 375_000,
@@ -597,7 +601,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-large-image",
             prompt = "分析图片",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -605,7 +609,7 @@ class AgentRuntimeWireTest {
                 reasoningEffort = ReasoningEffort.OFF,
             ),
             images = listOf(
-                AgentModelClient.ModelImage(
+                AgentToolProtocol.ModelImage(
                     reference = dataUrl,
                     mimeType = "image/png",
                     bytes = imageBytes.size,
@@ -669,7 +673,7 @@ class AgentRuntimeWireTest {
             val request = AgentRuntimeWire.RunRequest(
                 runId = "run-local-image",
                 prompt = "分析本地图片",
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "https://example.invalid/v1",
                     apiKey = "test-key",
                     model = "test-model",
@@ -717,7 +721,7 @@ class AgentRuntimeWireTest {
                     content = "c".repeat(80_000),
                     reasoningContent = "r".repeat(40_000),
                     transcript = listOf(
-                        AgentModelClient.ConversationMessage(
+                        ConversationMessage(
                             role = "assistant",
                             content = "t".repeat(80_000),
                         )
@@ -737,7 +741,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun legacyModelConfigJsonDefaultsBrowserToolsToEnabled() {
-        val config = Json.decodeFromString<AgentModelClient.ModelConfig>(
+        val config = Json.decodeFromString<ModelConfig>(
             """{"baseUrl":"https://api.openai.com/v1","apiKey":"test-key","model":"gpt-test","systemPrompt":"你是手机 Agent"}"""
         )
 
@@ -749,7 +753,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun unknownReasoningEffortJsonFallsBackToDefault() {
-        val config = Json.decodeFromString<AgentModelClient.ModelConfig>(
+        val config = Json.decodeFromString<ModelConfig>(
             """
             {
               "baseUrl":"https://api.openai.com/v1",
@@ -769,7 +773,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-1",
             prompt = "继续分析",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 providerSourceType = "bailian",
                 baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 apiKey = "test-key",
@@ -790,7 +794,7 @@ class AgentRuntimeWireTest {
                 extraBodyJson = """{"thinking_budget":256}""",
             ),
             images = listOf(
-                AgentModelClient.ModelImage(
+                AgentToolProtocol.ModelImage(
                     reference = "data:image/png;base64,abc",
                     mimeType = "image/png",
                     bytes = 123,
@@ -800,11 +804,11 @@ class AgentRuntimeWireTest {
                 )
             ),
             history = listOf(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "user",
                     content = "上一轮问题",
                 ),
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     content = "上一轮回答",
                 ),
@@ -830,7 +834,7 @@ class AgentRuntimeWireTest {
     fun structuredOutputCapabilitySurvivesLegacyHandoffAndDefaultsOff() {
         val request = RuntimeModelTasks.request(
             RuntimeModelTaskKind.SKILL,
-            AgentModelClient.ModelConfig(
+            ModelConfig(
                 baseUrl = "https://api.example.com/v1",
                 apiKey = "test-key",
                 model = "fixture",
@@ -852,7 +856,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-legacy",
             prompt = "读取网页",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://api.openai.com/v1",
                 apiKey = "test-key",
                 model = "gpt-test",
@@ -880,7 +884,7 @@ class AgentRuntimeWireTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-legacy-device-tools",
             prompt = "查看设备状态",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://api.openai.com/v1",
                 apiKey = "test-key",
                 model = "gpt-test",
@@ -906,7 +910,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun browserToolArgumentsSummaryOmitsSensitiveInputAndUrlParts() {
-        val summary = AgentModelClient.summarizeBrowserToolArguments(
+        val summary = AgentTraceFormatter().summarizeBrowserArguments(
             """{"action":"type","url":"https://user:password@example.com/private?q=token#fragment","text":"secret input"}"""
         )
 
@@ -917,15 +921,15 @@ class AgentRuntimeWireTest {
     fun browserToolResultSummaryKeepsSafeMetadataAndFailureState() {
         val content = """{"ok":%s,"action":"get_readable","url":"https://user:password@example.com/private?q=token#fragment","title":"Example","text":"secret body","elements":[{},{}],"truncated":true}"""
 
-        val failure = AgentModelClient.summarizeToolResult(
+        val failure = AgentTraceFormatter().summarizeResult(
             toolName = "browser_use",
-            result = AgentModelClient.ToolResult(content = content.format("false")),
+            result = AgentToolProtocol.ToolResult(content = content.format("false")),
         )
         assertEquals("失败", failure)
 
-        val success = AgentModelClient.summarizeToolResult(
+        val success = AgentTraceFormatter().summarizeResult(
             toolName = "browser_use",
-            result = AgentModelClient.ToolResult(content = content.format("true")),
+            result = AgentToolProtocol.ToolResult(content = content.format("true")),
         )
         assertEquals("已提取正文 · example.com · 《Example》 · 约 11 字 · 2 个元素 · 已截断", success)
 
@@ -937,7 +941,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun openUriArgumentsSummaryOmitsPathCredentialsAndQuery() {
-        val summary = AgentModelClient.summarizeOpenUriArguments(
+        val summary = AgentTraceFormatter().summarizeOpenUriArguments(
             """{"uri":"https://user:password@example.com/private/access_token/value?q=secret#fragment"}"""
         )
 
@@ -1037,7 +1041,7 @@ class AgentRuntimeWireTest {
             content = "最终回答",
             reasoningContent = "先分析问题，再调用工具，最后总结。",
             transcript = listOf(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     content = "最终回答",
                     reasoningContent = "先分析问题，再调用工具，最后总结。",
@@ -1147,12 +1151,12 @@ class AgentRuntimeWireTest {
     fun startRequestDoesNotDuplicateLargeHistoryInlineAndCapsBelowOnewayLimit() {
         val cacheDir = RuntimeEnvironment.getApplication().cacheDir
         val largeHistory = (1..25).map { idx ->
-            AgentModelClient.ConversationMessage("user", "turn-$idx-" + "H".repeat(2_000))
+            ConversationMessage("user", "turn-$idx-" + "H".repeat(2_000))
         }
         val request = AgentRuntimeWire.RunRequest(
             runId = "run-big-history",
             prompt = "继续",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -1190,7 +1194,7 @@ class AgentRuntimeWireTest {
             ok = true,
             content = hugeContent,
             reasoningContent = hugeReasoning,
-            transcript = listOf(AgentModelClient.ConversationMessage("assistant", hugeContent)),
+            transcript = listOf(ConversationMessage("assistant", hugeContent)),
         )
         val resultBundle = AgentRuntimeWire.toBundle(result, payloadDirectory = cacheDir)
         assertTrue("Inline content must not duplicate FD payload", resultBundle.getString("content").orEmpty().isEmpty())

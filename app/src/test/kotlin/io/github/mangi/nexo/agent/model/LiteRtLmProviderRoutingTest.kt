@@ -37,7 +37,7 @@ class LiteRtLmProviderRoutingTest {
         assertSame(LlamaCppAgentProvider, ProviderClientFactory.getClient(gguf))
     }
 
-    private fun config(providerId: String) = AgentModelClient.ModelConfig(
+    private fun config(providerId: String) = ModelConfig(
         providerId = providerId,
         providerName = "Local",
         baseUrl = "http://127.0.0.1:9379/v1",

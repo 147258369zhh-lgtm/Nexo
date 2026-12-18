@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.BudgetedAgentProvider
@@ -181,7 +181,7 @@ class Plugin2AndBudgetBatch1Test {
                     return ProviderResponse(JSONObject().put("role", "assistant").put("content", "已检查").put("finish_reason", "stop"))
                 }
             })
-            val cfg = AgentModelClient.ModelConfig(
+            val cfg = ModelConfig(
                 providerId = "fixture",
                 baseUrl = "https://fixture.invalid",
                 apiKey = "key",

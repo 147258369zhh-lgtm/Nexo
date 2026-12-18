@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.annotation.VisibleForTesting
 import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteDecision
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
@@ -110,7 +110,7 @@ internal object NexoModelCatalog {
         return active.ensureLoaded()
     }
 
-    suspend fun currentPrimaryRuntimeConfig(): AgentModelClient.ModelConfig? {
+    suspend fun currentPrimaryRuntimeConfig(): ModelConfig? {
         testOverride?.let { return it.resolveRuntimeConfig() }
         val snap = snapshot.value
         if (snap.loadState == CatalogLoadState.LOADED) {
@@ -122,7 +122,7 @@ internal object NexoModelCatalog {
         return RuntimeConfigRepository.currentRuntimeConfig()
     }
 
-    suspend fun resolveRuntimeConfig(modelId: String? = null): AgentModelClient.ModelConfig? {
+    suspend fun resolveRuntimeConfig(modelId: String? = null): ModelConfig? {
         testOverride?.let { return it.resolveRuntimeConfig(modelId) }
         if (!modelId.isNullOrBlank()) {
             val snap = snapshot.value
@@ -141,9 +141,9 @@ internal object NexoModelCatalog {
 
     suspend fun resolveBackgroundLightConfig(
         subtask: BackgroundLightSubtask = BackgroundLightSubtask.GENERAL,
-        fallback: AgentModelClient.ModelConfig? = null,
+        fallback: ModelConfig? = null,
         scopedCompactionBinding: ModelRoleBinding? = null,
-    ): AgentModelClient.ModelConfig? {
+    ): ModelConfig? {
         testOverride?.let {
             return it.resolveBackgroundLightConfig(subtask, fallback, scopedCompactionBinding)
         }
@@ -175,11 +175,11 @@ internal object NexoModelCatalog {
             credentialReady = credentialReady,
         )
         return resolved?.let { RuntimeConfigRepository.buildRuntimeConfig(it.provider, it.model) }
-            ?: fallback
+            ?: fallback.takeIf { ModelRoleRouter.inheritsPrimary(roles, subtask, scopedCompactionBinding) }
     }
 
     suspend fun resolveChatRoute(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         primaryModelId: String,
         requirements: ModelCandidateRouteRequest,
         pinned: Boolean = true,
@@ -202,9 +202,9 @@ internal object NexoModelCatalog {
     }
 
     suspend fun resolveFallbackChain(
-        primary: AgentModelClient.ModelConfig,
+        primary: ModelConfig,
         requirements: ModelCandidateRouteRequest,
-    ): List<AgentModelClient.ModelConfig> {
+    ): List<ModelConfig> {
         testOverride?.let { return it.resolveFallbackChain(primary, requirements) }
         val loaded = runCatching { ensureLoadedSnapshot() }.getOrNull()
         if (loaded?.loadState == CatalogLoadState.LOADED) {

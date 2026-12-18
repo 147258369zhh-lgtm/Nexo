@@ -149,6 +149,7 @@ object BrowserUserEnhancements {
             }
             val needle = query.trim()
             if (needle.isEmpty()) {
+                view.setFindListener(null)
                 runCatching { view.clearMatches() }
                 onMatchCount(0, 0)
                 return@withActiveWebViewOnMain

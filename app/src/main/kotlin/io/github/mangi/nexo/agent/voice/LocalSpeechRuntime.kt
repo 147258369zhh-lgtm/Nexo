@@ -1,5 +1,12 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.LocalSpeechOperations
+import io.github.zhh_lgtm.nexo.voice.SpeechMetricsMeasurement
+import io.github.zhh_lgtm.nexo.voice.LocalTtsCacheKey
+import io.github.zhh_lgtm.nexo.voice.SpeechEndpointTracker
+import io.github.zhh_lgtm.nexo.voice.SpeechTranscriptSegment
+import io.github.zhh_lgtm.nexo.voice.SpeechTranscriptAccumulator
+import io.github.zhh_lgtm.nexo.voice.LocalSpeechInputBudget
 import io.github.zhh_lgtm.nexo.voice.StreamingPcmResampler
 import io.github.zhh_lgtm.nexo.voice.speechFrameChannel
 import android.content.Context
@@ -57,11 +64,16 @@ internal object LocalSpeechRuntime {
     @Volatile private var appContext: Context? = null
     @Volatile private var defaultSlotMode: LocalVoiceSlotMode = LocalVoiceSlotMode.COOPERATIVE
 
+    @Volatile private lateinit var crashGuard: io.github.zhh_lgtm.nexo.voice.SpeechCrashGuard
+
+    @Synchronized
     fun initialize(context: Context) {
+        if (appContext !== context.applicationContext || !::crashGuard.isInitialized) {
+            crashGuard = speechCrashGuard(context)
+        }
         appContext = context.applicationContext
         NexoLocalEngines.bindContext(context.applicationContext)
         LocalModelRepository.init(context)
-        LocalSpeechNativeCrashGuard.initialize(context)
     }
 
     fun setDefaultSlotMode(mode: LocalVoiceSlotMode) { defaultSlotMode = mode }
@@ -244,7 +256,7 @@ internal object LocalSpeechRuntime {
                     phase = LocalSpeechRuntimePhase.READY,
                     requestedBackend = record.runtimeSettings.backend.name,
                     activeBackend = cached.activeBackend,
-                    message = LocalSpeechNativeCrashGuard.fallbackReason(record, kind, record.runtimeSettings.backend),
+                    message = crashGuard.fallbackReason(record, kind, record.runtimeSettings.backend),
                 )
             } catch (failure: Throwable) {
                 if (failure is CancellationException) throw failure
@@ -323,7 +335,7 @@ internal object LocalSpeechRuntime {
             var resampler: StreamingPcmResampler? = null
             var sourceRate = 0
             var outputBytes = 0L
-            val attempt = LocalSpeechNativeCrashGuard.beginAttempt(
+            val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.TTS, LocalRuntimeBackendPolicy.valueOf(engine.activeBackend), "tts-synthesize",
             )
             try {
@@ -411,7 +423,7 @@ internal object LocalSpeechRuntime {
             var offset = 0
             var latest = ""
             val transcript = SpeechTranscriptAccumulator()
-            val attempt = LocalSpeechNativeCrashGuard.beginAttempt(
+            val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.valueOf(engine.activeBackend), "asr-transcribe",
             )
             try {
@@ -486,7 +498,7 @@ internal object LocalSpeechRuntime {
             var acceptedResults = 0L
             var firstResultAtMs: Long? = null
             var endpointReached = false
-            val attempt = LocalSpeechNativeCrashGuard.beginAttempt(
+            val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.valueOf(engine.activeBackend), "asr-stream-start",
             )
             try {
@@ -606,13 +618,13 @@ internal object LocalSpeechRuntime {
         val file = LocalModelRepository.artifactFile(context, record)
         if (!file.isFile) throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "本地播报模型文件不存在，请重新下载")
         val requested = record.runtimeSettings.backend
-        val safe = LocalSpeechNativeCrashGuard.safePolicy(record, LocalSpeechKind.TTS, requested)
+        val safe = crashGuard.safePolicy(record, LocalSpeechKind.TTS, requested)
         val delegates = speechDelegates(safe)
         var last: Throwable? = null
         for (delegate in delegates) {
             currentCoroutineContext().ensureActive()
             var created: TextToSpeech? = null
-            val attempt = LocalSpeechNativeCrashGuard.beginAttempt(
+            val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.TTS, LocalRuntimeBackendPolicy.valueOf(delegate.name), "tts-load-${delegate.name}",
             )
             try {
@@ -655,13 +667,13 @@ internal object LocalSpeechRuntime {
         val file = LocalModelRepository.artifactFile(context, record)
         if (!file.isFile) throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "本地识别模型文件不存在，请重新下载")
         val requested = record.runtimeSettings.backend
-        val safe = LocalSpeechNativeCrashGuard.safePolicy(record, LocalSpeechKind.ASR, requested)
+        val safe = crashGuard.safePolicy(record, LocalSpeechKind.ASR, requested)
         val delegates = speechDelegates(safe)
         var last: Throwable? = null
         for (delegate in delegates) {
             currentCoroutineContext().ensureActive()
             var created: AudioTranscriber? = null
-            val attempt = LocalSpeechNativeCrashGuard.beginAttempt(
+            val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.valueOf(delegate.name), "asr-load-${delegate.name}",
             )
             try {
@@ -709,12 +721,12 @@ internal object LocalSpeechRuntime {
             ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "ONNX 语音模型包不完整")
         require(spec.kind == kind) { "语音模型用途不匹配" }
         val engineId = "sherpa-onnx@2.0.1"
-        if (manualStart) LocalSpeechNativeCrashGuard.confirmRetry(record, kind, engineId)
-        else if (LocalSpeechNativeCrashGuard.hasNativeFailure(record, kind, engineId)) {
+        if (manualStart) crashGuard.confirmRetry(record, kind, engineId)
+        else if (crashGuard.hasNativeFailure(record, kind, engineId)) {
             throw SpeechFailure(SpeechErrorCode.AUDIO, "此模型上次发生原生崩溃，已暂停自动运行；可在本地模型中点击启动重试")
         }
         if (kind == LocalSpeechKind.TTS) tts?.engine?.let(::discardTts) else asr?.engine?.let(::discardAsr)
-        val attempt = LocalSpeechNativeCrashGuard.beginAttempt(record, kind, LocalRuntimeBackendPolicy.CPU,
+        val attempt = crashGuard.beginAttempt(record, kind, LocalRuntimeBackendPolicy.CPU,
             "onnx-${kind.name.lowercase()}", engineId = engineId)
         try {
             if (SherpaSpeechRuntime.recordId(kind) != record.id) updateState(kind, record.id, LocalSpeechRuntimePhase.STARTING, record.runtimeSettings.backend.name)
@@ -742,7 +754,7 @@ internal object LocalSpeechRuntime {
     }.distinct()
 
     private suspend fun <T> measured(modelId: String, kind: LocalSpeechKind, action: suspend (SpeechMetricsMeasurement) -> T): T {
-        val meter = SpeechMetricsMeasurement()
+        val meter = SpeechMetricsMeasurement(android.os.SystemClock::elapsedRealtime)
         val cached = cachedRecordId(kind) == modelId
         var success = false
         var code: String? = null
@@ -812,37 +824,6 @@ internal object LocalSpeechRuntime {
         val engine: AudioTranscriber,
     ) : CachedSpeech
 }
-
-internal data class LocalTtsCacheKey(
-    val recordId: String,
-    val backend: LocalRuntimeBackendPolicy,
-    val speakingRate: Float,
-    val voiceId: String,
-    val locale: String,
-)
-
-internal enum class LocalSpeechKind(val label: String) { TTS("播报"), ASR("识别") }
-
-internal enum class LocalSpeechRuntimePhase { STOPPED, STARTING, READY, STOPPING, FAILED }
-
-internal data class LocalSpeechVoiceInfo(
-    val id: String,
-    val displayName: String,
-    val locale: String,
-    val sampleRateHz: Int,
-    val downloaded: Boolean,
-)
-
-internal data class LocalSpeechRuntimeSnapshot(
-    val kind: LocalSpeechKind,
-    val recordId: String?,
-    val phase: LocalSpeechRuntimePhase,
-    val requestedBackend: String,
-    val activeBackend: String,
-    val message: String?,
-    val updatedAt: Long,
-    val metrics: LocalSpeechMetrics? = null,
-)
 
 internal fun localSpeechKind(record: LocalModelRecord): LocalSpeechKind? {
     val input = record.inputModalities.map(String::lowercase).toSet()

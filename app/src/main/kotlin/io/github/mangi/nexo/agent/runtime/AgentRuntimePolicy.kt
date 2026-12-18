@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.SharedPreferences
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import kotlinx.serialization.json.JsonArray
@@ -39,9 +39,9 @@ internal object AgentRuntimePolicy {
         )
 
     fun constrain(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         permissions: Permissions,
-    ): AgentModelClient.ModelConfig {
+    ): ModelConfig {
         val requestedEffort = config.effectiveReasoningEffort
         val effectiveEffort = if (permissions.thinking) requestedEffort else ReasoningEffort.OFF
         val thinkingEnabled = effectiveEffort.enablesReasoning

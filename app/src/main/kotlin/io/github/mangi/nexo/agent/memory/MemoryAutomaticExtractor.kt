@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
 import android.content.Context
 import io.github.mangi.nexo.agent.model.*
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -110,7 +112,7 @@ internal object MemoryAutomaticExtractor {
         return if (hasBroad) "global" else current
     }
 
-    fun extract(context: Context, config: AgentModelClient.ModelConfig, text: String, scopeKeys: List<String>,
+    fun extract(context: Context, config: ModelConfig, text: String, scopeKeys: List<String>,
         controller: AgentRunController, sourceId: String,
         runTask: (io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunRequest, AgentRunController) -> io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunResult =
             { request, owner -> RuntimeModelTasks.run(context, request, owner) }): List<ExtractedMemory> {
@@ -135,7 +137,7 @@ internal object MemoryAutomaticExtractor {
 
     fun extractDecisions(
         context: Context,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         text: String,
         scopeKeys: List<String>,
         existingMemories: List<MemoryEntry>,

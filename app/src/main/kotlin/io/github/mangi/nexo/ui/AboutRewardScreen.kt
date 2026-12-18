@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -104,6 +106,16 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
     val appVersionSummary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
+    var showLogs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showThanks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showThanks) {
+        AcknowledgementsWall(onBack = { showThanks = false })
+        return
+    }
+    if (showLogs) {
+        RecentRunReportScreen(onBack = { showLogs = false })
+        return
+    }
 
     val runtimeInfo by produceState<DeviceRuntimeUi?>(initialValue = null, appContext) {
         value = withContext(Dispatchers.IO) {
@@ -165,6 +177,8 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
         onCheckUpdate = checkForUpdate,
         onFeedback = { openUrl("https://github.com/147258369zhh-lgtm/Nexo/issues") },
         onQqGroup = openQqGroup,
+        onOpenLogs = { showLogs = true },
+        onOpenThanks = { showThanks = true },
         onBack = onBack,
         runtimeInfo = runtimeInfo,
         handleSystemBack = false,
@@ -199,6 +213,8 @@ internal fun AboutRewardScreen(
     onBack: () -> Unit,
     runtimeInfo: DeviceRuntimeUi? = null,
     handleSystemBack: Boolean = true,
+    onOpenLogs: (() -> Unit)? = null,
+    onOpenThanks: (() -> Unit)? = null,
 ) {
     if (handleSystemBack) {
         EntryBackHandler(onBack = onBack)
@@ -217,6 +233,16 @@ internal fun AboutRewardScreen(
                     enabled = !checkingUpdate,
                     onClick = onCheckUpdate,
                     startAction = { NexoIconTile(Icons.Rounded.SystemUpdate, accentColor = Color(0xFF26AD60)) },
+                )
+                if (onOpenThanks != null) NexoSettingsArrowPreference(
+                    title = stringResource(R.string.about_wall_title),
+                    onClick = onOpenThanks,
+                    startAction = { NexoIconTile(Icons.Rounded.AutoAwesome, accentColor = Color(0xFF7256DA)) },
+                )
+                if (onOpenLogs != null) NexoSettingsArrowPreference(
+                    title = stringResource(R.string.about_recent_logs),
+                    onClick = onOpenLogs,
+                    startAction = { NexoIconTile(Icons.Rounded.ReceiptLong, tone = io.github.mangi.nexo.ui.components.NexoIconTone.TOOL) },
                 )
                 NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_feedback_title),

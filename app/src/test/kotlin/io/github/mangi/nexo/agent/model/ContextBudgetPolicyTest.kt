@@ -20,8 +20,8 @@ class ContextBudgetPolicyTest {
     }
 
     @Test fun oneOversizedRecordIsSplitAsTranscriptDataWithoutDroppingItsTail() {
-        val message = AgentModelClient.ConversationMessage("user", "HEAD" + "大段历史".repeat(4_000) + "TAIL")
-        val chunks = ContextBudgetPolicy.chunk(listOf(message), 1_000)
+        val message = ConversationMessage("user", "HEAD" + "大段历史".repeat(4_000) + "TAIL")
+        val chunks = ConversationBudget.chunk(listOf(message), 1_000)
         assertTrue(chunks.size > 1)
         assertTrue(chunks.all { ContextBudgetPolicy.estimateMessages(it) <= 1_000 })
         assertTrue(chunks.first().first().content.contains("HEAD"))
@@ -50,9 +50,9 @@ class ContextBudgetPolicyTest {
     @Test
     fun estimateFallbackAndChunkingAreBoundedAndOrderStable() {
         val messages = (1..8).map { index ->
-            AgentModelClient.ConversationMessage("user", "块 $index " + "内容".repeat(700))
+            ConversationMessage("user", "块 $index " + "内容".repeat(700))
         }
-        val chunks = ContextBudgetPolicy.chunk(messages, 2_000)
+        val chunks = ConversationBudget.chunk(messages, 2_000)
         assertTrue(chunks.size > 1)
         assertEquals(messages, chunks.flatten())
         assertTrue(chunks.all { ContextBudgetPolicy.estimateMessages(it) <= 2_100 })
@@ -61,8 +61,8 @@ class ContextBudgetPolicyTest {
     @Test
     fun oversizedToolResultsKeepStableTraceableReference() {
         val original = "HEAD" + "x".repeat(20_000) + "TAIL"
-        val demoted = ContextBudgetPolicy.demoteOversizedToolResults(
-            listOf(AgentModelClient.ConversationMessage("tool", original, toolCallId = "call-7")),
+        val demoted = ConversationBudget.demoteOversizedToolResults(
+            listOf(ConversationMessage("tool", original, toolCallId = "call-7")),
             maxCharsPerResult = 1_000,
         )
         assertEquals(1, demoted.demotedCount)
@@ -90,7 +90,7 @@ class ContextBudgetPolicyTest {
     @Test
     fun imageTransportSizeDoesNotExhaustTheContextBudget() {
         fun message(reference: String) = AgentConversationCodec.userMessage(
-            "这是什么？", listOf(AgentModelClient.ModelImage(reference, "image/png", reference.length)),
+            "这是什么？", listOf(AgentToolProtocol.ModelImage(reference, "image/png", reference.length)),
         )
         val short = message("data:image/png;base64,AAAA")
         val screenshot = message("data:image/png;base64," + "A".repeat(300_000))

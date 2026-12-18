@@ -15,7 +15,7 @@ import io.github.mangi.nexo.agent.cloud.CloudToolAvailability
 import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
 import io.github.mangi.nexo.agent.cloud.OnlineVideoGeneration
 import io.github.mangi.nexo.data.model.VideoModelBinding
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.data.model.ImageModelBinding
@@ -36,10 +36,10 @@ import org.json.JSONObject
 
 /** Bridges cloud calls to the same trusted subject, file admission and output ledger as local tools. */
 internal object AgentCloudTools {
-    suspend fun execute(context: Context, call: AgentModelClient.ToolCall, args: JSONObject,
+    suspend fun execute(context: Context, call: AgentToolProtocol.ToolCall, args: JSONObject,
         subjectType: String?, subjectId: String?, projectWorkspace: String?,
         pinnedImageModel: ImageModelBinding? = null, directVideo: Boolean = false,
-        screenImage: AgentModelClient.ModelImage? = null): AgentModelClient.ToolResult =
+        screenImage: AgentToolProtocol.ModelImage? = null): AgentToolProtocol.ToolResult =
         withContext(Dispatchers.IO) {
             val controller = RuntimeInvocationScope.controller ?: throw CloudApiException("run_context_required")
             val identity = controller.executionIdentity ?: throw CloudApiException("run_identity_required")
@@ -192,17 +192,17 @@ internal object AgentCloudTools {
                     }
                 }
                 collect(result)
-                AgentModelClient.ToolResult(result.put("capability", definition.label).toString(), sensitive = true,
+                AgentToolProtocol.ToolResult(result.put("capability", definition.label).toString(), sensitive = true,
                     artifacts = artifacts.distinctBy { it.id })
             } catch (failure: CloudApiException) {
-                AgentModelClient.ToolResult(failure.toJson().toString(), sensitive = true)
+                AgentToolProtocol.ToolResult(failure.toJson().toString(), sensitive = true)
             }
         }
 
-    private fun failed(code: String, message: String) = AgentModelClient.ToolResult(
+    private fun failed(code: String, message: String) = AgentToolProtocol.ToolResult(
         JSONObject().put("ok", false).put("code", code).put("message", message).toString(), sensitive = true)
 
-    internal fun screenOcrInput(image: AgentModelClient.ModelImage): CloudInputFile {
+    internal fun screenOcrInput(image: AgentToolProtocol.ModelImage): CloudInputFile {
         require(image.source == "screen")
         val reference = image.reference
         val header = reference.substringBefore(";base64,", missingDelimiterValue = "")

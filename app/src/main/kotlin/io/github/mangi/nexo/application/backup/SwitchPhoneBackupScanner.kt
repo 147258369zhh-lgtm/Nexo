@@ -131,8 +131,11 @@ internal object SwitchPhoneBackupScanner {
             BackupModuleId.MEMORY_AND_PERSONA -> {
                 val entries = coreStats?.rowCount("memory_entries")?.toInt() ?: 0
                 val rules = coreStats?.rowCount("learning_rules")?.toInt() ?: 0
-                val docs = fileTotals.files
-                (entries + rules + docs) to "$entries 条记忆 · $rules 条规则 · $docs 个文档"
+                val docs = fileTotals.files + (coreStats?.rowCount("kb_documents")?.toInt() ?: 0)
+                val tables = coreStats?.rowCount("kb_tables")?.toInt() ?: 0
+                val rows = coreStats?.rowCount("kb_table_rows")?.toInt() ?: 0
+                val tableDetail = if (tables > 0) " · $tables 个微表 · $rows 行" else ""
+                (entries + rules + docs + tables + rows) to "$entries 条记忆 · $rules 条规则 · $docs 个文档$tableDetail"
             }
             BackupModuleId.NEXO_PLUGINS -> {
                 val pluginCount = countInstalledPlugins(filesDir)
@@ -175,13 +178,16 @@ internal object SwitchPhoneBackupScanner {
             BackupModuleId.APP_SETTINGS -> {
                 val prefFileBytes = File(filesDir, "datastore/nexo_settings.preferences_pb")
                     .takeIf { it.isFile }?.length() ?: 0L
-                val count = (1 + fileTotals.files)
+                // A damaged library should not prevent scanning or exporting unrelated modules.
+                // The exporter performs a strict read if settings are actually selected.
+                val bookmarks = runCatching { SwitchPhoneBookmarks.capture(filesDir).items }.getOrNull().orEmpty()
+                val bookmarkDetail = if (bookmarks.isEmpty()) "" else " · ${bookmarks.size} 个收藏"
                 return BackupModuleScanItem(
                     id = module,
-                    itemCount = count,
-                    estimatedBytes = prefFileBytes + fileTotals.bytes,
+                    itemCount = 1 + fileTotals.files + bookmarks.size,
+                    estimatedBytes = prefFileBytes + fileTotals.bytes + bookmarks.sumOf { it.url.toByteArray().size.toLong() + it.title.toByteArray().size },
                     hasSecrets = hasSecrets,
-                    detail = "应用偏好与 ${fileTotals.files} 个配置文件",
+                    detail = "应用偏好与 ${fileTotals.files} 个配置文件$bookmarkDetail",
                 )
             }
             BackupModuleId.WORKSPACE_FILES -> {

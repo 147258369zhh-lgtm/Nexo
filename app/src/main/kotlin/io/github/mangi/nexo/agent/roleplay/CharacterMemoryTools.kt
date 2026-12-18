@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.roleplay
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentToolSchema
 import io.github.mangi.nexo.data.repository.AgentMemoryException
 import io.github.mangi.nexo.data.repository.AgentMemoryMutation
@@ -19,7 +19,7 @@ internal class CharacterMemoryTools(
     private val characterId: String,
     private val enabled: suspend () -> Boolean,
 ) {
-    suspend fun execute(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    suspend fun execute(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (!enabled()) return result(error("MEMORY_DISABLED", "记忆已在设置中关闭"))
         return try {
             val args = JSONObject(call.argumentsJson.ifBlank { "{}" })
@@ -136,7 +136,7 @@ internal class CharacterMemoryTools(
         return args.getString("content")
     }
 
-    private fun result(value: JSONObject) = AgentModelClient.ToolResult(value.toString(), sensitive = true)
+    private fun result(value: JSONObject) = AgentToolProtocol.ToolResult(value.toString(), sensitive = true)
 
     private fun error(code: String, message: String) =
         JSONObject().put("ok", false).put("code", code).put("message", message)

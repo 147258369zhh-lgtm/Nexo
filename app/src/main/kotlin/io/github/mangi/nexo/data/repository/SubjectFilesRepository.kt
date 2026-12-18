@@ -22,7 +22,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -44,7 +43,7 @@ internal object SubjectFilesRepository {
         // Watch user attachments independently of the artifact ledger. A new input does not
         // otherwise write to that ledger until the file panel is opened or refreshed.
         val inputs = if (type == "meeting") {
-            MeetingRepository.snapshot(context, id).map { it?.messageAttachments }.distinctUntilChanged()
+            MeetingRepository.attachmentChanges(context, id)
         } else NexoDatabase.get(context).conversationDao().userMessageChanges(id)
         return combine(changes, inputs) { _, _ -> Unit }.map { files(context, type, id) }
     }
@@ -96,7 +95,7 @@ internal object SubjectFilesRepository {
             }
         }
         if (type == "meeting") {
-            MeetingRepository.snapshot(context, id).first()?.messageAttachments?.values?.forEach { attachments ->
+            MeetingRepository.attachmentChanges(context, id).first().values.forEach { attachments ->
                 collectReferences(attachments.files.map { it.reference })
                 attachments.images.forEachIndexed { index, image -> admitImageSafely(context, type, id, image.dataUrl.ifBlank { image.uri }, index) }
             }

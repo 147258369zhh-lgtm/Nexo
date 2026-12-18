@@ -9,7 +9,7 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.terminal.ShellProcessSupervisor
@@ -81,7 +81,7 @@ class ProjectWorkspaceTest {
         val child = AgentRunController(parent)
         AgentLocalTools(context, Logger, terminalToolsEnabled = { true }, rootAvailable = { false }, projectWorkspace = workspace).use { tools ->
             suspend fun call(name: String, path: String) = RuntimeInvocationScope.withControllerSuspend(child) {
-                JSONObject(tools.execute(AgentModelClient.ToolCall("fixture", name, JSONObject().put("path", path).toString())).content)
+                JSONObject(tools.execute(AgentToolProtocol.ToolCall("fixture", name, JSONObject().put("path", path).toString())).content)
             }
             parent.requireOnDeviceProcessing()
             val before = provider.readCalls
@@ -101,21 +101,21 @@ class ProjectWorkspaceTest {
         val workspace = workspace()
         assertFalse(File(workspace.binding.hostPath).exists())
         AgentLocalTools(context, Logger, terminalToolsEnabled = { true }, rootAvailable = { false }, projectWorkspace = workspace).use { tools ->
-            val read = JSONObject(tools.execute(AgentModelClient.ToolCall("read", "read_file", "{\"path\":\"docs/source.txt\"}")).content)
+            val read = JSONObject(tools.execute(AgentToolProtocol.ToolCall("read", "read_file", "{\"path\":\"docs/source.txt\"}")).content)
             assertTrue(read.toString(), read.getBoolean("ok")); assertEquals("original", read.getString("content"))
             assertEquals(workspace.binding.hostPath, tools.terminalExecutionContext.androidWorkspacePath)
             assertEquals(workspace.binding.hostPath, tools.terminalExecutionContext.linuxHostWorkspacePath)
-            val changed = tools.execute(AgentModelClient.ToolCall("edit", "write_file", "{\"path\":\"docs/source.txt\",\"content\":\"revised\"}"))
+            val changed = tools.execute(AgentToolProtocol.ToolCall("edit", "write_file", "{\"path\":\"docs/source.txt\",\"content\":\"revised\"}"))
             assertTrue(changed.content, JSONObject(changed.content).getBoolean("ok"))
-            tools.execute(AgentModelClient.ToolCall("new", "write_file", "{\"path\":\"reports/new.txt\",\"content\":\"report\"}"))
+            tools.execute(AgentToolProtocol.ToolCall("new", "write_file", "{\"path\":\"reports/new.txt\",\"content\":\"report\"}"))
             assertEquals("original", provider.read("docs/source.txt"))
-            val status = JSONObject(tools.execute(AgentModelClient.ToolCall("status", "project_workspace_status", "{}")).content)
+            val status = JSONObject(tools.execute(AgentToolProtocol.ToolCall("status", "project_workspace_status", "{}")).content)
             assertTrue(status.getBoolean("source_read_only")); assertEquals(2, status.getInt("total_changes"))
             val args = JSONObject().put("paths", org.json.JSONArray(listOf("docs/source.txt"))).put("change_fingerprint", status.getString("change_fingerprint"))
-            val publish = tools.execute(AgentModelClient.ToolCall("publish", "project_workspace_publish", args.toString()))
+            val publish = tools.execute(AgentToolProtocol.ToolCall("publish", "project_workspace_publish", args.toString()))
             assertTrue(publish.content, JSONObject(publish.content).getBoolean("ok"))
             assertEquals("revised", provider.read("docs/source.txt")); assertFalse(provider.exists("reports/new.txt"))
-            val repeated = tools.execute(AgentModelClient.ToolCall("publish", "project_workspace_publish", args.toString()))
+            val repeated = tools.execute(AgentToolProtocol.ToolCall("publish", "project_workspace_publish", args.toString()))
             assertEquals(publish.content, repeated.content)
             assertEquals(1, workspace.status().getInt("total_changes"))
         }
@@ -130,7 +130,7 @@ class ProjectWorkspaceTest {
         AgentLocalTools(context, Logger, terminalToolsEnabled = { true }, rootAvailable = { false },
             projectWorkspace = workspace, artifactSubjectType = "meeting", artifactSubjectId = "meeting-a").use { tools ->
             RuntimeInvocationScope.withControllerSuspend(controller) {
-                val call = AgentModelClient.ToolCall("meeting-write", "write_file",
+                val call = AgentToolProtocol.ToolCall("meeting-write", "write_file",
                     JSONObject().put("path", "reports/result.txt").put("content", "meeting result").toString())
                 val result = JSONObject(tools.execute(call).content)
                 assertTrue(result.toString(), result.getBoolean("ok"))
@@ -141,7 +141,7 @@ class ProjectWorkspaceTest {
                 assertEquals("meeting result", File(TerminalPrivateStorage.workspace(context.filesDir), record.path).readText())
                 assertTrue(ledger.forSubject("meeting", "meeting-b").isEmpty())
 
-                val failed = JSONObject(tools.execute(AgentModelClient.ToolCall("failed-edit", "edit_file",
+                val failed = JSONObject(tools.execute(AgentToolProtocol.ToolCall("failed-edit", "edit_file",
                     JSONObject().put("path", "missing.txt").put("old_text", "x").put("new_text", "y").toString())).content)
                 assertFalse(failed.getBoolean("ok"))
                 assertFalse(failed.has("artifact_id"))
@@ -157,7 +157,7 @@ class ProjectWorkspaceTest {
                 RunMode.MEETING_PARTICIPANT, HostId("native-android"), projectId = project.id))
         }
         val file = File(workspace.binding.hostPath, "result.txt").apply { writeText("linux result") }
-        val call = AgentModelClient.ToolCall("linux-write", "write_file", "{}")
+        val call = AgentToolProtocol.ToolCall("linux-write", "write_file", "{}")
         val mount = "/workspace" to workspace.binding.hostPath
         RuntimeInvocationScope.withController(controller) {
             fun capture(path: String, id: String) = JSONObject(RunArtifactCapture.fileResult(context,
@@ -166,7 +166,10 @@ class ProjectWorkspaceTest {
             val ledger = NexoArtifactLedger(context)
             val record = ledger.forSubject("meeting", "linux-meeting").single()
             assertEquals(receipt.getString("artifact_id"), record.id)
-            assertEquals(file.canonicalFile, File(TerminalPrivateStorage.workspace(context.filesDir), record.path).canonicalFile)
+            val snapshot = File(TerminalPrivateStorage.workspace(context.filesDir), record.path)
+            assertEquals(file.readText(), snapshot.readText())
+            file.writeText("new version")
+            assertEquals("linux result", snapshot.readText())
             assertEquals("requires_deliver_file", capture("/workspace/missing.txt", "missing").getString("artifact_registration"))
             assertEquals("requires_deliver_file", capture("/workspace/../outside.txt", "outside").getString("artifact_registration"))
             assertEquals(1, ledger.forSubject("meeting", "linux-meeting").size)
@@ -306,7 +309,7 @@ class ProjectWorkspaceTest {
             RuntimeInvocationScope.withControllerSuspend(controller) {
                 val delivered = JSONObject(
                     tools.execute(
-                        AgentModelClient.ToolCall(
+                        AgentToolProtocol.ToolCall(
                             "deliver-project-file",
                             "deliver_file",
                             JSONObject().put("path", "reports/summary.md").toString(),
@@ -323,7 +326,7 @@ class ProjectWorkspaceTest {
                 // Linux /nexo-inputs/... resolves to shared workspace without being shadowed by project mount.
                 val deliveredInput = JSONObject(
                     tools.execute(
-                        AgentModelClient.ToolCall(
+                        AgentToolProtocol.ToolCall(
                             "deliver-inputs-file",
                             "deliver_file",
                             JSONObject().put("environment", "linux").put("path", "/nexo-inputs/shared-input.txt").toString(),

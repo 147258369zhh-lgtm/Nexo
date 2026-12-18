@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.zhh_lgtm.nexo.metrics.AgentRunTelemetrySnapshot
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.ProviderClientFactory
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -11,7 +11,7 @@ import io.github.mangi.nexo.data.repository.NexoExecutionStore
 internal class RuntimeModelTaskHarness(
     private val context: Context,
     val store: NexoExecutionStore,
-    provider: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    provider: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
 ) {
     private val registry = RuntimeRunRegistry()
     private val api = NexoRunApplicationApi(store, registry) { registry.get(it)?.session?.controller?.cancel() }

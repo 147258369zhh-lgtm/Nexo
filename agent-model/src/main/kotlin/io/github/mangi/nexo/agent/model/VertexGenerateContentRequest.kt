@@ -78,15 +78,10 @@ internal object VertexContentHistory {
         val originalId: String?,
     )
 
-    fun contents(messages: JSONArray): JSONArray {
-        val start = (0 until messages.length()).firstOrNull {
-            messages.optJSONObject(it)?.let(GeminiEphemeralState::isRunStart) == true
-        } ?: (messages.length() - 1 downTo 0).firstOrNull {
-            messages.optJSONObject(it)?.let { message ->
-                message.optString("role") == "user" && !message.optBoolean("_nexo_observation") &&
-                    !message.optBoolean("_nexo_prompt_injection")
-            } == true
-        } ?: messages.length()
+    fun contents(source: JSONArray): JSONArray {
+        val turns = GeminiToolTurns(source, vertex = true)
+        val messages = turns.messages
+        val start = turns.start
         val lastObjectIndex = (messages.length() - 1 downTo 0).firstOrNull { messages.optJSONObject(it) != null } ?: -1
 
         val result = JSONArray()
@@ -96,7 +91,9 @@ internal object VertexContentHistory {
         fun appendTurn(role: String, parts: JSONArray) {
             if (parts.length() == 0) return
             val last = result.optJSONObject(result.length() - 1)
-            if (last != null && last.optString("role") == role) {
+            val lastWasTool = last?.optJSONArray("parts")?.optJSONObject(0)?.has("functionResponse") == true
+            val isTool = parts.optJSONObject(0)?.has("functionResponse") == true
+            if (last != null && last.optString("role") == role && lastWasTool == isTool) {
                 val existing = last.getJSONArray("parts")
                 for (i in 0 until parts.length()) existing.put(parts.get(i))
             } else {

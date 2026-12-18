@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidatePurpose
@@ -22,8 +22,8 @@ class SubagentRuntimeConfigResolutionTest {
     @Test
     fun specialistBudgetsUseUserOverridesAndDoNotAlterCollidingCustomTemplates() {
         val preset = RuntimeConfigRepository.resolveSubagentRuntimeConfig(primary(), SubagentSettings(), emptyList(), "explore")
-        assertEquals(32_000, preset.config.contextWindow)
-        assertEquals(16, preset.maxToolCalls)
+        assertEquals(128_000, preset.config.contextWindow)
+        assertEquals(24, preset.maxToolCalls)
         val explicit = RuntimeConfigRepository.resolveSubagentRuntimeConfig(primary(), SubagentSettings(profiles = mapOf(
             "explore" to SubagentProfileBinding(contextWindow = 24_000, maxToolCalls = 9))), emptyList(), "explore")
         assertEquals(24_000, explicit.config.contextWindow)
@@ -359,7 +359,7 @@ class SubagentRuntimeConfigResolutionTest {
         ),
     )
 
-    private fun primary() = AgentModelClient.ModelConfig(
+    private fun primary() = ModelConfig(
         providerId = "primary-provider",
         providerName = "Primary",
         baseUrl = "https://primary.invalid/v1",

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.capability
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.fork.a2a.*
 import io.github.zhh_lgtm.nexo.kernel.api.*
@@ -94,7 +94,7 @@ private class A2ARunExecutor(context: Context, private val peer: A2AAgentEntity)
     override fun contains(toolName: String) = listOf("send", "status", "cancel").any { toolName == A2ARunSnapshot.toolName(peer.id, it) }
     override fun close() = client.close()
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         val controller = RuntimeInvocationScope.controller
         val owner = controller?.executionIdentity?.runId?.value ?: "unbound"
         var localId: String? = null
@@ -153,9 +153,9 @@ private class A2ARunExecutor(context: Context, private val peer: A2AAgentEntity)
                     else -> error("未登记的 A2A 工具")
                 }
             }
-            AgentModelClient.ToolResult(result.toString(), sensitive = true)
+            AgentToolProtocol.ToolResult(result.toString(), sensitive = true)
         } catch (failure: Exception) {
-            AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "A2A_CALL_FAILED")
+            AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "A2A_CALL_FAILED")
                 .put("local_task_id", localId ?: JSONObject.NULL)
                 .put("message", "A2A 调用未取得成功回执，请查询任务状态；不要自动重复派发")
                 .put("error_type", failure.javaClass.simpleName).toString(), sensitive = true)

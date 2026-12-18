@@ -120,6 +120,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -172,6 +173,48 @@ import io.github.mangi.nexo.ui.components.NexoWindowListPopup as WindowListPopup
 import androidx.compose.ui.semantics.role
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.dp
+
+/** The parent already applies the horizontal safe area to both the header and the input. */
+@Composable
+internal fun ComposerConversationHeader(
+    mode: WorkflowMode,
+    permissionMode: AgentPermissionMode,
+    enabled: Boolean,
+    onOpenControls: () -> Unit,
+    onAnchor: (left: Int, top: Int) -> Unit,
+    newConversation: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth().onGloballyPositioned {
+            val anchor = it.positionInWindow()
+            onAnchor(anchor.x.roundToInt(), anchor.y.roundToInt())
+        }.padding(bottom = 6.dp),
+        content = {
+            newConversation()
+            AgentSessionStatusStrip(
+                mode = mode,
+                permissionMode = permissionMode,
+                enabled = enabled,
+                onModeClick = onOpenControls,
+                onPermissionClick = onOpenControls,
+            )
+        },
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val button = children[0].measure(loose)
+        val controls = children[1].measure(loose)
+        val width = constraints.maxWidth
+        val gap = 6.dp.roundToPx()
+        val x = (width - button.width) / 2
+        val wrap = x < controls.width + gap
+        val height = if (wrap) controls.height + gap + button.height else maxOf(button.height, controls.height)
+        layout(width, height) {
+            // Use the physical left edge in both layout directions, just like the popup anchor.
+            controls.place(0, if (wrap) 0 else (height - controls.height) / 2)
+            button.place(x, if (wrap) height - button.height else (height - button.height) / 2)
+        }
+    }
+}
 
 @Composable
 private fun AgentSessionStatusStrip(
@@ -331,6 +374,7 @@ internal fun AgentChatInputBar(
     val focusRequester = remember { FocusRequester() }
     val draftEditor = rememberConversationEditor(initialText = if (isEditingMessage) "" else input)
     val draftStatus by draftEditor.status.collectAsStateWithLifecycle()
+    val displayedMode = if (isEditingMessage) workflowMode else draftEditor.preset?.mode ?: workflowMode
     // Editing a historical message never overwrites the unsent draft for this conversation.
     val editFieldState = rememberTextFieldState(initialText = input)
     val textFieldState = if (isEditingMessage) editFieldState else draftEditor.field
@@ -461,13 +505,14 @@ internal fun AgentChatInputBar(
     val hasInputText by remember(textFieldState) {
         derivedStateOf { textFieldState.text.isNotBlank() }
     }
-    val canSend = draftReady && (hasInputText ||
+    val canSend = draftReady && (hasInputText || (!isEditingMessage && draftEditor.preset != null) ||
         pendingImages.isNotEmpty() ||
         pendingFileReferences.isNotEmpty())
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density)
     // 锚点纵坐标仅由已挂载的弹层订阅；未展开弹层时键盘起落 0 次重组，展开后仍能跟随键盘和输入栏伸缩。
     val popupAnchorState = remember { ComposerPopupAnchorState() }
+    var controlsLeftPx by remember { mutableIntStateOf(0) }
     val popupAnchorTopProvider = remember(popupAnchorState) { { popupAnchorState.observeTopPx() } }
     val thinkingPopupMaxHeightProvider = remember(popupAnchorState, density, statusBarTopPx) {
         {
@@ -506,13 +551,18 @@ internal fun AgentChatInputBar(
     ) {
         if (!isEditingMessage) ConversationDraftFeedback(draftEditor)
         if (!isEditingMessage) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coordinates ->
-                        popupAnchorState.update(coordinates.positionInWindow().y.roundToInt())
-                    }
-                    .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+            ComposerConversationHeader(
+                mode = displayedMode,
+                permissionMode = permissionMode,
+                enabled = !isStreaming,
+                onOpenControls = {
+                    keyboard?.hide()
+                    showSessionControls = true
+                },
+                onAnchor = { left, top ->
+                    controlsLeftPx = left
+                    popupAnchorState.update(top)
+                },
             ) {
                 AgentNewConversationFloatingButton(
                     onClick = { if (holdVoice.capture == null && voiceDelivery?.isActive != true) onNewConversation() },
@@ -521,21 +571,6 @@ internal fun AgentChatInputBar(
                     onStart = ::startHeldVoice,
                     onRelease = ::releaseHeldVoice,
                     onCancel = ::cancelHeldVoice,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                AgentSessionStatusStrip(
-                    mode = workflowMode,
-                    permissionMode = permissionMode,
-                    enabled = !isStreaming,
-                    onModeClick = {
-                        keyboard?.hide()
-                        showSessionControls = true
-                    },
-                    onPermissionClick = {
-                        keyboard?.hide()
-                        showSessionControls = true
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
         }
@@ -669,6 +704,9 @@ internal fun AgentChatInputBar(
             }
             ConversationComposerSurface {
                 val character = LocalRoleplayChat.current
+                val presetEnabled = !isEditingMessage && LocalConversationSubject.current != null
+                if (presetEnabled) SelectedPromptPreset(draftEditor)
+                Box(Modifier.fillMaxWidth()) {
                 ConversationTextEditor(
                     state = textFieldState,
                     onUserEdit = {
@@ -689,8 +727,21 @@ internal fun AgentChatInputBar(
                         else -> stringResource(R.string.chat_input_hint)
                     },
                     focusRequester = focusRequester,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(end = if (presetEnabled) ComposerActionButtonSize else 0.dp),
                 )
+                if (presetEnabled) {
+                    PromptPresetButton(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        enabled = draftReady && !isStreaming && !isCompacting,
+                        selected = draftEditor.preset,
+                        onChoose = { template ->
+                            draftEditor.selectPreset(io.github.mangi.nexo.data.repository.DraftPreset(
+                                template.id, template.name, template.updatedAt, template.preset.mode,
+                            ))
+                        },
+                    )
+                }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -913,14 +964,18 @@ internal fun AgentChatInputBar(
 
     SessionControlsPopup(
         show = showSessionControls,
-        workflowMode = workflowMode,
+        anchorLeftPx = controlsLeftPx,
+        workflowMode = displayedMode,
         permissionMode = permissionMode,
         enabled = !isStreaming,
         popupAnchorTopPx = 0,
         popupMaxHeight = ListPopupDefaults.MinPopupHeight,
         anchorTopPxProvider = popupAnchorTopProvider,
         maxHeightProvider = thinkingPopupMaxHeightProvider,
-        onWorkflowModeChange = onWorkflowModeChange,
+        onWorkflowModeChange = { mode ->
+            if (!isEditingMessage) draftEditor.preset?.let { draftEditor.selectPreset(it.copy(mode = null)) }
+            onWorkflowModeChange(mode)
+        },
         onPermissionModeChange = { mode ->
             settingsScope.launch { AgentPermissionPolicy.setMode(mode) }
         },

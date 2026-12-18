@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
@@ -14,7 +17,7 @@ import org.junit.rules.TemporaryFolder
 class FileToolSearchTest {
     @org.junit.Before fun requirePosixHost() = assumePosixTestHost()
     @get:Rule val temporary = TemporaryFolder()
-    private fun operations(): AgentFileOperations = AgentFileOperations(LocalFileToolBackend(temporary.root))
+    private fun operations(): AgentFileOperations = AgentFileOperations(LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root))
 
     @Test fun globContinuesWithoutDuplicatesAndCanIncludeHiddenFiles() {
         temporary.newFile("a.kt")
@@ -101,7 +104,7 @@ class FileToolSearchTest {
 
     @Test fun globalBackendFailureIsNotReportedAsSuccessfulPartialSearch() {
         temporary.newFile("text.txt").writeText("needle")
-        val local = LocalFileToolBackend(temporary.root)
+        val local = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         for (code in listOf("ROOT_REQUIRED", "FILE_TIMEOUT", "FILE_PROCESS_FAILED", "CANCELLED")) {
             val backend = object : FileToolBackend by local {
                 override fun readBytes(path: String, offset: Long, limit: Int): ByteArray =
@@ -125,7 +128,7 @@ class FileToolSearchTest {
 
     @Test fun softTimeLimitKeepsProgressAndAUsableCursorAcrossSmallFiles() {
         repeat(5) { temporary.newFile("entry-$it.txt").writeText("hit") }
-        val local = LocalFileToolBackend(temporary.root)
+        val local = LocalFileToolBackend(RuntimeFileTransferLimits, temporary.root)
         var time = 0L
         val backend = object : FileToolBackend by local {
             override fun readBytes(path: String, offset: Long, limit: Int): ByteArray {

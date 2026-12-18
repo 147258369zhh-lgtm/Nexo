@@ -646,9 +646,7 @@ internal fun MeetingRoomCreateDialog(
                                         val members = snapshot.participants.filter { it.enabled }
                                         fun compatible(member: io.github.mangi.nexo.fork.meeting.MeetingParticipantEntity): Boolean {
                                             val option = availableProfiles[member.profileName] ?: return false
-                                            return if (member.providerId?.startsWith("a2a:") == true) {
-                                                option.remoteAgentId == member.providerId.removePrefix("a2a:")
-                                            } else option.remoteAgentId == null
+                                            return member.matchesProfile(option.remoteAgentId)
                                         }
                                         val missing = members.filterNot(::compatible)
                                         val host = members.firstOrNull { it.isHost }
@@ -665,8 +663,7 @@ internal fun MeetingRoomCreateDialog(
                                             }?.let { member.profileName to it }
                                         }.toMap())
                                         val unavailableModels = members.count { member ->
-                                            member.providerId != null && !member.providerId.startsWith("a2a:") &&
-                                                member.modelId != null && member.profileName !in modelOverrides
+                                            member.requiresLocalModel() && member.profileName !in modelOverrides
                                         }
                                         error = if (missing.isNotEmpty() || unavailableModels > 0) {
                                             "部分参与者或模型已不可用，请检查当前选择。"

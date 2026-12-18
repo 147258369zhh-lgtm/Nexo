@@ -238,6 +238,19 @@ internal object SkillCoordination {
 
     fun controlTools(): List<String> = CONTROL_TOOLS
 
+    /** Only the host's explicit task selection creates an execution scope. Reading
+     * SKILL.md or recalling a previous recipe cannot start, end or widen it. */
+    fun executionPolicy(context: SkillContext, workflowStepSkillId: String? = null): AgentToolPolicy {
+        val selected = (context.selectedSkillIds + listOfNotNull(workflowStepSkillId)).distinct()
+        if (selected.isEmpty()) return AgentToolPolicy.UNRESTRICTED
+        val installed = context.installedSkills.associateBy { it.id }
+        return selected.fold(AgentToolPolicy.UNRESTRICTED) { policy, id ->
+            val entry = installed[id]?.takeIf { it.enabled && it.installed && it.declaration.compatibilityProblems.isEmpty() }
+                ?: return@fold policy
+            toolPolicy(entry)?.let(policy::intersect) ?: policy
+        }
+    }
+
     private fun coordinatedSkill(entry: SkillIndexEntry) = CoordinatedSkill(
         id = entry.id,
         name = entry.name,

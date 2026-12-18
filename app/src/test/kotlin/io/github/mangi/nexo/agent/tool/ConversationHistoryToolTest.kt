@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -9,12 +10,12 @@ import org.junit.Test
 
 class ConversationHistoryToolTest {
     @Test fun privateCursorAndSearchCannotExposeEntriesAfterSwitchingToCloud() = runBlocking {
-        val restricted = AgentModelClient.ConversationMessage("user", "PRIVATE".repeat(150), onDeviceOnly = true)
-        val visible = AgentModelClient.ConversationMessage("user", "PUBLIC".repeat(150), onDeviceOnly = false)
+        val restricted = ConversationMessage("user", "PRIVATE".repeat(150), onDeviceOnly = true)
+        val visible = ConversationMessage("user", "PUBLIC".repeat(150), onDeviceOnly = false)
         var local = true
         var privateReads = 0
         val tool = ConversationHistoryTool({ local }, { privateReads++ }) { listOf(restricted, visible) }
-        suspend fun read(args: JSONObject) = JSONObject(tool.execute(AgentModelClient.ToolCall("r", "conversation_history", args.toString())).content)
+        suspend fun read(args: JSONObject) = JSONObject(tool.execute(AgentToolProtocol.ToolCall("r", "conversation_history", args.toString())).content)
         val first = read(JSONObject().put("max_chars", 256))
         assertTrue(first.toString().contains("PRIVATE"))
         assertEquals(2, first.getInt("total_messages"))
@@ -28,14 +29,14 @@ class ConversationHistoryToolTest {
     }
 
     @Test fun pagesReconstructEveryCharacterOfLargeMessage() = runBlocking {
-        val message = AgentModelClient.ConversationMessage("assistant", "事实😀".repeat(15_000))
+        val message = ConversationMessage("assistant", "事实😀".repeat(15_000))
         var loads = 0
         val tool = ConversationHistoryTool { loads++; listOf(message) }
         val rebuilt = StringBuilder()
         var index = 0
         var offset = 0
         do {
-            val result = JSONObject(tool.execute(AgentModelClient.ToolCall("call", "conversation_history",
+            val result = JSONObject(tool.execute(AgentToolProtocol.ToolCall("call", "conversation_history",
                 JSONObject().put("message_index", index).put("offset", offset).put("max_chars", 8000).toString())).content)
             val entries = result.getJSONArray("entries")
             for (i in 0 until entries.length()) rebuilt.append(entries.getJSONObject(i).getString("text"))
@@ -48,10 +49,10 @@ class ConversationHistoryToolTest {
 
     @Test fun searchReturnsOnlyMatchingCurrentSessionMessages() = runBlocking {
         val tool = ConversationHistoryTool { listOf(
-            AgentModelClient.ConversationMessage("user", "旧请求"),
-            AgentModelClient.ConversationMessage("tool", "关键标识 FileABC"),
+            ConversationMessage("user", "旧请求"),
+            ConversationMessage("tool", "关键标识 FileABC"),
         ) }
-        val result = JSONObject(tool.execute(AgentModelClient.ToolCall("c", "conversation_history", """{"query":"fileabc"}""")).content)
+        val result = JSONObject(tool.execute(AgentToolProtocol.ToolCall("c", "conversation_history", """{"query":"fileabc"}""")).content)
         assertEquals(1, result.getJSONArray("entries").length())
         assertEquals(1, result.getJSONArray("entries").getJSONObject(0).getInt("message_index"))
     }

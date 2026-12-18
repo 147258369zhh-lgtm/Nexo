@@ -30,6 +30,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.nexo.agent.overlay.OverlayHost
@@ -172,7 +174,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
         )
     }
     private var conversationKey = "nexo_assistant_${UUID.randomUUID()}"
-    private var conversationHistory = emptyList<AgentModelClient.ConversationMessage>()
+    private var conversationHistory = emptyList<ConversationMessage>()
 
     private var windowManager: WindowManager? = null
     private var windowSurface: AssistantOverlayViewFactory.Surface? = null
@@ -696,7 +698,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
                 if (result.contextSnapshot != null) conversationHistory = result.contextSnapshot.messages
                 else if (result.ok) {
                     conversationHistory = conversationHistory +
-                        AgentModelClient.buildUserHistoryMessage(normalized, runImages) + result.transcript
+                        AgentConversationCodec.durableUserMessage(normalized, runImages) + result.transcript
                 }
                 uiState = uiState.copy(
                     phase = if (result.ok) NexoVoicePhase.READY else NexoVoicePhase.ERROR,

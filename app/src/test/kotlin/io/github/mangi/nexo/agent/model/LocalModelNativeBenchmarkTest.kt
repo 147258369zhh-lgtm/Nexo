@@ -77,7 +77,7 @@ class LocalModelNativeBenchmarkTest {
         sizeBytes = 1L, sha256 = "0".repeat(64), runtime = runtime,
     )
 
-    private fun config(providerId: String = LocalModelRepository.BUILTIN_GGUF_PROVIDER_ID) = AgentModelClient.ModelConfig(
+    private fun config(providerId: String = LocalModelRepository.BUILTIN_GGUF_PROVIDER_ID) = ModelConfig(
         providerId = providerId, baseUrl = "http://127.0.0.1:9380/v1", apiKey = "", model = "local-test",
         systemPrompt = "A benchmark must not inject the user's chat memory.",
     )

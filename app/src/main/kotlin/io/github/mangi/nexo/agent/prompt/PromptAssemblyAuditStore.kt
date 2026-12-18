@@ -53,19 +53,41 @@ internal object PromptAssemblyAuditStore {
             .put("source", "Agent 职责：" + scope.subagentName.ifBlank { scope.meetingParticipant })
             .put("position", "运行阶段职责").put("status", "与阶段约束共同装配"))
         sources.put(JSONObject().put("source", "运行时合同、工作模式、技能及背景资料")
-            .put("position", "系统消息").put("status", "以实际请求及各模块的独立选择为准"))
+            .put("position", "系统消息").put("status", "按实际发送清单核算"))
         val toolNames = (0 until request.effectiveTools.length()).mapNotNull { index ->
             request.effectiveTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")?.takeIf(String::isNotBlank)
         }
         val row = JSONObject().put("operation_id", operationId).put("time", System.currentTimeMillis())
-            .put("scope", scope.toJson()).put("stage", scope.effectiveStage.title)
+            .put("scope", scope.toJson().apply { remove("explicit_file_paths") }).put("stage", scope.effectiveStage.title)
+            .put("template_ids", JSONArray(resolved.templateIds))
+            .put("manifest", request.assembly?.json())
             .put("model", request.config.providerName + " / " + request.config.model)
             .put("purpose", request.purpose.name).put("fragments", JSONArray(fragments)).put("sources", sources)
             .put("tools", JSONArray(toolNames)).put("hosted_web_search", request.effectiveConfig.hostedWebSearchEnabled)
             .put("system_message_count", messages.count { it.optString("role") == "system" })
+        runCatching { wireSummary(request) }.onSuccess { row.put("wire", it) }
         // One latest request per operation; keep a small private diagnostic history.
         val rows = listOf(row) + recent().filter { it.optString("operation_id") != operationId }.take(7)
         Prefs.localAgentPreferences()?.edit()?.putString(KEY, JSONArray(rows).toString())?.apply()
         Unit
+    }
+
+    /** Project only local data through the provider serializer. Never retain the resulting body. */
+    fun wireSummary(request: ProviderRequest): JSONObject {
+        val (protocol, payload) = PromptWirePreviewBuilder.project(request)
+        val list = payload.optJSONArray("messages") ?: payload.optJSONArray("contents")
+            ?: payload.optJSONArray("input") ?: JSONArray()
+        val roles = JSONArray()
+        if (listOf("system", "systemInstruction", "system_instruction", "instructions").any {
+            payload.has(it) && !payload.isNull(it) && payload.optString(it).isNotBlank()
+        }) roles.put("system")
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i)
+            val role = item?.optString("role").orEmpty().ifBlank { item?.optString("type").orEmpty() }
+            roles.put(role.takeIf { it in setOf("system", "developer", "user", "model", "assistant", "tool",
+                "function_call", "function_call_output", "function_result", "reasoning") } ?: "input")
+        }
+        return JSONObject().put("protocol", protocol).put("roles", roles)
+            .apply { if (request.effectiveConfig.isEmbeddedLocalTextModel()) put("tools", payload.optJSONArray("tools")) }
     }
 }

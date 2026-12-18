@@ -200,7 +200,7 @@ object HardRedLineDetector {
 
     fun isUnsolicitedSocialMessage(request: PolicyRequest): Boolean {
         if (!isSocialSendAction(request)) return false
-        if (request.origin in setOf(PolicyOrigin.A2A_REMOTE, PolicyOrigin.AUTOMATION_TASK, PolicyOrigin.PLUGIN_RUNTIME)) return true
+        if (request.origin in setOf(PolicyOrigin.A2A_REMOTE, PolicyOrigin.MCP_REMOTE, PolicyOrigin.AUTOMATION_TASK, PolicyOrigin.PLUGIN_RUNTIME)) return true
         return !hasExplicitLocalSocialSendIntent(request.explicitUserIntentText)
     }
 

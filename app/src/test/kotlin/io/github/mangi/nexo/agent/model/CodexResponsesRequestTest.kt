@@ -99,7 +99,7 @@ class CodexResponsesRequestTest {
         )
     }
 
-    private fun config() = AgentModelClient.ModelConfig(
+    private fun config() = ModelConfig(
         providerId = "account", baseUrl = "https://chatgpt.com/backend-api/codex", apiKey = "",
         model = "fixture", systemPrompt = "fixture", authMode = ProviderAuthModes.OPENAI_CHATGPT,
         openAiEndpointMode = OpenAiEndpointMode.RESPONSES,

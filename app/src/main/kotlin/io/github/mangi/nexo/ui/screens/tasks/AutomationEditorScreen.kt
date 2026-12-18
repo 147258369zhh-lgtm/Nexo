@@ -52,7 +52,6 @@ import io.github.zhh_lgtm.nexo.ui.automation.AutomationEditorPreviewState
 import io.github.zhh_lgtm.nexo.ui.automation.AutomationEditorQuickScheduleState
 import io.github.zhh_lgtm.nexo.ui.automation.AutomationEditorSetupCheckState
 import io.github.zhh_lgtm.nexo.ui.automation.automationEditorBasicsItems
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -79,10 +78,11 @@ internal fun AutomationEditorScreen(
         mutableStateOf(
             runCatching { AutomationSpec.parse(initial?.policyJson ?: "{}") }
                 .getOrDefault(AutomationSpec())
-                .let { if (initial == null) it.copy(memorySubject = conversationDraft?.memorySubject) else it },
+                .let { if (initial == null && conversationDraft != null) conversationDraft.initialSpec() else it },
         )
     }
     var timed by remember { mutableStateOf(initial == null && conversationDraft == null) }
+    var originalRule by remember(initial?.id) { mutableStateOf<AgentScheduleRule?>(null) }
     var scheduleKind by remember { mutableStateOf(AgentScheduleKind.DAILY) }
     var hour by remember { mutableIntStateOf(8) }
     var minute by remember { mutableIntStateOf(0) }
@@ -231,6 +231,8 @@ internal fun AutomationEditorScreen(
                 val schedule = editor.schedule
                 val events = editor.events
                 if (schedule != null) {
+                    val rule = schedule.toRule()
+                    originalRule = rule
                     timed = true
                     scheduleKind = schedule.kind
                     hour = schedule.localHour ?: 8
@@ -238,11 +240,14 @@ internal fun AutomationEditorScreen(
                     interval = (schedule.intervalMinutes ?: 60).toInt()
                     monthDay = schedule.monthDay ?: 1
                     if (schedule.kind == AgentScheduleKind.ONCE) {
-                        date = Instant.ofEpochMilli(schedule.startAt).atZone(ZoneId.of(schedule.timeZoneId)).toLocalDate().toString()
+                        val local = rule.startInTimeZone()
+                        date = local.toLocalDate().toString()
+                        hour = local.hour
+                        minute = local.minute
                     }
                     weekdays = schedule.weekdaysMask ?: 1
                     missedPolicy = schedule.missedRunPolicy
-                    val calendar = schedule.toRule().calendar
+                    val calendar = rule.calendar
                     dateMode = when {
                         calendar.explicitDates.isNotEmpty() -> 2
                         calendar.intervalDays != null -> 1
@@ -324,16 +329,21 @@ internal fun AutomationEditorScreen(
         .mapTo(linkedSetOf()) { LocalDate.parse(it) }
 
     fun scheduleRule(now: Long): AgentScheduleRule {
+        val original = originalRule?.takeUnless { duplicate }
+        if (scheduleKind == AgentScheduleKind.ONCE) {
+            return editedOnceRule(original, LocalDate.parse(date), hour, minute, now)
+        }
         if (scheduleKind == AgentScheduleKind.WEEKLY) require(weekdays != 0) { "每周任务至少选择一个执行日" }
+        val previous = original?.takeIf { it.kind == scheduleKind }
+        if (previous?.kind == AgentScheduleKind.INTERVAL && previous.intervalMinutes == interval.toLong()) return previous
         return AgentScheduleRule(
             scheduleKind,
-            startAt = if (scheduleKind == AgentScheduleKind.ONCE) LocalDate.parse(date)
-                .atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                .also { require(it > now) { "请选择未来的执行时间" } } else now,
+            startAt = previous?.startAt ?: now,
+            endAt = previous?.endAt,
             intervalMinutes = if (scheduleKind == AgentScheduleKind.INTERVAL) interval.toLong()
                 .also { require(it >= 15) { "间隔至少 15 分钟" } } else null,
             localHour = hour, localMinute = minute, weekdaysMask = weekdays,
-            timeZoneId = ZoneId.systemDefault().id, monthDay = monthDay,
+            timeZoneId = original?.timeZoneId ?: ZoneId.systemDefault().id, monthDay = monthDay,
             calendar = if (scheduleKind == AgentScheduleKind.DAILY) AgentScheduleCalendar(
                 intervalDays = dayInterval.takeIf { dateMode == 1 },
                 anchorDate = if (dateMode == 1) LocalDate.parse(dayAnchor) else null,
@@ -355,7 +365,6 @@ internal fun AutomationEditorScreen(
                     val now = System.currentTimeMillis()
                     val rule = if (timed) scheduleRule(now) else null
                     val condition = spec.condition.copy(
-                        any = false,
                         location = if (locationRule == 0) null else LocationAutomationConfig(
                             areaLat.trim().toDoubleOrNull() ?: error("请输入区域纬度"),
                             areaLon.trim().toDoubleOrNull() ?: error("请输入区域经度"),

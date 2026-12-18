@@ -3,43 +3,6 @@ package io.github.mangi.nexo.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-internal object ProviderTypes {
-    const val OPENAI_COMPATIBLE = "openai_compatible"
-    const val ANTHROPIC = "anthropic"
-    const val GEMINI = "gemini"
-    const val CUSTOM = "custom"
-}
-
-internal object OpenAiEndpointMode {
-    const val CHAT_COMPLETIONS = "chat_completions"
-    const val RESPONSES = "responses"
-}
-
-internal object ProviderAuthModes {
-    const val API_KEY = "api_key"
-    const val OPENAI_CHATGPT = "openai_chatgpt"
-    const val XAI_GROK = "xai_grok"
-
-    fun isOAuth(mode: String): Boolean = mode == OPENAI_CHATGPT || mode == XAI_GROK
-}
-
-internal object ProviderSourceTypes {
-    const val CUSTOM = "custom"
-    const val OPENAI = "openai"
-    const val XAI = "xai"
-    const val ANTHROPIC = "anthropic"
-    const val GEMINI = "gemini"
-    const val BAILIAN = "bailian"
-    const val DEEPSEEK = "deepseek"
-    const val MOONSHOT = "moonshot"
-    const val MIMO = "mimo"
-    const val MINIMAX = "minimax"
-    const val STEPFUN = "stepfun"
-    const val SILICONFLOW = "siliconflow"
-    const val OPENROUTER = "openrouter"
-    const val TENCENT_TOKENHUB = "tencent_tokenhub"
-}
-
 @Serializable
 sealed interface ProviderSetting {
     val id: String
@@ -105,7 +68,7 @@ data class AnthropicProviderSetting(
     override val allowInsecureHttp: Boolean = false,
 ) : ProviderSetting {
     companion object {
-        const val DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
+        const val DEFAULT_ANTHROPIC_VERSION = ProviderTypes.DEFAULT_ANTHROPIC_VERSION
     }
 }
 
@@ -225,11 +188,6 @@ internal fun ProviderSetting.hasUsableConnection(): Boolean {
 }
 
 internal data class ProviderModel(val provider: ProviderSetting, val model: Model)
-
-internal fun String.isDedicatedOpenAiImageModel(): Boolean {
-    val id = trim()
-    return id.startsWith("gpt-image-", ignoreCase = true) || id.equals("dall-e-2", true) || id.equals("dall-e-3", true)
-}
 
 internal fun Model.isChatModel(): Boolean = !modelId.isDedicatedOpenAiImageModel() &&
     DedicatedMediaKind.fromId(modelId) == null &&

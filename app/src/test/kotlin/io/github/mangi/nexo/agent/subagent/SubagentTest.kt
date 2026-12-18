@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.agent.subagent
 
 import io.github.mangi.nexo.agent.model.AgentLoop
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AgentToolCatalog
 import io.github.mangi.nexo.agent.model.AgentTraceFormatter
@@ -188,13 +190,36 @@ class SubagentTest {
         val key = java.util.UUID.randomUUID().toString()
         val entry = SubagentSessionStore.create(key, SubagentProfile.EXPLORE)
         val history = List(31) { turn -> listOf("user", "assistant", "tool", "assistant").map {
-            AgentModelClient.ConversationMessage(role = it, content = "$turn-$it")
+            ConversationMessage(role = it, content = "$turn-$it")
         } }.flatten()
-        SubagentSessionStore.complete(key, entry.subagentId, history)
+        SubagentSessionStore.complete(key, entry, history)
         assertTrue(entry.history.size <= 64)
         assertEquals("user", entry.history.first().role)
         assertEquals(history.last(), entry.history.last())
         assertFalse(entry.running.get())
+    }
+
+    @Test
+    fun activeAttemptSurvivesEvictionAndIgnoresLateCompletionAfterResume() {
+        val store = SubagentSessionStore
+        val key = java.util.UUID.randomUUID().toString()
+        val first = store.create(key, SubagentProfile.EXPLORE)
+        repeat(17) {
+            val other = store.create("$key.$it", SubagentProfile.EXPLORE)
+            store.complete("$key.$it", other, emptyList())
+        }
+        val second = store.create(key, SubagentProfile.CODER)
+        assertTrue(first.subagentId != second.subagentId)
+        assertTrue(store.get(key, first.subagentId) === first)
+        store.releaseRunning(key, first)
+        val resumed = requireNotNull(store.resume(key, first))
+        assertTrue(store.resume(key, first) == null)
+        store.complete(key, first, listOf(ConversationMessage(role = "user", content = "late")))
+        store.releaseRunning(key, first)
+        assertTrue(resumed.running.get() && second.running.get())
+        assertTrue(resumed.history.isEmpty() && second.history.isEmpty())
+        store.releaseRunning(key, resumed)
+        store.releaseRunning(key, second)
     }
 
     @Test
@@ -338,7 +363,7 @@ class SubagentTest {
         val tools = JSONArray().put(AgentSubagentToolCatalog.schema())
         val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "开始"))
         val loop = AgentLoop(
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.com/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -347,7 +372,7 @@ class SubagentTest {
             messages = messages,
             tools = tools,
             provider = provider,
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
+            toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                 startedLatch.countDown()
                 // 只有两个调用真正并发进入时，startedLatch 才能归零。
                 assertTrue(
@@ -362,7 +387,7 @@ class SubagentTest {
                     status = SubagentActivitySnapshot.STATUS_COMPLETED,
                     output = "result-${call.id}",
                 ).encode()
-                AgentModelClient.ToolResult(
+                AgentToolProtocol.ToolResult(
                     content = JSONObject()
                         .put("ok", true)
                         .put("tool_calls", 2)
@@ -438,13 +463,13 @@ class SubagentTest {
             }
         }
         val loop = AgentLoop(
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.com/v1", apiKey = "test-key", model = "test-model", systemPrompt = "",
             ),
             messages = JSONArray().put(JSONObject().put("role", "user").put("content", "start")),
             tools = JSONArray().put(AgentSubagentToolCatalog.schema()),
             provider = provider,
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
+            toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                 val count = running.incrementAndGet()
                 peak.accumulateAndGet(count, ::maxOf)
                 try {
@@ -454,7 +479,7 @@ class SubagentTest {
                     }
                     releaseLatch.await(10, TimeUnit.SECONDS)
                     Thread.sleep(25)
-                    AgentModelClient.ToolResult(JSONObject().put("ok", true).put("id", call.id).toString())
+                    AgentToolProtocol.ToolResult(JSONObject().put("ok", true).put("id", call.id).toString())
                 } finally {
                     running.decrementAndGet()
                 }

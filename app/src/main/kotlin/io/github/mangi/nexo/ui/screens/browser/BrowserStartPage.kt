@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.mangi.nexo.agent.browser.BrowserLibraryState
+import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
+import io.github.mangi.nexo.agent.browser.BrowserSuggestion
+import io.github.mangi.nexo.agent.browser.BrowserBookmark
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background

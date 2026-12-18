@@ -18,6 +18,7 @@ enum class PolicyOrigin(val wireValue: String) {
     PLUGIN_RUNTIME("plugin_runtime"),
     AUTOMATION_TASK("automation_task"),
     A2A_REMOTE("a2a_remote"),
+    MCP_REMOTE("mcp_remote"),
     ;
 
     companion object {

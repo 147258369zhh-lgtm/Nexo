@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.mcp
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RunInputRequest
 import io.github.mangi.nexo.agent.runtime.RunDataBoundary
 import io.github.mangi.nexo.agent.runtime.RunInvocationContext
@@ -127,7 +127,7 @@ internal class McpRequestContinuationStore(context: Context) {
 }
 
 /** Passed only by the trusted MCP executor, never constructed from server or model JSON. */
-internal class McpRecoveryContext(val context: Context, val tool: McpRunTool, val call: AgentModelClient.ToolCall,
+internal class McpRecoveryContext(val context: Context, val tool: McpRunTool, val call: AgentToolProtocol.ToolCall,
     private val existing: McpContinuationSession? = null) {
     fun begin(method: String, base: JSONObject, result: JSONObject): McpContinuationSession? {
         if (result.optString("resultType") != "input_required") return existing
@@ -228,10 +228,10 @@ internal object McpContinuationRecovery {
         body.optString("recovery_claim").isEmpty()
     }.getOrDefault(false)
     fun recoveryCall(context: Context, id: String, originRunId: String, toolCallId: String,
-        boundary: RunDataBoundary, allowSensitiveResume: Boolean = false): AgentModelClient.ToolCall {
+        boundary: RunDataBoundary, allowSensitiveResume: Boolean = false): AgentToolProtocol.ToolCall {
         val (body, _) = bound(context, id, originRunId, toolCallId)
         if (!allowSensitiveResume && cachedResult(body) == null) checkSensitiveResume(boundary)
-        return AgentModelClient.ToolCall(toolCallId, body.getString("model_tool_name"), body.getString("model_arguments"))
+        return AgentToolProtocol.ToolCall(toolCallId, body.getString("model_tool_name"), body.getString("model_arguments"))
     }
 
     private fun cachedResult(body: JSONObject): JSONObject? =
@@ -263,7 +263,7 @@ internal object McpContinuationRecovery {
         }.getOrNull()
     }
     fun resume(context: Context, continuationId: String, originRunId: String, toolCallId: String,
-        inputRequestId: String, inputPage: Int, answerResult: JSONObject): AgentModelClient.ToolResult {
+        inputRequestId: String, inputPage: Int, answerResult: JSONObject): AgentToolProtocol.ToolResult {
         val controller = RuntimeInvocationScope.controller ?: error("MCP_INPUT_RUN_CONTEXT_REQUIRED")
         val invocation = RuntimeInvocationScope.toolInvocation ?: error("MCP_INPUT_TOOL_CONTEXT_REQUIRED")
         require(invocation.callId == toolCallId)
@@ -279,7 +279,7 @@ internal object McpContinuationRecovery {
             require(input.optString("method") == "elicitation/create")
             val bridge = McpElicitationBridge(context, tool.server)
             bridge.acceptRecovered(session, inputRequestId, inputPage, input.getJSONObject("params"), answerResult)
-            val recovery = McpRecoveryContext(context, tool, AgentModelClient.ToolCall(toolCallId, tool.modelName, body.getString("model_arguments")), session)
+            val recovery = McpRecoveryContext(context, tool, AgentToolProtocol.ToolCall(toolCallId, tool.modelName, body.getString("model_arguments")), session)
             val client = McpClientFactory.create(tool.server, tool.bearerToken, bridge::handle, recovery, tool.credential)
             val cancellation = controller.register(client::close)
             try {

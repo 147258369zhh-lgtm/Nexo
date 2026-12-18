@@ -16,7 +16,7 @@ import io.github.mangi.nexo.agent.connector.ConnectorTool
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.MailRunSnapshot
 import io.github.mangi.nexo.agent.mcp.McpRunSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2InvocationDenied
 import io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager
@@ -43,14 +43,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
-
-internal data class DeterministicStepOutcome(
-    val result: AgentTaskExecutionResult,
-    val elapsedMs: Long,
-    val tokensUsed: Int = 0,
-    val policyDecisionTag: String = "",
-    val approvalId: String? = null,
-)
 
 /**
  * Executes deterministic workflow steps (`CLI`, `CAPABILITY`, `PLUGIN2`, `NOTIFY`) with
@@ -455,7 +447,7 @@ internal class DeterministicStepExecutor(
             )
         val hosts = NexoRunHosts(native = EMPTY_CAPABILITY_DIRECTORY, bindings = bindings)
         return try {
-            val call = AgentModelClient.ToolCall(
+            val call = AgentToolProtocol.ToolCall(
                 id = "det-cap-$runId-${step.id}",
                 name = resolvedToolName,
                 argumentsJson = payloadArgs.toString(),

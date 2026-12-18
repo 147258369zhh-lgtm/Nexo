@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentPhoneToolCatalog
 import io.github.mangi.nexo.agent.context.PersonalSearchTools
 import org.json.JSONObject
@@ -11,16 +11,16 @@ internal class AgentToolPermissionGate(
     private val directEnabled: () -> Boolean,
     private val sensitiveReadEnabled: () -> Boolean,
     private val sensitiveActionEnabled: () -> Boolean,
-    private val memoryPermissionError: suspend (String) -> AgentModelClient.ToolResult?,
+    private val memoryPermissionError: suspend (String) -> AgentToolProtocol.ToolResult?,
 ) {
-    suspend fun preflight(name: String, args: JSONObject): AgentModelClient.ToolResult? {
+    suspend fun preflight(name: String, args: JSONObject): AgentToolProtocol.ToolResult? {
         if (AgentToolRequirements.find(name) != null && AgentToolRequirements.rootDenied(name, args, rootAvailable())) {
             return failure(name, "ROOT_REQUIRED", "此操作需要 Root 授权，本次未执行", sensitive = false)
         }
         return deviceError(name) ?: memoryPermissionError(name)
     }
 
-    fun deviceError(name: String): AgentModelClient.ToolResult? {
+    fun deviceError(name: String): AgentToolProtocol.ToolResult? {
         val error = when {
             name in DEVICE_DIRECT_TOOL_NAMES && !directEnabled() ->
                 Triple("DEVICE_DIRECT_TOOLS_DISABLED", "请先启用设备直达工具", false)
@@ -34,7 +34,7 @@ internal class AgentToolPermissionGate(
     }
 
     private fun failure(name: String, code: String, message: String, sensitive: Boolean) =
-        AgentModelClient.ToolResult(
+        AgentToolProtocol.ToolResult(
             content = JSONObject().put("ok", false).put("code", code).put("message", message).toString(),
             sensitive = sensitive || name in DEVICE_SENSITIVE_READ_TOOL_NAMES || name in DEVICE_SENSITIVE_ACTION_TOOL_NAMES,
             boundarySensitive = false,

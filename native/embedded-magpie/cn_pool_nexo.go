@@ -19,6 +19,109 @@ import (
 
 type nexoHintContextKey struct{}
 
+type nexoAttemptKey struct{}
+
+// Android owns retry/backoff. All candidate accounts and protocol variants share
+// this single upstream reservation, including re-entry by the Magpie gateway.
+func WithNexoAttempt(ctx context.Context) context.Context {
+	if _, exists := ctx.Value(nexoAttemptKey{}).(*sync.Once); exists {
+		return ctx
+	}
+	return context.WithValue(ctx, nexoAttemptKey{}, &sync.Once{})
+}
+
+func cnReserveAttempt(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	once, _ := ctx.Value(nexoAttemptKey{}).(*sync.Once)
+	if once == nil {
+		return true
+	}
+	granted := false
+	once.Do(func() { granted = true })
+	return granted
+}
+
+// Only the Android owner may retry a model POST, including after a redirect.
+func cnSendModel(req *http.Request) (*http.Response, error) {
+	if !cnReserveAttempt(req.Context()) {
+		if err := req.Context().Err(); err != nil {
+			return nil, err
+		}
+		return cnErrorResponse(http.StatusBadGateway, "upstream attempt already issued", "upstream_already_attempted"), nil
+	}
+	client := cnHTTPClient(180 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		res.Body.Close()
+		return cnErrorResponse(http.StatusBadRequest, "unexpected model endpoint redirect", "invalid_endpoint"), nil
+	}
+	return res, nil
+}
+
+func cnAuthRefreshResult(ctx context.Context, renewed bool) (*http.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !renewed {
+		return cnErrorResponse(http.StatusUnauthorized, "account session expired", "authentication_failed"), nil
+	}
+	return cnErrorResponse(http.StatusServiceUnavailable, "account refreshed, retry within run budget", "account_refreshed"), nil
+}
+
+func cnShouldCoolDown(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusPaymentRequired, http.StatusServiceUnavailable:
+		return true
+	}
+	return false
+}
+
+func cnPoolReady(ctx context.Context, agent string, records []nexoCNRecord) ([]nexoCNRecord, *http.Response) {
+	var earliest time.Time
+	var ready []nexoCNRecord
+	hint := nexoRequestHintFrom(ctx)
+	now := time.Now()
+	nexoCNPool.mu.Lock()
+	for _, rec := range records {
+		if !rec.On || rec.Agent != agent {
+			continue
+		}
+		if hint.AccountPin != "" && !nexoCNRecordMatchesPin(rec, hint.AccountPin) {
+			continue
+		}
+		until := nexoCNPool.cooldown[rec.stableKey()]
+		if until.After(now) {
+			if earliest.IsZero() || until.Before(earliest) {
+				earliest = until
+			}
+			continue
+		}
+		ready = append(ready, rec)
+	}
+	nexoCNPool.mu.Unlock()
+	if len(ready) == 0 && !earliest.IsZero() {
+		reply := cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded")
+		remaining := earliest.Sub(now)
+		seconds := int64(remaining / time.Second)
+		if remaining%time.Second != 0 {
+			seconds++
+		}
+		reply.Header.Set("Retry-After", strconv.FormatInt(seconds, 10))
+		return nil, reply
+	}
+	if len(ready) == 0 && hint.AccountPin != "" {
+		return nil, cnErrorResponse(http.StatusBadRequest, "pinned account unavailable")
+	}
+	ordered, _ := cnPoolSelectOrder(ctx, agent, ready)
+	return ordered, nil
+}
+
 // NexoRequestHint carries optional account pinning and stable session identity
 // from daemonGateway through Magpie's gateway down to CN account transports.
 type NexoRequestHint struct {
@@ -198,30 +301,17 @@ func NexoCNAccountRuntimeStatus(agent, uid, user string) (inFlight int, cooldown
 }
 
 // cnPoolSelectOrder orders candidate accounts for a request according to:
-// 1. Explicit account pin (X-Magpie-Account / X-Nexo-Account) — strict match only.
-// 2. Active health (skipping cooling-down accounts first, keeping them at tail for failover).
-// 3. Configured strategy (least-inflight default for true parallel multi-account execution,
-//    round-robin, or fill-first), with optional sticky session preference when idle.
+//  1. Explicit account pin (X-Magpie-Account / X-Nexo-Account) — strict match only.
+//  2. Active health (skipping cooling-down accounts first, keeping them at tail for failover).
+//  3. Configured strategy (least-inflight default for true parallel multi-account execution,
+//     round-robin, or fill-first), with optional sticky session preference when idle.
 func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord) (ordered []nexoCNRecord, pinned bool) {
 	hint := nexoRequestHintFrom(ctx)
 	if hint.AccountPin != "" {
-		// Allow pinned requests to target even temporarily disabled accounts? Keep enabled first,
-		// fallback to all records for that agent so explicit pinning can test/use any saved slot.
-		all := records
-		if len(all) == 0 {
-			all = listNexoCNRecords(agent)
-		}
 		var matched []nexoCNRecord
-		for _, r := range all {
-			if nexoCNRecordMatchesPin(r, hint.AccountPin) {
+		for _, r := range records {
+			if r.On && r.Agent == agent && nexoCNRecordMatchesPin(r, hint.AccountPin) {
 				matched = append(matched, r)
-			}
-		}
-		if len(matched) == 0 {
-			for _, r := range listNexoCNRecords(agent) {
-				if nexoCNRecordMatchesPin(r, hint.AccountPin) {
-					matched = append(matched, r)
-				}
 			}
 		}
 		return matched, true
@@ -326,8 +416,10 @@ func cnPoolMarkCooldown(rec nexoCNRecord, status int, retryAfterHeader string) {
 	cfg := NexoCNGetRoutingConfig()
 	dur := time.Duration(cfg.CooldownSec) * time.Second
 	if s := strings.TrimSpace(retryAfterHeader); s != "" {
-		if secs, err := strconv.Atoi(s); err == nil && secs > 0 {
-			dur = time.Duration(secs) * time.Second
+		if secs, err := strconv.ParseInt(s, 10, 64); err == nil && secs > 0 {
+			dur = time.Duration(min(secs, int64((1<<63-1)/time.Second))) * time.Second
+		} else if when, err := http.ParseTime(s); err == nil && when.After(time.Now()) {
+			dur = time.Until(when)
 		}
 	}
 	if status == http.StatusForbidden {
@@ -335,12 +427,14 @@ func cnPoolMarkCooldown(rec nexoCNRecord, status int, retryAfterHeader string) {
 			dur = 120 * time.Second
 		}
 	}
-	if dur > 10*time.Minute {
-		dur = 10 * time.Minute
+	if status == http.StatusPaymentRequired && dur < time.Hour {
+		dur = time.Hour
 	}
 	k := rec.stableKey()
 	nexoCNPool.mu.Lock()
-	nexoCNPool.cooldown[k] = time.Now().Add(dur)
+	if until := time.Now().Add(dur); until.After(nexoCNPool.cooldown[k]) {
+		nexoCNPool.cooldown[k] = until
+	}
 	nexoCNPool.mu.Unlock()
 }
 

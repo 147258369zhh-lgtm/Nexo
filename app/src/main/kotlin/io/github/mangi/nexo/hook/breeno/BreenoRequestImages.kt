@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.hook.breeno
 
 import io.github.mangi.nexo.agent.media.AgentImageCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 
 import android.content.Context
 import android.os.SystemClock
@@ -32,7 +32,7 @@ internal object BreenoRequestImages {
 
     sealed interface Resolution {
         data class Success(
-            val images: List<AgentModelClient.ModelImage>,
+            val images: List<AgentToolProtocol.ModelImage>,
         ) : Resolution
 
         data class Failure(
@@ -361,7 +361,7 @@ internal object BreenoRequestImages {
                 maxBytes = 0,
             )
         }
-        val resolvedImages = ArrayList<AgentModelClient.ModelImage>(candidates.size)
+        val resolvedImages = ArrayList<AgentToolProtocol.ModelImage>(candidates.size)
         for (candidate in candidates.values) {
             val image = try {
                 AgentImageCodec.fromTransferReference(context, candidate.value, candidate.source)
@@ -400,7 +400,7 @@ internal object BreenoRequestImages {
             maxBytes = 0,
         )
 
-    fun summary(images: List<AgentModelClient.ModelImage>): String =
+    fun summary(images: List<AgentToolProtocol.ModelImage>): String =
         "count=${images.size}, bytes=${images.sumOf { it.bytes }}"
 
     private fun collectKnownImageItems(

@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import org.json.JSONObject
 
 /** Bounded tool receipt metadata only; no prompts, raw JSON, URLs, keys or filenames in metrics. */
@@ -9,7 +9,7 @@ internal object MediaRunTrace {
         "video_understand", "music_generate", "speech_transcribe", "speech_synthesize")
     private val token = Regex("[A-Za-z0-9_][A-Za-z0-9_./:-]{0,95}")
 
-    fun label(tool: String, result: AgentModelClient.ToolResult): String? {
+    fun label(tool: String, result: AgentToolProtocol.ToolResult): String? {
         if (tool !in setOf("cloud_media", "voice_synthesize")) return null
         val receipt = runCatching { JSONObject(result.content) }.getOrNull() ?: return null
         val operation = if (tool == "voice_synthesize") "speech_synthesize" else receipt.optString("operation")

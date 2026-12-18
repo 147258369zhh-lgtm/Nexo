@@ -1,0 +1,82 @@
+package io.github.zhh_lgtm.nexo.workspace.files
+
+/** revision 是后端生成的不透明值，只在同一后端内比较；目录内容变化必须使其失效。 */
+data class FileToolStat(
+    val path: String,
+    val name: String,
+    val kind: FileToolKind,
+    val sizeBytes: Long,
+    val revision: String,
+)
+
+enum class FileToolKind(val wireName: String) {
+    FILE("file"), DIRECTORY("directory"), SYMLINK("symlink"), OTHER("other"),
+}
+
+data class FileToolDirectoryPage(
+    val entries: List<FileToolStat>,
+    val nextOffset: Int,
+    val hasMore: Boolean,
+    val revision: String,
+)
+
+data class FileToolWriteResult(
+    val stat: FileToolStat,
+    val atomic: Boolean,
+)
+
+class FileToolException(val code: String, message: String, val outcomeUnknown: Boolean = false) : Exception(message)
+
+/** 参数中的路径均属于后端自身的命名空间；实现必须在每次操作时重新检查访问边界。 */
+interface FileToolBackend {
+    val environment: String
+    val identity: String
+    fun checkActive() = Unit
+    fun resolve(path: String): String
+    fun stat(path: String): FileToolStat
+    fun readBytes(path: String, offset: Long, limit: Int): ByteArray
+
+    /** Hash the snapshot bytes without returning them through the tool channel. */
+    fun sha256(file: FileToolStat): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var offset = 0L
+        while (offset < file.sizeBytes) {
+            checkActive()
+            val count = minOf(16_384L, file.sizeBytes - offset).toInt()
+            val block = readBytes(file.path, offset, count)
+            if (block.size != count) throw FileToolException("FILE_CHANGED", "计算摘要时文件大小变化")
+            digest.update(block)
+            offset += count
+        }
+        checkActive()
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** offset 为目录原始枚举位置，不能在分页前过滤。顺序由后端保持，变动通过 revision 检测。 */
+    fun list(path: String, offset: Int, limit: Int, expectedRevision: String? = null): FileToolDirectoryPage
+
+    /**
+     * expectedSha256 用于编辑时校验读到的完整旧内容；不匹配必须返回 FILE_CHANGED 且不写入。
+     * expectedRevision 为可选元数据前置条件；atomic 只描述替换可见性，不承诺跨进程互斥。
+     */
+    fun write(
+        path: String,
+        bytes: ByteArray,
+        append: Boolean,
+        expectedRevision: String? = null,
+        expectedSha256: String? = null,
+    ): FileToolWriteResult
+
+    /** UI file management uses these mutations only after the caller has applied its own root boundary. */
+    fun createDirectory(path: String): FileToolStat =
+        throw FileToolException("UNSUPPORTED_OPERATION", "The selected file backend cannot create directories")
+
+    fun copy(source: String, destination: String): FileToolStat =
+        throw FileToolException("UNSUPPORTED_OPERATION", "The selected file backend cannot copy files")
+
+    fun move(source: String, destination: String): FileToolStat =
+        throw FileToolException("UNSUPPORTED_OPERATION", "The selected file backend cannot move files")
+
+    fun delete(path: String, recursive: Boolean): Unit =
+        throw FileToolException("UNSUPPORTED_OPERATION", "The selected file backend cannot delete files")
+}

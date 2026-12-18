@@ -143,17 +143,9 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
             require(resultRunId(result) == runId) { "Result runId does not match the active session" }
             setStateLocked(State.COMMITTING)
         }
-        val ledgerFailure = runCatching { recordTerminal(result) }.exceptionOrNull()
-        val published = if (ledgerFailure == null) result else terminalRecordFailure(result, ledgerFailure)
+        val published = recordedResult(result, stopObserving)
         val persistFailure = runCatching { persistResult(published) }.exceptionOrNull()
-        lock.withLock {
-            setStateLocked(State.TERMINAL)
-            terminalResult = published
-            finish(published)
-        }
-        stopObserving()
-        publishTerminal(published)
-        persistFailure?.let { throw it }
+        settle(published, finish, stopObserving, persistFailure)
         return true
     }
 
@@ -169,17 +161,9 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
             require(resultRunId(result) == runId) { "Result runId does not match the active session" }
             setStateLocked(State.COMMITTING)
         }
-        val ledgerFailure = runCatching { recordTerminal(result) }.exceptionOrNull()
-        val published = if (ledgerFailure == null) result else terminalRecordFailure(result, ledgerFailure)
+        val published = recordedResult(result, stopObserving)
         val persistFailure = runCatching { persistResult(published) }.exceptionOrNull()
-        lock.withLock {
-            setStateLocked(State.TERMINAL)
-            terminalResult = published
-            finish(published)
-        }
-        stopObserving()
-        publishTerminal(published)
-        persistFailure?.let { throw it }
+        settle(published, finish, stopObserving, persistFailure)
         return true
     }
 
@@ -196,17 +180,20 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
     ): Boolean {
         val snapshot = lock.withLock {
             if (state != State.RUNNING) return false
+            require(resultRunId(suspendedResult) == runId)
             setStateLocked(State.COMMITTING)
             latestTranscript to latestContext
         }
-        recordSuspension(snapshot.first, snapshot.second)
-        runCatching { beforePublish(suspendedResult) }
-        lock.withLock {
-            setStateLocked(State.TERMINAL)
-            terminalResult = suspendedResult
+        val failure = runCatching { recordSuspension(snapshot.first, snapshot.second) }.exceptionOrNull()
+        if (failure != null) {
+            val failed = failureResult(suspendedResult, failure, stopObserving)
+            runCatching { recordTerminal(failed) }.exceptionOrNull()?.let { if (it !== failure) failure.addSuppressed(it) }
+            settle(failed, {}, stopObserving, failure)
+        } else {
+            // The ledger already owns the suspension. A failed auxiliary checkpoint must not erase it.
+            val checkpointFailure = runCatching { beforePublish(suspendedResult) }.exceptionOrNull()
+            settle(suspendedResult, {}, stopObserving, checkpointFailure)
         }
-        stopObserving()
-        publishTerminal(suspendedResult)
         return true
     }
 
@@ -217,24 +204,48 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
     ): Boolean {
         val result = lock.withLock {
             if (state != State.RUNNING) return false
-            setStateLocked(State.TERMINAL)
-            createResult(latestTranscript, latestContext)
+            createResult(latestTranscript, latestContext).also { setStateLocked(State.COMMITTING) }
         }
-        stop()
-        terminalResult = result
-        finish()
-        runCatching { recordTerminal(result) }
-        publishTerminal(result)
+        val stopped = runCatching(stop)
+        settle(result, { finish() }, { runCatching { recordTerminal(result) } }, stopped.exceptionOrNull())
         return true
     }
 
-    private fun publishTerminal(result: Result) {
-        beforeTerminalPublish(result)
-        lock.withLock {
-            subscribers.forEach { it.resultSink(result) }
+    private fun recordedResult(result: Result, stopObserving: () -> Unit): Result =
+        runCatching { recordTerminal(result) }.exceptionOrNull()?.let {
+            failureResult(result, it, stopObserving)
+        } ?: result
+
+    private fun failureResult(result: Result, failure: Throwable, stopObserving: () -> Unit): Result =
+        try {
+            terminalRecordFailure(result, failure)
+        } catch (mappingFailure: Throwable) {
+            // Never send a successful result if even constructing the failure result was impossible.
+            settle(null, {}, stopObserving, mappingFailure, cleanupResult = result)
+            throw mappingFailure
+        }
+
+    private fun settle(result: Result?, finish: (Result) -> Unit, stopObserving: () -> Unit,
+        failure: Throwable?, cleanupResult: Result = requireNotNull(result)) {
+        val listeners = lock.withLock {
+            terminalResult = result
+            setStateLocked(State.TERMINAL)
+            val pending = subscribers.toList()
             subscribers.clear()
             replayEvents.clear()
-            afterTerminalPublish()
+            pending
         }
+        var first = failure
+        fun deliver(block: () -> Unit) {
+            try { block() } catch (error: Throwable) {
+                if (first == null) first = error else if (first !== error) first?.addSuppressed(error)
+            }
+        }
+        if (result != null) deliver { finish(result) }
+        deliver(stopObserving)
+        deliver { beforeTerminalPublish(cleanupResult) }
+        if (result != null) listeners.forEach { subscriber -> deliver { subscriber.resultSink(result) } }
+        deliver(afterTerminalPublish)
+        first?.let { throw it }
     }
 }

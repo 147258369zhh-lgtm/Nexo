@@ -21,22 +21,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-@Serializable
-internal data class LocalModelPerformanceResult(
-    val latencyMs: Long,
-    val completionTokens: Int?,
-    val tokensPerSecond: Double?,
-    val measuredAt: Long = System.currentTimeMillis(),
-    val requestedBackend: String? = null,
-    val actualBackend: String? = null,
-    val firstTokenMs: Long? = null,
-    val prefillMs: Long? = null,
-    val decodeMs: Long? = null,
-    val engineLoadMs: Long? = null,
-    val temperatureBeforeC: Float? = null,
-    val temperatureAfterC: Float? = null,
-)
-
 internal data class LocalModelServiceDiscovery(
     val modelIds: List<String>,
     val latencyMs: Long,

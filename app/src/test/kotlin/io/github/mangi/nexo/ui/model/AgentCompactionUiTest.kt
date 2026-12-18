@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.model
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -9,10 +9,10 @@ class AgentCompactionUiTest {
     fun manualActionRequiresIdleCompletedHistory() {
         val empty = AgentChatUiState(emptyList(), input = "草稿", isStreaming = false, thinkingEnabled = false)
         assertFalse(empty.canCompactContext)
-        val ready = empty.copy(history = listOf(AgentModelClient.ConversationMessage("assistant", "已完成")))
+        val ready = empty.copy(history = listOf(ConversationMessage("assistant", "已完成")))
         assertTrue(ready.canCompactContext)
         assertFalse(ready.copy(isStreaming = true).canCompactContext)
-        assertFalse(empty.copy(history = listOf(AgentModelClient.ConversationMessage("assistant", "仅摘要", contextSummary = true))).canCompactContext)
+        assertFalse(empty.copy(history = listOf(ConversationMessage("assistant", "仅摘要", contextSummary = true))).canCompactContext)
     }
 
     @Test

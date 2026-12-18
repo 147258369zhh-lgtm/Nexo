@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.mcp
 
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
@@ -112,11 +112,11 @@ class McpSnapshotLifecycleTest {
             val reader = snapshot.tools.single { it.resourceReader }
             val remote = snapshot.tools.single { !it.resourceReader }
             McpToolExecutor(snapshot).use { executor ->
-                val readCall = AgentModelClient.ToolCall("resource", reader.modelName, """{"uri":"memory://result"}""")
+                val readCall = AgentToolProtocol.ToolCall("resource", reader.modelName, """{"uri":"memory://result"}""")
                 val unsupported = executor.execute(readCall)
                 assertFalse(JSONObject(unsupported.content).getBoolean("ok"))
                 assertTrue(unsupported.files.isEmpty())
-                val normal = executor.execute(AgentModelClient.ToolCall("normal", remote.modelName, "{}"))
+                val normal = executor.execute(AgentToolProtocol.ToolCall("normal", remote.modelName, "{}"))
                 assertTrue(JSONObject(normal.content).getBoolean("ok"))
                 assertTrue(normal.content.contains(reader.modelName))
                 supportsRead.set(true)
@@ -183,7 +183,7 @@ class McpSnapshotLifecycleTest {
             assertTrue(merged.activeTools.isEmpty())
             assertTrue(merged.enabledToolNames.isEmpty())
             assertFalse(binding.available(name))
-            val result = binding.executor.execute(AgentModelClient.ToolCall("call", name, "{}"))
+            val result = binding.executor.execute(AgentToolProtocol.ToolCall("call", name, "{}"))
             assertEquals("MCP_TOOL_UNAVAILABLE", JSONObject(result.content).getString("code"))
             assertTrue(runCatching { McpServerManager.callTool(configured.id, tool.name, JSONObject()) }.isFailure)
             assertTrue(runCatching { McpServerRepository.setToolEnabled(configured.id, tool.name, true) }.isFailure)

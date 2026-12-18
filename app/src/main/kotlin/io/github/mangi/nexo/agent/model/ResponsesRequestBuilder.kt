@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal object ResponsesRequestBuilder {
     fun build(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         messages: JSONArray,
         tools: JSONArray,
     ): JSONObject {

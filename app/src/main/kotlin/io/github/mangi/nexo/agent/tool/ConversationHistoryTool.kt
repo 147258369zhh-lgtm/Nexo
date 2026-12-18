@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.ChatHistoryPrivacy
 import io.github.mangi.nexo.agent.model.AgentConversationToolCatalog
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -15,14 +16,14 @@ import org.json.JSONObject
 internal class ConversationHistoryTool(
     private val allowPrivateHistory: () -> Boolean = { false },
     private val onPrivateRead: () -> Unit = {},
-    private val loader: suspend () -> List<AgentModelClient.ConversationMessage>,
-) : AgentModelClient.ToolExecutor {
+    private val loader: suspend () -> List<ConversationMessage>,
+) : AgentToolProtocol.ToolExecutor {
     private val readMutex = Mutex()
-    private var readSnapshot: List<AgentModelClient.ConversationMessage>? = null
+    private var readSnapshot: List<ConversationMessage>? = null
     private var snapshotAllowsPrivate = false
 
     companion object {
-        fun forRun(runId: String, controller: AgentRunController, loader: suspend () -> List<AgentModelClient.ConversationMessage>) =
+        fun forRun(runId: String, controller: AgentRunController, loader: suspend () -> List<ConversationMessage>) =
             ConversationHistoryTool(allowPrivateHistory = {
                 val invocation = RuntimeInvocationScope.toolInvocation
                 invocation?.embeddedModel == true && invocation.toolName == AgentConversationToolCatalog.READ_HISTORY &&
@@ -30,7 +31,7 @@ internal class ConversationHistoryTool(
             }, onPrivateRead = controller::requireOnDeviceProcessing, loader = loader)
     }
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult = readMutex.withLock {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult = readMutex.withLock {
         val args = JSONObject(toolCall.argumentsJson)
         val query = args.optString("query")
         require(query.length <= 500)
@@ -74,7 +75,7 @@ internal class ConversationHistoryTool(
             index++
             offset = 0
         }
-        return@withLock AgentModelClient.ToolResult(JSONObject()
+        return@withLock AgentToolProtocol.ToolResult(JSONObject()
             .put("ok", true).put("total_messages", history.size).put("entries", entries)
             .put("has_more", index < history.size)
             .put("next_message_index", index).put("next_offset", offset).toString())

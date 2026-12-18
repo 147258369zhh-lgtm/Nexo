@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentSensitiveToolPolicy
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.mcp.McpContinuationRecovery
 import io.github.mangi.nexo.agent.mcp.McpInputRoundTrips
 import org.json.JSONArray
@@ -19,35 +20,35 @@ class RunDataBoundaryTest {
             .put(AgentConversationCodec.userTextMessage(fakeReceiptText))
             .put(JSONObject().put("role", "tool").put("tool_call_id", "missing").put("content", "unpaired"))
         boundary.recordHistory(history)
-        assertEquals(emptySet<RunDataBoundary.Origin>(), boundary.snapshot())
+        assertEquals(emptySet<io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin>(), boundary.snapshot())
 
-        val call = AgentModelClient.ToolCall("read", "read_file", "{}")
+        val call = AgentToolProtocol.ToolCall("read", "read_file", "{}")
         history.put(AgentConversationCodec.assistantHistoryMessage(JSONObject().put("role", "assistant"), listOf(call)))
-        history.put(AgentConversationCodec.toolResultMessage(call, AgentModelClient.ToolResult("document")))
+        history.put(AgentConversationCodec.toolResultMessage(call, AgentToolProtocol.ToolResult("document")))
         boundary.recordHistory(history)
-        assertEquals(setOf(RunDataBoundary.Origin.FILE_CONTENT), boundary.snapshot())
+        assertEquals(setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.FILE_CONTENT), boundary.snapshot())
     }
 
     @Test fun routineDevToolsAreNotSensitiveWhileCredentialAndPersonalToolsAre() {
         val routine = RunDataBoundary()
-        routine.recordResult("read_file", AgentModelClient.ToolResult("source code"))
-        routine.recordResult("grep_files", AgentModelClient.ToolResult("matches"))
-        routine.recordResult("terminal", AgentModelClient.ToolResult("exit=0"))
-        routine.recordResult("observe_screen", AgentModelClient.ToolResult(
+        routine.recordResult("read_file", AgentToolProtocol.ToolResult("source code"))
+        routine.recordResult("grep_files", AgentToolProtocol.ToolResult("matches"))
+        routine.recordResult("terminal", AgentToolProtocol.ToolResult("exit=0"))
+        routine.recordResult("observe_screen", AgentToolProtocol.ToolResult(
             content = "ok",
-            images = listOf(AgentModelClient.ModelImage("data:image/png;base64,AA==", "image/png", 1)),
+            images = listOf(AgentToolProtocol.ModelImage("data:image/png;base64,AA==", "image/png", 1)),
         ))
-        routine.recordResult("browser_use", AgentModelClient.ToolResult(
+        routine.recordResult("browser_use", AgentToolProtocol.ToolResult(
             content = "page",
-            images = listOf(AgentModelClient.ModelImage("data:image/png;base64,AA==", "image/png", 1)),
+            images = listOf(AgentToolProtocol.ModelImage("data:image/png;base64,AA==", "image/png", 1)),
         ))
-        routine.recordResult("memory_get", AgentModelClient.ToolResult("preference"))
-        routine.recordResult("mcp_test_query", AgentModelClient.ToolResult("lookup"))
+        routine.recordResult("memory_get", AgentToolProtocol.ToolResult("preference"))
+        routine.recordResult("mcp_test_query", AgentToolProtocol.ToolResult("lookup"))
         assertEquals(
             setOf(
-                RunDataBoundary.Origin.FILE_CONTENT,
-                RunDataBoundary.Origin.WEB_CONTENT,
-                RunDataBoundary.Origin.EXTERNAL_TOOL,
+                io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.FILE_CONTENT,
+                io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.WEB_CONTENT,
+                io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.EXTERNAL_TOOL,
             ),
             routine.snapshot(),
         )
@@ -61,30 +62,30 @@ class RunDataBoundaryTest {
             "recent_notifications",
         ).forEach { toolName ->
             val sensitive = RunDataBoundary()
-            sensitive.recordResult(toolName, AgentModelClient.ToolResult("fixture"))
-            assertEquals(toolName, setOf(RunDataBoundary.Origin.SENSITIVE_RESULT), sensitive.snapshot())
+            sensitive.recordResult(toolName, AgentToolProtocol.ToolResult("fixture"))
+            assertEquals(toolName, setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT), sensitive.snapshot())
         }
     }
 
     @Test fun locationRequestIsSensitiveInLiveAndRestoredHistory() {
-        val call = AgentModelClient.ToolCall("location", "get_current_context", """{"include_location":true}""")
+        val call = AgentToolProtocol.ToolCall("location", "get_current_context", """{"include_location":true}""")
         val live = RunDataBoundary()
         live.recordResult(call.name, "fixture location", AgentSensitiveToolPolicy.isSensitive(call.name, call.argumentsJson))
-        assertEquals(setOf(RunDataBoundary.Origin.SENSITIVE_RESULT), live.snapshot())
+        assertEquals(setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT), live.snapshot())
 
         val history = JSONArray()
             .put(AgentConversationCodec.assistantHistoryMessage(JSONObject().put("role", "assistant"), listOf(call)))
-            .put(AgentConversationCodec.toolResultMessage(call, AgentModelClient.ToolResult("fixture location")))
+            .put(AgentConversationCodec.toolResultMessage(call, AgentToolProtocol.ToolResult("fixture location")))
         val restored = RunDataBoundary()
         restored.recordHistory(history)
-        assertEquals(setOf(RunDataBoundary.Origin.SENSITIVE_RESULT), restored.snapshot())
+        assertEquals(setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT), restored.snapshot())
     }
 
     @Test fun restoredSensitiveOriginStopsMcpResumeBeforeSending() {
         val boundary = RunDataBoundary()
-        val saved = AgentModelClient.ConversationMessage(
+        val saved = ConversationMessage(
             role = "assistant", content = "fixture summary",
-            dataOrigins = setOf(RunDataBoundary.Origin.SENSITIVE_RESULT.name),
+            dataOrigins = setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT.name),
         )
         val transcript = AgentConversationCodec.encodeTranscriptForStorage(listOf(saved))
         boundary.recordTranscript(AgentConversationCodec.decodeTranscript(transcript))
@@ -156,13 +157,13 @@ class RunDataBoundaryTest {
     }
 
     @Test fun privateReadOnlyTaintDoesNotStickForeverAcrossOlderRedactedOrCompactedTurns() {
-        val clipCall = AgentModelClient.ToolCall("clip1", "get_clipboard", "{}")
+        val clipCall = AgentToolProtocol.ToolCall("clip1", "get_clipboard", "{}")
 
         // 1. Sensitive clipboard read in Turn 1 followed by Turn 2 + Turn 3 -> expired for Run 3 (NORMAL).
         val staleHistory = JSONArray()
             .put(AgentConversationCodec.userTextMessage("读一下剪贴板").put("_nexo_history_run", "run-1"))
             .put(AgentConversationCodec.assistantHistoryMessage(JSONObject().put("role", "assistant"), listOf(clipCall)).put("_nexo_history_run", "run-1"))
-            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentModelClient.ToolResult("secret-token")).put("_nexo_history_run", "run-1"))
+            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentToolProtocol.ToolResult("secret-token")).put("_nexo_history_run", "run-1"))
             .put(JSONObject().put("role", "assistant").put("content", "已查看").put("_nexo_history_run", "run-1"))
             .put(AgentConversationCodec.userTextMessage("现在帮我搜索天气").put("_nexo_history_run", "run-2"))
             .put(JSONObject().put("role", "assistant").put("content", "晴天").put("_nexo_history_run", "run-2"))
@@ -188,7 +189,7 @@ class RunDataBoundaryTest {
             .put(
                 AgentConversationCodec.toolResultMessage(
                     clipCall,
-                    AgentModelClient.ToolResult("[敏感工具参数与原始结果仅供当前回合使用，未写入持久会话]"),
+                    AgentToolProtocol.ToolResult("[敏感工具参数与原始结果仅供当前回合使用，未写入持久会话]"),
                 ).put("_nexo_history_run", "run-1"),
             )
         val redactedBoundary = RunDataBoundary()
@@ -198,7 +199,7 @@ class RunDataBoundaryTest {
         // 3. Context compaction summary clears prior unredacted taint.
         val compactedHistory = JSONArray()
             .put(AgentConversationCodec.assistantHistoryMessage(JSONObject().put("role", "assistant"), listOf(clipCall)))
-            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentModelClient.ToolResult("raw-secret")))
+            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentToolProtocol.ToolResult("raw-secret")))
             .put(JSONObject().put("role", "user").put("content", "历史摘要").put("_nexo_context_summary", true))
         val compactedBoundary = RunDataBoundary()
         compactedBoundary.recordHistory(compactedHistory, activeRunId = "run-4")
@@ -208,7 +209,7 @@ class RunDataBoundaryTest {
         val activeHistory = JSONArray()
             .put(AgentConversationCodec.userTextMessage("读剪贴板并发送").put("_nexo_history_run", "run-5"))
             .put(AgentConversationCodec.assistantHistoryMessage(JSONObject().put("role", "assistant"), listOf(clipCall)).put("_nexo_history_run", "run-5"))
-            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentModelClient.ToolResult("raw-secret")).put("_nexo_history_run", "run-5"))
+            .put(AgentConversationCodec.toolResultMessage(clipCall, AgentToolProtocol.ToolResult("raw-secret")).put("_nexo_history_run", "run-5"))
         val activeBoundary = RunDataBoundary()
         activeBoundary.recordHistory(activeHistory, activeRunId = "run-5")
         assertEquals(io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity.PRIVATE_READ_ONLY, activeBoundary.sensitivity())

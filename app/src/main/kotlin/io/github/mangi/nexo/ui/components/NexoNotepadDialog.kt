@@ -237,12 +237,12 @@ private fun NexoNotepadDialogContent(
         val expectedRevision = revision
         saving = true
         try {
-            val result = withContext(Dispatchers.IO) {
-                store.notepadManage(scopeId, JSONObject()
-                    .put("action", "replace")
-                    .put("expected_revision", expectedRevision)
-                    .put("content", pendingContent))
-            }
+            val result = io.github.mangi.nexo.application.workflow.WorkflowApplicationActions.saveUserNotepad(
+                context = context,
+                scopeId = scopeId,
+                expectedRevision = expectedRevision,
+                content = pendingContent,
+            )
             if (result.optBoolean("ok")) {
                 revision = result.optLong("revision", expectedRevision + 1)
                 dirty = content != pendingContent

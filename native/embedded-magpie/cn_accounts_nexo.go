@@ -79,6 +79,7 @@ type NexoCNRecordInfo struct {
 
 // nexoCNReplyHeaders are forwarded by Magpie's PassedReplyHeaders from CN transports back to Nexo.
 var nexoCNReplyHeaders = []string{
+	"Retry-After",
 	"X-Nexo-Upstream-Provider",
 	"X-Nexo-Upstream-Account",
 	"X-Nexo-Upstream-Uid",
@@ -639,6 +640,18 @@ func cnWriteSSEData(w io.Writer, v any) {
 	_, _ = io.WriteString(w, "\n\n")
 }
 
+// HTTP headers may already be on the wire. Signal failure to both SSE clients
+// and in-process readers, without forwarding upstream diagnostics or secrets.
+func cnInterruptStream(pw *io.PipeWriter, err error) {
+	if err == nil {
+		err = io.ErrUnexpectedEOF
+	}
+	cnWriteSSEData(pw, map[string]any{"error": map[string]any{
+		"code": "stream_incomplete", "message": "Upstream stream ended without a valid completion",
+	}})
+	_ = pw.CloseWithError(err)
+}
+
 // cnCollectOpenAISSEToJSON converts a synthetic OpenAI SSE stream into a single non-streaming JSON body.
 func cnCollectOpenAISSEToJSON(stream *http.Response, model string) *http.Response {
 	defer stream.Body.Close()
@@ -656,7 +669,8 @@ func cnCollectOpenAISSEToJSON(stream *http.Response, model string) *http.Respons
 		created   = time.Now().Unix()
 		content   strings.Builder
 		reasoning strings.Builder
-		finish    = "stop"
+		finish    string
+		done      bool
 		usage     map[string]any
 	)
 	type callAccum struct {
@@ -675,12 +689,16 @@ func cnCollectOpenAISSEToJSON(stream *http.Response, model string) *http.Respons
 			continue
 		}
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "" || payload == "[DONE]" {
+		if payload == "" {
 			continue
 		}
+		if payload == "[DONE]" {
+			done = true
+			break
+		}
 		var chunk map[string]any
-		if json.Unmarshal([]byte(payload), &chunk) != nil {
-			continue
+		if json.Unmarshal([]byte(payload), &chunk) != nil || chunk == nil || chunk["error"] != nil {
+			return cnErrorResponse(http.StatusBadGateway, "Invalid upstream stream", "stream_incomplete")
 		}
 		if v, ok := chunk["id"].(string); ok && v != "" {
 			id = v
@@ -695,9 +713,16 @@ func cnCollectOpenAISSEToJSON(stream *http.Response, model string) *http.Respons
 		for _, rawChoice := range choices {
 			ch, _ := rawChoice.(map[string]any)
 			if ch == nil {
+				return cnErrorResponse(http.StatusBadGateway, "Invalid upstream choice", "stream_incomplete")
+			}
+			// Nexo requests a single answer. Do not mix in a second choice's text or finish reason.
+			if idx, ok := ch["index"].(float64); ok && idx != 0 {
 				continue
 			}
 			if fr, ok := ch["finish_reason"].(string); ok && fr != "" {
+				if fr == "error" {
+					return cnErrorResponse(http.StatusBadGateway, "Upstream generation failed", "stream_incomplete")
+				}
 				finish = fr
 			}
 			delta, _ := ch["delta"].(map[string]any)
@@ -742,6 +767,12 @@ func cnCollectOpenAISSEToJSON(stream *http.Response, model string) *http.Respons
 		}
 	}
 
+	if sc.Err() != nil || (!done && finish == "") {
+		return cnErrorResponse(http.StatusBadGateway, "Incomplete upstream response", "stream_incomplete")
+	}
+	if finish == "" {
+		finish = "stop" // Only [DONE], never an unconfirmed EOF, reaches this default.
+	}
 	msg := map[string]any{
 		"role":    "assistant",
 		"content": content.String(),

@@ -8,7 +8,9 @@ import android.os.ParcelFileDescriptor
 import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.zhh_lgtm.nexo.kernel.api.ApprovalGrantScope
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
@@ -114,9 +116,9 @@ internal object AgentRuntimeWire {
     data class RunRequest(
         val runId: String,
         val prompt: String,
-        val config: AgentModelClient.ModelConfig,
-        val images: List<AgentModelClient.ModelImage>,
-        val history: List<AgentModelClient.ConversationMessage> = emptyList(),
+        val config: ModelConfig,
+        val images: List<AgentToolProtocol.ModelImage>,
+        val history: List<ConversationMessage> = emptyList(),
         val handoff: EntryHandoff? = null,
         val modelSessionId: String = "",
         val operation: String = OP_CHAT,
@@ -223,7 +225,7 @@ internal object AgentRuntimeWire {
         val content: String,
         val error: String? = null,
         val reasoningContent: String = "",
-        val transcript: List<AgentModelClient.ConversationMessage> = emptyList(),
+        val transcript: List<ConversationMessage> = emptyList(),
         val contextSnapshot: AgentContextSnapshot? = null,
         val contextSnapshotRef: String = "",
         val operation: String = OP_CHAT,

@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.agent.model.AuxiliaryHistoryPrivacy
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
@@ -16,7 +18,7 @@ internal object AgentRuntimeHistoryReducer {
     fun apply(
         state: AgentChatHomeUiState,
         runId: String,
-        additions: List<AgentModelClient.ConversationMessage>,
+        additions: List<ConversationMessage>,
         snapshot: AgentContextSnapshot? = null,
         retainPendingSupplements: Boolean = snapshot != null,
         onDeviceOnly: Boolean? = null,
@@ -29,11 +31,11 @@ internal object AgentRuntimeHistoryReducer {
         val restricted = onDeviceOnly == true || additions.any { it.onDeviceOnly == true ||
             (it.role == "user" && it.onDeviceOnly == null && AuxiliaryHistoryPrivacy.legacyUserRequiresDevice(it)) } ||
             validSnapshot?.messages.orEmpty().any { it.historyRunId == runId && it.onDeviceOnly == true } ||
-            accepted.any { AuxiliaryHistoryPrivacy.legacyUserRequiresDevice(AgentModelClient.ConversationMessage("user", it.content)) }
-        fun tag(message: AgentModelClient.ConversationMessage) =
+            accepted.any { AuxiliaryHistoryPrivacy.legacyUserRequiresDevice(ConversationMessage("user", it.content)) }
+        fun tag(message: ConversationMessage) =
             if ((!restricted && onDeviceOnly == null) || (message.historyRunId.isNotEmpty() && message.historyRunId != runId)) message
             else message.copy(historyRunId = runId, onDeviceOnly = restricted)
-        fun protectOwner(message: AgentModelClient.ConversationMessage) =
+        fun protectOwner(message: ConversationMessage) =
             if (restricted && (message.historyRunId == runId || message.messageId == "user-$runId" ||
                     message.messageId.startsWith("user-$runId-supplement-")))
                 tag(message) else message
@@ -43,7 +45,7 @@ internal object AgentRuntimeHistoryReducer {
         val pendingSupplements = if (!retainPendingSupplements) emptyList() else accepted
             .sortedBy { it.id.substringAfterLast('-').toIntOrNull() ?: 0 }
             .drop(consumedSupplements)
-            .map { tag(AgentModelClient.buildUserHistoryMessage(it.content, emptyList()).copy(messageId = it.id)) }
+            .map { tag(AgentConversationCodec.durableUserMessage(it.content, emptyList()).copy(messageId = it.id)) }
         val history = if (validSnapshot != null) {
             val currentTurns = state.history.sumOf { it.compactedUserTurns + if (it.role == "user") 1 else 0 }
             val extra = (currentTurns - validSnapshot.consumedUserTurns).coerceAtLeast(0)

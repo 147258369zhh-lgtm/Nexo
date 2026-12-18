@@ -2,6 +2,8 @@
 
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import androidx.compose.foundation.layout.Column
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
@@ -79,6 +81,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 private const val TAB_OVERVIEW = 0
 private const val TAB_MODELS = 1
 private const val TAB_RUNTIME = 2
+private const val TAB_TOOLS = 3
 private const val NOTICE_AUTO_DISMISS_MS = 3_500L
 
 internal val LocalServicePresets = listOf(
@@ -548,14 +551,16 @@ internal fun LocalModelsScreen(
     val overviewListState = rememberLazyListState()
     val modelsListState = rememberLazyListState()
     val runtimeListState = rememberLazyListState()
+    val toolListState = rememberLazyListState()
     MiuixScaffoldPage(
-        listState = listOf(overviewListState, modelsListState, runtimeListState)[tab],
+        listState = listOf(overviewListState, modelsListState, runtimeListState, toolListState)[tab],
         aboveContent = {
             NexoSettingsTabs(
                 listOf(
                     stringResource(R.string.local_models_tab_overview),
                     stringResource(R.string.local_models_tab_models),
                     stringResource(R.string.local_models_tab_runtime),
+                    "工具",
                 ),
                 tab,
                 { tab = it },
@@ -903,6 +908,33 @@ internal fun LocalModelsScreen(
                             startDownload(preset, downloadUrl)
                         },
                     )
+                }
+            }
+            TAB_TOOLS -> {
+                val records = parameterModels.filter { it.supportsTools && it.format.supportsBuiltInRuntime() &&
+                    it.runtime.name.startsWith("BUILT_IN_") && localSpeechKind(it) == null }
+                if (records.isEmpty()) {
+                    item(key = "tools_empty") {
+                        Card(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            BasicComponent(title = "还没有可用模型", summary = "连接支持工具的内置本地模型后，可在这里单独设置。")
+                        }
+                    }
+                }
+                records.forEach { record ->
+                    item(key = "tools_${record.id}") {
+                        Column {
+                            SmallTitle(record.displayName)
+                            Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference(
+                                    checked = record.runtimeSettings.lightweightChatTools,
+                                    onCheckedChange = { on -> saveRuntimeSettings(record) { it.copy(lightweightChatTools = on) } },
+                                    title = "普通会话使用轻量工具",
+                                    summary = if (record.runtimeSettings.lightweightChatTools)
+                                        "优先提供点名工具和当前任务需要的工具" else "提供全部获准工具，可能占用更多上下文",
+                                )
+                            }
+                        }
+                    }
                 }
             }
             TAB_RUNTIME -> {

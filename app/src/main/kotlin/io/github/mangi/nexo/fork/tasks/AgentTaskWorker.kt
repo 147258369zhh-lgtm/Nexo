@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.tasks
 
+import io.github.mangi.nexo.fork.jobs.jobKernelForContext
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,7 +15,6 @@ import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.fork.diagnostics.RuntimeDebugTrace
-import io.github.mangi.nexo.fork.jobs.NexoJobKernel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -75,7 +75,7 @@ internal open class AgentTaskWorker(
                 },
                 maxConcurrentRuns = maxConcurrentRuns,
                 resultStore = AgentTaskResultStore(applicationContext),
-                jobKernel = NexoJobKernel.forContext(applicationContext) { agentId, remoteTaskId ->
+                jobKernel = jobKernelForContext(applicationContext) { agentId, remoteTaskId ->
                     cancelRemoteA2ATask(applicationContext, agentId, remoteTaskId)
                 },
             )

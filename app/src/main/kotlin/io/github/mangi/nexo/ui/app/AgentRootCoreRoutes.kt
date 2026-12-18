@@ -312,14 +312,8 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             roomId = route.roomId,
             onBack = controller::popRoute,
             onOpenSettings = { controller.pushRoute(AppRoute.MeetingSettings) },
-            onCreateTaskFromSummary = { mRoomId, summaryText ->
-                controller.openTaskCenterWithDraft(
-                    AutomationConversationDraft(
-                        prompt = "根据以下会议室汇总结论创建并执行自动任务：\n\n${summaryText.take(6000)}",
-                        memorySubject = "meeting:$mRoomId",
-                        omittedAttachments = false,
-                    ),
-                )
+            onCreateTaskFromSummary = { handoff ->
+                controller.openTaskCenterWithDraft(AutomationConversationDraft.fromMeeting(handoff))
             },
         )
     }

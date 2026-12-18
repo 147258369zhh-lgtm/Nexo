@@ -1,18 +1,14 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.mangi.nexo.data.repository.LocalModelFormat
-import io.github.mangi.nexo.data.repository.LocalModelRuntimeSettings
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchDecision as AgentModelLaunchDecision
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchPolicy as AgentModelLaunchPolicy
+import io.github.zhh_lgtm.nexo.application.api.localmodel.LocalModelFormat
+import io.github.zhh_lgtm.nexo.application.api.localmodel.LocalModelRuntimeSettings
+
+internal typealias LocalModelLaunchDecision = AgentModelLaunchDecision
 
 internal fun LocalModelFormat.supportsBuiltInRuntime(): Boolean =
-    this == LocalModelFormat.LITERT_LM ||
-        this == LocalModelFormat.GGUF ||
-        this == LocalModelFormat.MNN
-
-internal enum class LocalModelLaunchDecision {
-    NONE,
-    REGISTER_ONLY,
-    START,
-}
+    AgentModelLaunchPolicy.supportsBuiltInRuntime(this)
 
 /**
  * Decide whether a finished download should load a text runtime.
@@ -23,11 +19,9 @@ internal fun localModelLaunchDecision(
     format: LocalModelFormat?,
     settings: LocalModelRuntimeSettings?,
     supportsChat: Boolean = true,
-): LocalModelLaunchDecision {
-    if (format == null || !format.supportsBuiltInRuntime() || settings == null || !supportsChat) {
-        return LocalModelLaunchDecision.NONE
-    }
-    if (startAfterDownload) return LocalModelLaunchDecision.START
-    if (!settings.autoConnect) return LocalModelLaunchDecision.NONE
-    return LocalModelLaunchDecision.REGISTER_ONLY
-}
+): LocalModelLaunchDecision = AgentModelLaunchPolicy.decide(
+    startAfterDownload = startAfterDownload,
+    format = format,
+    settings = settings,
+    supportsChat = supportsChat,
+)

@@ -191,4 +191,26 @@ class MeetingRunEventRecorderTest {
         assertEquals("body", result.single().content)
         assertEquals(MeetingStreamPhase.INTERRUPTED, result.single().phase)
     }
+
+    @Test fun repeatedStorageFailureRetriesOlderStreamsBeforeTheRunEnds() = runBlocking {
+        val retriedEarly = CompletableDeferred<Unit>()
+        val attempts = mutableMapOf<Int, Int>()
+        val recorder = MeetingRunEventRecorder("run", {}, {}, persistStream = { activity ->
+            val count = (attempts[activity.round] ?: 0) + 1
+            attempts[activity.round] = count
+            if (activity.round == 1 && count == 2) retriedEarly.complete(Unit)
+            error("storage unavailable")
+        }, streamFlushIntervalMs = 10_000)
+        try {
+            repeat(12) { index ->
+                recorder.accept(AgentEvent.RoundStarted(index + 1, 12))
+                recorder.accept(AgentEvent.AssistantBlockDelta(index + 1, AgentEvent.AssistantBlockKind.TEXT, 0, 3, "abc"))
+                recorder.accept(AgentEvent.ToolStarted(index + 1, "tool", "read_file", ""))
+            }
+            withTimeout(5_000) { retriedEarly.await() }
+        } finally {
+            assertFalse(recorder.finish())
+        }
+        assertEquals((1..12).associateWith { 2 }, attempts)
+    }
 }

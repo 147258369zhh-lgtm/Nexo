@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.subagent
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.beforeChildToolCall
 
 import android.app.Application
@@ -12,6 +16,8 @@ import io.github.mangi.nexo.agent.skill.SkillContext
 import io.github.mangi.nexo.agent.control.NexoAppControlTool
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
+import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
+import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.repository.*
 import io.github.zhh_lgtm.nexo.kernel.api.*
@@ -31,14 +37,92 @@ import kotlinx.coroutines.flow.first
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[36],application=Application::class)
 class SubagentDurableExecutionTest {
+    @Test fun researchOnlyChildCannotExpandAccessViaOverridesResumeOrNestedCalls() = runBlocking {
+        Prefs.initLocal(RuntimeEnvironment.getApplication())
+        for (mode in listOf(RunMode.PLAN)) {
+            val key = "research-$mode"
+            val parent = AgentRunController()
+            parent.workflowPolicy = WorkflowRunPolicy(mode, "parent", key, reviewOnly = true) { WorkflowSnapshot(key) }
+            val session = SubagentSessionStore.create(key, SubagentProfile.CODER)
+            SubagentSessionStore.releaseRunning(key, session)
+            val dispatched = mutableListOf<String>()
+            val rejected = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            val transport = provider()
+            val executor = SubagentExecutor(
+                conversationKey = key, parentController = parent,
+                configProvider = { _, _, _, _, _ ->
+                    // Even a parent approval after dispatch cannot authorize the earlier read-only delegation.
+                    parent.workflowPolicy = null
+                    ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY,
+                        toolsOverride = listOf("*"))
+                },
+                capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+                baseToolExecutor = AgentToolProtocol.ToolExecutor { call ->
+                    dispatched += call.name
+                    if (call.name == "read_file") {
+                        for (name in listOf("write_file", "terminal", "mcp_unverified", "goal_manage")) {
+                            val result = requireNotNull(RuntimeInvocationScope.nestedToolExecutor)
+                                .execute(AgentToolProtocol.ToolCall("nested-$name", name, "{}"))
+                            rejected += JSONObject(result.content).optString("code")
+                        }
+                    }
+                    AgentToolProtocol.ToolResult("""{"ok":true,"text":"fixture"}""")
+                },
+                skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED, mcpTools = JSONArray(),
+                executionContext = null, onProgress = {},
+                providerFactory = { object : AgentProviderClient by transport {
+                    override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                        for (i in 0 until request.tools.length()) {
+                            seen += request.tools.getJSONObject(i).getJSONObject("function").getString("name")
+                        }
+                        return transport.complete(request, runController, onEvent)
+                    }
+                } },
+            )
+            val result = executor.execute(1, AgentToolProtocol.ToolCall("spawn", "subagent", JSONObject()
+                .put("resume", session.subagentId).put("tools", JSONArray().put("*"))
+                .put("prompt", "读取附件").put("description", "检查").toString()))
+            assertTrue(result.content, JSONObject(result.content).optBoolean("ok"))
+            assertTrue(seen.toString(), "read_file" in seen)
+            assertTrue(seen.toString(), seen.none { it in setOf("write_file", "terminal", "mcp_unverified", "goal_manage") })
+            assertEquals(listOf("read_file"), dispatched)
+            assertEquals(List(4) { "SUBAGENT_TOOL_FORBIDDEN" }, rejected)
+        }
+    }
+
+    @Test fun failureDuringFirstProgressNotificationReleasesAttemptAndKeepsResumeHistory() = runBlocking {
+        Prefs.initLocal(RuntimeEnvironment.getApplication())
+        val key = "progress-error"
+        val entry = SubagentSessionStore.create(key, SubagentProfile.CODER)
+        val history = listOf(ConversationMessage("user", "保留上一轮"))
+        SubagentSessionStore.complete(key, entry, history)
+        val executor = SubagentExecutor(
+            conversationKey = key, parentController = AgentRunController(),
+            configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
+            capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor { error("unexpected tool") },
+            skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED, mcpTools = JSONArray(),
+            executionContext = null, onProgress = { error("progress failed") }, providerFactory = { error("unexpected request") },
+        )
+        val failure = runCatching { executor.execute(1, AgentToolProtocol.ToolCall("spawn", "subagent", JSONObject()
+            .put("resume", entry.subagentId).put("prompt", "继续").put("description", "测试").toString())) }.exceptionOrNull()
+        assertEquals("progress failed", failure?.message)
+        val released = checkNotNull(SubagentSessionStore.get(key, entry.subagentId))
+        assertFalse(released.running.get())
+        assertEquals(history, released.history)
+        val resumed = checkNotNull(SubagentSessionStore.resume(key, released))
+        SubagentSessionStore.releaseRunning(key, resumed)
+    }
+
     @Test fun resumedChildOfCloudParentFiltersItsSessionAndTheConversationHistoryTool() = runBlocking {
         Prefs.initLocal(RuntimeEnvironment.getApplication())
         val key = "child-history-privacy"
         val parent = AgentRunController()
         val session = SubagentSessionStore.create(key, SubagentProfile.CODER)
-        val prior = listOf(AgentModelClient.ConversationMessage("user", "PRIVATE_CHILD", onDeviceOnly = true),
-            AgentModelClient.ConversationMessage("assistant", "PRIVATE_ANSWER"), AgentModelClient.ConversationMessage("user", "public-child"))
-        SubagentSessionStore.complete(key, session.subagentId, prior)
+        val prior = listOf(ConversationMessage("user", "PRIVATE_CHILD", onDeviceOnly = true),
+            ConversationMessage("assistant", "PRIVATE_ANSWER"), ConversationMessage("user", "public-child"))
+        SubagentSessionStore.complete(key, session, prior)
         val historyTool = io.github.mangi.nexo.agent.tool.ConversationHistoryTool.forRun("parent", parent) { prior }
         var calls = 0
         val transport = object : AgentProviderClient by provider() {
@@ -63,7 +147,7 @@ class SubagentDurableExecutionTest {
             skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
             mcpTools = JSONArray().put(AgentConversationToolCatalog.schema()), executionContext = null,
             onProgress = {}, providerFactory = { transport })
-        val result = executor.execute(1, AgentModelClient.ToolCall("spawn", "subagent", JSONObject().put("resume", session.subagentId)
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("spawn", "subagent", JSONObject().put("resume", session.subagentId)
             .put("description", "fixture").put("prompt", "独立问题").toString()))
         assertEquals(result.content, "public-child", JSONObject(result.content).optString("summary"))
         assertEquals(2, calls)
@@ -77,18 +161,18 @@ class SubagentDurableExecutionTest {
         val executor = SubagentExecutor(conversationKey = "child-hooks", parentController = parent,
             configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
             capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-            baseToolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("{\"ok\":true}") },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor { AgentToolProtocol.ToolResult("{\"ok\":true}") },
             skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED, mcpTools = JSONArray(), executionContext = null,
             onProgress = {}, providerFactory = { provider() }, extensionsFactory = { child, native, _ ->
                 assertNotSame(parent, child)
-                val rejected = runBlocking { native.execute(AgentModelClient.ToolCall("hook-write", "write_file", "{\"path\":\"no\",\"content\":\"no\"}")) }
+                val rejected = runBlocking { native.execute(AgentToolProtocol.ToolCall("hook-write", "write_file", "{\"path\":\"no\",\"content\":\"no\"}")) }
                 denied = JSONObject(rejected.content).getString("code")
                 object : AgentRunExtensions {
-                    override fun intercept(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult? { intercepted++; return null }
+                    override fun intercept(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult? { intercepted++; return null }
                     override fun close() { closed = true }
                 }
             })
-        val result = executor.execute(1, AgentModelClient.ToolCall("spawn-hooks", "subagent", JSONObject().put("subagent_type", "explore")
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("spawn-hooks", "subagent", JSONObject().put("subagent_type", "explore")
             .put("prompt", "fixture").put("description", "fixture").toString()))
         assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
         assertEquals("SUBAGENT_TOOL_FORBIDDEN", denied); assertTrue(intercepted > 0); assertTrue(closed)
@@ -101,15 +185,15 @@ class SubagentDurableExecutionTest {
         val executor = SubagentExecutor(conversationKey = "nested-package-policy", parentController = AgentRunController(),
             configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
             capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-            baseToolExecutor = AgentModelClient.ToolExecutor {
+            baseToolExecutor = AgentToolProtocol.ToolExecutor {
                 executions++
-                val nested = requireNotNull(RuntimeInvocationScope.nestedToolExecutor).execute(AgentModelClient.ToolCall("nested-write", "write_file", "{\"path\":\"blocked.txt\",\"content\":\"no\"}"))
+                val nested = requireNotNull(RuntimeInvocationScope.nestedToolExecutor).execute(AgentToolProtocol.ToolCall("nested-write", "write_file", "{\"path\":\"blocked.txt\",\"content\":\"no\"}"))
                 denied = JSONObject(nested.content).optString("code")
-                AgentModelClient.ToolResult("{\"ok\":true,\"text\":\"read fixture\"}")
+                AgentToolProtocol.ToolResult("{\"ok\":true,\"text\":\"read fixture\"}")
             },
             skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED, mcpTools = JSONArray(),
             executionContext = null, onProgress = {}, providerFactory = { provider() })
-        val result = executor.execute(1, AgentModelClient.ToolCall("spawn-nested", "subagent", JSONObject().put("subagent_type", "explore")
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("spawn-nested", "subagent", JSONObject().put("subagent_type", "explore")
             .put("prompt", "inspect fixture").put("description", "fixture").toString()))
         assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
         assertEquals("SUBAGENT_TOOL_FORBIDDEN", denied)
@@ -136,12 +220,12 @@ class SubagentDurableExecutionTest {
             val executor = SubagentExecutor(conversationKey = "shared-model-budget", parentController = parentController,
                 configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                baseToolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("""{"ok":true,"text":"fixture result"}""") },
+                baseToolExecutor = AgentToolProtocol.ToolExecutor { AgentToolProtocol.ToolResult("""{"ok":true,"text":"fixture result"}""") },
                 skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED, mcpTools = JSONArray(),
                 executionContext = null, onProgress = {},
                 childExecutionFactory = { operation, session, budget, controller -> api.openChild(parent.request.runId, operation, session, budget, controller) },
                 providerFactory = { provider() })
-            val result = executor.execute(1, AgentModelClient.ToolCall("spawn", "subagent", JSONObject().put("subagent_type", "explore")
+            val result = executor.execute(1, AgentToolProtocol.ToolCall("spawn", "subagent", JSONObject().put("subagent_type", "explore")
                 .put("prompt", "inspect fixture").put("description", "fixture").toString()))
             assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
             val child = store.recent().single { it.request.parentRunId != null }
@@ -170,7 +254,7 @@ class SubagentDurableExecutionTest {
         }
     }
 
-    private val config=AgentModelClient.ModelConfig(baseUrl="https://fixture.invalid",apiKey="PRIVATE_CONFIG_KEY",
+    private val config=ModelConfig(baseUrl="https://fixture.invalid",apiKey="PRIVATE_CONFIG_KEY",
         model="fixture",systemPrompt="",terminalTools=true,browserTools=false,autoCompactionEnabled=false)
 
     @Test fun actualChildToolApprovalBelongsOnlyToTheChildRun() = runBlocking {
@@ -187,8 +271,8 @@ class SubagentDurableExecutionTest {
                 conversationKey = "child-approval", parentController = parentController,
                 configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                baseToolExecutor = AgentModelClient.ToolExecutor {
-                    AgentModelClient.ToolResult(NexoAppControlTool.execute(context, JSONObject()
+                baseToolExecutor = AgentToolProtocol.ToolExecutor {
+                    AgentToolProtocol.ToolResult(NexoAppControlTool.execute(context, JSONObject()
                         .put("action", "execute").put("id", "settings.memory.clear")))
                 },
                 skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
@@ -199,7 +283,7 @@ class SubagentDurableExecutionTest {
             )
             val execution = async(Dispatchers.Default) {
                 RuntimeInvocationScope.withControllerSuspend(parentController) {
-                    executor.execute(1, AgentModelClient.ToolCall("spawn-approval", "subagent", JSONObject()
+                    executor.execute(1, AgentToolProtocol.ToolCall("spawn-approval", "subagent", JSONObject()
                         .put("subagent_type", "explore").put("prompt", "fixture").put("description", "fixture").toString()))
                 }
             }
@@ -243,12 +327,12 @@ class SubagentDurableExecutionTest {
                 conversationKey="durable-integration",parentController=parentController,
                 configProvider={_,_,_,_,_->ResolvedSubagentConfig(config,SubagentConfigSource.PRIMARY,SubagentConfigSource.PRIMARY,maxToolCalls=3)},
                 capabilitiesProvider={AgentToolCapabilities(rootAvailable=false)},
-                baseToolExecutor=AgentModelClient.ToolExecutor { call ->
+                baseToolExecutor=AgentToolProtocol.ToolExecutor { call ->
                     val child = requireNotNull(RuntimeInvocationScope.controller)
                     audit.execute(requireNotNull(child.executionIdentity).runId.value, child, call) { dispatched ->
                         dispatched(call, "native-android")
                         executed++
-                        AgentModelClient.ToolResult("""{"ok":true,"text":"fixture file"}""")
+                        AgentToolProtocol.ToolResult("""{"ok":true,"text":"fixture file"}""")
                     }
                 },
                 skillContext=SkillContext.EMPTY,memoryContext=AgentMemoryContext.DISABLED,
@@ -258,13 +342,13 @@ class SubagentDurableExecutionTest {
                     audit.rejected(requireNotNull(child.executionIdentity).runId.value, child, call)
                 },
                 extensionsFactory = { _, native, _ ->
-                    val blocked = runBlocking { native.execute(AgentModelClient.ToolCall("blocked", "write_file", "{}")) }
+                    val blocked = runBlocking { native.execute(AgentToolProtocol.ToolCall("blocked", "write_file", "{}")) }
                     assertEquals("SUBAGENT_TOOL_FORBIDDEN", JSONObject(blocked.content).optString("code"))
                     AgentRunExtensions.NONE
                 },
                 providerFactory={provider()},
             )
-            val result=executor.execute(1,AgentModelClient.ToolCall("spawn-1","subagent",JSONObject()
+            val result=executor.execute(1,AgentToolProtocol.ToolCall("spawn-1","subagent",JSONObject()
                 .put("subagent_type","explore").put("prompt","read a fixture").put("description","inspect fixture").toString()))
             assertTrue(result.content,JSONObject(result.content).getBoolean("ok"))
             assertEquals(1,executed)
@@ -322,14 +406,14 @@ class SubagentDurableExecutionTest {
                 conversationKey="aggregate-integration",parentController=controller,
                 configProvider={_,_,_,_,_->ResolvedSubagentConfig(config,SubagentConfigSource.PRIMARY,SubagentConfigSource.PRIMARY)},
                 capabilitiesProvider={AgentToolCapabilities(rootAvailable=false)},
-                baseToolExecutor=AgentModelClient.ToolExecutor { executed=true;error("must not execute") },
+                baseToolExecutor=AgentToolProtocol.ToolExecutor { executed=true;error("must not execute") },
                 skillContext=SkillContext.EMPTY,memoryContext=AgentMemoryContext.DISABLED,mcpTools=JSONArray(),
                 executionContext=null,onProgress={},authorizeChildTool={_,_->guard.beforeChildToolCall(controller);null},
                 childExecutionFactory={operation,session,childBudget,child->api.openChild(parent.runId,operation,session,childBudget,child)},
                 providerFactory={provider()},
             )
             val failure=assertThrows(AgentModelFailure::class.java) { runBlocking { executor.execute(1,
-                AgentModelClient.ToolCall("spawn","subagent",JSONObject().put("subagent_type","explore")
+                AgentToolProtocol.ToolCall("spawn","subagent",JSONObject().put("subagent_type","explore")
                     .put("prompt","fixture").put("description","fixture").toString())) } }
             assertEquals("RUN_BUDGET_EXCEEDED_TOOL_CALLS",failure.code)
             assertFalse(executed)
@@ -348,15 +432,15 @@ class SubagentDurableExecutionTest {
                 ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY)
             },
             capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-            baseToolExecutor = AgentModelClient.ToolExecutor {
+            baseToolExecutor = AgentToolProtocol.ToolExecutor {
                 dispatched++
-                AgentModelClient.ToolResult("""{"ok":true}""")
+                AgentToolProtocol.ToolResult("""{"ok":true}""")
             },
             skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
             mcpTools = JSONArray(), executionContext = null, onProgress = {},
             providerFactory = { provider { assertTrue(parent.steer("先别读附件")) } },
         )
-        val result = executor.execute(1, AgentModelClient.ToolCall("child-late", "subagent", JSONObject()
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("child-late", "subagent", JSONObject()
             .put("subagent_type", "explore").put("prompt", "读取附件").put("description", "读取").toString()))
         assertFalse(JSONObject(result.content).getBoolean("ok"))
         assertEquals(0, dispatched)

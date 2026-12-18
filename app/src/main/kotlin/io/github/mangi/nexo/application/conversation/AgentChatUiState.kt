@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.application.conversation
 
 import androidx.compose.runtime.Immutable
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
 import io.github.mangi.nexo.data.model.ReasoningEffort
@@ -11,9 +11,9 @@ import io.github.zhh_lgtm.nexo.kernel.api.ContentPart
 @Immutable
 internal data class AgentChatUiState(
     val messages: List<AgentChatMessageUi>,
-    val history: List<AgentModelClient.ConversationMessage> = emptyList(),
+    val history: List<ConversationMessage> = emptyList(),
     // 完整脱敏历史独立于模型投影；摘要替换 history 时不覆盖 journal。
-    val journal: List<AgentModelClient.ConversationMessage> = emptyList(),
+    val journal: List<ConversationMessage> = emptyList(),
     val input: String,
     val isStreaming: Boolean,
     val isCompacting: Boolean = false,
@@ -129,6 +129,7 @@ data class SystemNoticeMessageUi(
     val contextTokens: Int? = null,
     /** 仅运行期存在的进行中标记，不随消息持久化；恢复的历史通知始终视为已结束。 */
     val running: Boolean = false,
+    val compactionSummary: String? = null,
 ) : AgentChatMessageUi
 
 @Immutable

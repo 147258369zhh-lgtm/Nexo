@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoMotion
@@ -453,20 +452,11 @@ private fun metricAccent(index: Int): Color = listOf(
     Color(0xFF2AA6B8), Color(0xFFE05A67),
 )[index % 6]
 
-internal fun compactMetric(value: Long): String = when {
-    value >= 1_000_000_000L -> "%.2fB".format(value / 1_000_000_000.0)
-    value >= 1_000_000L -> "%.2fM".format(value / 1_000_000.0)
-    value >= 10_000L -> "%.1fK".format(value / 1_000.0)
-    else -> java.text.NumberFormat.getIntegerInstance().format(value)
-}
-
 internal fun formatMilliseconds(ms: Long): String = when {
     ms < 1_000 -> "${ms}ms"
     ms < 60_000 -> "%.1fs".format(ms / 1_000.0)
     else -> "%dm %02ds".format(ms / 60_000, (ms / 1_000) % 60)
 }
-
-internal data class MetricDistribution(val label: String, val value: Long?, val detail: String = "", val incomplete: Boolean = false)
 
 @Composable
 internal fun AgentMetricDistributionCard(

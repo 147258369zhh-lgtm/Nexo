@@ -66,3 +66,11 @@ sealed interface ProviderEvent {
         val reason: String?
     ) : ProviderEvent
 }
+
+internal fun ProviderEvent.isReplyContent(): Boolean = when (this) {
+    is ProviderEvent.BlockStart -> kind == AssistantBlockKind.TEXT
+    is ProviderEvent.BlockDelta -> kind == AssistantBlockKind.TEXT
+    is ProviderEvent.BlockEnd -> kind == AssistantBlockKind.TEXT
+    is ProviderEvent.SearchSuggestions -> true
+    else -> false
+}

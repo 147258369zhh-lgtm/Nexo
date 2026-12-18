@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.hook.breeno
 
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.core.HookSupport
 import io.github.mangi.nexo.core.ModuleLogger
@@ -42,7 +43,7 @@ internal object BreenoHistoryAdapter {
         roomId: String,
         currentRecordId: String,
         currentContent: String,
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         if (roomId.isBlank()) return emptyList()
         return runCatching {
             val dataCenter = singletonInstance(classLoader, BreenoTargets.DATA_CENTER)
@@ -71,7 +72,7 @@ internal object BreenoHistoryAdapter {
         classLoader: ClassLoader,
         targets: BreenoTargets?,
         request: BreenoTextRequest,
-        response: AgentModelClient.ModelResponse.Text,
+        response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
         onFinished: (Boolean) -> Unit = {},
     ) {
         runCatching {
@@ -184,7 +185,7 @@ internal object BreenoHistoryAdapter {
     }
 
     private fun buildHistoryPayloadJson(
-        response: AgentModelClient.ModelResponse.Text,
+        response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
         request: BreenoTextRequest,
     ): String = JSONObject()
         .put(

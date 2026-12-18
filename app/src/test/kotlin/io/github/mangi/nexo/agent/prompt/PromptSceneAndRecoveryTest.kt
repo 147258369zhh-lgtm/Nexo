@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.prompt
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.CustomBody
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import org.json.JSONArray
@@ -59,7 +59,7 @@ class PromptSceneAndRecoveryTest {
 
     @Test
     fun killReasoningStripsNineReasoningKeysAndForcesOff() {
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "k",
             model = "claude-sonnet-4",

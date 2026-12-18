@@ -8,7 +8,7 @@ import kotlin.concurrent.thread
  *
  * 与 [UserTerminalController] 的差别在于交互模型：控制台面向全屏 TUI 与交互式 CLI，
  * 输入直接写 stdin（含方向键、Ctrl 组合键的转义字节），输出由调用方喂给
- * [TerminalScreenBuffer] 维护屏幕网格。多个控制台会话并存，按 sessionId 路由。
+ * [io.github.zhh_lgtm.nexo.workspace.terminal.TerminalScreenBuffer] 维护屏幕网格。多个控制台会话并存，按 sessionId 路由。
  */
 internal class ConsoleSessionController(
     private val logger: AgentLogger,

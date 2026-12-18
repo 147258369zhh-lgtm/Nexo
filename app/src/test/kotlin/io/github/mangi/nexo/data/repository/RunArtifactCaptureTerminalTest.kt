@@ -9,6 +9,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunArtifactCaptureTerminalTest {
+    @Test fun largeFirstRootKeepsTopLevelFilesAndDoesNotConsumeTheNextRootsBudget() {
+        val parent = Files.createTempDirectory("nexo-many").toFile()
+        try {
+            val first = File(parent, "first").apply { mkdirs() }
+            val second = File(parent, "second").apply { mkdirs() }
+            val archive = File(first, "old").apply { mkdirs() }
+            repeat(10_000) { File(archive, "old-$it").createNewFile() }
+            val roots = listOf(RunArtifactCapture.TerminalScanRoot("android", first),
+                RunArtifactCapture.TerminalScanRoot("linux", second, "/workspace"))
+            val before = RunArtifactCapture.snapshotTerminalRoots(roots)
+            File(first, "result.md").writeText("root file")
+            File(second, "result.md").writeText("second root")
+            val result = JSONObject(RunArtifactCapture.terminalResult("terminal", JSONObject(), """{"ok":true}""", 0, roots, before))
+            val reports = result.getJSONArray("generated_files_scan_roots")
+            assertTrue(result.getBoolean("generated_files_scan_incomplete"))
+            assertEquals(4000, reports.getJSONObject(0).getInt("visited"))
+            assertTrue(reports.getJSONObject(0).has("next_offset"))
+            assertFalse(reports.getJSONObject(1).getBoolean("incomplete"))
+            val candidates = result.getJSONArray("generated_files")
+            val wanted = (0 until candidates.length()).map { candidates.getJSONObject(it) }
+                .filter { it.getString("path") == "result.md" }
+            assertEquals(setOf(0, 1), wanted.map { it.getInt("root_index") }.toSet())
+            assertTrue(wanted.none { it.has("artifact_id") })
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun sameSizeRewriteAtSameTimestampIsDetectedAndUnchangedFilesAreIgnored() {
+        val root = Files.createTempDirectory("nexo-rewrite").toFile()
+        try {
+            val roots = listOf(RunArtifactCapture.TerminalScanRoot("android", root))
+            val file = File(root, "data.csv").apply { writeText("A,125") }
+            val time = Files.getLastModifiedTime(file.toPath())
+            val before = RunArtifactCapture.snapshotTerminalRoots(roots)
+            assertTrue(RunArtifactCapture.changedTerminalFiles(roots, before).isEmpty())
+            file.writeText("B,375")
+            Files.setLastModifiedTime(file.toPath(), time)
+            assertEquals("data.csv", RunArtifactCapture.changedTerminalFiles(roots, before).single().getString("path"))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun reportsCandidateTruncationAndIncompleteScans() {
         val root = Files.createTempDirectory("nexo-terminal-limit").toFile()
         try {

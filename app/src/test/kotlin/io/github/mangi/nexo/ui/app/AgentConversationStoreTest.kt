@@ -5,7 +5,7 @@ import io.github.mangi.nexo.application.conversation.AgentConversationPersistenc
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
@@ -60,6 +60,19 @@ class AgentConversationStoreTest {
     }
 
     @Test
+    fun compactionMarkersKeepTheirOwnSummaryAfterDatabaseReopen() = runBlocking {
+        val id = "compaction"
+        val markers = listOf("本次摘要", "本轮微压缩").mapIndexed { index, summary ->
+            SystemNoticeMessageUi("assistant-run-compaction-$index", SystemNoticeCode.ContextCompaction,
+                detail = "压缩完成", compactionSummary = summary)
+        }
+        val state = AgentChatHomeUiState(messages = markers, input = "", isStreaming = false, thinkingEnabled = false)
+        AgentConversationStore.save(context, id, mapOf(id to state), mapOf(id to "Chat"), mapOf(id to 1L))
+        NexoDatabase.closeForTests()
+        assertEquals(markers, checkNotNull(AgentConversationStore.loadConversation(context, id)).messages)
+    }
+
+    @Test
     fun queuedMessagesSurviveDatabaseReopenWithOwnedAttachmentsAndAreConsumedWithUserMessage() = runBlocking {
         val id = "queued-conversation"
         val image = "data:image/png;base64,AQID"
@@ -96,12 +109,12 @@ class AgentConversationStoreTest {
 
     @Test
     fun restoredSnapshotInheritsRestrictionFromOriginalJournal() = runBlocking {
-        val initial = AgentModelClient.ConversationMessage("user", "private-attachment-index", messageId = "custom-queue-id")
-        val answer = AgentModelClient.ConversationMessage("assistant", "private conclusion")
-        val visible = AgentModelClient.ConversationMessage("user", "公开的另一项任务")
-        val journal = listOf(initial, answer, AgentModelClient.ConversationMessage("user", "仅本机处理",
+        val initial = ConversationMessage("user", "private-attachment-index", messageId = "custom-queue-id")
+        val answer = ConversationMessage("assistant", "private conclusion")
+        val visible = ConversationMessage("user", "公开的另一项任务")
+        val journal = listOf(initial, answer, ConversationMessage("user", "仅本机处理",
             messageId = "user-old-supplement-1"), visible)
-        val history = listOf(initial, answer, AgentModelClient.ConversationMessage("assistant", "旧压缩摘要", contextSummary = true), visible)
+        val history = listOf(initial, answer, ConversationMessage("assistant", "旧压缩摘要", contextSummary = true), visible)
         val state = AgentChatHomeUiState(messages = listOf(UserMessageUi(initial.messageId, initial.content)),
             input = "", isStreaming = false, thinkingEnabled = false, journal = journal, history = history)
         AgentConversationStore.save(context, "privacy", mapOf("privacy" to state), mapOf("privacy" to "test"), mapOf("privacy" to 1L))
@@ -112,8 +125,35 @@ class AgentConversationStoreTest {
     }
 
     @Test
+    fun detachCharacterSurvivesDatabaseReopenWithSelectedReplyAndOriginalJournal() = runBlocking {
+        val id = "detached"
+        val original = ConversationMessage("assistant", "原始回答", messageId = "reply")
+        val role = AgentChatHomeUiState(
+            messages = listOf(AgentMessageUi(original.messageId, original.content)),
+            input = "", isStreaming = false, thinkingEnabled = false,
+            journal = listOf(original), history = listOf(original),
+            roleplay = RoleplayBinding("character", "{}", "旅人"),
+            roleplayMessages = RoleplayMessageState(links = mapOf(original.messageId to RoleplayMessageLink(original.messageId))),
+        )
+        val edited = requireNotNull(RoleplayConversationReducer.edit(role, original.messageId, "用户修订的回答"))
+        fun snapshot(state: AgentChatHomeUiState) =
+            AgentConversationStore.Snapshot(id, mapOf(id to state), mapOf(id to "旅人"), mapOf(id to 1L))
+        val persistence = AgentConversationPersistence()
+        persistence.save(context, snapshot(edited))
+        persistence.save(context, snapshot(requireNotNull(RoleplayConversationReducer.detach(edited))))
+        NexoDatabase.closeForTests()
+        val reopened = checkNotNull(AgentConversationStore.loadConversation(context, id))
+        assertEquals(null, reopened.roleplay)
+        assertEquals(listOf(original), reopened.journal)
+        assertEquals("用户修订的回答", reopened.history.single().content)
+        assertEquals("用户修订的回答", (reopened.messages.single() as AgentMessageUi).content)
+        assertFalse((reopened.messages.single() as AgentMessageUi).characterEditable)
+        assertEquals(edited.roleplayMessages.revisions, reopened.roleplayMessages.revisions)
+    }
+
+    @Test
     fun repeatedSavePreservesRoleBindingRevisionsPendingRewriteAndOriginalJournal() = runBlocking {
-        val original = AgentModelClient.ConversationMessage(
+        val original = ConversationMessage(
             role = "assistant", content = "原始回答", messageId = "assistant-role-1",
         )
         val binding = RoleplayBinding(
@@ -197,22 +237,22 @@ class AgentConversationStoreTest {
                 ),
             ),
             history = listOf(
-                io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage(
+                io.github.mangi.nexo.agent.model.ConversationMessage(
                     role = "user",
                     content = "看一下当前屏幕",
                 ),
-                io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage(
+                io.github.mangi.nexo.agent.model.ConversationMessage(
                     role = "assistant",
                     content = "",
                     reasoningContent = "需要先观察屏幕",
                     toolCallsJson = """[{"id":"toolu_1","type":"function","function":{"name":"observe_screen","arguments":"{}"}}]""",
                 ),
-                io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage(
+                io.github.mangi.nexo.agent.model.ConversationMessage(
                     role = "tool",
                     content = "{\"ok\":true}",
                     toolCallId = "toolu_1",
                 ),
-                io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage(
+                io.github.mangi.nexo.agent.model.ConversationMessage(
                     role = "assistant",
                     content = "| 项目 | 内容 |\n| --- | --- |\n| 电量 | 88% |",
                 ),
@@ -257,8 +297,8 @@ class AgentConversationStoreTest {
             promptOptimizationPendingRunId = "chat-run-1",
         )
         val history = listOf(
-            AgentModelClient.ConversationMessage(role = "user", content = "earlier", messageId = "user-older"),
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(role = "user", content = "earlier", messageId = "user-older"),
+            ConversationMessage(
                 role = "user", messageId = message.id,
                 contentJson = """[{"type":"text","text":"$original"},{"type":"text","text":"[原始附件]"}]""",
             ),
@@ -546,13 +586,13 @@ class AgentConversationStoreTest {
         val history = buildList {
             repeat(20) { index ->
                 add(
-                    AgentModelClient.ConversationMessage(
+                    ConversationMessage(
                         role = "assistant",
                         content = "历史-$index-${"h".repeat(20_000)}",
                     )
                 )
             }
-            add(AgentModelClient.ConversationMessage(role = "user", content = "最新上下文"))
+            add(ConversationMessage(role = "user", content = "最新上下文"))
         }
 
         runBlocking {
@@ -760,7 +800,7 @@ class AgentConversationStoreTest {
         val dao = NexoDatabase.get(context).conversationDao()
         dao.insertConversations(listOf(ConversationEntity("dedupe", "去重", false, createdAt = 1L, updatedAt = 1L)))
         val transcript = AgentConversationCodec.encodeTranscriptForStorage(listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = "相同内容", messageId = "assistant-1"),
+            ConversationMessage(role = "assistant", content = "相同内容", messageId = "assistant-1"),
         ))
 
         dao.updateContextCheckpoint("dedupe", transcript, transcript)
@@ -777,7 +817,7 @@ class AgentConversationStoreTest {
         val id = "partial-checkpoint"
         dao.insertConversations(listOf(ConversationEntity(id, "Partial checkpoint", false, createdAt = 1L, updatedAt = 1L)))
         fun transcript(text: String) = AgentConversationCodec.encodeTranscriptForStorage(listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = "文🙂".repeat(30_000) + text),
+            ConversationMessage(role = "assistant", content = "文🙂".repeat(30_000) + text),
         ))
         val original = transcript("A")
         val correction = transcript("B")

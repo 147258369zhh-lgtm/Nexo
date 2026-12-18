@@ -91,7 +91,7 @@ class AgentMetricsMigrationTest {
         assertEquals(10L, db.dao().modelsFlow().first().single().metrics.inputTokens)
 
         val price = AgentTokenPrice.create("USD", "2", "8", "0", now = 200)
-        AgentTokenPriceStore.save(context, "p", "m", price)
+        AgentTokenPriceStore(context).save("p", "m", price)
         assertEquals(price, db.dao().price("p", "m")?.price)
 
         db.dao().clearCompleted()
@@ -99,6 +99,6 @@ class AgentMetricsMigrationTest {
         assertEquals(price, db.dao().price("p", "m")?.price)
 
         DatabaseRegistry.closeAllForTests(context)
-        assertEquals(price, AgentTokenPriceStore.resolve(context, "p", "m"))
+        assertEquals(price, AgentTokenPriceStore(context).resolve("p", "m"))
     }
 }

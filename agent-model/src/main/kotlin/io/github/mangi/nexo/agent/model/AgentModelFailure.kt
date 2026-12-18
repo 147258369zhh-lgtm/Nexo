@@ -57,6 +57,10 @@ class AgentModelFailure(
             } catch (_: org.json.JSONException) {
                 null
             }
+            if (error?.optString("code") == "stream_incomplete") return interruptedUpstream()
+            if (error?.optString("code") == "upstream_already_attempted") {
+                return AgentModelFailure("MODEL_REPLAY_BLOCKED", false, "网关已向模型提交过请求，请先核对结果。")
+            }
             if (isExplicitRefusal(error)) return contentFilterFailure()
             authenticationFailure(error)?.let { return it }
             if (status != 429 && isContextOverflow(error)) return AgentModelFailure(
@@ -71,7 +75,7 @@ class AgentModelFailure(
             return AgentModelFailure(
                 code = "HTTP_$status",
                 retryable = status in transientStatus && !permanent,
-                retryAfterMs = if (status == 429 && !permanent) parseRetryAfterMillis(retryAfter) else null,
+                retryAfterMs = if (status in setOf(429, 503) && !permanent) parseRetryAfterMillis(retryAfter) else null,
                 message = if (permanent) "模型接口额度或计费受限（HTTP $status），请检查服务商账户。"
                 else when (status) {
                     400 -> "模型请求参数无效（HTTP 400），请检查模型配置。"
@@ -106,6 +110,7 @@ class AgentModelFailure(
         }
 
         fun stream(error: JSONObject, message: String): AgentModelFailure {
+            if (error.optString("code") == "stream_incomplete") return interruptedUpstream()
             if (isExplicitRefusal(error)) return contentFilterFailure()
             authenticationFailure(error)?.let { return it }
             if (isContextOverflow(error)) return AgentModelFailure(
@@ -124,6 +129,9 @@ class AgentModelFailure(
                 message = message,
             )
         }
+
+        private fun interruptedUpstream() =
+            AgentModelFailure("STREAM_INCOMPLETE", false, "上游响应未正常结束，已停止自动重发。")
 
         fun incompleteStream(message: String) = AgentModelFailure("STREAM_INCOMPLETE", true, message)
 

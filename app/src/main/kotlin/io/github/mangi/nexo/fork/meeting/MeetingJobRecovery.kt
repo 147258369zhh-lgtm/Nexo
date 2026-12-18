@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.meeting
 
+import io.github.mangi.nexo.fork.jobs.jobKernelForContext
 import android.content.Context
 import androidx.room.withTransaction
 import io.github.mangi.nexo.agent.accessibility.AccessibilityWaitPhase
@@ -100,7 +101,7 @@ internal object MeetingJobRecovery {
 
     suspend fun recoverInterruptedRuns(
         context: Context,
-        jobKernel: NexoJobKernel = NexoJobKernel.forContext(context),
+        jobKernel: NexoJobKernel = jobKernelForContext(context),
     ): Int = MeetingRepository.lifecycleMutex.withLock {
         val dao = MeetingDatabase.get(context).meetingDao()
         val turnReport = jobKernel.recoverStaleLeases(JobDomain.MEETING_TURN)
@@ -189,9 +190,9 @@ internal object MeetingJobRecovery {
         room: MeetingRoomEntity,
     ) {
         dao.streamActivityEvents(room.id).forEach { event ->
-            val message = dao.message(event.type.removePrefix(MeetingStreamActivity.EVENT_PREFIX))
-            val activity = message?.let { MeetingStreamActivity.decode(event.payloadJson, it.content) }
-            if (activity?.phase == MeetingStreamPhase.STREAMING && activity.eventType == event.type) {
+            val activity = MeetingStreamActivity.decode(event.payloadJson, "") ?: return@forEach
+            if (activity.phase == MeetingStreamPhase.STREAMING && activity.eventType == event.type) {
+                val message = dao.message(activity.messageId) ?: return@forEach
                 MeetingRepository.recordStreamActivity(
                     context = context,
                     roomId = room.id,
@@ -199,7 +200,7 @@ internal object MeetingJobRecovery {
                     author = message.authorName,
                     isHost = JSONObject(event.payloadJson).optBoolean("is_host"),
                     taskId = message.taskId,
-                    activity = activity.copy(phase = MeetingStreamPhase.INTERRUPTED),
+                    activity = activity.copy(phase = MeetingStreamPhase.INTERRUPTED, content = message.content),
                 )
             }
         }

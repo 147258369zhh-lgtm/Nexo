@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.ui.model.AgentChatUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,11 +8,11 @@ import org.junit.Test
 
 class AgentRuntimeHistoryReducerTest {
     @Test fun restrictiveSupplementProtectsWholeRunEvenWithAnOlderPublicHandoff() {
-        val initial = AgentModelClient.ConversationMessage("user", "附件索引", historyRunId = "r", onDeviceOnly = false)
+        val initial = ConversationMessage("user", "附件索引", historyRunId = "r", onDeviceOnly = false)
         val state = AgentChatUiState(messages = emptyList(), history = listOf(initial), input = "",
             isStreaming = true, thinkingEnabled = false)
         val result = io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunResult("r", false, "",
-            transcript = listOf(AgentModelClient.ConversationMessage("tool", "本轮原始数据")))
+            transcript = listOf(ConversationMessage("tool", "本轮原始数据")))
         val outcome = AgentPendingResultRecovery.apply(state, "r", result, supplements = listOf(
             io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload.Supplement(1, "仅本机处理", 1L)),
             handoffOnDeviceOnly = false).state
@@ -24,10 +24,10 @@ class AgentRuntimeHistoryReducerTest {
 
     @Test
     fun journalRetainsOriginalsAndContextIncludesPostSnapshotSteps() {
-        val original = AgentModelClient.ConversationMessage("user", "不能丢失的旧约束")
-        val first = AgentModelClient.ConversationMessage("assistant", "快照前已执行")
-        val later = AgentModelClient.ConversationMessage("assistant", "快照后已执行")
-        val summary = AgentModelClient.ConversationMessage("assistant", "摘要", contextSummary = true)
+        val original = ConversationMessage("user", "不能丢失的旧约束")
+        val first = ConversationMessage("assistant", "快照前已执行")
+        val later = ConversationMessage("assistant", "快照后已执行")
+        val summary = ConversationMessage("assistant", "摘要", contextSummary = true)
         val state = AgentChatUiState(emptyList(), history = listOf(original), journal = listOf(original),
             input = "", isStreaming = false, thinkingEnabled = false)
         val snapshot = io.github.mangi.nexo.agent.model.AgentContextSnapshot(operationId = "run", messages = listOf(summary),
@@ -40,10 +40,10 @@ class AgentRuntimeHistoryReducerTest {
 
     @Test
     fun editingSummarizedTurnRebuildsFromOriginalJournal() {
-        val first = AgentModelClient.ConversationMessage("user", "原始指令")
-        val answer = AgentModelClient.ConversationMessage("assistant", "原始结果")
-        val second = AgentModelClient.ConversationMessage("user", "后续问题")
-        val summary = AgentModelClient.ConversationMessage("assistant", "不完整摘要", contextSummary = true, compactedUserTurns = 2)
+        val first = ConversationMessage("user", "原始指令")
+        val answer = ConversationMessage("assistant", "原始结果")
+        val second = ConversationMessage("user", "后续问题")
+        val summary = ConversationMessage("assistant", "不完整摘要", contextSummary = true, compactedUserTurns = 2)
         val state = AgentChatUiState(listOf(
             io.github.mangi.nexo.ui.model.UserMessageUi("u1", "原始指令"),
             io.github.mangi.nexo.ui.model.UserMessageUi("u2", "后续问题"),
@@ -56,14 +56,14 @@ class AgentRuntimeHistoryReducerTest {
 
     @Test
     fun replacementKeepsLaterUserMessagesAndIsAppliedOnce() {
-        val old = AgentModelClient.ConversationMessage("user", "旧问题")
-        val later = AgentModelClient.ConversationMessage("user", "后来追加")
-        val summary = AgentModelClient.ConversationMessage("assistant", "摘要", contextSummary = true, compactedUserTurns = 1)
+        val old = ConversationMessage("user", "旧问题")
+        val later = ConversationMessage("user", "后来追加")
+        val summary = ConversationMessage("assistant", "摘要", contextSummary = true, compactedUserTurns = 1)
         val snapshot = io.github.mangi.nexo.agent.model.AgentContextSnapshot(
             operationId = "run-1", messages = listOf(summary), consumedUserTurns = 1, coveredUserTurns = 1,
         )
         val state = AgentChatUiState(emptyList(), history = listOf(old, later), input = "", isStreaming = false, thinkingEnabled = false)
-        val first = AgentRuntimeHistoryReducer.apply(state, "run-1", listOf(AgentModelClient.ConversationMessage("assistant", "不应重复追加")), snapshot)
+        val first = AgentRuntimeHistoryReducer.apply(state, "run-1", listOf(ConversationMessage("assistant", "不应重复追加")), snapshot)
         assertEquals(listOf(summary, later), first.state.history)
         val again = AgentRuntimeHistoryReducer.apply(first.state, "run-1", emptyList(), snapshot)
         assertTrue(again.alreadyApplied)
@@ -79,7 +79,7 @@ class AgentRuntimeHistoryReducerTest {
             ), history = emptyList(), input = "", isStreaming = false, thinkingEnabled = false,
         )
         val snapshot = io.github.mangi.nexo.agent.model.AgentContextSnapshot(
-            operationId = "run", messages = listOf(AgentModelClient.ConversationMessage("assistant", "已完成前序步骤")),
+            operationId = "run", messages = listOf(ConversationMessage("assistant", "已完成前序步骤")),
             consumedSupplementCount = 1,
         )
         val result = AgentRuntimeHistoryReducer.apply(initial, "run", emptyList(), snapshot)
@@ -95,7 +95,7 @@ class AgentRuntimeHistoryReducerTest {
             thinkingEnabled = false,
         )
         val transcript = listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = "完成")
+            ConversationMessage(role = "assistant", content = "完成")
         )
 
         val recovered = AgentRuntimeHistoryReducer.apply(initial, "run-1", transcript)

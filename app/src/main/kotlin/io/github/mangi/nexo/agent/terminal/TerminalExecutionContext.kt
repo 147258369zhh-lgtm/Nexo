@@ -13,7 +13,7 @@ internal data class TerminalExecutionContext(
     val limits: LinuxExecutionLimits? = null,
     val attachedAndroidPaths: Set<String> = emptySet(),
     val linuxBackendOverride: LinuxExecutionBackend? = null,
-) {
+) : io.github.mangi.nexo.agent.model.PromptExecutionContext {
     init {
         require(linuxEnvironment.isLinux)
     }
@@ -34,7 +34,7 @@ internal data class TerminalExecutionContext(
     val linuxHostWorkspacePath: String
         get() = workspaceBinding?.hostPath ?: userWorkspacePath
 
-    val linuxReady: Boolean
+    override val linuxReady: Boolean
         get() = LinuxEnvironmentPaths.rootfsReady(linuxRootfsPath)
 
     val linuxCommonToolsReady: Boolean
@@ -55,7 +55,7 @@ internal data class TerminalExecutionContext(
     fun identityFor(environment: TerminalEnvironment, rootAvailable: Boolean): String =
         if (environment.isLinux) linuxIdentity else if (rootAvailable) "root" else "user"
 
-    fun mediaToolDescription(): String {
+    override fun mediaToolDescription(): String {
         val instance = "Linux ${linuxEnvironment.wireName}/${linuxBackend.wireName}"
         if (!linuxReady) return "$instance 环境未就绪。"
         val verified = linuxPackageProfileReady(File(requireNotNull(linuxRootfsPath)), LinuxCapabilityCatalog.MEDIA)
@@ -63,7 +63,7 @@ internal data class TerminalExecutionContext(
         else "$instance 的 FFmpeg 转码能力尚未确认，使用前请在该实例检查。"
     }
 
-    fun description(rootAvailable: Boolean): String = buildString {
+    override fun description(rootAvailable: Boolean): String = buildString {
         val profiles = linuxInstalledProfiles
         append("本次运行的命令和文件工具共用默认执行上下文：environment=android，identity=")
         append(identityFor(TerminalEnvironment.ANDROID, rootAvailable))

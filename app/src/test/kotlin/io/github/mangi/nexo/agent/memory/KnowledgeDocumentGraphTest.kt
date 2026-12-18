@@ -48,6 +48,21 @@ class KnowledgeDocumentGraphTest {
     }
 
     @Test
+    fun knowledgeSearchFindsDocumentsByTags() = runBlocking(Dispatchers.IO) {
+        val doc = KnowledgeBaseRepository.ingestMarkdown(
+            context = context,
+            title = "检索标签回归",
+            markdown = "正文不包含标签值。",
+            sourceType = "manual",
+            tags = "tag-only-needle",
+        )
+
+        val result = KnowledgeBaseRepository.search(context, "tag-only-needle", limit = 1).single()
+
+        assertEquals(doc.id, result.documentId)
+    }
+
+    @Test
     fun importsPreserveMemoryEntityAndOldCollisionsCanBeRepaired() = runBlocking(Dispatchers.IO) {
         val db = NexoCoreDatabase.get(context)
         val dao = db.memoryDao()

@@ -214,6 +214,7 @@ class UnifiedModelPickerAndLocalPolicyTest {
 
         val ktFiles = listOf(
             "app/src/main/kotlin/io/github/mangi/nexo/ui/pages/providers/MagpieAccountsScreen.kt",
+            "app/src/main/kotlin/io/github/mangi/nexo/ui/pages/providers/MagpieAccountCards.kt",
             "app/src/main/kotlin/io/github/mangi/nexo/ui/pages/providers/ProviderConnectionFields.kt",
             "app/src/main/kotlin/io/github/mangi/nexo/data/repository/RemoteModelFetcher.kt",
             "app/src/main/kotlin/io/github/mangi/nexo/data/model/SharedModelCatalog.kt",

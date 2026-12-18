@@ -43,6 +43,7 @@ fun rememberChatReadingPosition(
     onBottomAnchorChanged: (Boolean) -> Unit,
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
+    pageWhileStreaming: Boolean = false,
 ): ChatReadingPosition {
     val bottomItemIndex = entryCount + if (displayEarlier) 1 else 0
     val isAtBottomState = remember(scrollState) {
@@ -169,8 +170,8 @@ fun rememberChatReadingPosition(
         messageCount = messageCount,
         hasEarlier = displayEarlier,
         loadState = historyLoadState,
-        enabled = !displayStreaming && !editingMessage,
-        canReleasePages = { !currentIsTailRendering && !isBottomSettlingState.value },
+        enabled = (!displayStreaming || pageWhileStreaming) && !editingMessage,
+        canReleasePages = { pageWhileStreaming || (!currentIsTailRendering && !isBottomSettlingState.value) },
         keepBottomAnchored = displayAnchored,
         onBottomAnchorChanged = onBottomAnchorChanged,
         onLoadEarlier = onLoadEarlierMessages,

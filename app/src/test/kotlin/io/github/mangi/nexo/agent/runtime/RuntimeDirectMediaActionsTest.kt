@@ -4,7 +4,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import io.github.mangi.nexo.agent.cloud.CloudApiException
 import io.github.mangi.nexo.agent.cloud.CloudAtomicFileRenameShadow
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import io.github.mangi.nexo.data.model.ConversationSubject
@@ -118,7 +118,7 @@ class RuntimeDirectMediaActionsTest {
             assertEquals("voice_synthesize", call.name)
             CapabilityAuthorization.Allowed
         }, dispatch = {
-            AgentModelClient.ToolResult("""{"ok":true,"provider":"minimax","path":"private-fixture-path"}""", artifacts = listOf(ref))
+            AgentToolProtocol.ToolResult("""{"ok":true,"provider":"minimax","path":"private-fixture-path"}""", artifacts = listOf(ref))
         }, checkActive = {}, event = { events += it })
         assertTrue(result.ok)
         assertEquals(listOf(ref), RuntimeDirectMediaActions.resultArtifacts(result))
@@ -181,11 +181,11 @@ class RuntimeDirectMediaActionsTest {
         val events = mutableListOf<AgentEvent>()
         val telemetry = AgentRunTelemetry(request, priceResolver = { _, _ -> error("No model price lookup") })
         val ref = RunArtifactReference("artifact-1", "image.png", "image/png")
-        val calls = mutableListOf<AgentModelClient.ToolCall>()
+        val calls = mutableListOf<AgentToolProtocol.ToolCall>()
         val result = RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
             authorize = { calls += it; CapabilityAuthorization.Allowed }, dispatch = {
                 calls += it.call
-                AgentModelClient.ToolResult("""{"ok":true,"files":[{"artifact_id":"artifact-1"}]}""", artifacts = listOf(ref))
+                AgentToolProtocol.ToolResult("""{"ok":true,"files":[{"artifact_id":"artifact-1"}]}""", artifacts = listOf(ref))
             }, checkActive = {}, event = { events += it; telemetry.accept(it) })
         assertTrue(result.ok)
         assertEquals(calls.first(), calls.last())
@@ -221,7 +221,7 @@ class RuntimeDirectMediaActionsTest {
         val result = RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
             authorize = { CapabilityAuthorization.Allowed }, dispatch = {
                 dispatched++
-                AgentModelClient.ToolResult("""{"ok":false,"error":"request_outcome_unknown","outcome_unknown":true,"retry_safe":false}""")
+                AgentToolProtocol.ToolResult("""{"ok":false,"error":"request_outcome_unknown","outcome_unknown":true,"retry_safe":false}""")
             }, checkActive = {}, event = events::add)
         assertFalse(result.ok)
         assertEquals("request_outcome_unknown", result.failureCode)
@@ -274,7 +274,7 @@ class RuntimeDirectMediaActionsTest {
         val room = ConversationSubject.meeting("room-41")
         val request = media.request(action, prompt, room, id)
         val response = """{"ok":true,"pending":true,"task_id":"task-007","endpoint":"https://secret.net/a?token=raw"}"""
-        val first = media.dispatchOnce(app, media.command(request)) { AgentModelClient.ToolResult(response) }
+        val first = media.dispatchOnce(app, media.command(request)) { AgentToolProtocol.ToolResult(response) }
         val replay = media.dispatchOnce(app, media.command(media.request(action, prompt, room, id))) {
             error("A settled direct command must not submit again")
         }
@@ -309,7 +309,7 @@ class RuntimeDirectMediaActionsTest {
         repeat(2) {
             media.dispatchOnce(app, status) {
                 queryCount++
-                AgentModelClient.ToolResult("""{"ok":true,"pending":true,"task_id":"task-007"}""")
+                AgentToolProtocol.ToolResult("""{"ok":true,"pending":true,"task_id":"task-007"}""")
             }
         }
         assertEquals(2, queryCount)
@@ -323,7 +323,7 @@ class RuntimeDirectMediaActionsTest {
         val result = media.execute(request, media.command(request), authorize = { CapabilityAuthorization.Allowed },
             dispatch = {
                 dispatchReturned = true
-                AgentModelClient.ToolResult("""{"ok":true,"pending":true,"task_id":"task-video","path":"/app/private/device"}""")
+                AgentToolProtocol.ToolResult("""{"ok":true,"pending":true,"task_id":"task-video","path":"/app/private/device"}""")
             }, checkActive = { check(!dispatchReturned) }, event = {})
         assertTrue(result.ok)
         assertFalse(result.content.contains("/app/private"))
@@ -335,7 +335,7 @@ class RuntimeDirectMediaActionsTest {
         val media = RuntimeDirectMediaActions
         val status = media.request(RuntimeDirectMediaActions.Action.Status(true, "expected-task"), "", subject)
         val result = media.execute(status, media.command(status), authorize = { CapabilityAuthorization.Allowed },
-            dispatch = { AgentModelClient.ToolResult("""{"ok":true,"pending":true,"task_id":"other-task"}""") },
+            dispatch = { AgentToolProtocol.ToolResult("""{"ok":true,"pending":true,"task_id":"other-task"}""") },
             checkActive = {}, event = {})
         assertFalse(result.ok)
         assertFalse(result.content.contains("other-task"))

@@ -28,3 +28,5 @@ interface RunMetricsPrices {
 }
 
 data class MetricPrice(val providerId: String, val modelId: String, val price: AgentTokenPrice)
+
+data class PriceModel(val provider: String, val model: String, val name: String, val providerName: String)

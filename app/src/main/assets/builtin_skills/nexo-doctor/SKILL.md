@@ -9,6 +9,8 @@ description: Nexo built-in self-diagnostic skill. Use when the user asks to diag
 
 ## 诊断流程
 
+用户主动提供「设置 → 关于 → 运行日志」导出的报告时，按 UTC 时间与报告内的运行序号关联进程退出、模型请求、工具结束和审批事件。报告只覆盖最近 24 小时的部分记录，缺失事件不能证明没有发生过。区分系统报告的退出原因和推测原因，不要求用户发送账号凭据、私密对话或完整数据库。
+
 1. **检查应用与模型配置状态**
    - 优先使用 `nexo_control` 只读查询当前配置、活跃服务商、模型池、审批模式、工具边界开关与资源配额。
    - 若涉及内置 Magpie 网关（WorkBuddy 国内/国际、Qoder、Trae、CodeBuddy、ZCode 等），核对已登录账号数量、冷却状态、路由标签与配额。

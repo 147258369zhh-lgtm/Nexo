@@ -19,4 +19,5 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
     testImplementation(libs.junit)
+    testImplementation(libs.json)
 }

@@ -318,6 +318,7 @@ internal fun MemoryGraphScreen(
     onBack: () -> Unit,
     onOpenEntry: (String) -> Unit,
     onOpenKnowledgeDocument: (String) -> Unit,
+    initialFilter: GraphFilter = GraphFilter.ALL,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -331,7 +332,7 @@ internal fun MemoryGraphScreen(
     var loading by remember { mutableStateOf(true) }
     var rebuilding by remember { mutableStateOf(false) }
 
-    var filter by rememberSaveable { mutableStateOf(GraphFilter.ALL) }
+    var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
     val documents = filter == GraphFilter.DOCUMENTS
     var documentSnapshot by remember(documents) { mutableStateOf<MemoryGraphSnapshot?>(null) }
     var documentRevision by remember { mutableIntStateOf(0) }

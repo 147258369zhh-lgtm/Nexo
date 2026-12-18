@@ -117,14 +117,18 @@ internal fun McpWorkshopScreen(
 ) {
     var serverId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedServer = serverId
+    var localMcp by rememberSaveable { mutableStateOf(false) }
     var automaticAuthorization by rememberSaveable { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
     EntryBackHandler(enabled = selectedServer != null) { serverId = null }
-    if (selectedServer == null) {
+    if (localMcp) {
+        McpServerHostScreen { localMcp = false }
+    } else if (selectedServer == null) {
         stateHolder.SaveableStateProvider("mcp-workshop-list") {
             McpServersContent(
                 onOpenServer = { automaticAuthorization = false; serverId = it },
                 onAuthorizePreset = { automaticAuthorization = true; serverId = it },
+                onLocalMcp = { localMcp = true },
                 onBack = onBack,
                 workshop = true,
                 compactTitle = embedded,
@@ -149,6 +153,7 @@ internal fun McpWorkshopScreen(
 private fun McpServersContent(
     onOpenServer: (String) -> Unit,
     onBack: () -> Unit,
+    onLocalMcp: (() -> Unit)? = null,
     workshop: Boolean = false,
     compactTitle: Boolean = false,
     onAuthorizePreset: (String) -> Unit = onOpenServer,
@@ -382,8 +387,14 @@ private fun McpServersContent(
         },
     ) {
         if (installedConnections != null) {
+            if (onLocalMcp != null) item(key = "nexo_local_mcp") {
+                SmallTitle(stringResource(R.string.mcp_configured_servers, servers.size),
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+                McpHostEntry(onLocalMcp)
+            }
             installedMcpConnectionItems(
                 state = installedConnections,
+                showServerHeading = onLocalMcp == null,
                 workshopServers = workshopServers,
                 directoryByCatalogId = directoryByCatalogId,
                 onAdd = ::openAdd,

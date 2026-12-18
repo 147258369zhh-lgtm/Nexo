@@ -14,6 +14,8 @@ internal data class AgentUiHandoffPayload(
     val onDeviceOnly: Boolean? = null,
     val sourcePluginIds: Set<String> = emptySet(),
     val sourcePluginRequestIds: Set<String> = emptySet(),
+    val workflowCommand: WorkflowCommand? = null,
+    val reviewRequested: Boolean = false,
 ) {
     val promptSourcePluginRequestIds: Set<String>
         get() = sourcePluginRequestIds + promptSupplement?.sourcePluginRequestIds.orEmpty()
@@ -47,6 +49,8 @@ internal data class AgentUiHandoffPayload(
             .put("selectedSkillIds", JSONArray().also { array -> selectedSkillIds.forEach { array.put(it) } })
             .also { json ->
                 onDeviceOnly?.let { json.put("onDeviceOnly", it) }
+                workflowCommand?.let { json.put("workflowCommand", it.json()) }
+                if (reviewRequested) json.put("reviewRequested", true)
                 promptSupplement?.let { json.put("promptSupplement", it.toJson()) }
             }
             .put(
@@ -79,6 +83,12 @@ internal data class AgentUiHandoffPayload(
                 AgentUiHandoffPayload(
                     conversationId = json.optString("conversationId"),
                     workflowMode = json.optString("workflowMode", "CHAT"),
+                    workflowCommand = if (json.has("workflowCommand"))
+                        WorkflowCommand.decode(json.getJSONObject("workflowCommand")).also { command ->
+                            check(command.conversation == json.getString("conversationId") &&
+                                command.mode.name == json.getString("workflowMode")) { "WORKFLOW_COMMAND_INVALID" }
+                        } else null,
+                    reviewRequested = json.optBoolean("reviewRequested"),
                     selectedSkillIds = json.optJSONArray("selectedSkillIds")?.let { array ->
                         (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf(String::isNotBlank) }
                     }.orEmpty(),
@@ -91,7 +101,10 @@ internal data class AgentUiHandoffPayload(
                         supplementsJson.optJSONObject(index)?.toSupplement(index + 1)
                     }
                 )
-            }.getOrDefault(AgentUiHandoffPayload(conversationId = trimmed))
+            }.getOrElse { failure ->
+                if (trimmed.contains("\"workflowCommand\"")) throw IllegalArgumentException("WORKFLOW_COMMAND_INVALID", failure)
+                AgentUiHandoffPayload(conversationId = trimmed)
+            }
         }
 
         private fun JSONObject.toSupplement(defaultIndex: Int): Supplement? {

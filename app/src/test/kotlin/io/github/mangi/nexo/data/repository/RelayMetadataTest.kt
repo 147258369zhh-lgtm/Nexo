@@ -16,7 +16,11 @@ class RelayMetadataTest {
 
     @Test fun endpointsPreserveSchemeAuthorityAndPrefixWithoutDuplicatingV1() {
         val urls = RelayAccountInfo.endpoints("https://relay.example:8443/proxy/v1/").map { it.toString() }
-        assertEquals(listOf("https://relay.example:8443/proxy/v1/usage", "https://relay.example:8443/proxy/api/usage/token/"), urls)
+        assertEquals(listOf(
+            "https://relay.example:8443/proxy/v1/usage",
+            "https://relay.example:8443/proxy/api/usage/token/",
+            "https://relay.example:8443/proxy/v1/dashboard/billing/subscription",
+        ), urls)
         assertTrue(RelayAccountInfo.endpoints("https://relay.example/v1?redirect=other").isEmpty())
         assertTrue(RelayAccountInfo.endpoints("http://relay.example/v1").isEmpty())
     }

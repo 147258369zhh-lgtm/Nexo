@@ -1,0 +1,12 @@
+<resources>
+    <string name="about_wall_title">Acknowledgements</string>
+    <string name="about_wall_contributors">Special thanks</string>
+    <string name="about_wall_sources">Projects and inspiration</string>
+    <string name="about_wall_design">Visual design</string>
+    <string name="about_wall_engine">On-device inference and infrastructure</string>
+    <string name="about_wall_libraries">Fonts and libraries</string>
+    <string name="about_wall_repository">Open project</string>
+    <string name="about_wall_license">Read license</string>
+    <string name="about_wall_expand">Enlarge the signature mosaic</string>
+    <string name="about_wall_unavailable">Unable to open this link</string>
+</resources>

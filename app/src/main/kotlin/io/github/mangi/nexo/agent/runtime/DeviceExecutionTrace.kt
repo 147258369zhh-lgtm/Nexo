@@ -1,33 +1,17 @@
 package io.github.mangi.nexo.agent.runtime
 
-internal enum class DeviceExecutionChannel(val wireName: String) {
-    ACCESSIBILITY("accessibility"),
-    ROOT("root"),
-    WIRELESS_ADB("wireless_adb"),
-    VIRTUAL_DISPLAY_RPC("virtual_display_rpc"),
-    PRIVILEGED_SERVER("privileged_server"),
-}
+/** Runtime compatibility aliases for transport observations shared with device integrations. */
+internal typealias DeviceExecutionChannel = io.github.zhh_lgtm.nexo.run.DeviceExecutionChannel
+internal typealias DeviceExecutionStage = io.github.zhh_lgtm.nexo.run.DeviceExecutionStage
 
-internal enum class DeviceExecutionStage(val wireName: String) {
-    SERVICE_ENTERED("service_entered"),
-    PROCESS_STARTED("process_started"),
-    ROOT_VERIFIED("root_verified"),
-    REQUEST_STARTED("request_started"),
-    REQUEST_ACCEPTED("request_accepted"),
-    REPLY_RECEIVED("reply_received"),
-}
-
-/** A bounded set of trusted transport observations for one tool invocation. */
 internal class DeviceExecutionTrace {
     data class Observation(val channel: DeviceExecutionChannel, val stage: DeviceExecutionStage)
 
-    private val observations = linkedSetOf<Observation>()
+    private val delegate = io.github.zhh_lgtm.nexo.run.DeviceExecutionTrace()
 
-    @Synchronized
     fun record(channel: DeviceExecutionChannel, stage: DeviceExecutionStage) {
-        observations += Observation(channel, stage)
+        delegate.record(channel, stage)
     }
 
-    @Synchronized
-    fun snapshot(): List<Observation> = observations.toList()
+    fun snapshot(): List<Observation> = delegate.snapshot().map { Observation(it.channel, it.stage) }
 }

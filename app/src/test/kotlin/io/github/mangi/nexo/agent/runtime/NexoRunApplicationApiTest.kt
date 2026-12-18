@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.zhh_lgtm.nexo.run.AgentRunBudgets
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.application.api.*
@@ -41,7 +41,7 @@ class NexoRunApplicationApiTest {
         }
     }
     private fun request(id: String = "app-run") = AgentRuntimeWire.RunRequest(id, "private prompt",
-        AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "private-key", model = "fixture", systemPrompt = ""),
+        ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "private-key", model = "fixture", systemPrompt = ""),
         images = emptyList(), handoff = AgentRuntimeWire.EntryHandoff("handoff", "agent_ui", "conversation-1"))
 
     @Test fun actualAdmissionCommitsCanonicalStateAndPublishesOnlyCommittedEvents() {

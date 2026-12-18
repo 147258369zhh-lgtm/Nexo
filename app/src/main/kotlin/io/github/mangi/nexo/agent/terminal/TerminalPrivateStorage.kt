@@ -7,7 +7,7 @@ import java.io.File
  * 避免依赖旧版 Root 创建的只读 `terminal/` 父目录，同时不搬动已有历史数据。
  */
 internal object TerminalPrivateStorage {
-    fun workspace(filesDir: File): File = directory(filesDir, "workspace")
+    fun workspace(filesDir: File): File = io.github.mangi.nexo.data.repository.WorkspacePaths.workspace(filesDir)
 
     /** Ubuntu 24.04 LTS 单一共享 rootfs 根目录（Chroot 与 PRoot 共用同一物理底座）。 */
     fun sharedUbuntuEnvironment(filesDir: File): File = File(filesDir, "terminal-user/ubuntu")
@@ -16,15 +16,8 @@ internal object TerminalPrivateStorage {
         if (distribution == LinuxDistribution.UBUNTU) {
             sharedUbuntuEnvironment(filesDir)
         } else {
-            directory(filesDir, "proot/${distribution.wireName}")
+            io.github.mangi.nexo.data.repository.WorkspacePaths.directory(filesDir, "proot/${distribution.wireName}")
         }
-
-    private fun directory(filesDir: File, relative: String): File {
-        val independent = File(filesDir, "terminal-user/$relative")
-        val legacy = File(filesDir, "terminal/$relative")
-        // 已有普通环境继续使用原位置；路径选择不读取 Root 授权，也不搬动已有数据。
-        return if (!independent.exists() && legacy.exists()) legacy else independent
-    }
 
     fun isProotPath(path: String?): Boolean {
         val normalized = path?.replace('\\', '/') ?: return false

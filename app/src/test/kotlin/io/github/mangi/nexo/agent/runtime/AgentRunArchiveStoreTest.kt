@@ -4,7 +4,8 @@ import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.MediaArtifactStore
 import io.github.mangi.nexo.storage.NexoRunDatabase
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +28,7 @@ class AgentRunArchiveStoreTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         DatabaseRegistry.deleteAllForTests(context)
-        MediaArtifactStore.deleteAllForTests(context)
+        File(context.filesDir, MediaArtifactStore.MEDIA_DIR_NAME).deleteRecursively()
     }
 
     @Test
@@ -134,7 +135,7 @@ class AgentRunArchiveStoreTest {
                 content = "系统状态正常",
                 reasoningContent = "先看系统状态",
                 transcript = listOf(
-                    AgentModelClient.ConversationMessage(
+                    ConversationMessage(
                         role = "assistant",
                         content = "系统状态正常",
                     )

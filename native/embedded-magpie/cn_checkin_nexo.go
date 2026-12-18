@@ -205,7 +205,19 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 			Supported:    true,
 		}
 		saved[key] = intent
-		_ = nexoWriteCheckinStateLocked(saved)
+		if err := nexoWriteCheckinStateLocked(saved); err != nil {
+			// The durable intent fence must exist before any upstream claim request.
+			// A failed local write is safe to retry because no mutation was sent.
+			delete(saved, key)
+			nexoCheckinMu.Unlock()
+			results = append(results, NexoCheckinRecord{
+				Agent: rec.Agent, ProviderName: NexoCNDisplayName(rec.Agent),
+				User: rec.User, UID: rec.UID, Alias: rec.Alias, Pin: rec.pinID(),
+				Day: today, Outcome: CheckinFailed, Supported: true,
+				Message: "无法保存签到保护记录，未发送领取请求",
+			})
+			continue
+		}
 		nexoCheckinMu.Unlock()
 
 		runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)

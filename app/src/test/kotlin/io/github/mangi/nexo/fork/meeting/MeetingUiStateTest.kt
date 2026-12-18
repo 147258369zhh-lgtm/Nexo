@@ -143,6 +143,8 @@ class MeetingUiStateTest {
 
         assertSame(roundTask, state.latestTaskFor("coder"))
         assertSame(latest, state.latestActivityFor("coder"))
+        val offscreen = state.copy(messages = listOf(older))
+        assertNull(offscreen.latestActivityFor("coder"))
     }
 
     @Test

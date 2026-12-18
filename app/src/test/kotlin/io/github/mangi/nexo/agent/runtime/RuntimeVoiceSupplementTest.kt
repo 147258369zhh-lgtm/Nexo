@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import android.app.Application
 import android.os.*
 import io.github.mangi.nexo.agent.model.*
@@ -26,7 +29,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [36], application = Application::class)
 class RuntimeVoiceSupplementTest {
     private val context get() = RuntimeEnvironment.getApplication()
-    private val config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
+    private val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
         systemPrompt = "fixture", supportsTools = false, autoCompactionEnabled = false)
 
     @Test fun microphoneSupplementIsAcceptedThroughTheServiceAndConsumedByTheSameActualLoop() = runBlocking {
@@ -68,7 +71,7 @@ class RuntimeVoiceSupplementTest {
                         return ProviderResponse(JSONObject().put("role", "assistant").put("content", "report checked $calls").put("finish_reason", "stop"))
                     }
                 }
-                val task = async(Dispatchers.IO) { AgentModelClient.complete(config, request.prompt, AgentModelClient.ToolExecutor { error("No tools") },
+                val task = async(Dispatchers.IO) { AgentModelClient.complete(config, request.prompt, AgentToolProtocol.ToolExecutor { error("No tools") },
                     provider = provider, runController = controller, onEvent = recorder::record,
                     onTranscript = { recorder.saveCheckpoint(it, null) }) }
                 try {

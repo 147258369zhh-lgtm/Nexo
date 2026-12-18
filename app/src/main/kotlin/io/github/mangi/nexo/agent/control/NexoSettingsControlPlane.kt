@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val BUTLER_UNDO = "software_butler_rollback"
+
 /** One application facade over Nexo's existing settings registry, snapshots and audit. */
 internal class NexoSettingsControlPlane(private val context: Context) : SettingsControlPlane {
     private val appContext = context.applicationContext
@@ -122,6 +124,18 @@ internal class NexoSettingsControlPlane(private val context: Context) : Settings
     internal suspend fun mutateOwnedSettingsFromUi(id: String, parameters: JSONObject, source: String,
         execute: suspend () -> JSONObject): JSONObject = withContext(SettingsControlOrigin(SettingsActorKind.LOCAL_USER, source)) {
         NexoAppControlRegistry.mutateOwnedSettingsFromUi(appContext, id, parameters, execute)
+    }
+
+    fun butlerReceipts(runId: String, receiptIds: Collection<String>): List<String> =
+        NexoAppControlAuditStore(appContext).butlerReceipts(runId, receiptIds)
+
+    suspend fun rollbackButlerReceipt(runId: String, auditId: String): JSONObject {
+        requireLocalOwner(SettingsActorKind.LOCAL_USER)
+        val store = NexoAppControlAuditStore(appContext)
+        store.verifyButlerUndo(runId, auditId)
+        return withContext(SettingsControlOrigin(SettingsActorKind.LOCAL_USER, BUTLER_UNDO, runId, "rollback:$auditId")) {
+            NexoAppControlRegistry.undo(appContext, auditId, butlerRunId = runId)
+        }
     }
 
     suspend fun rollbackJson(auditId: String, actor: SettingsActorKind, sourceAgent: String = "local_user",

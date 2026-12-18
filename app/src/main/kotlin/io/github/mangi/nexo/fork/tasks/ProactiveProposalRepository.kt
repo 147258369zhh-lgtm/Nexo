@@ -121,7 +121,7 @@ internal class ProactiveProposalRepository(
             if (existing != null) {
                 val withinCooldown = draft.cooldownMs > 0L && now - existing.createdAt in 0L until draft.cooldownMs
                 val stillPending = existing.status == ProactiveProposalStatus.PENDING.name &&
-                    (existing.expiresAt == null || existing.expiresAt > now)
+                    (existing.expiresAt?.let { it > now } ?: true)
                 if (withinCooldown || stillPending) {
                     return@withLock ProactiveSubmitResult(
                         proposal = null,
@@ -185,9 +185,9 @@ internal class ProactiveProposalRepository(
         proposalDao().observePendingOrSnoozed().map { rows ->
             val now = clock()
             rows.filter { row ->
-                val notExpired = row.expiresAt == null || row.expiresAt > now
+                val notExpired = row.expiresAt?.let { it > now } ?: true
                 val awake = row.status == ProactiveProposalStatus.PENDING.name ||
-                    (row.status == ProactiveProposalStatus.SNOOZED.name && (row.snoozeUntil == null || row.snoozeUntil <= now))
+                    (row.status == ProactiveProposalStatus.SNOOZED.name && (row.snoozeUntil?.let { it <= now } ?: true))
                 notExpired && awake
             }
         }

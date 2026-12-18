@@ -34,14 +34,18 @@ internal object NexoCapabilityPolicyAdapter {
             highRiskApproved = highRiskApproved,
             validUntil = validUntil,
         )
-        return CapabilityPolicyEngine.authorize(descriptor, grant, snapshots(capabilities, hostId), now)
+        return CapabilityPolicyEngine.authorize(descriptor, grant, snapshots(capabilities, hostId, descriptor), now)
     }
 
-    private fun snapshots(capabilities: AgentToolCapabilities, hostId: HostId): List<CapabilitySnapshot> {
+    private fun snapshots(
+        capabilities: AgentToolCapabilities,
+        hostId: HostId,
+        descriptor: ToolDescriptor,
+    ): List<CapabilitySnapshot> {
         val privilegedFallbackAvailable = capabilities.rootAvailable ||
             capabilities.wirelessAdbAvailable ||
             NexoPrivilegedServerClient.default().currentHealth().isAvailableForRpc
-        return listOf(
+        val base = mutableListOf(
             snapshot(hostId, "device.root", capabilities.rootAvailable),
             snapshot(hostId, "device.lsposed", capabilities.lsposedAvailable),
             snapshot(hostId, "device.accessibility", capabilities.accessibilityAvailable || capabilities.accessibilityRecoveryAvailable),
@@ -49,12 +53,25 @@ internal object NexoCapabilityPolicyAdapter {
                 capabilities.accessibilityRecoveryAvailable || privilegedFallbackAvailable),
             snapshot(hostId, "device.wireless_adb", capabilities.wirelessAdbAvailable),
             snapshot(hostId, "device.coloros", capabilities.colorOs),
-            snapshot(hostId, "device.notifications", capabilities.notificationsAllowed),
+            snapshot(hostId, "device.notifications", capabilities.notificationsAllowed || capabilities.rootAvailable),
             snapshot(hostId, "device.usage", capabilities.usageAllowed),
             snapshot(hostId, "device.location", capabilities.locationAllowed),
-            snapshot(hostId, "calendar.read", capabilities.calendarReadable),
-            snapshot(hostId, "calendar.write", capabilities.calendarWritable),
+            snapshot(hostId, "calendar.read", capabilities.calendarReadable || capabilities.rootAvailable),
+            snapshot(hostId, "calendar.write", capabilities.calendarWritable || capabilities.rootAvailable),
+            snapshot(hostId, "device.notification_policy", capabilities.notificationPolicyAllowed || capabilities.rootAvailable),
         )
+        val androidPermissions = linkedSetOf<String>().apply {
+            addAll(io.github.mangi.nexo.agent.permission.NexoAndroidPermissionRegistry.runtimePermissions)
+            descriptor.requiredCapabilities.filterTo(this) { it.startsWith("android.permission.") }
+        }
+        androidPermissions.forEach { permission ->
+            base += snapshot(
+                hostId,
+                permission,
+                capabilities.rootAvailable || permission in capabilities.grantedAndroidPermissions,
+            )
+        }
+        return base
     }
 
     private fun snapshot(hostId: HostId, name: String, usable: Boolean) = CapabilitySnapshot(

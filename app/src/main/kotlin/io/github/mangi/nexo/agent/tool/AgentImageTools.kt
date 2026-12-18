@@ -7,7 +7,7 @@ import io.github.mangi.nexo.agent.device.BoundedFileCopy
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.media.AgentImageCodec
 import io.github.mangi.nexo.agent.media.MAX_AGENT_IMAGE_BYTES
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -19,7 +19,7 @@ internal class AgentImageTools(
     private val root: BoundedRootCommandExecutor,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
 ) {
-    fun readImage(args: JSONObject): AgentModelClient.ToolResult {
+    fun readImage(args: JSONObject): AgentToolProtocol.ToolResult {
         val source = args.getString("path").removePrefix("file://")
         val sourceKind = when {
             source.startsWith("content://") -> ImageSourceKind.ContentUri
@@ -119,8 +119,8 @@ internal class AgentImageTools(
 
     private fun sensitive(
         content: String,
-        images: List<AgentModelClient.ModelImage> = emptyList(),
-    ) = AgentModelClient.ToolResult(content = content, images = images, sensitive = true)
+        images: List<AgentToolProtocol.ModelImage> = emptyList(),
+    ) = AgentToolProtocol.ToolResult(content = content, images = images, sensitive = true)
 
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 

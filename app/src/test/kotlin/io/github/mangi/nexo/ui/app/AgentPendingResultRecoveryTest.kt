@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.ui.model.AgentChatUiState
@@ -66,7 +66,7 @@ class AgentPendingResultRecoveryTest {
     @Test
     fun recoveryFinalizesLatestRoundAndAppendsTranscriptExactlyOnce() {
         val transcript = listOf(
-            AgentModelClient.ConversationMessage(role = "assistant", content = "最终结果")
+            ConversationMessage(role = "assistant", content = "最终结果")
         )
         val state = AgentChatUiState(
             messages = listOf(
@@ -189,7 +189,7 @@ class AgentPendingResultRecoveryTest {
                 ok = true,
                 content = "我先搜索。这是最终答案。",
                 transcript = listOf(
-                    AgentModelClient.ConversationMessage(
+                    ConversationMessage(
                         role = "assistant",
                         content = "我先搜索。这是最终答案。",
                     ),
@@ -256,7 +256,7 @@ class AgentPendingResultRecoveryTest {
                 ok = true,
                 content = "最终结果",
                 transcript = listOf(
-                    AgentModelClient.ConversationMessage(role = "assistant", content = "最终结果")
+                    ConversationMessage(role = "assistant", content = "最终结果")
                 ),
             ),
             supplements = emptyList(),
@@ -276,8 +276,8 @@ class AgentPendingResultRecoveryTest {
                 AgentMessageUi(id = "assistant-run-2-1", content = "第二轮"),
             ),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第一轮"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第二轮"),
+                ConversationMessage(role = "assistant", content = "第一轮"),
+                ConversationMessage(role = "assistant", content = "第二轮"),
             ),
             input = "",
             isStreaming = false,
@@ -293,7 +293,7 @@ class AgentPendingResultRecoveryTest {
                 ok = true,
                 content = "第一轮",
                 transcript = listOf(
-                    AgentModelClient.ConversationMessage(role = "assistant", content = "第一轮")
+                    ConversationMessage(role = "assistant", content = "第一轮")
                 ),
             ),
             supplements = emptyList(),
@@ -323,7 +323,7 @@ class AgentPendingResultRecoveryTest {
                 ok = true,
                 content = "检查完成",
                 transcript = listOf(
-                    AgentModelClient.ConversationMessage(role = "assistant", content = "检查完成")
+                    ConversationMessage(role = "assistant", content = "检查完成")
                 ),
             ),
             promptSupplement = prompt,

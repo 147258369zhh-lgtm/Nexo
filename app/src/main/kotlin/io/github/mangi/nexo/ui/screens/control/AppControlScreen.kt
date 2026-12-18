@@ -78,7 +78,8 @@ import io.github.mangi.nexo.agent.control.NexoAppControlAuditStore
 import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.agent.control.NexoControlDanger
 import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -104,7 +105,6 @@ import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.mangi.nexo.ui.voice.SpeechDictationButton
 import io.github.mangi.nexo.ui.voice.SpeechInputFeedback
 import io.github.mangi.nexo.ui.voice.rememberSpeechInput
-import io.github.zhh_lgtm.nexo.application.api.SettingsActorKind
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlinx.coroutines.channels.Channel
@@ -220,7 +220,7 @@ internal fun AppControlScreen(
     val listState = rememberLazyListState()
     var messages by remember { mutableStateOf<List<AppControlMessage>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
-    var config by remember { mutableStateOf<AgentModelClient.ModelConfig?>(null) }
+    var config by remember { mutableStateOf<ModelConfig?>(null) }
     var loadingConfig by remember { mutableStateOf(true) }
     var running by remember { mutableStateOf(false) }
     var activeRunId by remember { mutableStateOf<String?>(null) }
@@ -243,6 +243,7 @@ internal fun AppControlScreen(
     }
 
     fun rollbackMessage(target: AppControlMessage) {
+        val sourceRunId = target.sourceRunId?.takeIf(String::isNotBlank) ?: return
         val pendingIds = target.auditIds.filterNot { it in target.rolledBackAuditIds }
         if (pendingIds.isEmpty() || rollingBackMessageId != null || running) return
         rollingBackMessageId = target.id
@@ -254,7 +255,7 @@ internal fun AppControlScreen(
                     // 按倒序依次回滚本轮设置变更，确保前后依赖顺序安全
                     for (auditId in pendingIds.asReversed()) {
                         runCatching {
-                            controlPlane.rollbackJson(auditId, SettingsActorKind.LOCAL_USER)
+                            controlPlane.rollbackButlerReceipt(sourceRunId, auditId)
                             succeeded += auditId
                         }.onFailure { error ->
                             if (error is CancellationException) throw error
@@ -296,7 +297,8 @@ internal fun AppControlScreen(
         val prompt = draft.trim()
         if (prompt.isEmpty() || running || config == null) return
         val priorMessages = messages
-        val runStartedAt = System.currentTimeMillis()
+        val runId = UUID.randomUUID().toString()
+        val receipts = linkedSetOf<String>()
         val userMessage = AppControlMessage(
             id = UUID.randomUUID().toString(),
             role = AppControlMessageRole.USER,
@@ -308,8 +310,8 @@ internal fun AppControlScreen(
             role = AppControlMessageRole.ASSISTANT,
             text = "",
             toolStatus = "正在理解",
+            sourceRunId = runId,
         )
-        val runId = UUID.randomUUID().toString()
         messages = (priorMessages + userMessage + assistantMessage).takeLast(80)
         draft = ""
         running = true
@@ -330,7 +332,7 @@ internal fun AppControlScreen(
                     ),
                     images = emptyList(),
                     history = priorMessages.filter { !it.isError }.map { message ->
-                        AgentModelClient.ConversationMessage(
+                        ConversationMessage(
                             role = if (message.role == AppControlMessageRole.USER) "user" else "assistant",
                             content = message.text,
                         )
@@ -353,6 +355,9 @@ internal fun AppControlScreen(
                                 }
                                 is AgentEvent.ToolFinished -> {
                                     val startedAt = toolStarts.remove(event.toolCallId)
+                                    if (event.name == "nexo_control" && event.success == true && !event.effectUnknown) {
+                                        event.settingsAuditId?.let(receipts::add)
+                                    }
                                     if (event.name != "nexo_control") {
                                         val success = event.success != false
                                         scope.launch(Dispatchers.IO) {
@@ -396,16 +401,7 @@ internal fun AppControlScreen(
                 }
                 val recentAuditIds = withContext(Dispatchers.IO) {
                     runCatching {
-                        controlPlane.audit(24)
-                            .filter { entry ->
-                                entry.optString("operation") == "execute" &&
-                                    entry.optBoolean("rollbackSafe") &&
-                                    entry.optBoolean("success") &&
-                                    !entry.optBoolean("undone") &&
-                                    (entry.optString("sourceRunId") == runId || entry.optLong("timestamp") >= runStartedAt - 400L)
-                            }
-                            .mapNotNull { it.optString("id").takeIf(String::isNotBlank) }
-                            .distinct()
+                        controlPlane.butlerReceipts(runId, receipts)
                     }.getOrDefault(emptyList())
                 }
                 if (!result.ok) {
@@ -614,7 +610,7 @@ internal fun AppControlScreen(
 
 @Composable
 private fun ControlStatusCard(
-    model: AgentModelClient.ModelConfig?,
+    model: ModelConfig?,
     loading: Boolean,
     running: Boolean,
     capabilityCount: Int,

@@ -513,7 +513,7 @@ internal class UserTerminalStore(
                     val combined = block.output + chunk
                     if (combined.length > MAX_BLOCK_OUTPUT_CHARS) {
                         block.copy(
-                            output = combined.take(MAX_BLOCK_OUTPUT_CHARS),
+                            output = terminalOutputTail(combined, MAX_BLOCK_OUTPUT_CHARS),
                             truncated = true,
                         )
                     } else {

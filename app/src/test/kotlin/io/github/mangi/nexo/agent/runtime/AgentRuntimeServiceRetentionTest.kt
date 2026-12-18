@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -21,17 +22,17 @@ class AgentRuntimeServiceRetentionTest {
             val request = AgentRuntimeWire.RunRequest(
                 runId = "completed-run",
                 prompt = "请求",
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "https://example.invalid/v1",
                     apiKey = "test-key",
                     model = "test-model",
                     systemPrompt = "",
                 ),
                 images = emptyList(),
-                history = listOf(AgentModelClient.ConversationMessage("user", "已完成的历史")),
+                history = listOf(ConversationMessage("user", "已完成的历史")),
             )
             val run = RuntimeRunRegistry.Run(request, AgentRuntimeSession(request.runId)).apply {
-                completedContext = RuntimeRunRegistry.CompletedContext(request, AgentModelClient.ModelResponse.Text("完成"))
+                completedContext = RuntimeRunRegistry.CompletedContext(request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("完成"))
             }
             val retainedRun = AgentRuntimeService::class.java.getDeclaredField("displayedRun").apply {
                 isAccessible = true

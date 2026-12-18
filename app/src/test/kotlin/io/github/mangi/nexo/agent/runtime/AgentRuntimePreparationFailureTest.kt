@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CountDownLatch
@@ -30,7 +30,7 @@ class AgentRuntimePreparationFailureTest {
             val request = AgentRuntimeWire.RunRequest(
                 runId = "preparation-failed",
                 prompt = "测试请求",
-                config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
+                config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
                 images = emptyList(),
                 handoff = AgentRuntimeWire.EntryHandoff("preparation-failed", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
             )

@@ -90,24 +90,30 @@ internal object NexoExecutionGate {
         }
         val nexoControlAction = if (toolName == "nexo_control") arguments.optString("action").lowercase() else ""
         val delegatedNexoControl = nexoControlAction in setOf("execute", "undo")
-        val pluginReadOnly = toolName == "plugin" &&
-            arguments.optString("action").lowercase() in Plugin2AgentTool.READ_ONLY_ACTIONS
         val directory = NexoCapabilityDirectory.get(context)
         val nativeDescriptor = directory.describe(toolName)
-        val browserAction = if (toolName == "browser_use") arguments.optString("action").trim().lowercase() else ""
         val browserCookieExport = isBrowserCookieExportCall(toolName, arguments)
-        val provenReadOnly = NexoToolEffectClassifier.isProvenReadOnlyCall(toolName, arguments) &&
-            !(toolName == "browser_use" && browserAction in BROWSER_NEVER_READ_ONLY_ACTIONS)
+        val rawDescriptor = toolDescriptor ?: nativeDescriptor ?: externalDescriptor(toolName)
+        val authoritativeDescriptor = nativeDescriptor ?: rawDescriptor
+        val provenReadOnly = ToolEffectResolver.isProvenReadOnlyCall(
+            toolId = toolName,
+            arguments = arguments,
+            descriptor = authoritativeDescriptor,
+            allowFixedTerminalRead = true,
+        )
+        val resolvedEffect = ToolEffectResolver.resolveEffectiveClass(
+            toolId = toolName,
+            arguments = arguments,
+            descriptor = authoritativeDescriptor,
+            allowFixedTerminalRead = true,
+        )
         val localDescriptor = (nativeDescriptor ?: externalDescriptor(toolName)).let { local ->
-            if ((toolName == "nexo_control" && nexoControlAction in NEXO_CONTROL_READ_ACTIONS) || pluginReadOnly || provenReadOnly) {
-                local.copy(effectClass = EffectClass.READ)
-            } else local
+            if (provenReadOnly) local.copy(effectClass = EffectClass.READ) else local
         }
         val descriptor = toolDescriptor ?: localDescriptor
         require(descriptor.id == toolName) { "TOOL_DESCRIPTOR_MISMATCH" }
         val effectiveDescriptor = when {
-            (toolName == "nexo_control" && nexoControlAction in NEXO_CONTROL_READ_ACTIONS) || pluginReadOnly || provenReadOnly ->
-                descriptor.copy(effectClass = EffectClass.READ)
+            provenReadOnly -> descriptor.copy(effectClass = EffectClass.READ)
             nativeDescriptor != null -> descriptor.copy(effectClass = localDescriptor.effectClass)
             else -> descriptor
         }
@@ -143,8 +149,12 @@ internal object NexoExecutionGate {
         }
         pausedDenial()?.let { return it }
         val workflowPolicy = controller.workflowPolicy
-        val workflowEffect = if (localDescriptor.effectClass == EffectClass.READ) effectiveDescriptor.effectClass
-            else localDescriptor.effectClass
+        val workflowEffect = ToolEffectResolver.resolveEffectiveClass(
+            toolId = toolName,
+            arguments = arguments,
+            descriptor = effectiveDescriptor,
+            allowFixedTerminalRead = false,
+        )
         if (workflowPolicy != null && !workflowPolicy.allows(
                 toolName,
                 workflowEffect,
@@ -178,7 +188,9 @@ internal object NexoExecutionGate {
         val schema = directory.schema(toolName) ?: inputSchema
             ?: return CapabilityAuthorization.Denied("UNKNOWN_TOOL", "工具未在本次运行中登记")
         try {
-            NexoControlSchema.validate(schema, arguments)
+            val cleaned = JSONObject(arguments.toString())
+            io.github.mangi.nexo.agent.runtime.stripNullFields(cleaned)
+            NexoControlSchema.validate(schema, cleaned)
         } catch (invalid: NexoControlException) {
             return CapabilityAuthorization.Denied("INVALID_TOOL_ARGUMENT", invalid.message)
         }
@@ -200,7 +212,9 @@ internal object NexoExecutionGate {
 
         fun dataAuthorization(): RunDataBoundary.Reason? {
             if (browserCookieExport) return RunDataBoundary.Reason.SENSITIVE_EGRESS
-            if (toolName == "browser_use" && provenReadOnly) return null
+            if (toolName == "browser_use" && provenReadOnly && !ToolEffectResolver.isBrowserSensitiveRead(toolName, arguments)) {
+                return null
+            }
             val reason = controller.dataBoundary.requiredAuthorization(
                 toolName, arguments, workflowEffect, effectiveDescriptor.hostKind, protectedRoot,
             ) ?: return null
@@ -605,6 +619,8 @@ internal object NexoExecutionGate {
         }
         val hostKind = when {
             toolName.startsWith("mcp_") -> HostKind.MCP
+            toolName.startsWith("plugin__") -> HostKind.PLUGIN
+            toolName.startsWith("a2a_") -> HostKind.A2A
             toolName in MailCapabilityBusAdapter.TOOL_NAMES ||
                 toolName in CloudDriveCapabilityBusAdapter.TOOL_NAMES -> HostKind.CONNECTOR
             else -> HostKind.NATIVE_ANDROID
@@ -628,15 +644,17 @@ internal object NexoExecutionGate {
         localDescriptor: ToolDescriptor?,
         arguments: JSONObject? = null,
     ): Boolean {
-        if (mode != RunMode.PLAN || localDescriptor?.effectClass == EffectClass.READ) return true
+        if (mode != RunMode.PLAN) return true
+        val args = arguments ?: JSONObject()
+        if (ToolEffectResolver.isProvenReadOnlyCall(toolName, args, localDescriptor, allowFixedTerminalRead = false)) {
+            return true
+        }
         if (toolName !in PLAN_MODE_CONTROL_TOOLS) return false
-        if (toolName != "goal_manage") return true
-        if (arguments == null) return true
-        return when (arguments.optString("action", "status")) {
-            "status", "revision", "create", "revise" -> true
-            "transition" -> arguments.optString("transition") in setOf(
-                "start_planning", "pause", "pause_for_budget", "wait_for_user", "fail", "cancel",
-            )
+        val action = args.optString("action", "status").trim().lowercase()
+        return when (toolName) {
+            "plan_manage" -> action in setOf("", "status", "revision", "set", "replace")
+            "goal_manage" -> action in setOf("", "status", "revision")
+            "notepad_manage" -> action in setOf("", "read", "revision")
             else -> false
         }
     }

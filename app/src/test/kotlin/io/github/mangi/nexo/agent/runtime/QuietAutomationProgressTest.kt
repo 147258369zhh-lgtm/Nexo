@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.GeminiEndpointMode
 import io.github.mangi.nexo.fork.tasks.AutomationSpec
 import org.json.JSONObject
@@ -24,7 +24,7 @@ class QuietAutomationProgressTest {
     }
 
     @Test fun quietAndVertexSurviveTheWireButExternalClientsCannotSuppressProgress() {
-        val original = AgentRuntimeWire.RunRequest("quiet-fixture", "run", AgentModelClient.ModelConfig(
+        val original = AgentRuntimeWire.RunRequest("quiet-fixture", "run", ModelConfig(
             baseUrl = "https://aiplatform.googleapis.com/v1", apiKey = "fixture", model = "gemini-3-flash-preview",
             systemPrompt = "", geminiEndpointMode = GeminiEndpointMode.VERTEX_EXPRESS,
         ), images = emptyList(), quietProgress = true)

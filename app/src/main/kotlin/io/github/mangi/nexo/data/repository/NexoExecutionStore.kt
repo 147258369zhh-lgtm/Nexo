@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
+import io.github.mangi.nexo.data.model.GoalUsage
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoRunDatabase
 import io.github.mangi.nexo.storage.NexoRunLedgerSchema
@@ -673,6 +674,40 @@ internal class NexoExecutionStore(context: Context) : Closeable, ExecutionStore,
     }
 
     override fun find(runId: RunId): ExecutionRunSnapshot? = findIn(readableDatabase, runId)
+
+    fun goalUsage(session: SessionId, goal: GoalId, currency: String): GoalUsage {
+        val db = readableDatabase
+        return transaction(db) {
+            var rounds = 0L
+            var tools = 0L
+            var time = 0L
+            var cost = 0L
+            var unknown = false
+            NexoRunLedgerSchema.rawQuery(db, """
+                SELECT r.* FROM execution_runs r JOIN execution_run_links l ON r.run_id=l.run_id
+                WHERE l.session_id=? AND l.parent_run_id IS NULL
+            """.trimIndent(), arrayOf(session.value)).use { rows ->
+                while (rows.moveToNext()) {
+                    val run = readRun(rows)
+                    if (run.request.goalId != goal) continue
+                    val id = run.request.runId
+                    val usage = modelBudgetLedger.totals(db, id)
+                    rounds += usage.requests
+                    cost = Math.addExact(cost, usage.knownCostMicros)
+                    unknown = unknown || usage.openRequests != 0L || usage.unknownCharges != 0L || usage.currency != currency
+                    time = Math.addExact(time, (run.updatedAt - run.createdAt).coerceAtLeast(0L))
+                    NexoRunLedgerSchema.rawQuery(db, """
+                        WITH RECURSIVE family(run_id) AS (
+                          SELECT ? UNION SELECT l.run_id FROM execution_run_links l JOIN family ON l.parent_run_id=family.run_id
+                        ) SELECT COUNT(*) FROM execution_events JOIN family USING(run_id) WHERE type='TOOL_ITEM_STARTED'
+                    """.trimIndent(), arrayOf(id.value)).use { count ->
+                        if (count.moveToFirst()) tools += count.getLong(0)
+                    }
+                }
+            }
+            GoalUsage(rounds, tools, time, cost, unknown)
+        }
+    }
 
     private fun findIn(db: SupportSQLiteDatabase, id: RunId): ExecutionRunSnapshot? =
         NexoRunLedgerSchema.queryTable(db, "execution_runs", null, "run_id=?", arrayOf(id.value))

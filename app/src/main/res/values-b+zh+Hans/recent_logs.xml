@@ -1,0 +1,9 @@
+<resources>
+    <string name="about_recent_logs">运行日志</string>
+    <string name="recent_logs_refresh">刷新日志</string>
+    <string name="recent_logs_export">导出脱敏日志</string>
+    <string name="recent_logs_range">最近 24 小时 · 最多 20 次运行</string>
+    <string name="recent_logs_loading">正在读取最近的运行记录…</string>
+    <string name="recent_logs_exported">日志已保存</string>
+    <string name="recent_logs_failed">日志保存失败，请检查保存位置和可用空间</string>
+</resources>

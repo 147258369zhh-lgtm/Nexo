@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
+import io.github.mangi.nexo.ui.model.AgentModelOptionUi
 import io.github.mangi.nexo.ui.model.AgentModelPickerUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,6 +59,19 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
 import io.github.mangi.nexo.ui.components.NexoOverlayBottomSheet as OverlayBottomSheet
+
+internal fun AgentModelOptionUi.compactWorkBuddyLogo(): Int? {
+    val route = modelId.substringBefore('/', "").substringBefore('@')
+    val vendor = upstreamProviderName.orEmpty().substringBefore('·').trim().lowercase()
+    val isWorkBuddy = when (vendor) {
+        "workbuddy", "workbuddy-ai", "workbuddy 国内", "workbuddy 国际", "workbuddy 国内版", "workbuddy 国际版" -> true
+        else -> listOf(upstreamProviderId, route, providerId, providerSourceType).any {
+            val key = it?.trim()
+            key.equals("workbuddy", ignoreCase = true) || key.equals("workbuddy-ai", ignoreCase = true)
+        }
+    }
+    return if (isWorkBuddy) R.drawable.brand_logo_workbuddy else null
+}
 
 /**
  * 聊天模型选择入口：统一打开折叠服务商分组的精简模型选择面板。
@@ -81,7 +95,8 @@ internal fun AgentModelPickerButton(
         listOfNotNull(opt.upstreamProviderName, opt.displayName).joinToString(" · ")
     } ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
-    val upstreamTag = selected?.upstreamProviderName?.takeIf { it.isNotBlank() }
+    val compactLogo = remember(selected) { selected?.compactWorkBuddyLogo() }
+    val upstreamTag = selected?.upstreamProviderName?.takeIf { compactLogo == null && it.isNotBlank() }
     Box(modifier = modifier) {
         if (upstreamTag != null) {
             val pillInteraction = rememberNexoInteractionSource()
@@ -140,6 +155,7 @@ internal fun AgentModelPickerButton(
                     modelId = selected?.modelId,
                     sourceType = selected?.providerSourceType,
                     size = ComposerActionGlyphSize,
+                    logoOverride = compactLogo,
                 )
             }
         }
@@ -304,8 +320,9 @@ internal fun ModelBrandMark(
     modelId: String?,
     sourceType: String?,
     size: Dp,
+    logoOverride: Int? = null,
 ) {
-    val logo = modelOrProviderBrandLogoRes(modelId, sourceType)
+    val logo = logoOverride ?: modelOrProviderBrandLogoRes(modelId, sourceType)
     if (logo != null) {
         Image(
             painter = painterResource(logo),

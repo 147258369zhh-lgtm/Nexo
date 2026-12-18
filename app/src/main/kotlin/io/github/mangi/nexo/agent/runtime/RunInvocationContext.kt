@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.run.RunResourceScope
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 internal data class RunInvocationContext(
     val controller: AgentRunController? = null,
     val resourceScope: RunResourceScope? = null,
-    val nestedToolExecutor: AgentModelClient.ToolExecutor? = null,
+    val nestedToolExecutor: AgentToolProtocol.ToolExecutor? = null,
     val toolInvocation: RuntimeInvocationScope.ToolInvocation? = null,
     val deviceTrace: DeviceExecutionTrace? = null,
     val egressRecipientCheck: (() -> Boolean)? = null,

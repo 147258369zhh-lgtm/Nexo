@@ -422,7 +422,7 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = aboutTitle,
         group = "外观、数据与关于",
-        keywords = "关于 版本 更新 检查更新 反馈 问题 qq群 诊断 设备 运行环境 开源 致谢 赞赏 about version update feedback diagnostics",
+        keywords = "关于 版本 更新 检查更新 反馈 问题 qq群 诊断 运行日志 导出日志 设备 运行环境 开源 致谢 赞赏 about version update feedback diagnostics logs",
         target = SettingsSearchTarget.Route(AppRoute.About),
     ),
 )

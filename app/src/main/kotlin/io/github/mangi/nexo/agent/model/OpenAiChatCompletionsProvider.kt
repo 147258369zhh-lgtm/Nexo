@@ -7,7 +7,7 @@ import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.OpenAiEndpointMode
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
-import io.github.mangi.nexo.data.provider.ProviderSourceRegistry
+import io.github.mangi.nexo.data.provider.ProviderSourceResolver
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -335,11 +335,11 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
     }
 
     internal fun buildRequestJson(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         messages: JSONArray,
         tools: JSONArray
     ): JSONObject {
-        val sourceType = ProviderSourceRegistry.resolve(
+        val sourceType = ProviderSourceResolver.resolve(
             providerId = config.providerId,
             sourceType = config.providerSourceType,
             baseUrl = config.baseUrl,

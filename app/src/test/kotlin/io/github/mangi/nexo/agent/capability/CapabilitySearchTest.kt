@@ -65,7 +65,7 @@ class CapabilitySearchTest {
         val query = "MCP__CALENDAR-FIND"
         assertEquals(rows[0], CapabilitySearch.rank(query, rows).first())
         rows[0] = rows[0].copy(available = false)
-        assertEquals(listOf("lookup", "mcp__calendar-find"), CapabilitySearch.rank(query, rows).map { it.id })
+        assertEquals(listOf("mcp__calendar-find", "lookup"), CapabilitySearch.rank(query, rows).map { it.id })
         rows.removeAt(0)
         assertEquals(rows, CapabilitySearch.rank(query, rows))
         rows[0] = row("lookup", "完全不同")

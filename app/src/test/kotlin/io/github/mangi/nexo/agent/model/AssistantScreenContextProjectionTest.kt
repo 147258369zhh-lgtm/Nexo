@@ -21,11 +21,11 @@ class AssistantScreenContextProjectionTest {
             }
         }
         val result = AgentModelClient.complete(
-            config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", contextWindow = 128_000, systemPrompt = ""),
+            config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", contextWindow = 128_000, systemPrompt = ""),
             prompt = "当前是什么页面？",
             assistantScreenContext = "PRIVATE_SCREEN_TEXT",
             provider = provider,
-            toolExecutor = AgentModelClient.ToolExecutor { error("不应执行工具") },
+            toolExecutor = AgentToolProtocol.ToolExecutor { error("不应执行工具") },
         )
         assertTrue(received)
         assertFalse(AgentConversationCodec.encodeTranscriptForStorage(result.transcript).contains("PRIVATE_SCREEN_TEXT"))
@@ -52,7 +52,7 @@ class AssistantScreenContextProjectionTest {
     @Test
     fun projectionPreservesImagesToolResultsAndMessageIdentityAcrossRetries() {
         val user = AgentConversationCodec.userMessage("解释当前画面", listOf(
-            AgentModelClient.ModelImage("data:image/jpeg;base64,fixture", "image/jpeg", 10),
+            AgentToolProtocol.ModelImage("data:image/jpeg;base64,fixture", "image/jpeg", 10),
         )).put("_nexo_message_id", "user-1")
         AssistantScreenContextProjection.attach(user, "当前应用信息")
         val tool = JSONObject().put("role", "tool").put("tool_call_id", "call-1").put("content", "结果")

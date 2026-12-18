@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ModelReasoningCapabilities
@@ -14,7 +14,7 @@ import org.junit.Test
 
 class AgentRuntimeRequestConfigResolverTest {
     @Test fun oauthMaintenanceKeepsTheFixedInstructionAndNeverReenablesTools() {
-        val local = AgentModelClient.ModelConfig(providerId = "account", authMode = ProviderAuthModes.OPENAI_CHATGPT,
+        val local = ModelConfig(providerId = "account", authMode = ProviderAuthModes.OPENAI_CHATGPT,
             baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = "chat-system", supportsTools = true)
         val request = RuntimeModelTasks.request(RuntimeModelTaskKind.MEMORY, local, "fixed-extractor", "source data", "source-1")
         val resolved = AgentRuntimeRequestConfigResolver.applyRuntimeConfig(request, local)
@@ -184,7 +184,7 @@ class AgentRuntimeRequestConfigResolverTest {
             subagentTools = true,
             autoCompactionEnabled = true,
         )
-        val entry = AgentModelClient.ModelConfig(
+        val entry = ModelConfig(
             baseUrl = "https://nexo-a2a.invalid",
             apiKey = "",
             model = "nexo-a2a-deferred",
@@ -244,7 +244,7 @@ class AgentRuntimeRequestConfigResolverTest {
 
     private fun request(
         source: String,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
     ): AgentRuntimeWire.RunRequest = AgentRuntimeWire.RunRequest(
         runId = "run-1",
         prompt = "测试",
@@ -264,7 +264,7 @@ class AgentRuntimeRequestConfigResolverTest {
     private fun modelConfig(
         apiKey: String,
         reasoningEffort: ReasoningEffort,
-    ): AgentModelClient.ModelConfig = AgentModelClient.ModelConfig(
+    ): ModelConfig = ModelConfig(
         baseUrl = "https://example.invalid/v1",
         apiKey = apiKey,
         model = "test-model",

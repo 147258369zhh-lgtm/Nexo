@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.device
 
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
@@ -29,7 +29,7 @@ internal object RootDeviceJsonFormatter {
         elementObservation: RootShellDeviceController.ElementObservation?,
         nodes: List<RootShellDeviceController.UiNode>,
         capture: ScreenCapture,
-        image: AgentModelClient.ModelImage?,
+        image: AgentToolProtocol.ModelImage?,
     ): String {
         val json = JSONObject()
             .put("ok", true)

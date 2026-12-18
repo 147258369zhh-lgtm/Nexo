@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolStat
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
 import io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore
 import java.nio.ByteBuffer
 import java.nio.CharBuffer

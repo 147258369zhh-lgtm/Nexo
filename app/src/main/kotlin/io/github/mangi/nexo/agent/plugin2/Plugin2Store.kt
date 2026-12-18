@@ -17,8 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -26,9 +24,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.KeyStore
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -219,14 +214,8 @@ internal class Plugin2Store(context: Context) {
             ?.sortedBy { it.name }
             ?: emptyList()
 
-    fun listSnapshots(pluginId: String): List<String> {
-        val dir = File(snapshotsRoot, safeFolderName(pluginId))
-        if (!dir.isDirectory) return emptyList()
-        return dir.listFiles()?.filter { it.isFile && it.extension == "zip" }
-            ?.sortedWith(compareByDescending<File> { Files.getLastModifiedTime(it.toPath()) }.thenBy { it.name })
-            ?.map { it.nameWithoutExtension }
-            ?: emptyList()
-    }
+    fun listSnapshots(pluginId: String): List<String> =
+        PluginPackageFiles.versions(File(snapshotsRoot, safeFolderName(pluginId)))
 
     suspend fun installFromDirectory(
         sourceDir: File,
@@ -278,7 +267,7 @@ internal class Plugin2Store(context: Context) {
             Files.createDirectories(parent.toPath())
             val candidate = Files.createTempDirectory(parent.toPath(), "install-").toFile()
             val updated = try {
-                copyDirectory(sourceDir, candidate)
+                PluginPackageFiles.copyDirectory(sourceDir, candidate)
                 val copied = Plugin2Validator.validateDirectory(candidate)
                 val manifest = copied.manifest
                 require(copied.ok && manifest != null) { "插件副本校验失败：\n" + copied.errors.joinToString("\n") }
@@ -306,7 +295,12 @@ internal class Plugin2Store(context: Context) {
                     installedAt = prev?.installedAt ?: now, updatedAt = now, manifest = manifest,
                     trustTier = trustTier, auditDigest = auditDigest,
                 )
-                if (prev != null && prev.version != manifest.version) saveSnapshotLocked(prev)
+                if (prev != null && prev.version != manifest.version) {
+                    PluginPackageFiles.snapshot(
+                        File(prev.installDir), File(snapshotsRoot, safeFolderName(prev.id)),
+                        prev.version, prev.sourcePath.takeIf { prev.sourceKind == "github" },
+                    )
+                }
                 checkActive()
                 current.removeAll { it.id == next.id }
                 current.add(0, next)
@@ -354,7 +348,7 @@ internal class Plugin2Store(context: Context) {
         val tmpDir = Files.createTempDirectory(rootDir.toPath(), "tmp_extract_").toFile()
         return try {
             appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                unzipSafely(stream, tmpDir)
+                PluginPackageFiles.extract(stream, tmpDir)
             } ?: error("无法读取选择的压缩包")
             val candidate = locateManifestRoot(tmpDir)
                 ?: error("压缩包内未找到 plugin.json 或 manifest.json")
@@ -369,7 +363,7 @@ internal class Plugin2Store(context: Context) {
         val tmpDir = Files.createTempDirectory(rootDir.toPath(), "tmp_extract_").toFile()
         return try {
             FileInputStream(zipFile).use { stream ->
-                unzipSafely(stream, tmpDir)
+                PluginPackageFiles.extract(stream, tmpDir)
             }
             val candidate = locateManifestRoot(tmpDir)
                 ?: error("压缩包内未找到 plugin.json 或 manifest.json")
@@ -399,7 +393,7 @@ internal class Plugin2Store(context: Context) {
         require(zip.isFile) { "快照不存在：$chosen" }
         val tmpDir = Files.createTempDirectory(rootDir.toPath(), "tmp_rollback_").toFile()
         return try {
-            FileInputStream(zip).use { unzipSafely(it, tmpDir) }
+            FileInputStream(zip).use { PluginPackageFiles.extract(it, tmpDir) }
             val upstream = if (existing.sourceKind == "github") java.util.zip.ZipFile(zip).use { archive ->
                 requireNotNull(archive.comment) { "快照缺少上游提交记录" }
             } else null
@@ -577,23 +571,6 @@ internal class Plugin2Store(context: Context) {
         publishSettingsTakeoverIfLoaded(records)
     }
 
-    private fun saveSnapshotLocked(record: Plugin2Record) {
-        val dir = File(record.installDir)
-        if (!dir.isDirectory) return
-        val snapDir = File(snapshotsRoot, safeFolderName(record.id)).apply { mkdirs() }
-        val snapZip = File(snapDir, "${record.version}.zip")
-        val pending = File.createTempFile("snapshot-", ".new", snapDir)
-        try {
-            zipDirectory(dir, pending, record.sourcePath.takeIf { record.sourceKind == "github" })
-            Files.move(pending.toPath(), snapZip.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            pending.delete()
-        }
-        // Retain at most 5 recent snapshots per plugin
-        val old = snapDir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty().drop(5)
-        old.forEach { it.delete() }
-    }
-
     private fun notifyChanged() {
         sharedRevision.value = sharedRevision.value + 1
     }
@@ -757,74 +734,8 @@ internal class Plugin2Store(context: Context) {
 
         private fun safeFolderName(id: String): String = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
-        private fun copyDirectory(src: File, dst: File) {
-            val root = src.canonicalFile.toPath()
-            src.walkTopDown().onEnter { folder ->
-                require(Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                    folder.canonicalFile.toPath().startsWith(root)) { "插件包目录不可包含链接" }
-                true
-            }.onFail { _, error -> throw error }.forEach { file ->
-                val rel = file.relativeTo(src).invariantSeparatorsPath
-                if (rel.isEmpty()) return@forEach
-                val out = File(dst, rel)
-                if (file.isDirectory) check(out.mkdirs() || out.isDirectory) { "无法复制插件目录" }
-                else {
-                    require(Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                        file.canonicalFile.toPath().startsWith(root)) { "插件包只允许普通文件" }
-                    Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS).use {
-                        Files.copy(it, out.toPath())
-                    }
-                }
-            }
-        }
-
         private fun githubProjectLocation(source: String): String =
             source.replaceFirst(Regex("/tree/[0-9a-fA-F]{40,64}(?=/|$)"), "/tree")
-
-        private fun zipDirectory(src: File, outZip: File, upstream: String?) {
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
-                if (upstream != null) zos.setComment(upstream)
-                src.walkTopDown().filter { it.isFile }.forEach { file ->
-                    val entryName = file.relativeTo(src).invariantSeparatorsPath
-                    zos.putNextEntry(ZipEntry(entryName))
-                    FileInputStream(file).use { it.copyTo(zos) }
-                    zos.closeEntry()
-                }
-            }
-        }
-
-        private fun unzipSafely(input: java.io.InputStream, destDir: File) {
-            val destCanonical = destDir.canonicalFile
-            var entries = 0
-            var totalBytes = 0L
-            ZipInputStream(BufferedInputStream(input)).use { zis ->
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    entries++
-                    require(entries <= 800) { "压缩包文件过多" }
-                    val out = File(destDir, entry.name).canonicalFile
-                    require(out.path.startsWith(destCanonical.path + File.separator)) {
-                        "检测到非法 Zip 路径穿越：${entry.name}"
-                    }
-                    if (entry.isDirectory) {
-                        out.mkdirs()
-                    } else {
-                        out.parentFile?.mkdirs()
-                        FileOutputStream(out).use { fos ->
-                            val buf = ByteArray(8192)
-                            while (true) {
-                                val read = zis.read(buf)
-                                if (read <= 0) break
-                                totalBytes += read
-                                require(totalBytes <= 64L * 1024L * 1024L) { "解压体积超过 64MB 上限" }
-                                fos.write(buf, 0, read)
-                            }
-                        }
-                    }
-                    zis.closeEntry()
-                }
-            }
-        }
 
         private fun locateManifestRoot(extracted: File): File? =
             NexusAppPackager.locatePackageRoot(extracted)

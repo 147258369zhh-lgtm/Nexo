@@ -1,0 +1,135 @@
+package io.github.mangi.nexo.data.db
+
+import androidx.room.withTransaction
+import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
+import io.github.mangi.nexo.data.repository.ConversationBranchGraph
+import io.github.mangi.nexo.data.repository.ConversationSearchRepository
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@Database(
+    entities = [
+        AgentTextChunkEntity::class,
+        ConversationEntity::class,
+        ConversationMessageEntity::class,
+        ConversationContextCheckpointEntity::class,
+        ConversationStateEntity::class,
+        ConversationBranchEntity::class,
+        ConversationMessageOriginEntity::class,
+        ConversationBranchSetupEntity::class,
+    ],
+    version = 1,
+    exportSchema = false,
+)
+internal abstract class ConversationTestDatabase : RoomDatabase() {
+    abstract fun conversationDao(): ConversationDao
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ConversationDaoTest {
+    private lateinit var db: ConversationTestDatabase
+    private lateinit var dao: ConversationDao
+
+    @Before
+    fun open() = runBlocking {
+        db = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(),
+            ConversationTestDatabase::class.java,
+        ).build()
+        dao = db.conversationDao()
+        dao.insertConversations(listOf(ConversationEntity("c", "title", false, createdAt = 1, updatedAt = 2)))
+    }
+
+    @After
+    fun close() {
+        if (::db.isInitialized) db.close()
+    }
+
+    @Test
+    fun partialSaveRetainsUnloadedHistoryAndOnlySurvivingOrigins() = runBlocking {
+        val earlier = ConversationMessageEntity("m0", "c", 0, "user", "x".repeat(40_000))
+        val previous = listOf(
+            ConversationMessageEntity("m1", "c", 1, "assistant", "old"),
+            ConversationMessageEntity("m2", "c", 2, "user", "deleted"),
+        )
+        dao.insertMessages(listOf(earlier) + previous)
+        val origins = previous.map { ConversationMessageOriginEntity(it.id, "c", "original", it.id, it.sortIndex) }
+        val branch = ConversationBranchEntity("c", "root", parentConversationId = "gone", createdAt = 1)
+        db.withTransaction {
+            dao.writeBranches(listOf(ConversationBranchDraft(branch, null, origins)), setOf("c"))
+        }
+        val updated = previous.first().copy(content = "new")
+        db.withTransaction {
+            dao.replaceMessageSuffix("c", 1, listOf(updated), 1, previous,
+                equivalent = { a, b, _ -> a == b }, encode = { row, _ -> row }, onPhase = {})
+        }
+        assertEquals(listOf(earlier, updated), dao.messages())
+        assertEquals(listOf(origins.first()), dao.messageOrigins("c"))
+        assertNull(ConversationBranchGraph.collect(db, dao, "c", false).single().parentConversationId)
+        val preview = ConversationBranchGraph.sourceExcerpt(db, dao, "c", "m1")
+        assertEquals(640, preview.first().content.length)
+        assertTrue(preview.all { it.imagesJson == "[]" })
+    }
+
+    @Test
+    fun archivedSearchIsScopedAndFindsTextAcrossBufferBoundaries() = runBlocking {
+        val text = "x".repeat(8190) + "跨块Search" + "y".repeat(40_000)
+        dao.insertConversations(listOf(ConversationEntity("other", "second", false, createdAt = 1, updatedAt = 2)))
+        dao.insertMessages(listOf(
+            ConversationMessageEntity("m1", "c", 0, "user", text),
+            ConversationMessageEntity("m2", "other", 0, "assistant", text),
+        ))
+        val search = ConversationSearchRepository(db, dao)
+        assertEquals(setOf("c", "other"), search.search("跨块search", emptyList()))
+        assertEquals(setOf("other"), search.searchArchivedIds("跨块search", listOf("other")))
+        assertTrue(search.searchArchivedIds("跨块search", emptyList()).isEmpty())
+        assertTrue(search.search("  ", emptyList()).isEmpty())
+    }
+
+    @Test
+    fun equalLengthReplacementKeepsThePreviousTranscriptUntilJournalCatchesUp() = runBlocking {
+        val original = "a".repeat(40_000)
+        val changed = original.dropLast(1) + "b"
+        dao.updateContextCheckpoint("c", original, original)
+        val shared = requireNotNull(dao.contextCheckpointRow("c"))
+        assertTrue(shared.historyJson.startsWith(ChunkedTextDao.REFERENCE_PREFIX))
+        assertEquals("", shared.journalJson)
+
+        dao.updateContextCheckpoint("c", changed, null)
+        assertEquals(ConversationContextCheckpointEntity("c", changed, original), dao.contextCheckpoint("c"))
+
+        dao.updateContextCheckpoint("c", null, changed)
+        assertEquals(ConversationContextCheckpointEntity("c", changed, ""), dao.contextCheckpoint("c"))
+        assertTrue(dao.textChunks("conversation_context_checkpoints", "c", "journal", 1, 0).isEmpty())
+    }
+
+    @Test
+    fun failedMessageBatchRollsBackRowsAndChunks() {
+        val first = ConversationMessageEntity("m1", "c", 0, "user", "x".repeat(40_000))
+        val orphan = first.copy(id = "m2", conversationId = "missing")
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking { dao.insertMessages(listOf(first, orphan)) }
+        }
+        runBlocking {
+            assertNull(dao.messageRow("c", first.id))
+            for (message in listOf(first, orphan)) {
+                assertTrue(dao.textChunks("conversation_messages", message.id, "content", 1, 0).isEmpty())
+            }
+        }
+    }
+}

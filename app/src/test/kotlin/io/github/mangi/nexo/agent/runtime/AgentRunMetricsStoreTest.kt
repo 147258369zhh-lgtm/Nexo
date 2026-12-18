@@ -1,5 +1,14 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeMetrics
+import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
+import io.github.zhh_lgtm.nexo.metrics.utilityMetricsSnapshot
+import io.github.zhh_lgtm.nexo.metrics.MetricsBudgetSettings
+import io.github.mangi.nexo.ui.screens.metrics.MetricScreenFilters
+import io.github.mangi.nexo.ui.screens.metrics.projectMetricScreen
+import io.github.mangi.nexo.ui.screens.metrics.projectMetricCosts
+import java.time.LocalDate
+import java.time.ZoneId
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricModel
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricsTime
@@ -253,9 +262,9 @@ class AgentRunMetricsStoreTest {
 
     @Test fun rootCheckpointsPreserveChildrenAndClearOnlyCompletedHistoryNotPriceConfiguration() = runBlocking(Dispatchers.IO) {
         val request = AgentRuntimeWire.RunRequest(runId = "child-root", prompt = "prompt", images = emptyList(),
-            config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", systemPrompt = "fixture"))
+            config = io.github.mangi.nexo.agent.model.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", systemPrompt = "fixture"))
         val price = AgentTokenPrice.create("USD", "2", "8")
-        AgentTokenPriceStore.save(context, "p", "m", price)
+        AgentTokenPriceStore(context).save("p", "m", price)
         val recorder = AgentRunTelemetry(request, priceResolver = { _, _ -> price })
         AgentRunMetricsStore.save(context, recorder.snapshot())
         val child = requireNotNull(recorder.scope.child("subagent", request.config))
@@ -281,7 +290,7 @@ class AgentRunMetricsStoreTest {
 
     @Test fun restartFreezesUnfinishedChildrenWithoutRecountingOrRerunningThem() = runBlocking(Dispatchers.IO) {
         val request = AgentRuntimeWire.RunRequest(runId = "abandoned", prompt = "prompt", images = emptyList(),
-            config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", systemPrompt = "fixture"))
+            config = io.github.mangi.nexo.agent.model.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", systemPrompt = "fixture"))
         val recorder = AgentRunTelemetry(request)
         val scope = requireNotNull(recorder.scope.child("subagent", request.config))
         scope.accept(AgentEvent.UsageReceived(1, AgentTokenUsage(inputTokens = 20)))
@@ -302,7 +311,7 @@ class AgentRunMetricsStoreTest {
 
     @Test fun requestLedgerPersistsAndUpdatesTheSameHttpAttemptWithoutDuplicatingIt() = runBlocking(Dispatchers.IO) {
         val request = AgentRuntimeWire.RunRequest(runId = "request-run", prompt = "prompt", images = emptyList(),
-            config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(
+            config = io.github.mangi.nexo.agent.model.ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", providerId = "p", systemPrompt = "fixture"))
         val recorder = AgentRunTelemetry(request)
         recorder.accept(AgentEvent.ProviderRequestStarted(1))
@@ -324,7 +333,7 @@ class AgentRunMetricsStoreTest {
     }
 
     @Test fun modelPerformanceReadsTerminalAttemptsButNotSyntheticCompactionStarts() = runBlocking(Dispatchers.IO) {
-        val config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(
+        val config = io.github.mangi.nexo.agent.model.ModelConfig(
             baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", providerId = "p", systemPrompt = "fixture")
         val run = AgentRuntimeWire.RunRequest(runId = "model-performance", prompt = "prompt", images = emptyList(), config = config)
         var clock = 0L
@@ -357,7 +366,7 @@ class AgentRunMetricsStoreTest {
 
     @Test fun detailFlowIncludesThePersistedRequestLedger() = runBlocking(Dispatchers.IO) {
         val request = AgentRuntimeWire.RunRequest(runId = "request-flow", prompt = "prompt", images = emptyList(),
-            config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(
+            config = io.github.mangi.nexo.agent.model.ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "m", providerId = "p", systemPrompt = "fixture"))
         val recorder = AgentRunTelemetry(request)
         recorder.accept(AgentEvent.ProviderRequestStarted(1))
@@ -374,5 +383,47 @@ class AgentRunMetricsStoreTest {
         assertEquals(200, stored.httpCode)
         assertEquals(20L, stored.usage.inputTokens)
         assertEquals(2L, stored.usage.outputTokens)
+    }
+
+    @Test fun ingestToOverviewHonorsSelectedRequestAndFrozenQuote() = runBlocking(Dispatchers.IO) {
+        val exchange = RunMetricsActions.exchange(context)
+        exchange.setManual("USD", "7")
+        val prices = RunMetricsActions.prices(context)
+        val original = AgentTokenPrice.create("USD", "2", "8")
+        prices.save("provider", "a", original)
+        val today = LocalDate.of(2026, 12, 7)
+        val end = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val usage = AgentRequestUsage(inputTokens = 1_000_000, outputTokens = 0, uncachedInputTokens = 1_000_000,
+            cacheReadTokens = 0, cacheWriteTokens = 0, billableOutputTokens = 0)
+        val hardware = LocalRuntimeMetrics(LocalRuntimeBackend.CPU, "gguf", "engine-file",
+            tokensPerSecond = 5.0, startedAt = end - 1, completedAt = end)
+        val first = utilityMetricsSnapshot("title", "provider", "a", "", "chat", usage, true, 10, end, true,
+            prices.resolve("provider", "a"), hardware)
+        val second = first.requests.single().copy(requestId = "second", modelId = "b", order = 1,
+            localRuntime = hardware.copy(tokensPerSecond = 25.0, completedAt = end + 1))
+        val run = first.copy(models = first.models + first.models.single().copy(index = 1, modelId = "b"),
+            requests = first.requests + second, recordId = "record-scope")
+        RunMetricsActions.ingest(context).record(run)
+        AgentRunMetricsStore.flush()
+        val budget = RunMetricsActions.budget(context)
+        budget.save(MetricsBudgetSettings(42.0, 100.0))
+        assertEquals(42.0, RunMetricsActions.budget(context).read().dailyLimitCny!!, 0.0)
+        assertEquals(28.0, RunMetricsActions.budgetSpend(context, today).first().daily, 0.0)
+        prices.save("provider", "a", original.copy(input = "100"))
+        exchange.setManual("USD", "8")
+        val queries = RunMetricsActions.queries(context)
+        val snapshots = queries.overview().first()
+        val filters = MetricScreenFilters(null, "provider:a", "provider", null, 0, today)
+        val selected = projectMetricScreen(snapshots, filters)
+        val history = RunMetricsActions.hardwareHistory(context, selected.ids, filters.provider, filters.model).first()
+        assertEquals(first.requests.single().requestId, history.recent.single().requestId)
+        assertEquals(5.0, history.decode!!, 0.0)
+        assertEquals(2L, RunMetricsActions.hardwareHistory(context, selected.ids, null, null).first().count)
+        val outside = projectMetricScreen(snapshots, filters.copy(today = today.plusDays(1)))
+        assertEquals(0L, RunMetricsActions.hardwareHistory(context, outside.ids, null, null).first().count)
+        val costs = projectMetricCosts(selected, emptyMap(), exchange, today)
+        assertEquals(14.0, costs.todayFallbackCny, 0.0)
+        assertEquals(14.0, costs.buckets.values.sum(), 0.0)
+        assertEquals(2, queries.detail(run.recordId).first()!!.requests.size)
     }
 }

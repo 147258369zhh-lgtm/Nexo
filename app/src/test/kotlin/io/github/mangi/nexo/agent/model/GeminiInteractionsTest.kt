@@ -52,7 +52,7 @@ class GeminiInteractionsTest {
         val user = AgentConversationCodec.userTextMessage("查看屏幕").also(GeminiEphemeralState::markRunStart)
         val messages = JSONArray().put(user).put(assistant)
             .put(JSONObject().put("role", "tool").put("tool_call_id", "call-a").put("content", "{\"ok\":false}"))
-            .put(AgentConversationCodec.userMessage("工具截图", listOf(AgentModelClient.ModelImage("data:image/png;base64,AA==", "image/png", 1)))
+            .put(AgentConversationCodec.userMessage("工具截图", listOf(AgentToolProtocol.ModelImage("data:image/png;base64,AA==", "image/png", 1)))
                 .put("_nexo_observation", true))
         assertTrue(GeminiEphemeralState.hasPendingToolResponse(messages))
         val input = GeminiInteractionsRequest.build(config(), messages, JSONArray()).getJSONArray("input")
@@ -370,7 +370,7 @@ class GeminiInteractionsTest {
         }
     }
 
-    private fun config() = AgentModelClient.ModelConfig(
+    private fun config() = ModelConfig(
         baseUrl = "https://example.test/v1beta", apiKey = "test-key", model = "gemini-3.8-flash",
         providerType = ProviderTypes.GEMINI, systemPrompt = "", reasoningEffort = ReasoningEffort.DEFAULT,
     )

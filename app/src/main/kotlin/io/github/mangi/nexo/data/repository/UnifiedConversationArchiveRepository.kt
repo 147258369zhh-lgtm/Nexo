@@ -32,7 +32,9 @@ internal object UnifiedConversationArchiveRepository {
         val entries = mutableListOf<ArchiveEntry>()
         if (type == null || type == ArchiveEntryType.Conversation) {
             val extensions = ConversationExtensionDatabase.get(context).conversationExtensionDao()
-            val conversations = NexoDatabase.get(context).conversationDao()
+            val database = NexoDatabase.get(context)
+            val conversations = database.conversationDao()
+            val search = ConversationSearchRepository(database, conversations)
             var before = after?.archivedAt
             var afterId = after?.takeIf { it.type == ArchiveEntryType.Conversation }?.id.orEmpty()
             var includeSame = after == null || after.type == ArchiveEntryType.Conversation
@@ -43,8 +45,8 @@ internal object UnifiedConversationArchiveRepository {
                 if (owners.isEmpty()) break
                 val identities = conversations.archiveIdentities(owners.map { it.conversationId }).associateBy { it.id }
                 val titleMatches = identities.values.filter { it.title.contains(term, ignoreCase = true) }.map { it.id }.toSet()
-                val contentMatches = if (term.isEmpty()) emptySet() else ConversationSearchRepository.searchArchivedIds(
-                    context, term, owners.map { it.conversationId }.filter { it !in titleMatches && it in identities })
+                val contentMatches = if (term.isEmpty()) emptySet() else search.searchArchivedIds(
+                    term, owners.map { it.conversationId }.filter { it !in titleMatches && it in identities })
                 for (owner in owners) {
                     val identity = identities[owner.conversationId] ?: continue
                     if (term.isNotEmpty() && identity.id !in titleMatches && identity.id !in contentMatches) continue

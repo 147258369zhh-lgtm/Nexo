@@ -7,27 +7,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -41,9 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -66,54 +56,35 @@ import io.github.mangi.nexo.fork.meeting.MeetingRunCoordinator
 import io.github.mangi.nexo.fork.meeting.MeetingSettingsStore
 import io.github.mangi.nexo.fork.meeting.MeetingTaskStatus
 import io.github.mangi.nexo.fork.meeting.MeetingWorkflowTemplate
-import io.github.mangi.nexo.fork.meeting.toUiState
+import io.github.mangi.nexo.fork.meeting.MeetingTimelineWindow
+import io.github.mangi.nexo.fork.tasks.MeetingTaskHandoff
+import io.github.mangi.nexo.fork.tasks.MeetingTaskSource
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
-import io.github.mangi.nexo.ui.components.AgentAttachmentPickerButton
 import io.github.mangi.nexo.ui.components.AgentConversationMessages
 import io.github.mangi.nexo.ui.components.ChatWallpaperLayer
 import io.github.mangi.nexo.ui.components.LocalHomeWallpaperHostedInShell
 import io.github.mangi.nexo.ui.components.hasActiveChatWallpaper
-import io.github.mangi.nexo.ui.components.ComposerActionGap
-import io.github.mangi.nexo.ui.components.ComposerSendButton
-import io.github.mangi.nexo.ui.components.ComposerStopButton
-import io.github.mangi.nexo.ui.components.ConversationAttachmentEditor
-import io.github.mangi.nexo.ui.components.ConversationAttachmentFeedback
-import io.github.mangi.nexo.ui.components.ConversationComposerSurface
-import io.github.mangi.nexo.ui.components.ConversationDraftFeedback
-import io.github.mangi.nexo.ui.components.ConversationDraftStatus
-import io.github.mangi.nexo.ui.components.ConversationEditorState
 import io.github.mangi.nexo.ui.components.ConversationStage
-import io.github.mangi.nexo.ui.components.ConversationTextEditor
-import io.github.mangi.nexo.ui.components.DirectMediaOptions
 import io.github.mangi.nexo.ui.components.ListEmptyState
 import io.github.mangi.nexo.ui.components.LocalMeetingSummaryActions
 import io.github.mangi.nexo.ui.components.LocalNexoBackdrop
 import io.github.mangi.nexo.ui.components.MeetingSummaryActions
 import io.github.mangi.nexo.ui.components.MiuixScaffold
-import io.github.mangi.nexo.ui.components.NexoChoiceChip
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconButton
 import io.github.mangi.nexo.ui.components.ObserveStartupScrollActivity
-import io.github.mangi.nexo.ui.components.PendingFileReferenceStrip
-import io.github.mangi.nexo.ui.components.PendingImageStrip
 import io.github.mangi.nexo.ui.components.nexoFieldSurface
 import io.github.mangi.nexo.ui.components.nexoPageAtmosphere
 import io.github.mangi.nexo.ui.components.rememberConversationAttachments
 import io.github.mangi.nexo.ui.components.rememberConversationEditor
 import io.github.mangi.nexo.ui.components.rememberGlassRenderPolicy
 import io.github.mangi.nexo.ui.components.toTimelineEntries
-import io.github.mangi.nexo.ui.voice.SpeechDictationButton
-import io.github.mangi.nexo.ui.voice.SpeechDraftInsertion
-import io.github.mangi.nexo.ui.voice.SpeechInputFeedback
-import io.github.mangi.nexo.ui.voice.rememberSpeechInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -139,12 +110,13 @@ internal fun MeetingRoomScreen(
     onDeleted: () -> Unit = onBack,
     onArchived: () -> Unit = onBack,
     onOpenSettings: () -> Unit = {},
-    onCreateTaskFromSummary: ((roomId: String, summaryText: String) -> Unit)? = null,
+    onCreateTaskFromSummary: ((MeetingTaskHandoff) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val snapshot by remember(context, roomId) {
-        MeetingRepository.snapshot(context, roomId).map { it?.toUiState() }.flowOn(Dispatchers.Default)
+    var before by remember(roomId) { mutableStateOf<Int?>(null) }
+    val snapshot by remember(context, roomId, before) {
+        MeetingTimelineWindow.observe(context, roomId, before)
     }.collectAsStateWithLifecycle(initialValue = null)
     val state = snapshot?.takeIf { it.room.id == roomId }
     var topBarEditNonce by rememberSaveable(roomId) { mutableIntStateOf(0) }
@@ -184,6 +156,7 @@ internal fun MeetingRoomScreen(
             ConversationStage(ConversationSubject.meeting(roomId)) {
                 MeetingRoomContent(
                     state = state,
+                    onWindowChanged = { before = it },
                     onDeleted = onDeleted,
                     onArchived = onArchived,
                     onOpenSettings = onOpenSettings,
@@ -206,12 +179,13 @@ internal fun MeetingRoomConversationStage(
     onDeleted: () -> Unit = {},
     onArchived: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onCreateTaskFromSummary: ((roomId: String, summaryText: String) -> Unit)? = null,
+    onCreateTaskFromSummary: ((MeetingTaskHandoff) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val snapshot by remember(context, roomId) {
-        MeetingRepository.snapshot(context, roomId).map { it?.toUiState() }.flowOn(Dispatchers.Default)
+    var before by remember(roomId) { mutableStateOf<Int?>(null) }
+    val snapshot by remember(context, roomId, before) {
+        MeetingTimelineWindow.observe(context, roomId, before)
     }.collectAsStateWithLifecycle(initialValue = null)
     val state = snapshot?.takeIf { it.room.id == roomId }
     if (state == null) {
@@ -220,6 +194,7 @@ internal fun MeetingRoomConversationStage(
         ConversationStage(ConversationSubject.meeting(roomId)) {
             MeetingRoomContent(
                 state = state,
+                onWindowChanged = { before = it },
                 onDeleted = onDeleted,
                 onArchived = onArchived,
                 onOpenSettings = onOpenSettings,
@@ -236,10 +211,11 @@ internal fun MeetingRoomConversationStage(
 @Composable
 private fun MeetingRoomContent(
     state: MeetingRoomUiState,
+    onWindowChanged: (Int?) -> Unit,
     onDeleted: () -> Unit,
     onArchived: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCreateTaskFromSummary: ((roomId: String, summaryText: String) -> Unit)? = null,
+    onCreateTaskFromSummary: ((MeetingTaskHandoff) -> Unit)? = null,
     editTriggerNonce: Int = 0,
     modifier: Modifier = Modifier,
 ) {
@@ -316,6 +292,7 @@ private fun MeetingRoomContent(
     val streamPreviewDetail = stringResource(R.string.meeting_stream_preview_truncated)
     val streamInterruptedDetail = stringResource(R.string.meeting_stream_interrupted)
     var timeline by remember(state.room.id) { mutableStateOf<MeetingConversationTimeline?>(null) }
+    var pendingSummaryId by remember(state.room.id) { mutableStateOf<String?>(null) }
     val projectionInput by rememberUpdatedState(
         TimelineProjectionInput(
             state,
@@ -349,6 +326,17 @@ private fun MeetingRoomContent(
         }
     }
     val isRunning = state.isRunning
+    // A detached reader can move in either direction. Prefetch later entries before
+    // the bottom sentinel; the overlapping page keeps the current Compose key stable.
+    LaunchedEffect(listState, timeline?.endIndex, timeline?.hasNewer) {
+        val page = timeline?.takeIf { it.hasNewer } ?: return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            listState.isScrollInProgress && listState.lastScrolledForward &&
+                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3
+        }.first { it }
+        onWindowChanged(page.endIndex + 1)
+    }
     val routing = remember(input, state.mentionCandidates, state.host, meetingSettings.maxParallelParticipants) {
         input.takeIf(String::isNotBlank)?.let { text ->
             MeetingMentionRouter.route(
@@ -365,8 +353,8 @@ private fun MeetingRoomContent(
         } ?: state.host ?: state.participants.firstOrNull()
     }
     val stageConsensus = remember(state) { MeetingStageConsensusProjector.project(state) }
-    val lastUserPrompt = remember(state.messages) {
-        state.messages.lastOrNull { it.authorType == MeetingAuthorType.USER }
+    val lastUserPrompt = remember(state.latestUser) {
+        state.latestUser
             ?.content
             ?.trim()
             ?.takeIf(String::isNotBlank)
@@ -396,7 +384,8 @@ private fun MeetingRoomContent(
             try {
                 val accepted = MeetingRunCoordinator.start(context, state.room.id, prompt)
                 if (accepted) {
-                    followAfterSortIndex = state.messages.lastOrNull()?.sortIndex ?: -1
+                    followAfterSortIndex = state.latestSortIndex
+                    onWindowChanged(null)
                     Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, R.string.meeting_send_failed, Toast.LENGTH_LONG).show()
@@ -418,7 +407,7 @@ private fun MeetingRoomContent(
             listState.requestScrollToItem(
                 currentTimeline.messages.toTimelineEntries(
                     workGroups = currentTimeline.identities.mapValues { it.value.workGroup },
-                ).size,
+                ).size + if (currentTimeline.startIndex > 0) 1 else 0,
             )
             followAfterSortIndex = null
         }
@@ -435,19 +424,25 @@ private fun MeetingRoomContent(
     var composerOverlayHeightPx by remember { mutableIntStateOf(0) }
     val composerBottomInset = with(density) { composerOverlayHeightPx.toDp() }.coerceAtLeast(96.dp) + 12.dp
     val summaryMsgId = state.latestSummary?.id
-    val jumpToSummary: (() -> Unit)? = remember(summaryMsgId, timeline, listState, scope) {
-        val currentTimeline = timeline
-        if (summaryMsgId != null && currentTimeline != null && currentTimeline.messages.any { it.id == summaryMsgId }) {
-            {
-                scope.launch {
-                    val entries = currentTimeline.messages.toTimelineEntries(
-                        workGroups = currentTimeline.identities.mapValues { it.value.workGroup },
-                    )
-                    val idx = entries.indexOfLast { it.key == summaryMsgId }.takeIf { it >= 0 } ?: entries.lastIndex.coerceAtLeast(0)
-                    listState.animateScrollToItem(idx)
-                }
-            }
-        } else null
+    val jumpToSummary: (() -> Unit)? = state.latestSummary?.let { summary ->
+        {
+            if (timeline?.messages?.any { it.id == summary.id } != true) onWindowChanged(summary.sortIndex + 1)
+            pendingSummaryId = summary.id
+        }
+    }
+    LaunchedEffect(pendingSummaryId, summaryMsgId, timeline?.startIndex, timeline?.endIndex) {
+        val target = pendingSummaryId ?: return@LaunchedEffect
+        if (summaryMsgId != target) {
+            pendingSummaryId = null
+            return@LaunchedEffect
+        }
+        val page = timeline ?: return@LaunchedEffect
+        val entries = page.messages.toTimelineEntries(workGroups = page.identities.mapValues { it.value.workGroup })
+        val index = entries.indexOfLast { it.key == target }
+        if (index >= 0) {
+            listState.animateScrollToItem(index + if (page.startIndex > 0) 1 else 0)
+            pendingSummaryId = null
+        }
     }
 
     fun requestNewWorkflowRound() {
@@ -547,7 +542,11 @@ private fun MeetingRoomContent(
                                 }
                             },
                             onExtractTask = onCreateTaskFromSummary?.let { createTask ->
-                                { _, summaryContent -> createTask(state.room.id, summaryContent) }
+                                { messageId, summaryContent ->
+                                    createTask(MeetingTaskHandoff(
+                                        MeetingTaskSource(state.room.id, listOf(messageId)), state.room.title, summaryContent,
+                                    ))
+                                }
                             },
                         )
                     }
@@ -559,9 +558,19 @@ private fun MeetingRoomContent(
                             allowMessageChanges = false,
                             scrollState = listState,
                             isStreaming = isRunning,
+                            hasEarlierMessages = currentTimeline.startIndex > 0,
+                            messageStartIndex = currentTimeline.startIndex,
+                            pageWhileStreaming = true,
+                            onLoadEarlierMessages = { onWindowChanged(currentTimeline.startIndex) },
+                            onHistoryViewportChanged = { atLatest ->
+                                if (atLatest && !currentTimeline.hasNewer) onWindowChanged(null)
+                            },
                             bottomInset = composerBottomInset,
                             keepBottomAnchored = keepBottomAnchored,
-                            onBottomAnchorChanged = { keepBottomAnchored = it },
+                            onBottomAnchorChanged = {
+                                keepBottomAnchored = it
+                                if (it && currentTimeline.hasNewer && !listState.isScrollInProgress) onWindowChanged(null)
+                            },
                             followIncomingMessages = meetingSettings.autoFollowMessages,
                             initiallyScrollToBottom = true,
                             onStopWaiting = { stopMeetingTree(showFeedback = false) },
@@ -679,7 +688,8 @@ private fun MeetingRoomContent(
                                             forceWorkflowRoundArmed = false
                                             if (editor.field.text.toString().trim() == message) editor.replace("")
                                             attachments.clearSubmitted(submitted)
-                                            followAfterSortIndex = state.messages.lastOrNull()?.sortIndex ?: -1
+                                            followAfterSortIndex = state.latestSortIndex
+                                            onWindowChanged(null)
                                             if (isRunning) Toast.makeText(context, R.string.meeting_queue_accepted, Toast.LENGTH_SHORT).show()
                                         } else {
                                             Toast.makeText(context, R.string.meeting_send_failed, Toast.LENGTH_LONG).show()
@@ -767,218 +777,6 @@ private fun MeetingRoomContent(
             onRequestNewWorkflowRound = { requestNewWorkflowRound() },
             onDismiss = { editRoomOpen = false },
         )
-    }
-}
-
-@Composable
-private fun MentionSuggestions(
-    participants: List<MeetingParticipantEntity>,
-    onSelect: (MeetingParticipantEntity) -> Unit,
-) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = participants,
-            key = MeetingParticipantEntity::profileName,
-            contentType = { "meeting-mention-candidate" },
-        ) { participant ->
-            NexoChoiceChip(
-                text = "@${participant.profileName}",
-                selected = false,
-                onClick = { onSelect(participant) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun MeetingRoutePreview(
-    decision: MeetingRoutingDecision,
-    maxParallelParticipants: Int,
-    autoDispatchEnabled: Boolean,
-    hostExplicitlyAddressed: Boolean,
-    workflowTitle: String? = null,
-    workflowFollowUp: Boolean = false,
-) {
-    val unknown = decision is MeetingRoutingDecision.UnknownMentions
-    val hostBlocked = decision is MeetingRoutingDecision.HostDispatch && !autoDispatchEnabled && !workflowFollowUp && workflowTitle == null
-    val warning = unknown || hostBlocked
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .nexoFieldSurface(
-                cornerRadius = 11.dp,
-                focused = warning,
-                accent = if (warning) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(
-            imageVector = when {
-                warning -> Icons.Rounded.Warning
-                workflowTitle != null && !workflowFollowUp -> Icons.Rounded.AutoAwesome
-                else -> Icons.AutoMirrored.Rounded.Send
-            },
-            contentDescription = null,
-            tint = if (warning) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = when {
-                unknown ->
-                    "无法发送 · 未识别 ${decision.mentions.joinToString(" ", transform = MeetingMentionRouter::describeUnknown)}"
-                workflowTitle != null && !workflowFollowUp ->
-                    "协作流程 · $workflowTitle"
-                decision is MeetingRoutingDecision.Direct ->
-                    if (workflowFollowUp) "上下文追问 · 直达 @${decision.participant}" else "直接执行 · @${decision.participant}"
-                decision is MeetingRoutingDecision.Parallel ->
-                    if (workflowFollowUp) "上下文追问 · 并行 ${decision.participants.joinToString(" + ") { "@$it" }}"
-                    else "独立并行 · ${decision.participants.joinToString(" + ") { "@$it" }}"
-                decision is MeetingRoutingDecision.HostDispatch ->
-                    if (workflowFollowUp) {
-                        "上下文追问 · 主持人将结合本轮结论回复或按需派工"
-                    } else if (autoDispatchEnabled) {
-                        "${if (hostExplicitlyAddressed) "主持人协调" else "未指定参与者"} · 主持人将选择 1–$maxParallelParticipants 位 Agent"
-                    } else {
-                        "当前设置要求明确执行者 · 请输入 @Agent"
-                    }
-                else -> ""
-            },
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (warning) MiuixTheme.colorScheme.onErrorContainer else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun MeetingComposer(
-    editor: ConversationEditorState,
-    attachments: ConversationAttachmentEditor,
-    running: Boolean,
-    canSend: Boolean,
-    directMediaSubject: ConversationSubject,
-    directMediaRunning: Boolean,
-    directMediaEnabled: Boolean,
-    onDirectMedia: (RuntimeDirectMediaActions.Action) -> Boolean,
-    onStop: () -> Unit,
-    onSend: () -> Unit,
-) {
-    val draftStatus by editor.status.collectAsStateWithLifecycle()
-    val anchorState = remember { io.github.mangi.nexo.ui.components.ComposerPopupAnchorState() }
-    val anchorTopProvider = remember(anchorState) { { anchorState.observeTopPx() } }
-    val density = LocalDensity.current
-    val maxHeightProvider = remember(anchorState, density) { { with(density) { anchorState.observeTopPx().toDp() }.coerceAtLeast(200.dp) } }
-    val hasDraftText by remember(editor.field) { androidx.compose.runtime.derivedStateOf { editor.field.text.isNotBlank() } }
-    val voice = rememberMeetingDictationBridge(editor)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-    ) {
-        ConversationDraftFeedback(editor)
-        MeetingDictationOverlayHost(voice)
-        if (running) {
-            Text(
-                stringResource(R.string.meeting_queue_stop_hint),
-                modifier = Modifier.padding(bottom = 4.dp),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        ConversationAttachmentFeedback(attachments)
-        if (attachments.value.images.isNotEmpty()) {
-            PendingImageStrip(attachments.value.images, attachments::removeImage, Modifier.padding(vertical = 4.dp))
-        }
-        if (attachments.value.files.isNotEmpty()) {
-            PendingFileReferenceStrip(attachments.value.files, attachments::removeFile, Modifier.padding(vertical = 4.dp))
-        }
-        val pasteContext = LocalContext.current
-        val pasteScope = rememberCoroutineScope()
-        val onPasteFiles: (List<String>, List<String>) -> Unit = { imgs, fls -> imgs.forEach(attachments::image); if (fls.isNotEmpty()) attachments.files(fls) }
-        ConversationComposerSurface(Modifier.onGloballyPositioned { anchorState.update(it.positionInWindow().y.toInt()) }) {
-            ConversationTextEditor(
-                state = editor.field,
-                onUserEdit = { voice.onUserEdit(); editor.onUserEdit() },
-                onPasteAttachments = if (attachments.ready) onPasteFiles else null,
-                placeholder = stringResource(if (running) R.string.meeting_room_queue_hint else R.string.meeting_room_mention_hint),
-                maxLines = 5,
-                maxLength = 32_000,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ComposerActionGap),
-            ) {
-                if (attachments.ready) {
-                    AgentAttachmentPickerButton(
-                        popupAnchorTopPx = 0,
-                        popupMaxHeight = 200.dp,
-                        anchorTopPxProvider = anchorTopProvider,
-                        maxHeightProvider = maxHeightProvider,
-                        onAttachImage = attachments::image,
-                        onAttachFiles = attachments::files,
-                        onAttachFolder = attachments::folder,
-                        onAttachFilePath = attachments::path,
-                        onPasteClipboard = { io.github.mangi.nexo.ui.components.pasteFromSystemClipboard(pasteContext, pasteScope, editor.field, 32_000, { voice.onUserEdit(); editor.onUserEdit() }, onPasteFiles) },
-                        showSkillPicker = false,
-                        directMediaContent = { close ->
-                            val ready = draftStatus == ConversationDraftStatus.READY || draftStatus == ConversationDraftStatus.SAVE_FAILED
-                            DirectMediaOptions(
-                                directMediaSubject,
-                                canGenerate = directMediaEnabled && ready && editor.field.text.isNotBlank() &&
-                                    attachments.value.isEmpty && attachments.pending == 0,
-                                canQuery = directMediaEnabled,
-                                onSubmit = { if (onDirectMedia(it)) close() },
-                            )
-                        },
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                SpeechDictationButton(
-                    controller = voice.controller,
-                    enabled = !running,
-                    onStart = voice.start,
-                    onFinish = voice.finish,
-                )
-                val sendEnabled = canSend &&
-                    (hasDraftText || !attachments.value.isEmpty) &&
-                    attachments.ready && attachments.pending == 0 &&
-                    (draftStatus == ConversationDraftStatus.READY || draftStatus == ConversationDraftStatus.SAVE_FAILED)
-                val isBusy = running || directMediaRunning
-                val showSecondaryStop = isBusy && sendEnabled
-                val showPrimaryStop = isBusy && !sendEnabled
-                if (showSecondaryStop) {
-                    ComposerStopButton(
-                        onClick = onStop,
-                        contentDescription = stringResource(R.string.chat_stop),
-                    )
-                }
-                ComposerSendButton(
-                    canSend = sendEnabled,
-                    isStreaming = isBusy,
-                    showPrimaryStop = showPrimaryStop,
-                    sendContentDescription = if (running) "排队发送" else stringResource(R.string.meeting_room_send),
-                    stopContentDescription = stringResource(R.string.chat_stop),
-                    onClick = {
-                        if (showPrimaryStop) {
-                            onStop()
-                        } else {
-                            voice.onSendCleanup()
-                            onSend()
-                        }
-                    },
-                )
-            }
-        }
     }
 }
 

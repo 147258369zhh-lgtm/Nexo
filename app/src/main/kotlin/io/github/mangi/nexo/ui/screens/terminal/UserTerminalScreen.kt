@@ -29,7 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.BoxScope
+import io.github.zhh_lgtm.nexo.ui.terminal.TerminalFollowTail
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -154,6 +155,7 @@ internal fun UserTerminalScreen(
                 showLinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
                 state.blocks.isEmpty() -> EmptyHint(state.failMessage)
                 else -> BlockList(
+                    session = state.activeSessionId,
                     blocks = state.blocks,
                     onReinput = { input = it },
                 )
@@ -202,24 +204,12 @@ internal fun UserTerminalScreen(
 }
 
 @Composable
-private fun BlockList(
+private fun BoxScope.BlockList(
+    session: Any?,
     blocks: List<TerminalBlockUi>,
     onReinput: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val atBottom by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: Int.MAX_VALUE
-            lastVisible >= layoutInfo.totalItemsCount - 1
-        }
-    }
-    // 输出增长只在用户本来就停留在底部时跟随，向上翻历史不被打断。
-    LaunchedEffect(blocks.size, blocks.lastOrNull()?.output?.length) {
-        if (atBottom && blocks.isNotEmpty()) {
-            listState.scrollToItem(blocks.lastIndex)
-        }
-    }
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     LazyColumn(
         state = listState,
@@ -235,6 +225,7 @@ private fun BlockList(
             }
         }
     }
+    TerminalFollowTail(listState, session)
 }
 
 @OptIn(ExperimentalFoundationApi::class)

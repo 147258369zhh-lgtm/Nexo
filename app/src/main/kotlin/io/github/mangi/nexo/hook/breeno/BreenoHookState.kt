@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.hook.breeno
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import java.security.MessageDigest
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
@@ -18,7 +18,7 @@ internal data class BreenoTextRequest(
     val originalRecordId: String,
     val sessionId: String,
     val roomId: String,
-    val history: List<AgentModelClient.ConversationMessage> = emptyList(),
+    val history: List<ConversationMessage> = emptyList(),
     val thinkingEnabledOverride: Boolean? = null,
     val queryPayload: String? = null,
     val queryClientResult: String? = null,

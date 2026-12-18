@@ -6,7 +6,7 @@ import io.github.zhh_lgtm.nexo.metrics.AgentTokenCost
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenCostEstimator
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import io.github.mangi.nexo.agent.control.NexoControlException
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.ProviderRequest
 import io.github.zhh_lgtm.nexo.application.api.*
@@ -28,7 +28,7 @@ internal data class RunModelBudgetTicket(val record: ModelBudgetRecord, val pric
 /** One coordinator per Runtime API; SQLite owns aggregate counts across the complete Run family. */
 internal class RunModelBudgetCoordinator(
     private val store: ModelBudgetStore,
-    private val priceResolver: (AgentModelClient.ModelConfig) -> AgentTokenPrice?,
+    private val priceResolver: (ModelConfig) -> AgentTokenPrice?,
     private val abortFamily: (RunId, RuntimeException) -> Unit,
 ) {
     private val lock = ReentrantLock()

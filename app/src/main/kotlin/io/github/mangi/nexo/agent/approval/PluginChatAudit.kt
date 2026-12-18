@@ -28,13 +28,8 @@ internal object PluginChatAudit {
             .put("entry", entry).put("supplement_index", supplementIndex))
     }
 
-    fun readRequestIds(json: JSONObject, key: String = "sourcePluginRequestIds"): Set<String> {
-        val ids = json.optJSONArray(key) ?: return emptySet()
-        return (0 until ids.length()).mapNotNullTo(linkedSetOf()) { index ->
-            val id = ids.opt(index) as? String ?: return@mapNotNullTo null
-            id.takeIf { it.length == 36 && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
-        }
-    }
+    fun readRequestIds(json: JSONObject, key: String = "sourcePluginRequestIds"): Set<String> =
+        io.github.mangi.nexo.agent.model.AgentConversationCodec.readPluginRequestIds(json, key)
 
     private fun append(context: Context, row: JSONObject) {
         try {

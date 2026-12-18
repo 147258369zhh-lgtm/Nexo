@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.roleplay
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.model.CharacterMemoryIsolationMode
 import io.github.mangi.nexo.data.model.UserPersona
 import io.github.mangi.nexo.data.model.UserPersonaProfile
@@ -54,7 +54,7 @@ class CharacterMemoryToolsAndInjectionTest {
         // Mode: append without revision (uses safe default current revision)
         val appendRes = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "c1",
                     name = CharacterMemoryTools.WRITE,
                     argumentsJson = JSONObject()
@@ -69,7 +69,7 @@ class CharacterMemoryToolsAndInjectionTest {
         // Mode: replace_section on core layer
         val replaceSectionRes = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "c2",
                     name = CharacterMemoryTools.WRITE,
                     argumentsJson = JSONObject()
@@ -86,7 +86,7 @@ class CharacterMemoryToolsAndInjectionTest {
         // Mode: read
         val getRes = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "c3",
                     name = CharacterMemoryTools.GET,
                     argumentsJson = "{}",
@@ -99,7 +99,7 @@ class CharacterMemoryToolsAndInjectionTest {
         // Mode: replace_all with explicit revision
         val replaceAllRes = JSONObject(
             tools.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "c4",
                     name = CharacterMemoryTools.WRITE,
                     argumentsJson = JSONObject()

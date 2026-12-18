@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
 import io.github.mangi.nexo.application.conversation.ConversationBranchLink
@@ -35,6 +36,37 @@ class SessionBranchStoreTest {
     @After
     fun tearDown() {
         scope.cancel()
+    }
+
+    @Test
+    fun detachingOnlyCurrentConversationPersistsAndLateRefreshCannotRebindIt() {
+        val persister = FakePersister()
+        val storage = FakeSessionBranchStorage()
+        val store = createStore(persister, storage)
+        val role = RoleplayBinding("character", "{}", "测试角色")
+        val original = store.homeState.copy(roleplay = role)
+        store.updateConversation("c1", original)
+        store.updateConversation("c2", store.conversationsById.getValue("c2").copy(roleplay = role))
+        store.detachCharacter("c2", role.characterId)
+        store.detachCharacter("c1", "different")
+        store.ports.activeRunIdForConversation = { "run" }
+        store.detachCharacter("c1", role.characterId)
+        assertEquals(role, store.homeState.roleplay)
+        assertTrue(persister.enqueuedSnapshots.isEmpty())
+        store.ports.activeRunIdForConversation = { null }
+        store.detachCharacter("c1", role.characterId)
+        val saved = persister.enqueuedSnapshots.single()
+        assertEquals("c1", saved.selectedConversationId)
+        assertNull(store.homeState.roleplay)
+        assertEquals(original.messages, store.homeState.messages)
+        val reopened = SessionBranchStore(scope, saved, false, persister, storage, Dispatchers.Unconfined, Dispatchers.Unconfined)
+        assertNull(reopened.homeState.roleplay)
+        assertEquals(role, reopened.conversationsById.getValue("c2").roleplay)
+        reopened.ports.activeRunIdForConversation = { "run" }
+        assertNull(reopened.refreshCharacterForRun("c1", "run", role, role.copy(characterName = "旧回调")))
+        assertNull(reopened.refreshCharacterForRun("c2", "stale", role, role.copy(characterName = "旧回调")))
+        assertNotNull(reopened.refreshCharacterForRun("c2", "run", role, role.copy(characterName = "新名称")))
+        assertNull(reopened.homeState.roleplay)
     }
 
     @Test

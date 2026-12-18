@@ -47,7 +47,6 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
-import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -66,77 +65,11 @@ import okhttp3.Request
  * Local model artifacts are kept as user-managed files. A downloaded artifact is not treated as
  * an API endpoint: binding it to a provider still requires an OpenAI-compatible local runtime.
  */
-@Serializable
-internal data class LocalModelRecord(
-    val id: String,
-    val displayName: String,
-    val fileName: String,
-    val format: LocalModelFormat,
-    val sizeBytes: Long,
-    val sha256: String,
-    val sourceUrl: String? = null,
-    val license: String? = null,
-    val installedAt: Long = System.currentTimeMillis(),
-    val lastVerifiedAt: Long? = null,
-    val runtime: LocalModelRuntime = LocalModelRuntime.EXTERNAL_OPENAI_COMPATIBLE,
-    val serviceEndpoint: String = DEFAULT_LOCAL_SERVICE_ENDPOINT,
-    val serverModelId: String = displayName,
-    // Safe fallback for a new locally managed file. Keeping default KV allocation at 4096 cuts
-    // cold graph/KV startup latency dramatically while preserving multi-turn headroom.
-    val contextWindow: Int = 4_096,
-    val inputModalities: List<String> = listOf(Model.TEXT_MODALITY),
-    val outputModalities: List<String> = listOf(Model.TEXT_MODALITY),
-    val supportsTools: Boolean = false,
-    val supportsReasoning: Boolean = false,
-    val boundProviderId: String? = null,
-    val boundModelSelectionId: String? = null,
-    val runtimeSettings: LocalModelRuntimeSettings = LocalModelRuntimeSettings(),
-    val lastBenchmark: LocalModelPerformanceResult? = null,
-    val archiveSha256: String? = null,
-) {
-    val supportsVision: Boolean
-        get() = Model.IMAGE_MODALITY in inputModalities || Model.IMAGE_MODALITY in outputModalities
-
-    companion object {
-        const val DEFAULT_LOCAL_SERVICE_ENDPOINT = "http://127.0.0.1:11434/v1"
-    }
-}
-
 private data class NativeLiteRtModelInfo(
     val maxContextTokens: Int?,
     val supportsVision: Boolean,
     val supportsThinking: Boolean,
 )
-
-@Serializable
-internal enum class LocalModelFormat(val extensions: Set<String>) {
-    LITERT_LM(setOf("litertlm")),
-    GGUF(setOf("gguf")),
-    MNN(emptySet()),
-    TASK(setOf("task")),
-    ONNX(setOf("onnx")),
-    TFLITE(setOf("tflite", "litert")),
-    SAFETENSORS(setOf("safetensors")),
-    OTHER(setOf("bin", "pt", "pth"));
-
-    companion object {
-        fun fromFileName(name: String): LocalModelFormat? {
-            val extension = name.substringAfterLast('.', "").lowercase()
-            return entries.firstOrNull { extension in it.extensions }
-        }
-
-        val supportedExtensions: Set<String> = entries.flatMapTo(mutableSetOf()) { it.extensions }
-    }
-}
-
-@Serializable
-internal enum class LocalModelRuntime {
-    EXTERNAL_OPENAI_COMPATIBLE,
-    BUILT_IN_PENDING,
-    BUILT_IN_LITERT_LM,
-    BUILT_IN_LLAMA_CPP,
-    BUILT_IN_MNN,
-}
 
 @Serializable
 internal data class LocalModelCatalog(
@@ -713,7 +646,6 @@ internal object LocalModelRepository {
     private val mutableModels = MutableStateFlow<List<LocalModelRecord>>(emptyList())
     private val mutableDownload = MutableStateFlow(LocalModelDownloadState())
     private val mutableDownloadStatus = MutableStateFlow(LocalModelDownloadState())
-    private val mutableRuntime = MutableStateFlow(LocalModelRuntimeSnapshot())
     private val http = ModelHttpTransport.httpsOnly(OkHttpClient.Builder())
         .followRedirects(true)
         .followSslRedirects(true)
@@ -737,8 +669,6 @@ internal object LocalModelRepository {
         mutableDownloadStatus.value = state.copy(bytesDownloaded = 0, totalBytes = null,
             message = state.message.takeIf { state.stage == LocalModelDownloadStage.FAILED })
     }
-    val runtime: StateFlow<LocalModelRuntimeSnapshot> = mutableRuntime.asStateFlow()
-
     fun record(recordId: String): LocalModelRecord? =
         mutableModels.value.firstOrNull { it.id == recordId }
 
@@ -1496,70 +1426,6 @@ internal object LocalModelRepository {
             directory = artifactFile(context, record),
             settings = record.runtimeSettings.validated(),
         )
-    }
-
-    private val runtimeSnapshotLock = Any()
-    private var runtimeStartup: RuntimeStartup? = null
-
-    internal class RuntimeStartup(internal val recordId: String) {
-        fun publish(snapshot: LocalModelRuntimeSnapshot) {
-            require(snapshot.recordId == recordId)
-            synchronized(runtimeSnapshotLock) {
-                if (runtimeStartup !== this) return
-                mutableRuntime.value = snapshot
-                if (snapshot.state != LocalModelRuntimeState.STARTING) runtimeStartup = null
-            }
-        }
-
-        fun fail(message: String, cause: Throwable? = null): Nothing = throw IllegalStateException(message, cause)
-    }
-
-    internal fun publishRuntimeSnapshot(snapshot: LocalModelRuntimeSnapshot) {
-        synchronized(runtimeSnapshotLock) {
-            runtimeStartup = null
-            mutableRuntime.value = snapshot
-        }
-    }
-
-    /** A cancelled or failed turn can leave a usable engine resident. Keep newer owner state and successful metrics. */
-    internal fun finishRuntimeGeneration(recordId: String, backend: String, loadedAt: Long) {
-        synchronized(runtimeSnapshotLock) {
-            val current = mutableRuntime.value
-            if (current.recordId == recordId && current.state == LocalModelRuntimeState.GENERATING &&
-                current.loadedAt == loadedAt) {
-                mutableRuntime.value = LocalModelRuntimeSnapshot(
-                    recordId, LocalModelRuntimeState.READY, backend, "已就绪", loadedAt,
-                )
-            }
-        }
-    }
-
-    internal suspend fun <T> trackRuntimeStartup(
-        snapshot: LocalModelRuntimeSnapshot,
-        load: suspend (RuntimeStartup) -> T,
-    ): T {
-        require(snapshot.state == LocalModelRuntimeState.STARTING)
-        val startup = RuntimeStartup(requireNotNull(snapshot.recordId))
-        synchronized(runtimeSnapshotLock) {
-            runtimeStartup = startup
-            mutableRuntime.value = snapshot
-        }
-        try {
-            return load(startup)
-        } catch (cancelled: CancellationException) {
-            startup.publish(LocalModelRuntimeSnapshot(startup.recordId, LocalModelRuntimeState.STOPPED))
-            throw cancelled
-        } catch (cancelled: AgentRunCancelledException) {
-            startup.publish(LocalModelRuntimeSnapshot(startup.recordId, LocalModelRuntimeState.STOPPED))
-            throw cancelled
-        } catch (failure: Throwable) {
-            startup.publish(LocalModelRuntimeSnapshot(startup.recordId, LocalModelRuntimeState.FAILED,
-                message = failure.message ?: failure.javaClass.simpleName))
-            throw failure
-        } finally {
-            // An engine must publish READY before returning a usable runtime.
-            startup.publish(LocalModelRuntimeSnapshot(startup.recordId, LocalModelRuntimeState.STOPPED))
-        }
     }
 
     /** Called after a download is committed. Failures must not turn a completed file into a

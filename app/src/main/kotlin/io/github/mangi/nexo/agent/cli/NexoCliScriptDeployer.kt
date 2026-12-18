@@ -13,7 +13,7 @@ import java.io.File
  */
 internal object NexoCliScriptDeployer {
     const val GUEST_CLI_PATH: String = "/usr/local/bin/nexo"
-    const val SCRIPT_VERSION: String = "3"
+    const val SCRIPT_VERSION: String = "4"
     private const val VERSION_TAG: String = "# nexo-cli-version=$SCRIPT_VERSION"
 
     fun renderPosixScript(): String = """
@@ -25,13 +25,24 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 nexo_usage() {
   cat <<'NEXO_CLI_HELP'
 usage: nexo [--timeout <sec>] <namespace> [action] [--key value | --flag] [args...]
-namespaces (19):
+namespaces (29):
   capabilities, memory, browser, artifact, notify, plugin, skill, mcp, llm, embed,
-  speech, vision, bus, device, clipboard, share, schedule, app, intent
+  speech, vision, bus, device, clipboard, share, schedule, app, intent,
+  web, note, calendar, knowledge, control, workflow, automation, personal, mail, drive
 local dev convention:
   NEXO_DEV_HOST=127.0.0.1  NEXO_DEV_PORT_RANGE=18000-18999  NEXO_OPENAI_BASE_URL=${'$'}{NEXO_CLI_URL}/v1
 examples:
   nexo capabilities [--query q]
+  nexo web search <query> [--limit 5] | fetch <url> [--max-chars 12000]
+  nexo note search [query] | read <id> | create --title <t> --content <c>
+  nexo calendar list | events [query] [--days 7] | read <id> | create --title <t> --start <time>
+  nexo knowledge search <query> | read <doc_id> | tables | query <table> [q]
+  nexo control list [--category c] | search <q> | get <id> | audit | execute <id> [--params '{}']
+  nexo workflow status | plan | goal | notepad | note-append <text>
+  nexo automation list | dry-run <id> | trace <id> | enable <id> | disable <id> | run <id>
+  nexo personal notifications|usage|activity|location|contacts|messages|calls|files|downloads|bills|todos|orders|memories|places [query]
+  nexo mail accounts | inbox [account_id]
+  nexo drive status [115|123] | list [115|123] [--folder-id <id>]
   nexo llm complete [--local] [--model <id>] [--system <text>] [--max-tokens <n>] [prompt]
   nexo llm models [--local]
   nexo embed [--local] [--file <path>] [text]
@@ -43,7 +54,7 @@ examples:
   nexo bus call <registration_id> <tool> [--args '{"k":"v"}']
   nexo mcp list | status | bus | call <server_id> <tool> [--args '{}']
   nexo skill list | read <skill_id>
-  nexo device status | network | battery
+  nexo device status|network|battery|env|memory-apps|storage-apps|alarms|display|sound|flashlight|inspect-app|logcat|set-flashlight|set-volume|set-brightness|set-dnd|set-alarm|set-timer
   nexo clipboard get | set [text]
   nexo share <file-or-text> [--label <name>] [--intent]
   nexo memory search <query> [--limit 10]
@@ -112,13 +123,30 @@ KNOWN_ACTIONS = {
     "vision": {"ocr", "ask"},
     "bus": {"list", "call"},
     "mcp": {"list", "status", "bus", "call"},
-    "device": {"status", "network", "battery"},
+    "device": {
+        "status", "network", "battery", "env", "memory-apps", "storage-apps",
+        "alarms", "display", "sound", "flashlight", "inspect-app", "logcat",
+        "set-flashlight", "set-volume", "set-brightness", "set-dnd", "set-alarm", "set-timer",
+    },
     "clipboard": {"get", "set"},
     "share": {"send"},
     "memory": {"search", "append", "graph"},
     "schedule": {"list"},
     "app": {"list", "launch"},
     "intent": {"open"},
+    "web": {"search", "fetch"},
+    "note": {"search", "read", "create"},
+    "calendar": {"list", "events", "read", "create"},
+    "knowledge": {"search", "read", "tables", "query"},
+    "control": {"list", "search", "get", "audit", "execute"},
+    "workflow": {"status", "plan", "goal", "notepad", "note-append"},
+    "automation": {"list", "dry-run", "trace", "enable", "disable", "run"},
+    "personal": {
+        "notifications", "usage", "activity", "location", "contacts", "messages",
+        "calls", "files", "downloads", "bills", "todos", "orders", "memories", "places",
+    },
+    "mail": {"accounts", "inbox"},
+    "drive": {"status", "list"},
 }
 
 i = 0
@@ -170,6 +198,16 @@ if action is None:
         "schedule": "list",
         "app": "list",
         "intent": "open",
+        "web": "search",
+        "note": "search",
+        "calendar": "events",
+        "knowledge": "tables",
+        "control": "list",
+        "workflow": "status",
+        "automation": "list",
+        "personal": "notifications",
+        "mail": "accounts",
+        "drive": "status",
     }
     action = defaults.get(namespace, "list")
 
@@ -180,6 +218,8 @@ STDIN_ELIGIBLE = {
     ("clipboard", "set"),
     ("memory", "append"),
     ("share", "send"),
+    ("note", "create"),
+    ("workflow", "note-append"),
 }
 wants_stdin = "-" in positional or (
     (namespace, action) in STDIN_ELIGIBLE
@@ -195,7 +235,7 @@ if wants_stdin and not sys.stdin.isatty():
 default_timeout = 30
 if namespace in ("llm", "speech", "vision"):
     default_timeout = 300
-elif namespace in ("embed", "bus", "mcp", "browser", "plugin"):
+elif namespace in ("embed", "bus", "mcp", "browser", "plugin", "web", "mail", "drive", "automation"):
     default_timeout = 180
 
 raw_timeout = timeout_override or os.environ.get("NEXO_CLI_TIMEOUT")
@@ -320,9 +360,14 @@ if [ -z "${'$'}nexo_act" ]; then
     notify|share) nexo_act="send" ;;
     llm) nexo_act="complete" ;;
     embed) nexo_act="text" ;;
-    device) nexo_act="status" ;;
+    device|workflow|drive) nexo_act="status" ;;
     clipboard) nexo_act="get" ;;
     intent) nexo_act="open" ;;
+    web|note) nexo_act="search" ;;
+    calendar) nexo_act="events" ;;
+    knowledge) nexo_act="tables" ;;
+    personal) nexo_act="notifications" ;;
+    mail) nexo_act="accounts" ;;
     *) nexo_act="list" ;;
   esac
 fi
@@ -331,7 +376,7 @@ case "${'$'}nexo_timeout" in
   ''|*[!0-9]*)
     case "${'$'}nexo_ns" in
       llm|speech|vision) nexo_timeout=300 ;;
-      embed|bus|mcp|browser|plugin) nexo_timeout=180 ;;
+      embed|bus|mcp|browser|plugin|web|mail|drive|automation) nexo_timeout=180 ;;
       *) nexo_timeout=30 ;;
     esac
     ;;

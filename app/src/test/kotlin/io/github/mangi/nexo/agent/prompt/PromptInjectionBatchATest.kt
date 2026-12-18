@@ -6,7 +6,8 @@ import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettings
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.skill.SkillContext
@@ -117,10 +118,10 @@ class PromptInjectionBatchATest {
             prompt = "当前消息",
             images = emptyList(),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "第一轮问"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第一轮答"),
-                AgentModelClient.ConversationMessage(role = "user", content = "第二轮问"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "第二轮答"),
+                ConversationMessage(role = "user", content = "第一轮问"),
+                ConversationMessage(role = "assistant", content = "第一轮答"),
+                ConversationMessage(role = "user", content = "第二轮问"),
+                ConversationMessage(role = "assistant", content = "第二轮答"),
             ),
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
@@ -221,7 +222,7 @@ class PromptInjectionBatchATest {
         }
     }
 
-    private fun modelConfig(supportsTools: Boolean = true) = AgentModelClient.ModelConfig(
+    private fun modelConfig(supportsTools: Boolean = true) = ModelConfig(
         providerId = "provider-a",
         providerName = "Provider A",
         baseUrl = "https://example.invalid/v1",

@@ -8,7 +8,7 @@ import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.ConnectorTool
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.mcp.McpServerManager
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityBusKind
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeCommand
@@ -135,7 +135,7 @@ internal class BusCliBridgeHandler(
                 if (!merged.has("account_id")) reg.metadata["preset_id"]?.let { merged.put("account_id", it) }
                 val binding = MailCapabilityBusAdapter.binding(ctx)
                 try {
-                    val res = binding.executor.execute(AgentModelClient.ToolCall(callId, toolName, merged.toString()))
+                    val res = binding.executor.execute(AgentToolProtocol.ToolCall(callId, toolName, merged.toString()))
                     JSONObject(res.content)
                 } finally {
                     binding.executor.close()
@@ -147,7 +147,7 @@ internal class BusCliBridgeHandler(
                 if (!merged.has("provider")) reg.metadata["provider"]?.let { merged.put("provider", it) }
                 val binding = CloudDriveCapabilityBusAdapter.binding(ctx)
                 try {
-                    val res = binding.executor.execute(AgentModelClient.ToolCall(callId, toolName, merged.toString()))
+                    val res = binding.executor.execute(AgentToolProtocol.ToolCall(callId, toolName, merged.toString()))
                     JSONObject(res.content)
                 } finally {
                     binding.executor.close()
@@ -168,7 +168,7 @@ internal class BusCliBridgeHandler(
                         .put("message", "OpenAPI action not found on ${reg.registrationId}: $toolName")
                 val executor = ApiToolExecutor(ctx, snapshot)
                 try {
-                    val res = executor.execute(AgentModelClient.ToolCall(callId, targetTool.modelName, argsJson.toString()))
+                    val res = executor.execute(AgentToolProtocol.ToolCall(callId, targetTool.modelName, argsJson.toString()))
                     JSONObject(res.content)
                 } finally {
                     executor.close()

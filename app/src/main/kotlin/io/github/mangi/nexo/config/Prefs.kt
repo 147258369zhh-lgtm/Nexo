@@ -3,6 +3,7 @@ package io.github.mangi.nexo.config
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.libxposed.service.XposedService
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.zhh_lgtm.nexo.kernel.api.HookModuleId
 
 /**
@@ -69,8 +70,8 @@ internal object Prefs {
             AGENT_DEVICE_SENSITIVE_READ_TOOLS to true,
             AGENT_DEVICE_SENSITIVE_ACTION_TOOLS to true,
             AGENT_THINKING_ENABLED to true,
-            AGENT_AUTO_COMPACTION_ENABLED to true,
-            AGENT_SUBAGENT_ENABLED to true,
+            AGENT_AUTO_COMPACTION_ENABLED to ModelConfig.DEFAULT_AUTO_COMPACTION,
+            AGENT_SUBAGENT_ENABLED to ModelConfig.DEFAULT_SUBAGENT_TOOLS,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_MAIN_RESOURCE_LIMIT to false,
             AGENT_CHILD_RESOURCE_LIMIT to false,

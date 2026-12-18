@@ -1,17 +1,18 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.terminal.RuntimeFileTransferLimits
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import io.github.mangi.nexo.agent.device.AgentFileReferenceGateway
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.fork.files.WorkspaceSearch
-import io.github.mangi.nexo.fork.files.WorkspaceSearchResult
-import io.github.mangi.nexo.fork.files.WorkspaceFolderArchive
-import io.github.mangi.nexo.agent.terminal.FileToolBackend
-import io.github.mangi.nexo.agent.terminal.FileToolKind
-import io.github.mangi.nexo.agent.terminal.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceSearch
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceSearchResult
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceFolderArchive
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
 import io.github.mangi.nexo.agent.terminal.ShellFileToolBackend
 import io.github.mangi.nexo.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
@@ -334,7 +335,7 @@ internal class WorkspaceFileStore(
     private suspend fun copyBackendBytes(
         backend: FileToolBackend,
         source: String,
-        stat: io.github.mangi.nexo.agent.terminal.FileToolStat,
+        stat: io.github.zhh_lgtm.nexo.workspace.files.FileToolStat,
         output: java.io.OutputStream,
     ) {
         val file = File(source)
@@ -368,7 +369,7 @@ internal class WorkspaceFileStore(
 }
 
 private fun workspaceBackend(root: File): FileToolBackend {
-    if (!RootAccess.isGranted) return LocalFileToolBackend(root)
+    if (!RootAccess.isGranted) return LocalFileToolBackend(RuntimeFileTransferLimits, root)
     val supervisor = ShellProcessSupervisor()
     return ShellFileToolBackend("android", "root", root.path, root.path) { command, input, limit ->
         runOneShotShell(supervisor, "root", command, timeoutSeconds = 20, stdin = input, maxOutputBytes = limit)

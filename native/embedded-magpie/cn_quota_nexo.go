@@ -269,42 +269,75 @@ func fetchNexoWorkBuddyQuota(ctx context.Context, rec nexoCNRecord) NexoQuotaCar
 		return card
 	}
 
-	var summary struct {
-		Packages []struct {
-			Name               string `json:"PackageName"`
-			Title              string `json:"Name"`
-			PackageType        string `json:"PackageType"`
-			CycleTotalCapacity wbNum  `json:"CycleTotalCapacity"`
-			CycleUsedCapacity  wbNum  `json:"CycleUsedCapacity"`
-			TotalCapacity      wbNum  `json:"TotalCapacity"`
-			UsedCapacity       wbNum  `json:"UsedCapacity"`
-			RemainCapacity     wbNum  `json:"RemainCapacity"`
-			ExpireTime         any    `json:"ExpireTime"`
-			ExpiredAt          any    `json:"ExpiredAt"`
-			EndTime            any    `json:"EndTime"`
-		} `json:"Packages"`
-		TotalCapacity  wbNum `json:"TotalCapacity"`
-		UsedCapacity   wbNum `json:"UsedCapacity"`
-		RemainCapacity wbNum `json:"RemainCapacity"`
+	return parseNexoWorkBuddyQuota(card, env.Data)
+}
+
+// Pointers distinguish an explicit zero from an absent field. The endpoint
+// returns both quoted and unquoted decimal values.
+type nexoWBCapacity struct {
+	CycleTotalCapacity *json.Number
+	CycleUsedCapacity  *json.Number
+	TotalCapacity      *json.Number
+	UsedCapacity       *json.Number
+	RemainCapacity     *json.Number
+}
+
+func (c nexoWBCapacity) values() (limit, used, remaining float64, ok bool) {
+	total, consumed := c.TotalCapacity, c.UsedCapacity
+	if c.CycleTotalCapacity != nil {
+		total, consumed = c.CycleTotalCapacity, c.CycleUsedCapacity
 	}
-	_ = json.Unmarshal(env.Data, &summary)
+	var err error
+	if total != nil {
+		if limit, err = total.Float64(); err != nil || limit < 0 {
+			return
+		}
+	}
+	if c.RemainCapacity != nil {
+		if remaining, err = c.RemainCapacity.Float64(); err != nil {
+			return
+		}
+		// Never report a full progress bar and a full wallet at the same time.
+		if total != nil {
+			used = math.Max(0, limit-remaining)
+		}
+	} else {
+		if total == nil || consumed == nil {
+			return
+		}
+		if used, err = consumed.Float64(); err != nil || used < 0 {
+			return
+		}
+		remaining = math.Max(0, limit-used)
+	}
+	return limit, used, remaining, true
+}
+
+func parseNexoWorkBuddyQuota(card NexoQuotaCard, data json.RawMessage) NexoQuotaCard {
+	var summary struct {
+		nexoWBCapacity
+		Packages []struct {
+			nexoWBCapacity
+			ExpireTime, ExpiredAt, EndTime any
+		}
+	}
+	if json.Unmarshal(data, &summary) != nil {
+		card.Error = "余额响应解析失败"
+		return card
+	}
 
 	var totalLimit, totalUsed, totalRemain float64
 	var soonestExpiry time.Time
 	var soonestAmount float64
+	complete := len(summary.Packages) != 0
+	knownLimits := true
 	for _, pkg := range summary.Packages {
-		lim := float64(pkg.CycleTotalCapacity)
-		if lim <= 0 {
-			lim = float64(pkg.TotalCapacity)
+		lim, used, rem, ok := pkg.values()
+		if !ok {
+			complete = false
+			continue
 		}
-		used := float64(pkg.CycleUsedCapacity)
-		if used <= 0 && pkg.UsedCapacity > 0 {
-			used = float64(pkg.UsedCapacity)
-		}
-		rem := float64(pkg.RemainCapacity)
-		if rem <= 0 && lim > 0 {
-			rem = math.Max(0, lim-used)
-		}
+		knownLimits = knownLimits && lim > 0
 		totalLimit += lim
 		totalUsed += used
 		totalRemain += rem
@@ -318,13 +351,24 @@ func fetchNexoWorkBuddyQuota(ctx context.Context, rec nexoCNRecord) NexoQuotaCar
 			}
 		}
 	}
-	if totalLimit <= 0 && (summary.TotalCapacity > 0 || summary.RemainCapacity > 0) {
-		totalLimit = float64(summary.TotalCapacity)
-		totalUsed = float64(summary.UsedCapacity)
-		totalRemain = float64(summary.RemainCapacity)
-		if totalRemain <= 0 && totalLimit > 0 {
-			totalRemain = math.Max(0, totalLimit-totalUsed)
+	if !knownLimits {
+		totalLimit, totalUsed = 0, 0
+	}
+	// A reported wallet balance takes precedence over package arithmetic.
+	if summary.RemainCapacity != nil || !complete {
+		lim, used, rem, ok := summary.values()
+		if !ok {
+			card.Error = "站方未返回有效余额"
+			return card
 		}
+		if lim == 0 && complete && summary.TotalCapacity == nil && summary.CycleTotalCapacity == nil {
+			lim, used = totalLimit, math.Max(0, totalLimit-rem)
+		}
+		totalLimit, totalUsed, totalRemain = lim, used, rem
+	}
+	if math.IsInf(totalLimit, 0) || math.IsInf(totalUsed, 0) || math.IsInf(totalRemain, 0) || math.IsNaN(totalRemain) {
+		card.Error = "余额数值无效"
+		return card
 	}
 
 	bal := totalRemain
@@ -359,6 +403,7 @@ func fetchNexoWorkBuddyQuota(ctx context.Context, rec nexoCNRecord) NexoQuotaCar
 	} else {
 		card.PrimaryLabel = fmt.Sprintf("余 %s 积分", formatCompactNumber(totalRemain))
 		card.Balance = card.PrimaryLabel
+		card.LowWarning = card.LowWarning || totalRemain <= 0
 	}
 	return card
 }

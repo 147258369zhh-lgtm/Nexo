@@ -149,7 +149,7 @@ internal object SwitchPhoneModuleLayout {
             "learning_rule_versions",
             "learning_rule_changes",
             "learning_feedback",
-        )
+        ) + SwitchPhoneKnowledge.tables
         BackupModuleId.SKILLS_AND_MCP -> listOf(
             "skill_registry",
             "skill_experiences",

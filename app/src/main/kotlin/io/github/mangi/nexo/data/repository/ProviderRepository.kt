@@ -47,6 +47,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal object ProviderRepository {
+    fun deletedBuiltInProviderIdsFlow(): Flow<Set<String>> = SettingsDataStore.deletedBuiltInProviderIdsFlow()
+
     /** 配置与模型共用修改锁，避免旧连接的目录在认证方式切换后落库。 */
     internal val mutationMutex = Mutex()
     /** Selection repair is serialized so a startup repair cannot restore a stale model. */

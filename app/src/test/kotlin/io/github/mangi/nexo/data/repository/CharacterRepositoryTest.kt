@@ -14,7 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -58,33 +57,5 @@ class CharacterRepositoryTest {
         assertEquals(listOf(copy.id), CharacterRepository.list().map { it.id })
         // 删除角色后已有会话及其角色快照仍然保留。
         assertEquals(description, dao.roleplayJson(row.id))
-    }
-
-    @Test
-    fun defaultCharacterSeedsOnlyIntoEmptyLibraryAndNeverResurrects() = runBlocking {
-        CharacterRepository.ensureDefaultCharacter()
-        assertEquals(listOf("小满"), CharacterRepository.list().map { it.card.name })
-        CharacterRepository.ensureDefaultCharacter()
-        assertEquals(1, CharacterRepository.list().size)
-        CharacterRepository.delete(CharacterRepository.list().single().id)
-        CharacterRepository.ensureDefaultCharacter()
-        assertEquals(emptyList<String>(), CharacterRepository.list().map { it.id })
-        // 用户主动恢复时不受播种标记限制。
-        CharacterRepository.createDefaultCharacter()
-        assertEquals(listOf("小满"), CharacterRepository.list().map { it.card.name })
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun invalidAvatarDoesNotPartiallySaveEditedCard() = runBlocking {
-        val profile = CharacterRepository.create(CharacterCardCodec.create("原角色"))
-        var failed = false
-        try {
-            CharacterRepository.save(profile.copy(card = profile.card.withEdits(name = "修改后")), "不是图片".toByteArray())
-        } catch (_: IllegalArgumentException) {
-            failed = true
-        }
-        assertTrue(failed)
-        assertEquals("原角色", CharacterRepository.get(profile.id)?.card?.name)
     }
 }

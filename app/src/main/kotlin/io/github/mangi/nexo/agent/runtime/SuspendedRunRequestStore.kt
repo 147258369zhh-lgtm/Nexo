@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
@@ -74,9 +76,9 @@ internal object SuspendedRunRequestStore {
         val canonicalRunId: String,
         val savedAtMs: Long,
         val prompt: String,
-        val config: AgentModelClient.ModelConfig,
+        val config: ModelConfig,
         val images: List<PersistedImage> = emptyList(),
-        val history: List<AgentModelClient.ConversationMessage> = emptyList(),
+        val history: List<ConversationMessage> = emptyList(),
         val handoff: PersistedHandoff? = null,
         val modelSessionId: String = "",
         val operation: String = AgentRuntimeWire.OP_CHAT,
@@ -255,7 +257,7 @@ internal object SuspendedRunRequestStore {
             prompt = dto.prompt,
             config = dto.config,
             images = dto.images.map { img ->
-                AgentModelClient.ModelImage(
+                AgentToolProtocol.ModelImage(
                     reference = img.reference,
                     mimeType = img.mimeType,
                     bytes = img.bytes,

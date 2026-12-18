@@ -8,7 +8,7 @@ import android.provider.DocumentsContract
 import android.os.Build
 import android.os.Bundle
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.data.repository.GeneratedFilesArchiveSettingsStore
@@ -77,7 +77,7 @@ class McpTableProbe : Instrumentation() {
             check(tool.definition.name == "sort_rows")
             check(catalog.execute("tool_activate", JSONObject().put("tool_id", selected))!!.getBoolean("ok"))
             McpToolExecutor(snapshot).use { executor ->
-                val call = AgentModelClient.ToolCall("table-sort", selected, JSONObject().put("column", "amount").toString())
+                val call = AgentToolProtocol.ToolCall("table-sort", selected, JSONObject().put("column", "amount").toString())
                 val result = JSONObject(executor.execute(call).content)
                 evidence.putString("receipt", result.toString().take(800))
                 check(result.optBoolean("ok")) { result.toString() }
@@ -116,9 +116,9 @@ class McpTableProbe : Instrumentation() {
 
     private fun verifyArchive(snapshot: McpRunSnapshot, executor: McpToolExecutor, evidence: Bundle) {
         val reader = snapshot.tools.single { it.resourceReader }
-        val call = AgentModelClient.ToolCall("read-sorted-file", reader.modelName,
+        val call = AgentToolProtocol.ToolCall("read-sorted-file", reader.modelName,
             JSONObject().put("uri", "table://reports/sorted.csv").toString())
-        val output = executor.execute(call)
+        val output = runBlocking { executor.execute(call) }
         check(output.files.size == 1) { "Resource reader returned ${output.content.take(500)}" }
         val file = output.files.single()
         check(file.name == "sorted.csv" && file.mediaType == "text/csv")

@@ -73,7 +73,7 @@ internal object MnnRuntimeManager {
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
-            LocalModelRepository.runtime.value
+            LocalModelRuntimeStateHost.runtime.value
         }
     }
 
@@ -83,7 +83,7 @@ internal object MnnRuntimeManager {
             if (recordId != null && current.recordId != recordId) return@withLock
             active = null
             closeRuntime(current)
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = current.recordId,
                     state = LocalModelRuntimeState.STOPPED,
@@ -123,6 +123,7 @@ internal object MnnRuntimeManager {
             require(parsedTurns.any { it.role == "user" }) { "MNN 本地模型请求中没有用户消息" }
             val outputBudget = runtime.settings.generationOutputBudget(outputTokenCeiling)
             val fitted = LocalRuntimePromptBudget.fit(
+                assembled = true,
                 turns = parsedTurns,
                 contextWindow = runtime.settings.contextWindow,
                 maxOutputTokens = outputBudget,
@@ -135,7 +136,7 @@ internal object MnnRuntimeManager {
             val roles = turns.map { it.role.toByteArray(Charsets.UTF_8) }.toTypedArray()
             val contents = turns.map { it.text.toByteArray(Charsets.UTF_8) }.toTypedArray()
             val settings = runtime.settings
-            LocalModelRepository.publishRuntimeSnapshot(
+            LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                 LocalModelRuntimeSnapshot(
                     recordId = recordId,
                     state = LocalModelRuntimeState.GENERATING,
@@ -261,7 +262,7 @@ internal object MnnRuntimeManager {
                     elapsedMs = metrics.totalMs ?: (SystemClock.elapsedRealtime() - generationStartedAt),
                     stop = stop.toString(),
                 )
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = recordId,
                         state = LocalModelRuntimeState.READY,
@@ -287,7 +288,7 @@ internal object MnnRuntimeManager {
                     journal.markUnknown(runId, "BINDER_DIED")
                     active = null
                     closeRuntime(runtime)
-                    LocalModelRepository.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
+                    LocalModelRuntimeStateHost.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
                         recordId = recordId, state = LocalModelRuntimeState.FAILED,
                         message = "MNN 引擎进程已退出；本次结果未知，请确认后再重试",
                     ))
@@ -365,7 +366,7 @@ internal object MnnRuntimeManager {
             active = null
             closeRuntime(current)
         }
-        return LocalModelRepository.trackRuntimeStartup(
+        return LocalModelRuntimeStateHost.trackRuntimeStartup(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.STARTING,
@@ -570,7 +571,7 @@ internal object MnnRuntimeManager {
                 if (current.session.alive) return@withLock
                 active = null
                 closeRuntime(current)
-                LocalModelRepository.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(LocalModelRuntimeSnapshot(
                     recordId = current.recordId,
                     state = LocalModelRuntimeState.FAILED,
                     message = "MNN 引擎进程已退出；本次结果未知，请确认后再重试",
@@ -613,7 +614,7 @@ internal object MnnRuntimeManager {
                 if (!critical && isBusy()) return@withLock
                 active = null
                 closeRuntime(current)
-                LocalModelRepository.publishRuntimeSnapshot(
+                LocalModelRuntimeStateHost.publishRuntimeSnapshot(
                     LocalModelRuntimeSnapshot(
                         recordId = current.recordId,
                         state = LocalModelRuntimeState.STOPPED,
@@ -634,7 +635,7 @@ internal object MnnRuntimeManager {
     }
 
     private fun fail(recordId: String, message: String): Nothing {
-        LocalModelRepository.publishRuntimeSnapshot(
+        LocalModelRuntimeStateHost.publishRuntimeSnapshot(
             LocalModelRuntimeSnapshot(
                 recordId = recordId,
                 state = LocalModelRuntimeState.FAILED,

@@ -1,0 +1,9 @@
+<resources>
+    <string name="about_recent_logs">Run logs</string>
+    <string name="recent_logs_refresh">Refresh logs</string>
+    <string name="recent_logs_export">Export redacted logs</string>
+    <string name="recent_logs_range">Last 24 hours · Up to 20 runs</string>
+    <string name="recent_logs_loading">Reading recent runs…</string>
+    <string name="recent_logs_exported">Logs saved</string>
+    <string name="recent_logs_failed">Could not save logs. Check the destination and free space.</string>
+</resources>

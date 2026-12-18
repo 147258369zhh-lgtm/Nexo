@@ -9,7 +9,10 @@ import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
 import io.github.mangi.nexo.agent.model.AgentContextLink
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentModelExecutionException
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentModelFallbackPolicy
@@ -43,14 +46,13 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunState
 import io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException
 import io.github.zhh_lgtm.nexo.memory.LayeredMemoryRouting
 import io.github.zhh_lgtm.nexo.run.RunSettlement
-import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun plugin2EffectiveCall(call: AgentModelClient.ToolCall, arguments: JSONObject): AgentModelClient.ToolCall {
+internal fun plugin2EffectiveCall(call: AgentToolProtocol.ToolCall, arguments: JSONObject): AgentToolProtocol.ToolCall {
     val json = arguments.toString()
     if (call.argumentsJson == json) return call
     val digest = A2AToolCallIdentity.canonicalArgumentsDigest(arguments)
@@ -76,13 +78,13 @@ internal class AgentRuntimeRunExecutor(
         AgentRuntimeWire.RunResult,
         List<AgentEvent>,
     ) -> Unit,
-    private val modelTaskProvider: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    private val modelTaskProvider: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
 ) {
     data class Outcome(
         val result: AgentRuntimeWire.RunResult,
         val entrySurfaceGuard: EntrySurfaceGuard?,
         val completedRequest: AgentRuntimeWire.RunRequest? = null,
-        val response: AgentModelClient.ModelResponse.Text? = null,
+        val response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null,
         val shouldUpdateHost: Boolean,
         val suspendedForApproval: Boolean = false,
     )
@@ -144,7 +146,7 @@ internal class AgentRuntimeRunExecutor(
         var toolsBinding: AgentRunController.ResourceBinding? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
-        var response: AgentModelClient.ModelResponse.Text? = null
+        var response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null
         var cancelled = false
         var suspendedForApproval = false
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
@@ -197,8 +199,8 @@ internal class AgentRuntimeRunExecutor(
             timing.preparationFinished(prepared.skillContext.installedSkills.size)
 
             val fallbackProgress = ModelFallbackProgress()
-            var committedMidTaskTranscript: List<AgentModelClient.ConversationMessage> = emptyList()
-            suspend fun completeWith(originalConfig: AgentModelClient.ModelConfig, retryInOrder: Boolean = false): AgentModelClient.ModelResponse.Text {
+            var committedMidTaskTranscript: List<ConversationMessage> = emptyList()
+            suspend fun completeWith(originalConfig: ModelConfig, retryInOrder: Boolean = false): io.github.mangi.nexo.agent.model.AgentModelResponse.Text {
                 val baseConfig = if (prepared.simpleChatMode) {
                     originalConfig.copy(
                         supportsTools = false, terminalTools = false, browserTools = false,
@@ -231,7 +233,7 @@ internal class AgentRuntimeRunExecutor(
                 val effectiveHistory = if (resumeMidTask) {
                     val userTurn = if (prepared.recoveredInput == null && !request.resumeFromApproval && request.prompt.isNotBlank()) {
                         listOf(
-                            AgentModelClient.ConversationMessage(
+                            ConversationMessage(
                                 role = "user",
                                 content = request.prompt,
                                 messageId = prepared.uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
@@ -283,10 +285,9 @@ internal class AgentRuntimeRunExecutor(
                     skillContext = if (prepared.simpleChatMode) SkillContext.EMPTY else prepared.skillContext,
                     memoryContext = prepared.memoryContext,
                     additionalTools = activeRouter.runTools,
-                    lazyToolCatalog = if (prepared.simpleChatMode) null else activeRouter.lazyToolCatalog.takeUnless { config.isEmbeddedLocalTextModel() },
+                    lazyToolCatalog = if (prepared.simpleChatMode) null else activeRouter.lazyToolCatalog,
                     toolFilter = if (prepared.simpleChatMode) { _ -> JSONArray() } else { schemas ->
-                        activeRouter.currentRunToolPolicy().filterSchemas(schemas).let { parentFiltered ->
-                            val selected = (activeRouter.selectedSkillPolicy ?: AgentToolPolicy.UNRESTRICTED).filterSchemas(parentFiltered)
+                        activeRouter.currentRunToolPolicy().filterSchemas(schemas).let { selected ->
                             JSONArray().also { visible ->
                                 for (i in 0 until selected.length()) {
                                     val schema = selected.getJSONObject(i)
@@ -320,7 +321,7 @@ internal class AgentRuntimeRunExecutor(
                         }
                     },
                     hydrateHistoricalImage = { ref ->
-                        io.github.mangi.nexo.agent.model.CrossModelHistoryAdapter.hydrateReference(appContext, ref)
+                        io.github.mangi.nexo.agent.model.HistoricalImageLoader.hydrateReference(appContext, ref)
                     },
                 ) { event ->
                     if (event is AgentEvent.ToolStarted || event is AgentEvent.ToolFinished) {
@@ -344,16 +345,13 @@ internal class AgentRuntimeRunExecutor(
                 prepared.explicitMemoryCommand && (prepared.explicitMemoryReceipt != null || !prepared.memoryEnabled)
             ) {
                 val text = prepared.projectReceipt ?: prepared.explicitMemoryReceipt?.message ?: "未保存：没有取得记忆写入回执。"
-                AgentModelClient.ModelResponse.Text(text, transcript = listOf(AgentModelClient.ConversationMessage("assistant", text)))
+                io.github.mangi.nexo.agent.model.AgentModelResponse.Text(text, transcript = listOf(ConversationMessage("assistant", text)))
             } else if (prepared.skillDraftCommand) {
                 runController.throwIfCancelled()
                 val text = SkillEvolution.requestDraft(appContext, request.runId, prepared.runMemoryScope.key, request.prompt)
-                AgentModelClient.ModelResponse.Text(text, transcript = listOf(AgentModelClient.ConversationMessage("assistant", text)))
+                io.github.mangi.nexo.agent.model.AgentModelResponse.Text(text, transcript = listOf(ConversationMessage("assistant", text)))
             } else {
-                fun requiresWorkflowTools(): Boolean = prepared.workflowPolicy?.mode in setOf(RunMode.PLAN, RunMode.GOAL)
-                if (requiresWorkflowTools() && !request.config.supportsTools) {
-                    throw AgentModelFailure("WORKFLOW_TOOLS_REQUIRED", false, "计划和持久目标需要支持工具调用的模型，请切换模型后重试。")
-                }
+                // Prose proposals and text goals are valid on models without function calling.
                 OrderedModelFallback.run(
                     primary = request.config,
                     trackedFailureType = AgentModelExecutionException::class.java,
@@ -378,7 +376,7 @@ internal class AgentRuntimeRunExecutor(
                                 ContextBudgetPolicy.estimateTextTokens(request.config.systemPrompt) +
                                 ContextBudgetPolicy.estimateMessages(fallbackHistory) +
                                 ContextBudgetPolicy.estimateImages(request.images.size),
-                            requiredTools = requiresWorkflowTools() || request.config.supportsTools,
+                            requiredTools = request.config.supportsTools,
                             requiredVision = request.images.isNotEmpty() || request.config.supportsImageInput &&
                                 fallbackHistory.any { it.contentJson.contains("image", ignoreCase = true) },
                         )
@@ -442,8 +440,8 @@ internal class AgentRuntimeRunExecutor(
                 operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } catch (suspended: RunSuspendedForApprovalException) {
-            suspendedForApproval = true
             val suspendedResult = session.suspendForApproval(suspended.request) { checkpointRecorder?.seal() }
+            suspendedForApproval = true
             val gateway = AndroidRunGateway.get(appContext)
             gateway.onApprovalSuspended(canonicalRun.runId, suspended.request)
             originCanonical?.let { origin ->

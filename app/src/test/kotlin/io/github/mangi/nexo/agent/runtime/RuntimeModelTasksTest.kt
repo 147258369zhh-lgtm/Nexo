@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import android.app.Application
 import io.github.mangi.nexo.agent.model.*
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -20,7 +23,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [36], application = Application::class)
 class RuntimeModelTasksTest {
     private val context get() = RuntimeEnvironment.getApplication()
-    private val config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "NEVER_SAVE_API_KEY",
+    private val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "NEVER_SAVE_API_KEY",
         providerId = "fixture", model = "fixture", systemPrompt = "ordinary chat instructions", supportsTools = true,
         terminalTools = true, browserTools = true, subagentTools = true, hostedWebSearchEnabled = true)
 
@@ -54,7 +57,7 @@ class RuntimeModelTasksTest {
     }
 
     @Test fun onlyVisionEnabledNotepadTasksAcceptImages() {
-        val image = AgentModelClient.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
+        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
         val accepted = RuntimeModelTasks.request(RuntimeModelTaskKind.NOTEPAD, config.copy(supportsImageInput = true),
             "organize", "image", "note", images = listOf(image))
         assertEquals(listOf(image), accepted.images)
@@ -70,7 +73,7 @@ class RuntimeModelTasksTest {
     }
 
     @Test fun notepadImagesReachTheModelProvider() {
-        val image = AgentModelClient.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
+        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
         NexoExecutionStore(context).use { store ->
             val runtime = RuntimeModelTaskHarness(context, store) { provider { input, _, _ ->
                 val content = input.messages.getJSONObject(1).getJSONArray("content")

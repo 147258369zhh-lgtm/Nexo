@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.application.conversation
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
 import io.github.mangi.nexo.data.model.ReasoningEffort
@@ -78,8 +78,8 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         val roleplayMessages: RoleplayMessageState,
         val modelId: String?,
         val messages: List<AgentChatMessageUi>,
-        val history: List<AgentModelClient.ConversationMessage>,
-        val journal: List<AgentModelClient.ConversationMessage>,
+        val history: List<ConversationMessage>,
+        val journal: List<ConversationMessage>,
         val queuedMessages: List<QueuedMessageUi>,
         val isConversationLoaded: Boolean,
         val messageStartIndex: Int,
@@ -91,7 +91,7 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
             isPinned: Boolean = false,
         ) : this(
             title, updatedAt, isPinned, state.reasoningEffort, state.appliedRuntimeRunIds,
-            state.roleplay, if (state.roleplay == null) RoleplayMessageState() else state.roleplayMessages,
+            state.roleplay, state.roleplayMessages,
             state.modelId, state.messages, state.history, state.journal.ifEmpty { state.history },
             state.queuedMessages,
             state.isConversationLoaded, state.messageStartIndex,
@@ -101,7 +101,7 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         fun represents(state: AgentChatUiState, title: String, updatedAt: Long, pinned: Boolean): Boolean =
             this.title == title && this.updatedAt == updatedAt && isPinned == pinned &&
                 reasoningEffort == state.reasoningEffort && appliedRuntimeRunIds === state.appliedRuntimeRunIds &&
-                roleplay == state.roleplay && (roleplay == null || roleplayMessages == state.roleplayMessages) && modelId == state.modelId &&
+                roleplay == state.roleplay && roleplayMessages == state.roleplayMessages && modelId == state.modelId &&
                 messages === state.messages && history === state.history && journal === state.journal.ifEmpty { state.history } &&
                 queuedMessages === state.queuedMessages &&
                 isConversationLoaded == state.isConversationLoaded && messageStartIndex == state.messageStartIndex

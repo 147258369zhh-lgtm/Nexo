@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.prompt
 
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
 import io.github.mangi.nexo.agent.model.AnthropicMessagesRequest
 import io.github.mangi.nexo.agent.model.AnthropicMessagesRequestOptions
@@ -178,8 +179,8 @@ class PromptModulePipelineTest {
             prompt = "USER_BODY",
             images = emptyList(),
             history = listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = "OLD_U"),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "OLD_A"),
+                ConversationMessage(role = "user", content = "OLD_U"),
+                ConversationMessage(role = "assistant", content = "OLD_A"),
             ),
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
@@ -477,7 +478,7 @@ class PromptModulePipelineTest {
         providerType: String = ProviderTypes.OPENAI_COMPATIBLE,
         baseUrl: String = "https://api.example.com/v1",
         supportsTools: Boolean = true,
-    ) = AgentModelClient.ModelConfig(
+    ) = ModelConfig(
         providerId = "provider-test",
         providerName = "Test Provider",
         providerType = providerType,

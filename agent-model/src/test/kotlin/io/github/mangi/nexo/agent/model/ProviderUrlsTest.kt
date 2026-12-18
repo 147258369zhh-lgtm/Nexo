@@ -5,6 +5,18 @@ import org.junit.Test
 
 class ProviderUrlsTest {
     @Test
+    fun anthropicRoutesReuseVersionAndPreserveProxyPrefix() {
+        for (root in listOf("https://provider.example", "https://proxy.example/tenant/v1/anthropic", "https://proxy.example/v10")) {
+            for (suffix in listOf("", "/", "/v1", "/v1/", "/v1/messages", "/v1/models/")) {
+                assertEquals("$root/v1/messages", ProviderUrls.anthropicMessagesUrl(root + suffix))
+                assertEquals("$root/v1/models", ProviderUrls.anthropicModelsUrl(root + suffix))
+            }
+        }
+        assertEquals("https://p.example/v1/models?beta=1",
+            ProviderUrls.anthropicModelsUrl("https://p.example/v1/messages?beta=1"))
+    }
+
+    @Test
     fun acceptsAnAlreadySpecifiedOpenAiEndpointPath() {
         assertEquals(
             "http://114.28.145.65:23333/v1/chat/completions",

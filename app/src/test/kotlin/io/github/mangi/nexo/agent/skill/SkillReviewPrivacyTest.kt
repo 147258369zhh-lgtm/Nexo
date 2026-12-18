@@ -1,13 +1,13 @@
 package io.github.mangi.nexo.agent.skill
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class SkillReviewPrivacyTest {
-    private val remote = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "", model = "test",
+    private val remote = ModelConfig(baseUrl = "https://example.invalid", apiKey = "", model = "test",
         systemPrompt = "", reasoningEffort = ReasoningEffort.OFF)
 
     @Test fun privateOrUnknownProvenanceCannotEnterAnotherCloudReview() {

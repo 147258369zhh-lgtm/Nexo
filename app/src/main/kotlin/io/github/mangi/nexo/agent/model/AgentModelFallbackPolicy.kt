@@ -37,7 +37,7 @@ internal object AgentModelFallbackPolicy {
      */
     fun allowsAutomaticAlternate(
         boundary: RunDataBoundary,
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
         onDeviceOnly: Boolean = false,
     ): Boolean {
         if (onDeviceOnly) return false
@@ -46,7 +46,7 @@ internal object AgentModelFallbackPolicy {
 
     fun classify(cause: Throwable?): ModelFailureKind = OrderedModelFallback.classify(cause)
 
-    fun constrainConfig(primary: AgentModelClient.ModelConfig, fallback: AgentModelClient.ModelConfig): AgentModelClient.ModelConfig {
+    fun constrainConfig(primary: ModelConfig, fallback: ModelConfig): ModelConfig {
         val window = listOfNotNull(primary.knownContextWindow, fallback.knownContextWindow).minOrNull()
         return fallback.copy(
             contextWindow = window,

@@ -15,7 +15,7 @@ import io.github.mangi.nexo.agent.accessibility.TextWaitSignal
 import io.github.mangi.nexo.agent.device.privileged.NexoPrivilegedServerClient
 import io.github.mangi.nexo.agent.device.privileged.PrivilegedDeviceBridge
 import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
@@ -61,7 +61,7 @@ internal class RootShellDeviceController(
 
     data class Observation(
         val content: String,
-        val image: AgentModelClient.ModelImage?,
+        val image: AgentToolProtocol.ModelImage?,
         val elementObservation: ElementObservation?,
         val coordinateSpace: CoordinateSpace?,
         val screenSize: Pair<Int, Int>? = null,
@@ -186,8 +186,10 @@ internal class RootShellDeviceController(
         val vdCapSnapshot = if (isVirtual) {
             focusSnapshot ?: return Observation(RootDeviceJsonFormatter.expiredDisplayLease("observe_screen"), null, null, null)
         } else null
-        val coordinateSpace = if (image?.width != null && image.height != null) {
-            CoordinateSpace(display.first, display.second, image.width, image.height)
+        val imageWidth = image?.width
+        val imageHeight = image?.height
+        val coordinateSpace = if (imageWidth != null && imageHeight != null) {
+            CoordinateSpace(display.first, display.second, imageWidth, imageHeight)
         } else null
         val content = RootDeviceJsonFormatter.observationJson(
             displayId, isVirtual, vdCapSnapshot, focusLease, verifiedInputLease, focusSnapshot,

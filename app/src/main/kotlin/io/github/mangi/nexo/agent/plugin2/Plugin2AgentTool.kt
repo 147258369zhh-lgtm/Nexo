@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.plugin2
 
 import android.content.Context
 import io.github.mangi.nexo.agent.control.NexoControlException
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.tool.ToolPreconditionException
 import io.github.mangi.nexo.data.repository.GeneratedFilesArchive
@@ -18,12 +18,12 @@ internal object Plugin2AgentTool {
         context: Context,
         args: JSONObject,
         prepared: Map<String, GitHubPluginProject> = emptyMap(),
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         val action = args.optString("action").trim().lowercase()
         if (action == "inspect") {
             return Plugin2PageInspector.inspect(context, args)
         }
-        return AgentModelClient.ToolResult(execute(context, args, prepared))
+        return AgentToolProtocol.ToolResult(execute(context, args, prepared))
     }
 
     suspend fun execute(context: Context, args: JSONObject, prepared: Map<String, GitHubPluginProject> = emptyMap()): String {

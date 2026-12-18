@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.tool
 import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.agent.web.WebHttpTransport
@@ -33,8 +33,8 @@ internal object AgentMediaDownloadTool {
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build() }
 
-    fun execute(context: Context, call: AgentModelClient.ToolCall, args: JSONObject,
-        subjectType: String?, subjectId: String?): AgentModelClient.ToolResult {
+    fun execute(context: Context, call: AgentToolProtocol.ToolCall, args: JSONObject,
+        subjectType: String?, subjectId: String?): AgentToolProtocol.ToolResult {
         val controller = RuntimeInvocationScope.controller ?: error("RUN_CONTEXT_REQUIRED")
         val owner = controller.executionIdentity ?: error("RUN_CONTEXT_REQUIRED")
         val startUrl = WebHttpTransport.validateUrl(args.getString("url"))
@@ -49,13 +49,13 @@ internal object AgentMediaDownloadTool {
         check(folder.toPath().startsWith(root.toPath()) && (folder.isDirectory || folder.mkdirs())) { "DOWNLOAD_STORAGE_UNAVAILABLE" }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
         var publishStarted = false
-        fun attempt(): AgentModelClient.ToolResult {
+        fun attempt(): AgentToolProtocol.ToolResult {
             var url = startUrl
             for (redirect in 0..4) {
                 controller.throwIfCancelled()
                 val remaining = deadline - System.nanoTime()
                 check(remaining > 0) { "DOWNLOAD_TIMEOUT" }
-                val request = client.newCall(Request.Builder().url(url).header("Accept", "*/*").get().build())
+                val request = io.github.mangi.nexo.agent.model.ModelHttpTransport.googleFrontendClientForLargeResponse(client, url.toString()).newCall(Request.Builder().url(url).header("Accept", "*/*").get().build())
                 request.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
                 val cancellation = controller.register(request::cancel)
                 try {
@@ -110,7 +110,7 @@ internal object AgentMediaDownloadTool {
                             val artifactId = registered.optString("artifact_id").takeIf(String::isNotBlank) ?: error("DOWNLOAD_REGISTRATION_FAILED")
                             val mime = NexoArtifactMedia.mimeType(registered.optString("mime_type"), name, file.path)
                             saved = true
-                            return AgentModelClient.ToolResult(registered.put("sha256", sha256).toString(), sensitive = true,
+                            return AgentToolProtocol.ToolResult(registered.put("sha256", sha256).toString(), sensitive = true,
                                 artifacts = listOf(RunArtifactReference(artifactId, name, mime)))
                         } finally {
                             partial.delete()
@@ -139,7 +139,7 @@ internal object AgentMediaDownloadTool {
                 if (!transient) throw failure
                 val code = if (publishStarted) "DOWNLOAD_PUBLICATION_UNCONFIRMED" else if (timeout)
                     "DOWNLOAD_TIMEOUT" else "DOWNLOAD_CONNECTION_INTERRUPTED"
-                return AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", code)
+                return AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", code)
                     .put("status", if (publishStarted) "unconfirmed" else "not_saved")
                     .put("message", if (publishStarted) "文件归档结果待核对，不要自动重复下载。" else "下载连接中断，未保存不完整文件。")
                     .toString(), sensitive = true)

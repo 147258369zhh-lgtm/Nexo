@@ -406,6 +406,26 @@
         </service>
 
         <service
+            android:name="io.github.mangi.nexo.agent.mcp.server.McpServerForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started MCP endpoint for local or encrypted private Wi-Fi clients" />
+        </service>
+
+        <service
+            android:name="io.github.mangi.nexo.agent.gateway.NexoGatewayForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started local OpenAI-compatible model gateway bound to loopback" />
+        </service>
+
+        <service
             android:name="io.github.mangi.nexo.fork.a2a.A2AInboundService"
             android:exported="false"
             android:process=":a2a"

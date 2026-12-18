@@ -28,7 +28,7 @@ import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.AgentFileReferenceGateway
 import io.github.mangi.nexo.agent.model.AgentFileReferenceKind
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentExecutionPort
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -287,7 +287,7 @@ class QuickJsInstallProbe : Instrumentation() {
                         updatedAt = snapshot.updatedAt + (subject.id to System.currentTimeMillis()),
                     ), prepareRuntimeConfig = { selected ->
                         check(selected == modelId) { "Unexpected model selected by composer" }
-                        AgentModelClient.ModelConfig(
+                        ModelConfig(
                             providerId = providerId, model = "fixture", apiKey = "fixture", baseUrl = baseUrl,
                             systemPrompt = "Local Android audit fixture", supportsTools = false,
                             autoCompactionEnabled = false, contextWindow = 16_384, fromGlobalModelOrder = true,
@@ -594,7 +594,7 @@ class QuickJsInstallProbe : Instrumentation() {
             }, "runtime-audit-loopback").apply { isDaemon = true; start() }
             val request = AgentRuntimeWire.RunRequest(
                 runId = runId, prompt = prompt, images = emptyList(), quietProgress = true,
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     providerId = fixtureProvider, model = "fixture", apiKey = "fixture",
                     baseUrl = "http://127.0.0.1:${server.localPort}/v1", systemPrompt = "Local Android audit fixture",
                     browserTools = false, deviceDirectTools = false, subagentTools = false,

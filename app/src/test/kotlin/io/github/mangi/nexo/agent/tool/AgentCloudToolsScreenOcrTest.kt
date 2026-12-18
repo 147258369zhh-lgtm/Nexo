@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -10,7 +10,7 @@ class AgentCloudToolsScreenOcrTest {
     @Test
     fun screenImageBecomesAnInMemoryOcrStream() {
         val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        val image = AgentModelClient.ModelImage(
+        val image = AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(bytes)}",
             mimeType = "image/png",
             bytes = bytes.size,
@@ -27,11 +27,11 @@ class AgentCloudToolsScreenOcrTest {
 
     @Test
     fun imageReferencesOutsideTheScreenDataUriBoundaryAreRejected() {
-        val pathReference = AgentModelClient.ModelImage("file:///private/screen.png", "image/png", 8, source = "screen")
-        val mismatchedLength = AgentModelClient.ModelImage(
+        val pathReference = AgentToolProtocol.ModelImage("file:///private/screen.png", "image/png", 8, source = "screen")
+        val mismatchedLength = AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,iVBORw0KGgo=", mimeType = "image/png", bytes = 9, source = "screen",
         )
-        val nonScreenSource = AgentModelClient.ModelImage(
+        val nonScreenSource = AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,iVBORw0KGgo=", mimeType = "image/png", bytes = 8, source = "attachment",
         )
 

@@ -5,7 +5,7 @@ import io.github.mangi.nexo.agent.capability.CapabilityToolProvider
 import io.github.mangi.nexo.agent.capability.RunHostBinding
 import io.github.mangi.nexo.agent.capability.RunHostIdentity
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
@@ -329,7 +329,7 @@ private class CloudDriveCapabilityExecutor(
 
     override fun contains(toolName: String): Boolean = toolName in CloudDriveCapabilityBusAdapter.TOOL_NAMES
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (closed) return failure("DRIVE_EXECUTOR_CLOSED", "云盘连接执行器已关闭")
         val args = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }
             .getOrElse { return failure("INVALID_ARGUMENT", "云盘工具参数必须是 JSON object") }
@@ -340,7 +340,7 @@ private class CloudDriveCapabilityExecutor(
         }
     }
 
-    private suspend fun executeStatus(args: JSONObject): AgentModelClient.ToolResult = withContext(Dispatchers.IO) {
+    private suspend fun executeStatus(args: JSONObject): AgentToolProtocol.ToolResult = withContext(Dispatchers.IO) {
         val filterRaw = args.optString("provider").trim()
         val targets = if (filterRaw.isBlank()) {
             CloudDriveProvider.entries
@@ -369,7 +369,7 @@ private class CloudDriveCapabilityExecutor(
                     .put("expires_at_ms", grant?.token?.expiresAt?.toEpochMilli() ?: JSONObject.NULL),
             )
         }
-        AgentModelClient.ToolResult(
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", true)
                 .put("providers", items)
@@ -379,7 +379,7 @@ private class CloudDriveCapabilityExecutor(
         )
     }
 
-    private suspend fun executeListFolder(args: JSONObject): AgentModelClient.ToolResult {
+    private suspend fun executeListFolder(args: JSONObject): AgentToolProtocol.ToolResult {
         val providerRaw = args.optString("provider").trim()
         val provider = CloudDriveCapabilityBusAdapter.parseProvider(providerRaw)
             ?: return failure("UNKNOWN_DRIVE_PROVIDER", "不支持的云盘服务：$providerRaw")
@@ -407,7 +407,7 @@ private class CloudDriveCapabilityExecutor(
                         .put("size_bytes", entry.sizeBytes ?: JSONObject.NULL),
                 )
             }
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 content = JSONObject()
                     .put("ok", true)
                     .put("provider", CloudDriveCapabilityBusAdapter.providerCode(provider))
@@ -496,8 +496,8 @@ private class CloudDriveCapabilityExecutor(
             )
         }
 
-    private fun failure(code: String, message: String): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(
+    private fun failure(code: String, message: String): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", false)
                 .put("code", code)

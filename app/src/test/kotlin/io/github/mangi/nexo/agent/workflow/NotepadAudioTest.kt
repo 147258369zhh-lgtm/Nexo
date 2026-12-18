@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.workflow
 
 import io.github.mangi.nexo.agent.voice.SpeechRecorder
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import org.junit.Assert.*
 import org.junit.Test
 

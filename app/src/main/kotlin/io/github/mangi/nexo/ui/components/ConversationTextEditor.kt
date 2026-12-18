@@ -60,6 +60,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.repository.ConversationDraft
 import io.github.mangi.nexo.data.repository.ConversationDraftRepository
+import io.github.mangi.nexo.data.repository.DraftPreset
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -96,6 +97,15 @@ internal class ConversationEditorState(
     private val lease = repository.open(subject)
     private var sourcePluginIds = emptySet<String>()
     private var sourcePluginRequestIds = emptySet<String>()
+    private val selectedPreset = androidx.compose.runtime.mutableStateOf<DraftPreset?>(null)
+    val preset: DraftPreset? get() = selectedPreset.value
+
+    fun selectPreset(value: DraftPreset?) {
+        selectedPreset.value = value
+        changed = true
+        persistNow()
+    }
+
     private val baseline = snapshot()
     private var lastObserved = baseline
     private var changed = initialText.isNotEmpty()
@@ -104,10 +114,11 @@ internal class ConversationEditorState(
 
     fun snapshot() = ConversationDraft(field.text.toString(), field.selection.start, field.selection.end,
         sourcePluginIds.takeUnless { field.text.isEmpty() }.orEmpty(),
-        sourcePluginRequestIds.takeUnless { field.text.isEmpty() }.orEmpty())
+        sourcePluginRequestIds.takeUnless { field.text.isEmpty() }.orEmpty(), preset)
 
     fun registerActive() = repository.registerActive(lease, acceptHandoff = !changed && snapshot() == baseline,
         replace = { draft ->
+            selectedPreset.value = draft.preset
             replace(draft.text, TextRange(draft.selectionStart, draft.selectionEnd),
                 draft.sourcePluginIds, draft.sourcePluginRequestIds)
         }) {
@@ -156,6 +167,7 @@ internal class ConversationEditorState(
                     lastObserved = stored
                     sourcePluginIds = stored.sourcePluginIds
                     sourcePluginRequestIds = stored.sourcePluginRequestIds
+                    selectedPreset.value = stored.preset
                     field.edit {
                         replace(0, length, stored.text)
                         selection = TextRange(stored.selectionStart, stored.selectionEnd)
@@ -185,7 +197,10 @@ internal class ConversationEditorState(
 
     /** A receipt can only clear exactly the snapshot accepted by the execution/queue channel. */
     fun clearSubmitted(submitted: ConversationDraft) {
-        if (snapshot() == submitted) replace("")
+        if (snapshot() == submitted) {
+            selectedPreset.value = null
+            replace("")
+        }
     }
 
     private fun trackSaving(result: kotlinx.coroutines.Deferred<Unit>) {

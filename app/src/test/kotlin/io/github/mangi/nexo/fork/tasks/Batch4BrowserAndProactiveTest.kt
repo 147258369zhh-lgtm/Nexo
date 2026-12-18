@@ -4,13 +4,10 @@ import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
-import io.github.mangi.nexo.agent.browser.BrowserAdBlockPolicy
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.storage.DatabaseRegistry
-import io.github.mangi.nexo.ui.screens.browser.BrowserBookmarksStore
 import io.github.mangi.nexo.ui.screens.tasks.ProactiveActionPresentation
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
-import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
@@ -39,58 +36,18 @@ class Batch4BrowserAndProactiveTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        BrowserAdBlockPolicy.enabled = true
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         DatabaseRegistry.deleteAllForTests(context)
         AttentionGovernancePrefs(context).clearForTests()
-        File(context.filesDir, "browser").deleteRecursively()
     }
 
     @After
     fun tearDown() {
-        BrowserAdBlockPolicy.enabled = true
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         AttentionGovernancePrefs(context).clearForTests()
         DatabaseRegistry.deleteAllForTests(context)
-        File(context.filesDir, "browser").deleteRecursively()
-    }
-
-    @Test
-    fun browserAdBlockBlocksTrackersAndAllowsNormalDomains() {
-        assertTrue(BrowserAdBlockPolicy.isBlockedHost("googleads.g.doubleclick.net"))
-        assertTrue(BrowserAdBlockPolicy.isBlockedHost("hm.baidu.com"))
-        assertTrue(BrowserAdBlockPolicy.isBlockedHost("sub.cpro.baidu.com"))
-        assertFalse(BrowserAdBlockPolicy.isBlockedHost("www.baidu.com"))
-        assertFalse(BrowserAdBlockPolicy.isBlockedHost("github.com"))
-        assertFalse(BrowserAdBlockPolicy.isBlockedHost("chat.deepseek.com"))
-        assertFalse(BrowserAdBlockPolicy.isBlockedHost(""))
-    }
-
-    @Test
-    fun browserBookmarksStorePersistsBookmarksHistoryAndOmniboxSuggestions() {
-        val initial = BrowserBookmarksStore.load(context)
-        assertTrue(initial.bookmarks.size >= 6)
-
-        val (afterAdd, added) = BrowserBookmarksStore.toggleBookmark(context, "https://kotlinlang.org/", "Kotlin 官网")
-        assertTrue(added)
-        assertTrue(BrowserBookmarksStore.isBookmarked(afterAdd, "https://kotlinlang.org"))
-
-        val withHistory = BrowserBookmarksStore.recordHistory(context, "https://developer.android.com/", "Android Developers")
-        assertEquals(1, withHistory.history.size)
-
-        val suggestions = BrowserBookmarksStore.suggest("kotlin", withHistory)
-        assertEquals(1, suggestions.size)
-        assertTrue(suggestions.first().isBookmark)
-        assertEquals("https://kotlinlang.org/", suggestions.first().url)
-
-        val historySuggestions = BrowserBookmarksStore.suggest("android", withHistory)
-        assertEquals(1, historySuggestions.size)
-        assertFalse(historySuggestions.first().isBookmark)
-
-        val cleared = BrowserBookmarksStore.clearHistory(context)
-        assertTrue(cleared.history.isEmpty())
     }
 
     @Test

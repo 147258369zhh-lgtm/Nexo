@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.mangi.nexo.application.metrics.RunMetricsActions
+import io.github.zhh_lgtm.nexo.metrics.AgentCnyEstimate
 import io.github.zhh_lgtm.nexo.metrics.MetricModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference as SwitchPreference
@@ -24,27 +25,22 @@ import io.github.mangi.nexo.ui.components.NexoTextField as TextField
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
-import java.math.BigDecimal
 import java.math.RoundingMode
-
-internal fun cnyAmountText(amount: BigDecimal): String = when {
-    amount.signum() > 0 && amount < BigDecimal("0.01") -> "＜¥0.01"
-    else -> "¥" + amount.setScale(2, RoundingMode.HALF_UP).toPlainString()
-}
 
 @Composable
 internal fun CnyMetricCostText(models: List<MetricModel>): String? {
     val context = LocalContext.current.applicationContext
-    val revision by AgentCnyExchangeStore.revision.collectAsStateWithLifecycle()
+    val exchange = androidx.compose.runtime.remember(context) { RunMetricsActions.exchange(context) }
+    val revision by exchange.revision.collectAsStateWithLifecycle()
     var estimate by remember { mutableStateOf<Pair<List<MetricModel>, AgentCnyEstimate>?>(null) }
-    LaunchedEffect(context) { AgentCnyExchangeStore.refresh(context) }
+    LaunchedEffect(context) { exchange.refresh() }
     LaunchedEffect(models, revision) {
         estimate = models to withContext(Dispatchers.IO) {
             runCatching {
                 models.groupBy { it.recordId }.forEach { (id, scoped) ->
-                    AgentCnyExchangeStore.capture(context, id, scoped.mapNotNull { it.price?.currency })
+                    exchange.capture(id, scoped.mapNotNull { it.price?.currency })
                 }
-                AgentCnyExchangeStore.estimate(context, models)
+                exchange.estimate(models)
             }.getOrElse {
                 AgentCnyEstimate(null, false, 0, models.size, emptyList())
             }
@@ -61,9 +57,10 @@ internal fun CnyMetricCostText(models: List<MetricModel>): String? {
 internal fun AgentCnyRateControls() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val revision by AgentCnyExchangeStore.revision.collectAsStateWithLifecycle()
-    val rate = remember(revision) { AgentCnyExchangeStore.current(context, "USD") }
-    var automatic by remember(revision) { mutableStateOf(AgentCnyExchangeStore.automatic(context)) }
+    val exchange = androidx.compose.runtime.remember(context) { RunMetricsActions.exchange(context) }
+    val revision by exchange.revision.collectAsStateWithLifecycle()
+    val rate = remember(revision) { exchange.current("USD") }
+    var automatic by remember(revision) { mutableStateOf(exchange.automatic()) }
     var edit by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var editCurrency by remember { mutableStateOf("USD") }
@@ -72,7 +69,7 @@ internal fun AgentCnyRateControls() {
     var error by remember { mutableStateOf<String?>(null) }
     SwitchPreference(title = "自动更新人民币参考汇率", summary = "每天按需检查，失败保留缓存；不改历史已冻结换算",
         checked = automatic, onCheckedChange = { value -> scope.launch {
-            try { AgentCnyExchangeStore.setAutomatic(context, value); automatic = value }
+            try { exchange.setAutomatic(value); automatic = value }
             catch (_: Exception) { status = "汇率设置未保存，请重试" }
         } })
     ArrowPreference(title = "美元兑人民币", summary = rate?.let {
@@ -87,7 +84,7 @@ internal fun AgentCnyRateControls() {
     ArrowPreference(title = "更新参考汇率", summary = status ?: "参考数据：Frankfurter；费用统一换算为人民币估算",
         enabled = !busy, onClick = { scope.launch {
             busy = true
-            try { status = AgentCnyExchangeStore.refresh(context, force = true) } finally { busy = false }
+            try { status = exchange.refresh(force = true) } finally { busy = false }
         } })
     WindowDialog(show = edit, title = "人民币换算汇率", summary = "输入1单位外币对应的人民币金额；仅影响尚未冻结的换算",
         onDismissRequest = { if (!busy) edit = false }) {
@@ -100,13 +97,13 @@ internal fun AgentCnyRateControls() {
             error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error) }
             TextButton("恢复自动参考", enabled = !busy, onClick = { scope.launch {
                 busy = true
-                try { AgentCnyExchangeStore.setManual(context, editCurrency, null); edit = false }
+                try { exchange.setManual(editCurrency, null); edit = false }
                 catch (_: Exception) { error = "汇率未保存，请重试" } finally { busy = false }
             } })
             MiuixDialogActions(confirmText = "保存", cancelText = "取消", confirmEnabled = !busy, cancelEnabled = !busy,
                 onCancel = { edit = false }, onConfirm = { scope.launch {
                     busy = true
-                    try { AgentCnyExchangeStore.setManual(context, editCurrency, draft); edit = false }
+                    try { exchange.setManual(editCurrency, draft); edit = false }
                     catch (_: Exception) { error = "请输入有效的正数汇率" } finally { busy = false }
                 } })
         }

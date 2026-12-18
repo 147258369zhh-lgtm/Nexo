@@ -25,6 +25,24 @@ class AppUpdateCheckerTest {
         assertFalse(AppUpdateChecker.isNewer(release.version, "0.1.1"))
     }
 
+    @Test fun fourSegmentReleaseUsesTheSameAssetAndChannelChecks() {
+        val data = stable.replace("0.1.1", "1.0.2.4")
+        val version = AppUpdateChecker.parseRelease(JSONObject(data)).version
+        assertEquals("1.0.2.4", version)
+        assertTrue(AppUpdateChecker.isNewer(version, "1.0.2.3"))
+        assertTrue(AppUpdateChecker.isNewer(version, "1.0.2"))
+        assertTrue(AppUpdateChecker.isNewer("1.0.3", version))
+        assertFalse(AppUpdateChecker.isNewer(version, "1.0.2.4-debug"))
+        assertFalse(AppUpdateChecker.isNewer(version, "1.0.2.10"))
+        listOf("1.0", "1.0.2.4.0", "1.0.2.4-beta").forEach { invalid ->
+            assertThrows(IOException::class.java) { AppUpdateChecker.parseRelease(JSONObject(data.replace(version, invalid))) }
+        }
+        for (field in listOf("draft", "prerelease")) {
+            assertThrows(IOException::class.java) { AppUpdateChecker.parseRelease(JSONObject(data).put(field, true)) }
+        }
+        assertThrows(IOException::class.java) { AppUpdateChecker.parseRelease(JSONObject(data).put("assets", org.json.JSONArray())) }
+    }
+
     @Test fun rejectsMissingOrUntrustedAssetsAndDrafts() {
         for (response in listOf(
             JSONObject(stable.replace("https://github.com/", "https://example.com/")),

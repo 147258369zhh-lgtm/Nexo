@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptBlockPosition
 import io.github.mangi.nexo.agent.prompt.PromptInjectionResolver
 import io.github.mangi.nexo.agent.prompt.PromptMacroContext
@@ -81,7 +81,7 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
         }
     }
     val model = selectedPair?.let { (provider, selectedModel) ->
-        AgentModelClient.ModelConfig(
+        ModelConfig(
             providerId = provider.id,
             providerName = provider.name,
             providerType = provider.runtimeProviderType,
@@ -94,6 +94,8 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
                 ?: OpenAiEndpointMode.CHAT_COMPLETIONS,
             geminiEndpointMode = (provider as? GeminiProviderSetting)?.geminiEndpointMode.orEmpty(),
             supportsTools = selectedModel.supportsTools,
+            reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.DEFAULT,
+            reasoningCapabilities = selectedModel.reasoningCapabilitiesOverride ?: selectedModel.reasoningCapabilities,
             baseUrl = "",
             apiKey = "",
         )
@@ -153,7 +155,7 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
     }
 
     val effectiveModel = when {
-        target.type == PromptScopeType.PROVIDER -> (model ?: AgentModelClient.ModelConfig(
+        target.type == PromptScopeType.PROVIDER -> (model ?: ModelConfig(
             providerId = target.primaryId,
             providerName = store.targetTitle(target),
             model = "",
@@ -168,7 +170,9 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
     }
     val wirePreview = remember(effectiveModel, resolved, previewTab) {
         if (previewTab == 1 && effectiveModel != null && resolved != null) {
-            PromptWirePreviewBuilder.build(effectiveModel, resolved)
+            runCatching { PromptWirePreviewBuilder.build(effectiveModel, resolved) }.getOrElse {
+                io.github.mangi.nexo.agent.prompt.PromptWirePreview("暂无法试排", listOf(it.message ?: "请检查模板与模型设置"), "{}", 0)
+            }
         } else null
     }
     val currentTargetLabel = promptTargetLabel(store, target, "全局")
@@ -179,14 +183,18 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
         onBack = onBack,
         aboveContent = {
             NexoSettingsTabs(
-                tabs = listOf("装配片段", "真实协议 Wire JSON"),
+                tabs = listOf("装配片段", "示例试排", "真实发包"),
                 selectedTab = previewTab,
                 onTabSelected = { previewTab = it },
             )
         },
     ) {
         item(key = "preview_note") {
-            PromptSectionNote("在本地按生产装配规则预览，不调用模型。自动计算服务商、模型、自动匹配模组与作用域继承后的完整片段及真实 Wire 投影。")
+            PromptSectionNote(if (previewTab == 2) "最近一次请求的脱敏清单，预览不会调用模型。" else "使用示例对话试排，不包含真实对话、记忆与工具。")
+        }
+        if (previewTab == 2) {
+            item(key = "actual_wire") { PromptRecentWire(null, pageHorizontal) }
+            return@MiuixScaffoldPage
         }
         item(key = "preview_config_card") {
             SmallTitle("预览参数")

@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.mcp
 
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.data.model.McpProtocolMode
@@ -42,7 +42,7 @@ class McpProcessLifecycleTest {
         try {
             repeat(2) {
                 McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_read", setting, definition, null))), available = { true }).use { executor ->
-                    val result = executor.execute(AgentModelClient.ToolCall("call-$it", "mcp_read", "{}"))
+                    val result = executor.execute(AgentToolProtocol.ToolCall("call-$it", "mcp_read", "{}"))
                     assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
                 }
                 assertTrue(McpProcessManager.isRunning(setting.id))

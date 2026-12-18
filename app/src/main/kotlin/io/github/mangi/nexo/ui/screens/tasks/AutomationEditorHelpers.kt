@@ -210,7 +210,7 @@ internal fun AutomationCompactIconButton(
 }
 
 internal fun WorkflowStep.toEditorDraft() = WorkflowStepDraft(
-    kind = StepAction.entries.firstOrNull { it.name == kind.name } ?: StepAction.AGENT,
+    kind = StepAction.valueOf(kind.name),
     title = title,
     prompt = prompt,
     target = target,

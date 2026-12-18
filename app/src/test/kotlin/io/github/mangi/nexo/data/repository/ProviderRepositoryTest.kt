@@ -493,9 +493,10 @@ class ProviderRepositoryTest {
     @Test
     fun windowUpgradeUsesRemoteMetadataAndDoesNotInventCodexLimitsOrModifyManualModels() = runBlocking {
         val remote = Model(id = "remote-window", modelId = "gpt-6.1-sol", displayName = "远端", source = ModelSource.REMOTE,
-            contextWindow = 272_000)
-        val unknown = Model(id = "unknown-window", modelId = "gpt-6-astra", displayName = "未标注", source = ModelSource.REMOTE)
-        val manual = Model(id = "manual-window", modelId = "gpt-6-luna", displayName = "手动")
+            sortOrder = 0, contextWindow = 272_000)
+        val unknown = Model(id = "unknown-window", modelId = "gpt-6-astra", displayName = "未标注", source = ModelSource.REMOTE,
+            sortOrder = 1)
+        val manual = Model(id = "manual-window", modelId = "gpt-6-luna", displayName = "手动", sortOrder = 2)
         val provider = OpenAiCompatibleProviderSetting(id = "codex-window", name = "Codex", baseUrl = "https://chatgpt.com/backend-api/codex",
             authMode = ProviderAuthModes.OPENAI_CHATGPT, models = listOf(remote, unknown, manual))
         ProviderRepository.addProvider(provider)
@@ -513,9 +514,11 @@ class ProviderRepositoryTest {
         val original = ProviderRepository.providerById(BuiltinProviders.OPENAI_ID) as OpenAiCompatibleProviderSetting
         for (mode in listOf(ProviderAuthModes.API_KEY, ProviderAuthModes.OPENAI_CHATGPT)) {
             ProviderRepository.updateProvider(original.copy(authMode = mode))
-            val remote = Model(id = "remote-sol", modelId = "gpt-6.1-sol", displayName = "远端 Sol", source = ModelSource.REMOTE)
-            val manual = Model(id = "manual", modelId = "custom-model", displayName = "用户模型")
-            val obsolete = Model(id = "old-preset", modelId = "gpt-5.5", displayName = "旧预设", source = ModelSource.CATALOG)
+            val remote = Model(id = "remote-sol", modelId = "gpt-6.1-sol", displayName = "远端 Sol", source = ModelSource.REMOTE,
+                sortOrder = 0)
+            val manual = Model(id = "manual", modelId = "custom-model", displayName = "用户模型", sortOrder = 1)
+            val obsolete = Model(id = "old-preset", modelId = "gpt-5.5", displayName = "旧预设", source = ModelSource.CATALOG,
+                sortOrder = 2)
             ProviderRepository.replaceModels(original.id, listOf(remote, manual, obsolete))
             SettingsDataStore.setSelection(original.id, remote.id)
             SettingsDataStore.setOfficialModelCatalogRevision(1)

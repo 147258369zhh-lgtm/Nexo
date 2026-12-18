@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.application.model
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
 import io.github.mangi.nexo.data.model.CustomBody
@@ -407,7 +407,7 @@ class ModelCatalogStoreSyncTest {
             writer = writer,
             scope = scope,
             configBuilder = { p, m ->
-                AgentModelClient.ModelConfig(
+                ModelConfig(
                     providerId = p.id,
                     providerName = p.name,
                     baseUrl = p.baseUrl,

@@ -30,7 +30,7 @@ class OnDeviceProviderBoundaryTest {
         }
         server.start()
         try {
-            val config = AgentModelClient.ModelConfig(
+            val config = ModelConfig(
                 baseUrl = "http://127.0.0.1:${server.address.port}",
                 apiKey = "fixture",
                 model = "fixture",
@@ -69,10 +69,10 @@ class OnDeviceProviderBoundaryTest {
 
             // 4. Historical SENSITIVE_RESULT also continues on the user's selected cloud model (when not isOnDeviceOnly).
             val historyController = AgentRunController()
-            val historicalLocation = AgentModelClient.ConversationMessage(
+            val historicalLocation = ConversationMessage(
                 role = "assistant",
                 content = "fixture summary",
-                dataOrigins = setOf(io.github.mangi.nexo.agent.runtime.RunDataBoundary.Origin.SENSITIVE_RESULT.name),
+                dataOrigins = setOf(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT.name),
             )
             val historyAnswer = AgentModelClient.complete(
                 config = config,
@@ -80,7 +80,7 @@ class OnDeviceProviderBoundaryTest {
                 history = listOf(historicalLocation),
                 provider = provider,
                 runController = historyController,
-                toolExecutor = AgentModelClient.ToolExecutor { error("unexpected tool") },
+                toolExecutor = AgentToolProtocol.ToolExecutor { error("unexpected tool") },
             )
             assertEquals("OK", historyAnswer.content)
             assertEquals(2, received.get())
@@ -98,7 +98,7 @@ class OnDeviceProviderBoundaryTest {
                 return 21
             }
         }
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             providerId = "nexo-local-model-runtime-gguf",
             baseUrl = "http://127.0.0.1",
             apiKey = "",

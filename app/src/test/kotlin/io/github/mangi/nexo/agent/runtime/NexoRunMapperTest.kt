@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.zhh_lgtm.nexo.kernel.api.RunMode
 import io.github.zhh_lgtm.nexo.kernel.api.RunSource
@@ -36,7 +36,7 @@ class NexoRunMapperTest {
     private fun request(source: String, scope: PromptRunScope = PromptRunScope()) = AgentRuntimeWire.RunRequest(
         runId = "run-1",
         prompt = "test",
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://fixture.invalid/v1",
             apiKey = "fixture",
             model = "fixture",

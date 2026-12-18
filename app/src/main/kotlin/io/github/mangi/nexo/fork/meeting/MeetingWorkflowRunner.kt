@@ -38,7 +38,7 @@ internal object MeetingWorkflowRunner {
         userText: String,
         turnId: String,
         settings: MeetingSettings,
-        execute: suspend (MeetingWorkflowStage, MeetingParticipantEntity, String) -> MeetingWorkflowArtifact,
+        execute: suspend (MeetingWorkflowStage, MeetingParticipantEntity, String, Int) -> MeetingWorkflowArtifact,
     ): MeetingTurnOutcome {
         val roomId = snapshot.room.id
         val host = snapshot.participants.first { it.isHost && it.enabled }
@@ -76,9 +76,9 @@ internal object MeetingWorkflowRunner {
         val minuteLimit = minOf(template.maxMinutes, settings.workflowMaxMinutes)
         val started = System.nanoTime()
         val maxNanos = minuteLimit * 60_000_000_000L
-        val semaphore = Semaphore(settings.maxParallelParticipants.coerceIn(1, 8))
+        val semaphore = Semaphore(MeetingLoadLimit.current(context, settings.maxParallelParticipants))
         var calls = 0
-        var chars = 0
+        val outputBudget = MeetingOutputBudget(template.maxOutputChars)
         var partial = false
         var verificationPassed = false
         var reworkNeeded = false
@@ -93,7 +93,7 @@ internal object MeetingWorkflowRunner {
                     .put("template_id", template.id).put("template_version", template.version).put("calls", calls))
         }
         fun remainingMs(): Long = ((maxNanos - (System.nanoTime() - started)) / 1_000_000L).coerceAtLeast(1)
-        fun hasBudget(count: Int): Boolean = calls + count <= callLimit && chars < template.maxOutputChars &&
+        fun hasBudget(count: Int): Boolean = calls + count <= callLimit && outputBudget.available >= count.coerceAtLeast(1) &&
             System.nanoTime() - started < maxNanos
         val m11Executors = MeetingEnginePolicy.selectM11Executors(members)
         fun actors(stage: MeetingWorkflowStage): List<MeetingParticipantEntity> =
@@ -144,7 +144,8 @@ internal object MeetingWorkflowRunner {
                 m11Executors.forEach { append("${it.profileName}: ${it.profileSummary}\n") }
             }
         }
-        suspend fun call(stage: MeetingWorkflowStage, actor: MeetingParticipantEntity, taskPrompt: String): MeetingWorkflowArtifact =
+        suspend fun call(stage: MeetingWorkflowStage, actor: MeetingParticipantEntity, slot: MeetingOutputBudget.Slot,
+            taskPrompt: String): MeetingWorkflowArtifact =
             semaphore.withPermit {
                 MeetingJobBridge.withWorkflowStageJob(
                     context = context,
@@ -158,14 +159,13 @@ internal object MeetingWorkflowRunner {
                         onFailure = { MeetingWorkflowArtifact(stage.id, actor, "阶段请求失败，未自动重放；已提交成果保留。", succeeded = false) },
                     ) {
                         withTimeout(minOf(settings.requestTimeoutSeconds * 1_000L, remainingMs())) {
-                            execute(stage, actor, taskPrompt)
+                            execute(stage, actor, taskPrompt, slot.limit)
                         }
-                    }
+                    }.also { artifact -> slot.settle(if (artifact.succeeded) artifact.content.length else 0) }
                 }
             }
         suspend fun commitStage(stage: MeetingWorkflowStage, output: List<MeetingWorkflowArtifact>) {
             artifacts[stage.id] = output
-            chars += output.sumOf { it.content.length }
             partial = partial || output.any { !it.succeeded }
             checkpoint(stage.id, "committed", extra = JSONObject().put("outputs", JSONArray(output.map { result ->
                 JSONObject().put("message_id", result.messageId).put("owner", result.participant.profileName)
@@ -213,8 +213,10 @@ internal object MeetingWorkflowRunner {
                         calls++
                         checkpoint("graph", "repair_started", 2)
                         val graphStage = template.stages.first { it.id == "graph" }
-                        val repaired = call(graphStage, host, prompt(graphStage, host,
-                            graphStage.instruction + "\n上次任务图未通过校验：${graph.exceptionOrNull()?.message}。只修复JSON任务图，不执行。"))
+                        val repaired = outputBudget.batch(1) { slots ->
+                            call(graphStage, host, slots.single(), prompt(graphStage, host,
+                                graphStage.instruction + "\n上次任务图未通过校验：${graph.exceptionOrNull()?.message}。只修复JSON任务图，不执行。"))
+                        }
                         graphRaw = repaired.content
                         graph = runCatching { parseGraph(graphRaw, m11Executors) }
                         checkpoint("graph", if (graph.isSuccess) "repair_committed" else "invalid", 2)
@@ -235,12 +237,20 @@ internal object MeetingWorkflowRunner {
                             val failed = task.dependencies.any { results[it]?.succeeded != true }
                             task to if (failed) MeetingWorkflowArtifact(stage.id, task.participant, "必要依赖未完成，未启动此任务", succeeded = false) else null
                         }
-                        calls += batch.count { it.second == null }
-                        val committed = coroutineScope { batch.map { (task, blocked) -> async(Dispatchers.IO) {
-                            task.id to (blocked ?: call(stage, task.participant,
+                        val runnable = batch.filter { it.second == null }
+                        if (runnable.size > outputBudget.available) {
+                            stopped = "剩余输出额度不足，未启动后续任务"
+                            break
+                        }
+                        calls += runnable.size
+                        val committed = outputBudget.batch(runnable.size) { slots ->
+                            val byTask = runnable.map { it.first.id }.zip(slots).toMap()
+                            coroutineScope { batch.map { (task, blocked) -> async(Dispatchers.IO) {
+                            task.id to (blocked ?: call(stage, task.participant, byTask.getValue(task.id),
                                 prompt(stage, task.participant, "写入归属：${task.scopes.joinToString().ifBlank { "无，仅允许读取" }}\n${task.instruction}",
                                     task.dependencies.joinToString("\n\n") { id -> "依赖 $id：${results.getValue(id).content.take(12_000)}" })))
-                        } }.awaitAll() }
+                            } }.awaitAll() }
+                        }
                         committed.forEach { (id, result) -> results[id] = result }
                     }
                     results.values.toList()
@@ -248,9 +258,16 @@ internal object MeetingWorkflowRunner {
                     calls += selected.size
                     // Build every prompt from the same immutable stage snapshot before starting any actor.
                     val frozen = selected.map { actor -> actor to prompt(stage, actor) }
-                    coroutineScope { frozen.map { (actor, input) -> async(Dispatchers.IO) { call(stage, actor, input) } }.awaitAll() }
+                    outputBudget.batch(frozen.size) { slots ->
+                        coroutineScope {
+                            frozen.mapIndexed { index, (actor, input) ->
+                                async(Dispatchers.IO) { call(stage, actor, slots[index], input) }
+                            }.awaitAll()
+                        }
+                    }
                 }
                 commitStage(stage, output)
+                if (stopped != null) break
                 if (stage.verification) {
                     verificationPassed = output.isNotEmpty() && output.all {
                         it.succeeded && meetingVerificationPassed(it.content)

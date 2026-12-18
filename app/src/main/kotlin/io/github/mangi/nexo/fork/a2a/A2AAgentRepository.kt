@@ -304,16 +304,20 @@ internal class A2AAgentRepository(
 
     suspend fun applyStreamEvent(agentId: String, localTaskId: String, event: A2AStreamResponse) {
         val agent = enabledAgent(agentId)
+        val task = event.task
+        val message = event.message
+        val statusUpdate = event.statusUpdate
+        val artifactUpdate = event.artifactUpdate
         when {
-            event.task != null -> persistTask(agent.id, event.task, localTaskId)
-            event.message != null -> recordEvent(
+            task != null -> persistTask(agent.id, task, localTaskId)
+            message != null -> recordEvent(
                 localTaskId,
                 kind = "message",
-                eventKey = "message:${event.message.messageId}",
+                eventKey = "message:${message.messageId}",
                 payload = event,
             )
-            event.statusUpdate != null -> {
-                val update = event.statusUpdate
+            statusUpdate != null -> {
+                val update = statusUpdate
                 val key = "status:${update.taskId}:${stableId("status", event.toString())}"
                 dao.updateTaskState(
                     localId = localTaskId,
@@ -326,8 +330,8 @@ internal class A2AAgentRepository(
                 )
                 recordEvent(localTaskId, "status", key, event)
             }
-            event.artifactUpdate != null -> {
-                val update = event.artifactUpdate
+            artifactUpdate != null -> {
+                val update = artifactUpdate
                 val key = "artifact:${update.taskId}:${update.artifact.artifactId}:${stableId("chunk", event.toString())}"
                 recordEvent(localTaskId, "artifact", key, event)
                 persistArtifact(localTaskId, update.artifact)

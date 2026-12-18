@@ -24,7 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.terminal.terminalCharWidth
+import io.github.zhh_lgtm.nexo.workspace.terminal.terminalCharWidth
 import io.github.mangi.nexo.ui.app.ConsoleStore
 import io.github.mangi.nexo.ui.app.UserTerminalStore
 import io.github.mangi.nexo.ui.components.NexoMonospace

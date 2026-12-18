@@ -1,0 +1,12 @@
+<resources>
+    <string name="about_wall_title">鸣谢墙</string>
+    <string name="about_wall_contributors">特别鸣谢</string>
+    <string name="about_wall_sources">核心参考项目</string>
+    <string name="about_wall_design">视觉体系</string>
+    <string name="about_wall_engine">端侧推理与底层组件</string>
+    <string name="about_wall_libraries">字体与工具库</string>
+    <string name="about_wall_repository">查看项目</string>
+    <string name="about_wall_license">阅读协议</string>
+    <string name="about_wall_expand">放大查看署名拼图</string>
+    <string name="about_wall_unavailable">暂时无法打开链接</string>
+</resources>

@@ -8,7 +8,8 @@ import io.github.mangi.nexo.agent.control.NexoControlSchema
 import io.github.mangi.nexo.agent.memory.EpisodicCapsule
 import io.github.mangi.nexo.agent.memory.EpisodicSignalCategory
 import io.github.mangi.nexo.agent.memory.MemorySearchTool
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentWorkflowToolCatalog
 import io.github.mangi.nexo.agent.plugin2.Plugin2BackendInvocation
 import io.github.mangi.nexo.agent.plugin2.Plugin2InvocationDenied
@@ -94,7 +95,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
             isEnabled = { true },
             queryEpisodicTimeline = { _, _, _, _ -> listOf(capsule) },
         )
-        val okRes = JSONObject(globalTool.execute(AgentModelClient.ToolCall("c1", "memory_search", timeOnlyArgs.toString())).content)
+        val okRes = JSONObject(globalTool.execute(AgentToolProtocol.ToolCall("c1", "memory_search", timeOnlyArgs.toString())).content)
         assertTrue(okRes.toString(), okRes.getBoolean("ok"))
         assertEquals(1, okRes.getJSONArray("episodic_timeline").length())
 
@@ -103,7 +104,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
             scopes = listOf(AgentMemoryScope.conversation("isolated-chat")),
             isEnabled = { true },
         )
-        val deniedRes = JSONObject(isolatedTool.execute(AgentModelClient.ToolCall("c2", "memory_search", timeOnlyArgs.toString())).content)
+        val deniedRes = JSONObject(isolatedTool.execute(AgentToolProtocol.ToolCall("c2", "memory_search", timeOnlyArgs.toString())).content)
         assertFalse(deniedRes.getBoolean("ok"))
         assertTrue(deniedRes.optString("message").isNotBlank())
     }
@@ -145,7 +146,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
 
     @Test
     fun runToolRouterSeedsMemorySearchAndNormalizesStructuredUserInputQuestions() {
-        val cfg = AgentModelClient.ModelConfig(
+        val cfg = ModelConfig(
             baseUrl = "https://example.invalid",
             apiKey = "k",
             model = "m",
@@ -175,7 +176,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
         assertTrue("memory_write" in initial)
 
         // LLM emits questions with omitted id/kind, "title" instead of "question", and string options
-        val rawCall = AgentModelClient.ToolCall(
+        val rawCall = AgentToolProtocol.ToolCall(
             id = "ask-1",
             name = "request_user_input",
             argumentsJson = JSONObject()

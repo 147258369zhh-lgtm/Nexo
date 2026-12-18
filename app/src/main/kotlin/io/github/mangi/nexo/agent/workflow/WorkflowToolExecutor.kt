@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
 import android.content.Context
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
@@ -46,7 +47,12 @@ internal object WorkflowToolExecutor {
         JSONObject().put("ok", false).put("code", code).put("message", failure.message ?: code)
     }
 
-    private suspend fun executeOwned(context: Context, scope: String, tool: String, arguments: JSONObject): JSONObject {
+    /** Run-owned changes use exactly the same approval, journal and cancellation path as legacy tools. */
+    suspend fun coordinate(context: Context, scope: String, tool: String, arguments: JSONObject,
+        proposal: ReviewedProposal? = null): JSONObject = executeOwned(context, scope, tool, arguments, true, proposal)
+
+    private suspend fun executeOwned(context: Context, scope: String, tool: String, arguments: JSONObject,
+        coordinated: Boolean = false, proposal: ReviewedProposal? = null): JSONObject {
         val store = GoalPlanNotepadStore.get(context)
         val action = arguments.optString("action", if (tool == "notepad_manage") "read" else "status")
         if (action == "revision") {
@@ -61,6 +67,8 @@ internal object WorkflowToolExecutor {
         val controller = RuntimeInvocationScope.controller
         val policy = controller?.workflowPolicy
         val isChildInvocation = controller?.executionIdentity?.runId?.value?.let { policy != null && it != policy.runId } == true
+        if (policy != null) check(scope == policy.scope) { "WORKFLOW_SCOPE_REQUIRED" }
+        if (coordinated) check(policy?.coordinator != null && !isChildInvocation) { "WORKFLOW_OWNER_REQUIRED" }
         var escalatedTarget: RunMode? = null
         if (policy != null && policy.mode == RunMode.CHAT && policy.allowAutoEscalation && !isChildInvocation) {
             when {
@@ -83,45 +91,6 @@ internal object WorkflowToolExecutor {
                     if (allowedResumeTransition) {
                         reconcileAutoEscalatedResumeLedger(context, scope, RunMode.GOAL, controller)
                         if (policy.escalateFromChat(RunMode.GOAL)) escalatedTarget = RunMode.GOAL
-                    }
-                }
-                tool == "plan_manage" && action == "replace" -> {
-                    val requestedGoalId = arguments.optString("goal_id").trim()
-                    val activeGoal = if (requestedGoalId.isNotEmpty()) {
-                        store.executionSnapshot(scope).goal?.takeIf {
-                            it.goalId.value == requestedGoalId && !WorkflowStateEngine.isTerminal(it.state)
-                        }
-                    } else null
-                    val targetMode = if (activeGoal != null) RunMode.GOAL else RunMode.PLAN
-                    if (targetMode == RunMode.GOAL && policy.resumeAllowed) {
-                        reconcileAutoEscalatedResumeLedger(context, scope, RunMode.GOAL, controller)
-                    }
-                    if (policy.escalateFromChat(targetMode)) escalatedTarget = targetMode
-                }
-                tool == "plan_manage" && action == "adopt" && policy.resumeAllowed -> {
-                    val snap = store.executionSnapshot(scope)
-                    val existingChecklist = snap.checklist
-                    val requestedGoalId = arguments.optString("goal_id").trim()
-                    val activeGoalPlan = snap.goal?.takeIf { !WorkflowStateEngine.isTerminal(it.state) }?.let { g ->
-                        snap.plan?.takeIf { requestedGoalId.isEmpty() || g.goalId.value == requestedGoalId }
-                    }
-                    val expectedRev = if (arguments.has("expected_revision")) arguments.optLong("expected_revision", -1L) else -1L
-                    val targetMode = when {
-                        requestedGoalId.isNotEmpty() && activeGoalPlan != null -> RunMode.GOAL
-                        activeGoalPlan != null && existingChecklist == null -> RunMode.GOAL
-                        activeGoalPlan != null && existingChecklist != null -> {
-                            if (expectedRev >= 0L && existingChecklist.revision == expectedRev && activeGoalPlan.revision != expectedRev) {
-                                RunMode.PLAN
-                            } else {
-                                RunMode.GOAL
-                            }
-                        }
-                        existingChecklist != null -> RunMode.PLAN
-                        else -> null
-                    }
-                    if (targetMode != null) {
-                        reconcileAutoEscalatedResumeLedger(context, scope, targetMode, controller)
-                        if (policy.escalateFromChat(targetMode)) escalatedTarget = targetMode
                     }
                 }
             }
@@ -171,7 +140,11 @@ internal object WorkflowToolExecutor {
                 WorkflowStateEngine.transition(completedGoal, transition)
                 if (transition == GoalTransition.StartRunning || transition == GoalTransition.Resume) {
                     val plan = snapshot.plan
-                    check(plan != null && plan.steps.isNotEmpty() && plan.goalId == goal.goalId) { "GOAL_PLAN_REQUIRED" }
+                    check(plan?.goalId == goal.goalId && plan?.planId == goal.planId ||
+                        plan == null && goal.planId == null) { "GOAL_SCOPE_MISMATCH" }
+                    if (arguments.has("expected_revision")) check(goal.revision == arguments.getLong("expected_revision")) {
+                        "GOAL_REVISION_CONFLICT"
+                    }
                 }
                 if (transition !in approvalTransitions) return@let null
                 val fingerprint = store.fingerprint(snapshot)
@@ -200,8 +173,11 @@ internal object WorkflowToolExecutor {
             if (mutation) controller!!.recordWorkflowChange(RunWorkflowChange(operationId, RunEventType.WORKFLOW_UPDATE_STARTED, tool))
             val result = when (tool) {
                 "goal_manage" -> if (increase != null) store.increaseBudget(increase) else store.goalManage(scope, arguments, approval, policy)
-                "plan_manage" -> if (policy != null && policy.mode in setOf(RunMode.PLAN, RunMode.GOAL)) store.checklistManage(scope, arguments, policy)
-                    else store.planManage(scope, arguments)
+                "plan_manage" -> if (policy != null && policy.mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) {
+                    store.checklistManage(scope, arguments, policy, proposal)
+                } else {
+                    store.planManage(scope, arguments)
+                }
                 "notepad_manage" -> store.notepadManage(scope, arguments)
                 else -> error("UNKNOWN_WORKFLOW_TOOL")
             }
@@ -211,9 +187,9 @@ internal object WorkflowToolExecutor {
                 controller?.markWorkflowTerminal()
             }
             if (mutation && result.optBoolean("ok") && policy != null) {
-                if (transition == GoalTransition.StartRunning || transition == GoalTransition.Resume) {
-                    val goal = result.getJSONObject("goal")
-                    policy.activateGoal(GoalId(goal.getString("goal_id")), goal.getLong("revision"))
+                val goalJson = result.optJSONObject("goal")
+                if (goalJson != null && goalJson.optString("state") == io.github.zhh_lgtm.nexo.kernel.api.GoalState.RUNNING.name) {
+                    policy.activateGoal(GoalId(goalJson.getString("goal_id")), goalJson.getLong("revision"))
                 }
                 policy.refreshVisibility()
             }
@@ -225,14 +201,14 @@ internal object WorkflowToolExecutor {
                     result.put(
                         "next_step_hint",
                         if (escalatedTarget == RunMode.PLAN) {
-                            "已自动进入计划模式。若 review_only=false，请先调用 plan_manage(action=\"progress\", step_id=..., status=\"running\", expected_revision=...) 标记一个就绪步骤为 running，再执行该步骤工具；完成后提交 detail 与回执标签 eN 标记 done。"
+                            "已进入计划模式。先调研并提交方案，review_only 时等待审阅；获准后直接推进，按实际结果更新进度。"
                         } else {
-                            "已自动进入持久目标模式。请依次准备关联计划（plan_manage replace/adopt）、提交 goal_manage start_planning 与 start_running，然后按步骤执行并逐条只读验收。"
+                            "已进入持久目标。直接推进已获准的工作，按验收条件核对，系统负责保存、暂停和收尾。"
                         },
                     )
                 }
             }
-            return if (mutation) {
+            val response = if (mutation) {
                 // The JSON state is already committed. A ledger failure means uncertain recording,
                 // never "nothing happened" and never permission to retry the mutation automatically.
                 try {
@@ -256,6 +232,11 @@ internal object WorkflowToolExecutor {
                         .put("message", "执行记录未完成。请核对当前状态，勿重复执行。")
                 }
             } else result
+            if (!coordinated && response.optBoolean("ok") && policy?.mode == RunMode.GOAL &&
+                tool == "goal_manage" && action == "create") {
+                policy.coordinator?.onGoalCreated()?.let { response.put("goal", it) }
+            }
+            return response
         } catch (failure: Throwable) {
             if (escalatedTarget != null && failure !is io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException) {
                 policy?.revertEscalationToChat()
@@ -318,11 +299,11 @@ internal object WorkflowToolExecutor {
 
     private fun workflowPausedAllows(tool: String, action: String, arguments: JSONObject): Boolean = when (tool) {
         "goal_manage" -> when (action) {
-            "status", "revision", "revise", "pause", "cancel", "increase_budget" -> true
+            "status", "revision", "revise", "update", "pause", "cancel", "increase_budget" -> true
             "transition" -> arguments.optString("transition") in setOf("resume", "fail", "cancel")
             else -> false
         }
-        "plan_manage" -> action in setOf("status", "revision", "replace", "adopt")
+        "plan_manage" -> action in setOf("status", "revision", "set", "replace", "adopt")
         "notepad_manage" -> action in setOf("read", "revision")
         else -> false
     }

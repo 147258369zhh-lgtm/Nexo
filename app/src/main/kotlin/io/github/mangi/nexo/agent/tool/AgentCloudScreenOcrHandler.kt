@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.agent.cloud.CloudApiException
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
@@ -12,15 +12,15 @@ internal class AgentCloudScreenOcrHandler(
     private val beforeUpload: () -> ToolExecutionDecision,
     private val isClosed: () -> Boolean,
     private val isDisplayCurrent: (Any) -> Boolean,
-    private val executeCloudDocumentOcr: suspend (AgentModelClient.ToolCall, JSONObject, AgentModelClient.ModelImage) -> AgentModelClient.ToolResult,
+    private val executeCloudDocumentOcr: suspend (AgentToolProtocol.ToolCall, JSONObject, AgentToolProtocol.ModelImage) -> AgentToolProtocol.ToolResult,
 ) {
     data class ScreenshotClaim(
         val token: Any,
-        val image: AgentModelClient.ModelImage?,
+        val image: AgentToolProtocol.ModelImage?,
         val error: String? = null,
     )
 
-    suspend fun execute(call: AgentModelClient.ToolCall, args: JSONObject): AgentModelClient.ToolResult {
+    suspend fun execute(call: AgentToolProtocol.ToolCall, args: JSONObject): AgentToolProtocol.ToolResult {
         val initial = claimScreenshot(args, null, false)
         initial.error?.let { return text(it) }
 
@@ -42,7 +42,7 @@ internal class AgentCloudScreenOcrHandler(
         return try {
             executeCloudDocumentOcr(call, args, image)
         } catch (failure: CloudApiException) {
-            AgentModelClient.ToolResult(failure.toJson().toString(), sensitive = true)
+            AgentToolProtocol.ToolResult(failure.toJson().toString(), sensitive = true)
         } catch (failure: AgentRunCancelledException) {
             throw failure
         } catch (failure: CancellationException) {
@@ -52,7 +52,7 @@ internal class AgentCloudScreenOcrHandler(
         }
     }
 
-    private fun text(content: String) = AgentModelClient.ToolResult(content)
+    private fun text(content: String) = AgentToolProtocol.ToolResult(content)
 
     private fun error(code: String, message: String) = JSONObject()
         .put("ok", false).put("code", code).put("message", message).toString()

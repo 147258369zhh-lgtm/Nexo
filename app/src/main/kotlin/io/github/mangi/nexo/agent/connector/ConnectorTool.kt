@@ -76,7 +76,9 @@ internal object ConnectorTool {
                 }
             }
             val capabilityId = mapCapability(protocol, raw.optString("capability"))
-            val approved = NexoControlPolicyAdapter.authorizeConnector(
+            // Skip duplicate PolicyEngine prompt when already authorized by NexoExecutionGate for this call.
+            val gateAuthorized = RuntimeInvocationScope.toolInvocation?.toolName == "connector_call"
+            val approved = if (gateAuthorized) true else NexoControlPolicyAdapter.authorizeConnector(
                 context = context,
                 protocol = protocol,
                 capabilityId = capabilityId,

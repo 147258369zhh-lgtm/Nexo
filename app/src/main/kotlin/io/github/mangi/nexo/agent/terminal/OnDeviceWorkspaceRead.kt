@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary
 import java.io.File
 import org.json.JSONObject
@@ -14,10 +16,10 @@ internal object OnDeviceWorkspaceRead {
         if (privateRoot.canonicalFile != privateRoot || root.canonicalFile != root || !root.toPath().startsWith(privateRoot.toPath()) ||
             args.optString("environment", "android") != "android" || args.optString("identity", "user") != "user" ||
             args.optBoolean("android_input") || "://" in args.optString("cwd") || "://" in args.optString("path")) return denied()
-        val base = LocalFileToolBackend(root, confinedRoot = root)
+        val base = LocalFileToolBackend(RuntimeFileTransferLimits, root, confinedRoot = root)
         return try {
             val cwd = File(base.resolve(args.optString("cwd")))
-            FileToolDispatcher.execute(LocalFileToolBackend(cwd, home = root, confinedRoot = root,
+            FileToolDispatcher.execute(LocalFileToolBackend(RuntimeFileTransferLimits, cwd, home = root, confinedRoot = root,
                 isCancelled = { checkActive(); false }), name, args)
         } catch (failure: FileToolException) {
             JSONObject().put("ok", false).put("code", failure.code).toString()

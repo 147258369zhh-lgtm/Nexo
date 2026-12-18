@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.*
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.fork.conversations.ConversationExtensionDatabase
@@ -47,7 +47,7 @@ class AgentBranchSetupGateTest {
             persistArtifacts = { _, _, _ -> })
         val request = AgentRuntimeWire.RunRequest(runId = "blocked-run", prompt = "Execute task", images = emptyList(),
             handoff = AgentRuntimeWire.EntryHandoff("blocked-run", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "child"),
-            config = AgentModelClient.ModelConfig(baseUrl = "https://unused.invalid/v1", apiKey = "", model = "unused", systemPrompt = ""))
+            config = ModelConfig(baseUrl = "https://unused.invalid/v1", apiKey = "", model = "unused", systemPrompt = ""))
         val session = AgentRuntimeSession(request.runId)
         val outcome = runBlocking { executor.execute(session, request) }
         assertFalse(outcome.result.ok)

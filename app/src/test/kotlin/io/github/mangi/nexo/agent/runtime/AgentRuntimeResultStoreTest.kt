@@ -3,7 +3,8 @@ package io.github.mangi.nexo.agent.runtime
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -137,7 +138,7 @@ class AgentRuntimeResultStoreTest {
             operation = AgentRuntimeWire.OP_REWRITE_REPLY, rewriteTargetMessageId = target)
         val request = AgentRuntimeWire.RunRequest(
             runId = runId, prompt = "原始措辞", handoff = handoff, images = emptyList(),
-            config = AgentModelClient.ModelConfig(baseUrl = "https://example.com/v1", apiKey = "", model = "model", systemPrompt = ""),
+            config = ModelConfig(baseUrl = "https://example.com/v1", apiKey = "", model = "model", systemPrompt = ""),
             operation = AgentRuntimeWire.OP_REWRITE_REPLY, rewriteTargetMessageId = target,
         )
         assertTrue(AgentRunCheckpointStore.start(context, request))
@@ -211,16 +212,16 @@ class AgentRuntimeResultStoreTest {
     fun saveAndLoadPreservesTranscript() = runBlocking {
         val runId = "transcript-${System.nanoTime()}"
         val transcript = listOf(
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "assistant",
                 toolCallsJson = "[{\"id\":\"call-1\"}]",
             ),
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "tool",
                 toolCallId = "call-1",
                 content = "{\"ok\":true}",
             ),
-            AgentModelClient.ConversationMessage(role = "assistant", content = "完成"),
+            ConversationMessage(role = "assistant", content = "完成"),
         )
         val completedRun = AgentRuntimeWire.CompletedRun(
             handoff = AgentRuntimeWire.EntryHandoff(
@@ -309,7 +310,7 @@ class AgentRuntimeResultStoreTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = runId,
             prompt = "检查运行状态",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.com/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -404,7 +405,7 @@ class AgentRuntimeResultStoreTest {
             AgentRuntimeWire.RunRequest(
                 runId = runId,
                 prompt = "测试",
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "https://example.com/v1",
                     apiKey = "test-key",
                     model = "test-model",

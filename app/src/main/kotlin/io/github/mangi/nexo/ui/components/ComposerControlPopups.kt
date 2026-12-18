@@ -46,7 +46,7 @@ import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val ComposerControlPopupWidth = 196.dp
+internal val ComposerControlPopupWidth = 248.dp
 internal val ComposerAttachmentPopupWidth = 200.dp
 
 private val SimpleModeAccent = Color(0xFF10B981)
@@ -136,12 +136,12 @@ internal val WorkflowMode.semanticIcon: ImageVector
         WorkflowMode.GOAL -> Icons.Rounded.AllInclusive
     }
 
-internal val WorkflowMode.popupSummary: String
+internal val WorkflowMode.popupBrief: String
     get() = when (this) {
-        WorkflowMode.SIMPLE -> "纯聊天，不暴露或调用任何工具"
-        WorkflowMode.CHAT -> "直接交流与执行"
-        WorkflowMode.PLAN -> "先列清单，再按步骤执行"
-        WorkflowMode.GOAL -> "按验收条件持续推进"
+        WorkflowMode.SIMPLE -> "轻快直接问答，不启用多步规划"
+        WorkflowMode.CHAT -> "自由调用工具，复杂任务自主拆解"
+        WorkflowMode.PLAN -> "先只读调研列清步骤，确认后执行"
+        WorkflowMode.GOAL -> "持续推进直至达成，中途减少打断"
     }
 
 internal val AgentPermissionMode.compactLabel: String
@@ -165,18 +165,18 @@ internal val AgentPermissionMode.semanticIcon: ImageVector
         AgentPermissionMode.MANUAL_APPROVAL -> Icons.Rounded.Shield
     }
 
-internal val AgentPermissionMode.popupSummary: String
-    get() = when (this) {
-        AgentPermissionMode.FULL_ACCESS -> "常规操作自动执行，四条安全红线仍需确认"
-        AgentPermissionMode.SMART_APPROVAL -> "本地规则+偏好判断，高风险与红线需确认"
-        AgentPermissionMode.MANUAL_APPROVAL -> "写入、外发、高风险与四条红线先确认"
-    }
-
 internal val AgentPermissionMode.settingsLabel: String
     get() = when (this) {
         AgentPermissionMode.FULL_ACCESS -> "完全访问"
         AgentPermissionMode.SMART_APPROVAL -> "智能审批"
         AgentPermissionMode.MANUAL_APPROVAL -> "手动审批"
+    }
+
+internal val AgentPermissionMode.popupBrief: String
+    get() = when (this) {
+        AgentPermissionMode.FULL_ACCESS -> "除四条安全红线外直接执行"
+        AgentPermissionMode.SMART_APPROVAL -> "低风险直行，敏感操作再确认"
+        AgentPermissionMode.MANUAL_APPROVAL -> "所有写入与外部操作逐项确认"
     }
 
 internal val ReasoningEffort.thinkingLabel: String
@@ -451,6 +451,7 @@ private fun ThinkingSignalBarsCanvas(effort: ReasoningEffort, tint: Color, modif
 @Composable
 internal fun SessionControlsPopup(
     show: Boolean,
+    anchorLeftPx: Int,
     workflowMode: WorkflowMode,
     permissionMode: AgentPermissionMode,
     enabled: Boolean,
@@ -468,47 +469,65 @@ internal fun SessionControlsPopup(
         onDismiss = onDismiss,
         maxHeight = popupMaxHeight,
         width = ComposerControlPopupWidth,
-        alignment = PopupPositionProvider.Align.TopEnd,
+        anchorLeftPx = anchorLeftPx,
+        alignment = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr) {
+            PopupPositionProvider.Align.TopStart
+        } else {
+            PopupPositionProvider.Align.TopEnd
+        },
         opaqueSurface = false,
         anchorTopPxProvider = anchorTopPxProvider,
         maxHeightProvider = maxHeightProvider,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            ComposerPopupHeader(title = "运行与审批", onClose = onDismiss)
-            ComposerPopupSectionLabel("运行模式", workflowMode.accent)
-            listOf(WorkflowMode.SIMPLE, WorkflowMode.CHAT, WorkflowMode.PLAN, WorkflowMode.GOAL).forEach { option ->
-                val isSelected = workflowMode == option
-                ComposerPopupOptionRow(
-                    title = option.title,
-                    summary = option.popupSummary,
-                    selected = isSelected,
-                    accent = option.accent,
-                    enabled = enabled,
-                    leading = { ComposerPopupIconBadge(option.semanticIcon, option.accent, isSelected, enabled) },
-                    onClick = {
-                        onWorkflowModeChange(if (option == WorkflowMode.GOAL && workflowMode == WorkflowMode.GOAL) WorkflowMode.CHAT else option)
-                    },
-                )
-            }
-            ComposerPopupSectionLabel("审批权限", permissionMode.accent)
-            AgentPermissionMode.entries.forEach { option ->
-                val isSelected = permissionMode == option
-                ComposerPopupOptionRow(
-                    title = option.settingsLabel,
-                    summary = option.popupSummary,
-                    selected = isSelected,
-                    accent = option.accent,
-                    enabled = enabled,
-                    leading = { ComposerPopupIconBadge(option.semanticIcon, option.accent, isSelected, enabled) },
-                    onClick = { onPermissionModeChange(option) },
-                )
-            }
+        SessionControlsContent(workflowMode, permissionMode, enabled, onWorkflowModeChange, onPermissionModeChange, onDismiss)
+    }
+}
+
+@Composable
+internal fun SessionControlsContent(
+    workflowMode: WorkflowMode,
+    permissionMode: AgentPermissionMode,
+    enabled: Boolean,
+    onWorkflowModeChange: (WorkflowMode) -> Unit,
+    onPermissionModeChange: (AgentPermissionMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        ComposerPopupHeader(title = "运行与审批", onClose = onDismiss)
+        ComposerPopupSectionLabel("运行模式", workflowMode.accent)
+        listOf(WorkflowMode.SIMPLE, WorkflowMode.CHAT, WorkflowMode.PLAN, WorkflowMode.GOAL).forEach { option ->
+            val isSelected = workflowMode == option
+            ComposerPopupOptionRow(
+                title = option.title,
+                summary = option.popupBrief,
+                selected = isSelected,
+                accent = option.accent,
+                enabled = enabled,
+                leading = { ComposerPopupIconBadge(option.semanticIcon, option.accent, isSelected, enabled) },
+                onClick = { onWorkflowModeChange(option) },
+            )
+        }
+        io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        ComposerPopupSectionLabel("审批权限", permissionMode.accent)
+        AgentPermissionMode.entries.forEach { option ->
+            val isSelected = permissionMode == option
+            ComposerPopupOptionRow(
+                title = option.settingsLabel,
+                summary = option.popupBrief,
+                selected = isSelected,
+                accent = option.accent,
+                enabled = enabled,
+                leading = { ComposerPopupIconBadge(option.semanticIcon, option.accent, isSelected, enabled) },
+                onClick = { onPermissionModeChange(option) },
+            )
         }
     }
 }

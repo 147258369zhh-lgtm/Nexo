@@ -1,10 +1,11 @@
 package io.github.mangi.nexo.agent.runtime
 
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricRequest
-import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentRequestUsage
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.zhh_lgtm.nexo.metrics.MetricRequestLedger
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 
 internal fun toMetricUsage(value: AgentTokenUsage): AgentRequestUsage {
     val billing = AgentBillingTokens.from(value)
@@ -21,163 +22,73 @@ internal fun toMetricUsage(value: AgentTokenUsage): AgentRequestUsage {
     )
 }
 
-/** Captures one mutable record per actual provider HTTP attempt, bounded with the surrounding run trace. */
+/** Maps Runtime events and model facts onto the metrics module's request ledger. */
 internal class AgentRequestLedger(
-    private val scopeId: String,
+    scopeId: String,
     private val wallClock: () -> Long,
     private val elapsed: () -> Long,
 ) {
-    private data class ModelSnapshot(
-        val providerId: String,
-        val modelId: String,
-        val name: String,
-        val price: AgentTokenPrice?,
-        val priceCaptured: Boolean,
-    )
+    private val ledger = MetricRequestLedger(scopeId, wallClock, elapsed)
+    private val rawUsageByRound = mutableMapOf<Int, AgentTokenUsage>()
 
-    private data class OpenRequest(
-        var request: AgentMetricRequest,
-        var firstTextElapsed: Long? = null,
-        var rawUsage: AgentTokenUsage = AgentTokenUsage(),
-    )
-
-    private val requests = mutableListOf<OpenRequest>()
-    private val nextAttemptByRound = mutableMapOf<Int, Int>()
-    private var nextOrder = 0L
-
-    fun accept(event: AgentEvent, model: AgentModelClient.ModelConfig, modelPrice: AgentTokenPrice?, priceCaptured: Boolean): Boolean {
-        return when (event) {
-            is AgentEvent.ProviderRequestStarted -> start(event.round, ModelSnapshot(
-                providerId = model.providerId.take(128),
-                modelId = model.model.take(128),
-                name = model.modelDisplayName.ifBlank { model.model }.filterNot(Char::isISOControl).take(128),
-                price = modelPrice,
-                priceCaptured = priceCaptured,
-            )).let { true }
-            is AgentEvent.ProviderResponseStarted -> update(event.round) { open ->
-                val now = elapsed()
-                val routeLabel = event.formatUpstreamRouteLabel()
-                val enrichedName = if (
-                    routeLabel != null &&
-                    open.request.providerId == io.github.mangi.nexo.data.model.EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID &&
-                    !open.request.name.contains(routeLabel)
-                ) {
-                    "${open.request.name} · $routeLabel".filterNot(Char::isISOControl).take(128)
-                } else {
-                    open.request.name
-                }
-                open.request = open.request.copy(
-                    name = enrichedName,
-                    httpCode = event.httpCode.takeIf { it in 100..599 },
-                    responseMs = (now - open.request.startedElapsedMs).coerceAtLeast(0L),
-                )
+    fun accept(
+        event: AgentEvent,
+        model: ModelConfig,
+        modelPrice: AgentTokenPrice?,
+        priceCaptured: Boolean,
+    ): Boolean = when (event) {
+        is AgentEvent.ProviderRequestStarted -> {
+            if (ledger.start(
+                    round = event.round,
+                    providerId = model.providerId,
+                    modelId = model.model,
+                    name = model.modelDisplayName.ifBlank { model.model },
+                    price = modelPrice,
+                    priceCaptured = priceCaptured,
+                )) {
+                rawUsageByRound[event.round] = AgentTokenUsage()
             }
-            is AgentEvent.AssistantBlockDelta -> if (event.kind == AgentEvent.AssistantBlockKind.TEXT && event.deltaChars > 0) {
-                update(event.round) { open ->
-                    if (open.firstTextElapsed == null) {
-                        val now = elapsed()
-                        open.firstTextElapsed = now
-                        open.request = open.request.copy(firstTextMs = (now - open.request.startedElapsedMs).coerceAtLeast(0L))
-                    }
-                }
-            } else false
-            is AgentEvent.AssistantReceived -> finishRequest(event.round, AgentMetricStatus.SUCCEEDED, "")
-            is AgentEvent.ModelRetryScheduled -> {
-                val failed = finishRequest(event.round, AgentMetricStatus.FAILED, safeCode(event.reasonCode))
-                nextAttemptByRound[event.round + 1] = event.attempt.coerceAtLeast(0) + 1
-                failed
-            }
-            is AgentEvent.UsageReceived -> update(event.round) { open ->
-                open.rawUsage = open.rawUsage.mergeCumulative(event.usage)
-                open.request = open.request.copy(
-                    usage = toMetricUsage(open.rawUsage),
-                    localRuntime = open.rawUsage.localRuntime,
-                )
-            }
-            is AgentEvent.RunFailed -> finishLatest(AgentMetricStatus.FAILED, "run_failed")
-            else -> false
+            true
         }
-    }
-
-    fun finish(ok: Boolean, cancelled: Boolean, interrupted: Boolean = false): Boolean = finishLatest(
-        when {
-            cancelled -> AgentMetricStatus.CANCELLED
-            interrupted || ok -> AgentMetricStatus.INTERRUPTED
-            else -> AgentMetricStatus.FAILED
-        },
-        "run_${if (cancelled) "cancelled" else if (interrupted || ok) "interrupted" else "failed"}",
-    )
-
-    fun snapshot(): List<AgentMetricRequest> = requests.map { it.request }
-
-    private fun start(round: Int, model: ModelSnapshot): Boolean {
-        if (requests.size >= MAX_REQUESTS_PER_SCOPE) return false
-        val attempt = nextAttemptByRound.remove(round) ?: 1
-        val now = elapsed()
-        requests += OpenRequest(AgentMetricRequest(
-            requestId = "${scopeId.ifBlank { "root" }}:$nextOrder",
-            scopeId = scopeId,
-            order = nextOrder++,
-            providerId = model.providerId,
-            modelId = model.modelId,
-            name = model.name,
-            round = round.takeIf { it > 0 },
-            attempt = attempt,
-            startedAt = wallClock().coerceAtLeast(0L),
-            startedElapsedMs = now,
-            completedAt = null,
-            completedElapsedMs = null,
-            status = AgentMetricStatus.RUNNING,
-            httpCode = null,
-            failureCode = "",
-            responseMs = null,
-            firstTextMs = null,
-            totalMs = null,
-            usage = AgentRequestUsage(),
-            price = model.price,
-            priceCaptured = model.priceCaptured,
-        ))
-        return true
-    }
-
-    private fun update(round: Int, block: (OpenRequest) -> Unit): Boolean {
-        val open = requests.asReversed().firstOrNull { it.request.round == round } ?: return false
-        val before = open.request
-        block(open)
-        return open.request != before
-    }
-
-    private fun finishRequest(round: Int, status: String, failureCode: String): Boolean {
-        val open = requests.asReversed().firstOrNull { it.request.round == round } ?: return false
-        if (open.request.status != AgentMetricStatus.RUNNING) return false
-        val now = elapsed()
-        open.request = open.request.copy(
-            completedAt = wallClock().coerceAtLeast(open.request.startedAt),
-            completedElapsedMs = now,
-            totalMs = (now - open.request.startedElapsedMs).coerceAtLeast(0L),
-            status = status,
-            failureCode = safeCode(failureCode),
+        is AgentEvent.ProviderResponseStarted -> ledger.responseStarted(
+            round = event.round,
+            httpCode = event.httpCode,
+            upstreamRouteLabel = event.formatUpstreamRouteLabel(),
+            gatewayProviderId = EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID,
         )
-        return true
-    }
-
-    private fun finishLatest(status: String, failureCode: String): Boolean {
-        val open = requests.asReversed().firstOrNull { it.request.status == AgentMetricStatus.RUNNING } ?: return false
-        val now = elapsed()
-        open.request = open.request.copy(
-            completedAt = wallClock().coerceAtLeast(open.request.startedAt),
-            completedElapsedMs = now,
-            totalMs = (now - open.request.startedElapsedMs).coerceAtLeast(0L),
-            status = status,
-            failureCode = safeCode(failureCode),
+        is AgentEvent.AssistantBlockDelta -> if (
+            event.kind == AgentEvent.AssistantBlockKind.TEXT && event.deltaChars > 0
+        ) {
+            ledger.firstText(event.round)
+        } else {
+            false
+        }
+        is AgentEvent.AssistantReceived -> ledger.assistantReceived(event.round)
+        is AgentEvent.ModelRetryScheduled -> ledger.retryScheduled(
+            round = event.round,
+            attempt = event.attempt,
+            reasonCode = event.reasonCode,
         )
-        return true
+        is AgentEvent.UsageReceived -> {
+            val previous = rawUsageByRound[event.round]
+            if (previous == null) {
+                false
+            } else {
+                val merged = previous.mergeCumulative(event.usage)
+                rawUsageByRound[event.round] = merged
+                ledger.usage(event.round, toMetricUsage(merged), merged.localRuntime)
+            }
+        }
+        is AgentEvent.RunFailed -> ledger.runFailed()
+        else -> false
     }
 
-    private fun safeCode(value: String): String = value.takeIf { it.matches(SAFE_CODE) }.orEmpty()
+    fun finish(ok: Boolean, cancelled: Boolean, interrupted: Boolean = false): Boolean =
+        ledger.finish(ok, cancelled, interrupted)
+
+    fun snapshot(): List<AgentMetricRequest> = ledger.snapshot()
 
     companion object {
-        const val MAX_REQUESTS_PER_SCOPE = 512
-        private val SAFE_CODE = Regex("[A-Za-z0-9_.:-]{1,96}")
+        const val MAX_REQUESTS_PER_SCOPE = MetricRequestLedger.MAX_REQUESTS_PER_SCOPE
     }
 }

@@ -20,3 +20,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_25
     }
 }
+
+dependencies {
+    testImplementation(libs.junit)
+}

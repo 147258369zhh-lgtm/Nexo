@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.core.AgentLogger
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -119,7 +119,7 @@ class AgentLocalSkillInstallAuthorizationTest {
         repository: String = "openai/skills",
         ref: String? = null,
         expectedReplacementId: String = "openai-docs",
-    ) = AgentModelClient.ToolCall(
+    ) = AgentToolProtocol.ToolCall(
         id = "install-1",
         name = "skills_install_from_github",
         argumentsJson = JSONObject()

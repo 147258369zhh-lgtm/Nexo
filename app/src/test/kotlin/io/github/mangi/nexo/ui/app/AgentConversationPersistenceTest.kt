@@ -4,7 +4,7 @@ import io.github.mangi.nexo.application.conversation.AgentConversationPersistenc
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
@@ -119,7 +119,7 @@ class AgentConversationPersistenceTest {
         persistence.save(context, initial)
         installAudit()
         val active = initial.conversationsById.getValue("active")
-        val addition = AgentModelClient.ConversationMessage(role = "user", content = "继续")
+        val addition = ConversationMessage(role = "user", content = "继续")
         val next = initial.copy(
             conversationsById = initial.conversationsById + ("active" to active.copy(
                 messages = active.messages + UserMessageUi("new-user", "继续"),
@@ -168,7 +168,7 @@ class AgentConversationPersistenceTest {
         persistence.save(context, initial)
         installAudit()
         val next = initial.copy(conversationsById = mapOf("active" to initial.conversationsById.getValue("active").copy(
-            history = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = "摘要", contextSummary = true)),
+            history = listOf(ConversationMessage(role = "assistant", content = "摘要", contextSummary = true)),
         )))
 
         persistence.save(context, next)
@@ -190,7 +190,7 @@ class AgentConversationPersistenceTest {
             "WHEN NEW.id = 'rejected-user' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         val next = initial.copy(conversationsById = mapOf("active" to initial.conversationsById.getValue("active").copy(
             messages = initial.conversationsById.getValue("active").messages + UserMessageUi("rejected-user", "新消息"),
-            history = listOf(AgentModelClient.ConversationMessage(role = "user", content = "新历史")),
+            history = listOf(ConversationMessage(role = "user", content = "新历史")),
             appliedRuntimeRunIds = listOf("new-run"),
         )), titles = mapOf("active" to "新标题"), updatedAt = mapOf("active" to 10L))
         var failed = false
@@ -379,7 +379,7 @@ class AgentConversationPersistenceTest {
     }
 
     private fun state(id: String): AgentChatHomeUiState {
-        val history = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = "历史".repeat(12_000)))
+        val history = listOf(ConversationMessage(role = "assistant", content = "历史".repeat(12_000)))
         return AgentChatHomeUiState(
             messages = listOf(UserMessageUi("$id-user", "请求"),
                 ThinkingMessageUi("$id-thinking", "思考".repeat(12_000), false)),

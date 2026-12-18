@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.agent.cloud.CloudApiException
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -14,13 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentCloudScreenOcrHandlerTest {
-    private val call = AgentModelClient.ToolCall(
+    private val call = AgentToolProtocol.ToolCall(
         id = "ocr-call-1",
         name = "cloud_document",
         argumentsJson = """{"operation":"ocr","request_id":"ocr-request-1","input_source":"current_screen","observation_id":"obs-1"}""",
     )
     private val args get() = JSONObject(call.argumentsJson)
-    private val image = AgentModelClient.ModelImage(
+    private val image = AgentToolProtocol.ModelImage(
         reference = "data:image/png;base64,AA==",
         mimeType = "image/png",
         bytes = 1,
@@ -34,7 +34,7 @@ class AgentCloudScreenOcrHandlerTest {
         val token = Any()
         val claimedTokens = mutableListOf<Any?>()
         val consuming = mutableListOf<Boolean>()
-        var cloudImage: AgentModelClient.ModelImage? = null
+        var cloudImage: AgentToolProtocol.ModelImage? = null
         val handler = AgentCloudScreenOcrHandler(
             claimScreenshot = { _, expected, consume ->
                 claimedTokens += expected
@@ -48,7 +48,7 @@ class AgentCloudScreenOcrHandlerTest {
                 assertSame(call, actualCall)
                 assertEquals("ocr-request-1", actualArgs.getString("request_id"))
                 cloudImage = actualImage
-                AgentModelClient.ToolResult("{\"ok\":true}")
+                AgentToolProtocol.ToolResult("{\"ok\":true}")
             },
         )
 
@@ -74,7 +74,7 @@ class AgentCloudScreenOcrHandlerTest {
             isDisplayCurrent = { true },
             executeCloudDocumentOcr = { _, _, _ ->
                 cloudCalled = true
-                AgentModelClient.ToolResult("unexpected")
+                AgentToolProtocol.ToolResult("unexpected")
             },
         )
 
@@ -109,7 +109,7 @@ class AgentCloudScreenOcrHandlerTest {
     }
 
     private fun handler(
-        execute: (AgentModelClient.ToolCall, JSONObject, AgentModelClient.ModelImage) -> AgentModelClient.ToolResult,
+        execute: (AgentToolProtocol.ToolCall, JSONObject, AgentToolProtocol.ModelImage) -> AgentToolProtocol.ToolResult,
     ) = AgentCloudScreenOcrHandler(
         claimScreenshot = { _, expected, consume ->
             AgentCloudScreenOcrHandler.ScreenshotClaim(expected ?: Any(), image)

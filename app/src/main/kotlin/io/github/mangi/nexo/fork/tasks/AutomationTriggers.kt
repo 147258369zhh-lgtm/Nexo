@@ -677,7 +677,7 @@ internal object AutomationTriggers {
             dao.updateSchedule(schedule.copy(nextRunAt = TaskScheduleCalculator.nextOccurrence(rule, now), updatedAt = now))
         }
         val reason = when {
-            rows.any { it.matchedAt == null || now - it.matchedAt !in 0..MATCH_WINDOW } -> "等待全部所选事件在 5 分钟内发生"
+            rows.any { it.matchedAt?.let { at -> now - at in 0..MATCH_WINDOW } != true } -> "等待全部所选事件在 5 分钟内发生"
             schedule != null && (slot == null || rows.any { kotlin.math.abs(it.matchedAt!! - slot) > MATCH_WINDOW }) -> "等待匹配的计划时间"
             else -> spec.condition.mismatch(state)
         }
@@ -711,17 +711,7 @@ internal object AutomationTriggers {
         rows.forEach { db.triggerDao().save(it.copy(matchedAt = null, matchedPayload = null, lastFiredAt = now, detail = "全部条件已匹配")) }
     }
 
-    fun requireAcyclic(triggers: List<AutomationTriggerEntity>) {
-        val edges = triggers.filter { it.type in setOf(AutomationTrigger.TASK_SUCCEEDED.name, AutomationTrigger.TASK_FAILED.name) }
-            .groupBy { it.definitionId }.mapValues { (_, ts) -> ts.flatMap { trigger ->
-                if (TaskDependencyConfig.isConfig(trigger.source)) TaskDependencyConfig.parse(trigger.source).taskIds else listOf(trigger.source)
-            } }
-        fun visit(id: String, path: Set<String>) {
-            require(id !in path) { "任务依赖形成循环" }
-            edges[id].orEmpty().forEach { visit(it, path + id) }
-        }
-        edges.keys.forEach { visit(it, emptySet()) }
-    }
+
 }
 
 internal open class AutomationSystemReceiver : BroadcastReceiver() {

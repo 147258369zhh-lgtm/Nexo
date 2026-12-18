@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.workflow.NotebookRepository
 import io.github.mangi.nexo.agent.workflow.NotepadEntry
 import io.github.mangi.nexo.data.repository.NotificationHistoryRepository
@@ -419,7 +419,7 @@ class EpisodicMemoryCapsuleServiceTest {
             zoneId = zone,
         )
         val toolResult = searchTool.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "tc-ep-1",
                 name = "memory_search",
                 argumentsJson = JSONObject()

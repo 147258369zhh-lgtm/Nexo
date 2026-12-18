@@ -24,7 +24,7 @@ import org.json.JSONObject
 internal object LocalModelNativeBenchmark {
     suspend fun benchmark(
         record: LocalModelRecord,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         provider: AgentProviderClient = BudgetedAgentProvider.wrap(ProviderClientFactory.getClient(config)),
     ): LocalModelPerformanceResult {
         val expectedProvider = when (record.runtime) {

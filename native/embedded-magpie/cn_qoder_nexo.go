@@ -704,8 +704,8 @@ func qoderBuildChatBody(spec nexoQoderSiteSpec, openAIReq map[string]any) map[st
 		"task_id":        "common",
 		"session_type":   spec.sessionType,
 		"model_config": map[string]any{
-			"key":              model,
-			"enable_thinking":  enableThinking,
+			"key":             model,
+			"enable_thinking": enableThinking,
 		},
 		"system":   []map[string]any{sysItem},
 		"messages": allMsgs,
@@ -737,7 +737,7 @@ func qoderTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 
 		sc := bufio.NewScanner(body)
 		sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
-		wroteDone := false
+		sawFinish := false
 		for sc.Scan() {
 			line := strings.TrimSpace(sc.Text())
 			if !strings.HasPrefix(line, "data:") {
@@ -748,8 +748,9 @@ func qoderTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 				StatusCodeValue *int   `json:"statusCodeValue"`
 				Body            string `json:"body"`
 			}
-			if json.Unmarshal([]byte(payload), &env) != nil {
-				continue
+			if json.Unmarshal([]byte(payload), &env) != nil || (env.StatusCodeValue != nil && *env.StatusCodeValue >= 400) {
+				cnInterruptStream(pw, errors.New("invalid Qoder stream envelope"))
+				return
 			}
 			inner := strings.TrimSpace(env.Body)
 			if inner == "" {
@@ -757,19 +758,30 @@ func qoderTranslateSSEToOpenAI(body io.Reader, model string) *http.Response {
 			}
 			if inner == "[DONE]" {
 				_, _ = io.WriteString(pw, "data: [DONE]\n\n")
-				wroteDone = true
-				break
+				return
 			}
 			var chunk map[string]any
-			if json.Unmarshal([]byte(inner), &chunk) == nil {
-				if chunk["model"] == nil || chunk["model"] == "" {
-					chunk["model"] = model
-				}
-				cnWriteSSEData(pw, chunk)
+			if json.Unmarshal([]byte(inner), &chunk) != nil || chunk == nil || chunk["error"] != nil {
+				cnInterruptStream(pw, errors.New("invalid Qoder stream event"))
+				return
 			}
+			if choices, ok := chunk["choices"].([]any); ok && len(choices) > 0 {
+				first, _ := choices[0].(map[string]any)
+				if reason, _ := first["finish_reason"].(string); reason != "" {
+					if reason == "error" {
+						cnInterruptStream(pw, errors.New("Qoder generation failed"))
+						return
+					}
+					sawFinish = true
+				}
+			}
+			if chunk["model"] == nil || chunk["model"] == "" {
+				chunk["model"] = model
+			}
+			cnWriteSSEData(pw, chunk)
 		}
-		if !wroteDone {
-			_, _ = io.WriteString(pw, "data: [DONE]\n\n")
+		if sc.Err() != nil || !sawFinish {
+			cnInterruptStream(pw, sc.Err())
 		}
 	}()
 	return &http.Response{
@@ -824,14 +836,12 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 				plainJSON, _ := json.Marshal(chatBody)
 				wire := qoderEncodeBody(string(plainJSON))
 				chatURL := strings.TrimRight(spec.api, "/") + qoderChatPath
-				client := cnHTTPClient(180 * time.Second)
 
-				candidates, pinned := cnPoolSelectOrder(req.Context(), spec.id, listEnabledNexoCNRecords(spec.id))
-				if pinned && len(candidates) == 0 {
-					return cnErrorResponse(http.StatusBadRequest, spec.name+" pinned account not found: "+hint.AccountPin), nil
+				candidates, unavailable := cnPoolReady(req.Context(), spec.id, listEnabledNexoCNRecords(spec.id))
+				if unavailable != nil {
+					return unavailable, nil
 				}
 
-				var lastRes *http.Response
 				var lastErr error
 				fallbackReason := ""
 				for idx, rec := range candidates {
@@ -849,73 +859,48 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 						}
 						continue
 					}
-					handled := false
-					for attempt := 0; attempt < 2; attempt++ {
-						hdr, err := qoderSignHeaders(spec, chatURL, cred, wire)
-						if err != nil {
-							lastErr = err
-							break
-						}
-						hdr.Set("Accept", "text/event-stream")
-						hdr.Set("Cache-Control", "no-cache")
-						hdr.Set("X-Model-Key", model)
-						hdr.Set("X-Model-Source", "system")
-
-						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, chatURL, strings.NewReader(wire))
-						if err != nil {
-							release()
-							return nil, err
-						}
-						upReq.Header = hdr
-						res, err := client.Do(upReq)
-						if err != nil {
-							lastErr = err
-							break
-						}
-						if res.StatusCode == http.StatusUnauthorized && attempt == 0 {
-							res.Body.Close()
-							cred, err = refreshNexoQoderIfNeeded(req.Context(), spec, cred, rec.User, true)
-							if err != nil {
-								lastErr = err
-								break
-							}
-							continue
-						}
-						if res.StatusCode >= 400 {
-							errBytes, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-							res.Body.Close()
-							if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
-								cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-								if idx == 0 && fallbackReason == "" {
-									fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
-								}
-							}
-							lastRes = &http.Response{
-								StatusCode: res.StatusCode,
-								Status:     res.Status,
-								Header:     res.Header.Clone(),
-								Body:       io.NopCloser(bytes.NewReader(errBytes)),
-							}
-							break
-						}
-						if idx == 0 {
-							fallbackReason = ""
-						}
-						cnPoolRememberSticky(req.Context(), spec.id, rec)
-						handled = true
-						out := qoderTranslateSSEToOpenAI(res.Body, model)
-						if !wantStream {
-							collected := cnCollectOpenAISSEToJSON(out, model)
-							return cnWrapResponseWithPool(collected, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
-						}
-						return cnWrapResponseWithPool(out, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
-					}
-					if !handled {
+					hdr, err := qoderSignHeaders(spec, chatURL, cred, wire)
+					if err != nil {
 						release()
+						lastErr = err
+						continue
 					}
-				}
-				if lastRes != nil {
-					return lastRes, nil
+					hdr.Set("Accept", "text/event-stream")
+					hdr.Set("Cache-Control", "no-cache")
+					hdr.Set("X-Model-Key", model)
+					hdr.Set("X-Model-Source", "system")
+
+					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, chatURL, strings.NewReader(wire))
+					if err != nil {
+						release()
+						return nil, err
+					}
+					upReq.Header = hdr
+					res, err := cnSendModel(upReq)
+					if err != nil {
+						release()
+						return nil, err
+					}
+					if res.StatusCode == http.StatusUnauthorized {
+						res.Body.Close()
+						release()
+						next, failure := refreshNexoQoderIfNeeded(req.Context(), spec, cred, rec.User, true)
+						return cnAuthRefreshResult(req.Context(), failure == nil && next.Token != "" && next.Token != cred.Token)
+					}
+					if res.StatusCode >= 400 {
+						if cnShouldCoolDown(res.StatusCode) {
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+						}
+						release()
+						return cnWrapResponseWithPool(res, nil, spec.id, rec, model, fallbackReason, inFlightNow), nil
+					}
+					cnPoolRememberSticky(req.Context(), spec.id, rec)
+					out := qoderTranslateSSEToOpenAI(res.Body, model)
+					if !wantStream {
+						collected := cnCollectOpenAISSEToJSON(out, model)
+						return cnWrapResponseWithPool(collected, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
+					}
+					return cnWrapResponseWithPool(out, release, spec.id, rec, model, fallbackReason, inFlightNow), nil
 				}
 				if lastErr != nil {
 					return cnErrorResponse(http.StatusBadGateway, lastErr.Error()), nil

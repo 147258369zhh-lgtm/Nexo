@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.hook.xiaoai
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.File
 import java.io.FileInputStream
 
@@ -11,7 +11,7 @@ internal object XiaoAiImages {
         data object NoImage : Resolution
 
         data class Success(
-            val image: AgentModelClient.ModelImage,
+            val image: AgentToolProtocol.ModelImage,
         ) : Resolution
 
         data class Failure(
@@ -40,7 +40,7 @@ internal object XiaoAiImages {
         val mimeType = detectMimeType(file)
             ?: return Resolution.Failure(FailureCode.UNSUPPORTED_FORMAT)
         return Resolution.Success(
-            AgentModelClient.ModelImage(
+            AgentToolProtocol.ModelImage(
                 reference = file.absolutePath,
                 mimeType = mimeType,
                 bytes = length.toInt(),

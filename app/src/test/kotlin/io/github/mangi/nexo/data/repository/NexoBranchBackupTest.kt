@@ -7,7 +7,7 @@ import io.github.mangi.nexo.data.db.*
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.ui.app.*
 import io.github.mangi.nexo.ui.model.*
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString

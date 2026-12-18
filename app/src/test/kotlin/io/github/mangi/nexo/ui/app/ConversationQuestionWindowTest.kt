@@ -3,7 +3,7 @@ package io.github.mangi.nexo.ui.app
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.data.db.ChunkedTextDao
 import io.github.mangi.nexo.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.nexo.data.db.ConversationEntity
@@ -62,10 +62,10 @@ class ConversationQuestionWindowTest {
             ConversationMessageEntity("other-answer", "other", 1_007, "assistant", "不能混入的另一会话答复"),
         ))
         val history = AgentConversationCodec.encodeConversationCheckpoint(listOf(
-            AgentModelClient.ConversationMessage("assistant", "当前模型上下文保持原样。".repeat(2_000)),
+            ConversationMessage("assistant", "当前模型上下文保持原样。".repeat(2_000)),
         ))
         val journal = AgentConversationCodec.encodeTranscriptForStorage(listOf(
-            AgentModelClient.ConversationMessage("user", "原始运行记录保持原样。".repeat(2_000)),
+            ConversationMessage("user", "原始运行记录保持原样。".repeat(2_000)),
         ))
         dao.insertContextCheckpoints(listOf(ConversationContextCheckpointEntity("primary", history, journal)))
         dao.insertState(ConversationStateEntity(selectedConversationId = "primary"))

@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import android.app.Application
 import io.github.mangi.nexo.agent.model.*
@@ -54,7 +57,7 @@ class RunModelBudgetCoordinatorTest {
     }
 
     private val context get() = RuntimeEnvironment.getApplication()
-    private val config = AgentModelClient.ModelConfig(providerId = "fixture", baseUrl = "https://fixture.invalid", apiKey = "PRIVATE_KEY",
+    private val config = ModelConfig(providerId = "fixture", baseUrl = "https://fixture.invalid", apiKey = "PRIVATE_KEY",
         model = "fixture-model", systemPrompt = "fixture", contextWindow = 128, autoCompactionEnabled = false)
     private val request get() = ProviderRequest(config, JSONArray().put(JSONObject().put("role", "user").put("content", "PRIVATE_PROMPT")), JSONArray())
     private fun start(store: NexoExecutionStore, budget: RunBudget): RunId {
@@ -170,7 +173,7 @@ class RunModelBudgetCoordinatorTest {
                 ProviderEvent.Usage(AgentTokenUsage(inputTokens = 1, outputTokens = 1, billingBasis = AgentBillingTokens.OPENAI))))
             val summary = kotlinx.coroutines.runBlocking {
                 AgentContextSummarizer(config.copy(contextWindow = 4_096), delegate, controller, false).summarize(
-                    listOf(AgentModelClient.ConversationMessage("user", "fixture history")))
+                    listOf(ConversationMessage("user", "fixture history")))
             }
             assertEquals("fixture reply", summary)
             val wrapped = BudgetedAgentProvider.wrap(delegate)

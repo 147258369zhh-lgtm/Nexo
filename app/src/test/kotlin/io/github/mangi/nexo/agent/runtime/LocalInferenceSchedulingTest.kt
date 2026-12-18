@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
 import io.github.mangi.nexo.agent.model.*
 import io.github.zhh_lgtm.nexo.application.api.*
 import io.github.zhh_lgtm.nexo.kernel.api.*
@@ -28,7 +30,7 @@ class LocalInferenceSchedulingTest {
         })
         val background = controller("background", RunSource.NOTE_CONSOLIDATION)
         val foreground = controller("foreground", RunSource.CHAT)
-        val request = ProviderRequest(AgentModelClient.ModelConfig(baseUrl = "http://localhost", apiKey = "", model = "model", systemPrompt = ""),
+        val request = ProviderRequest(ModelConfig(baseUrl = "http://localhost", apiKey = "", model = "model", systemPrompt = ""),
             org.json.JSONArray(), org.json.JSONArray())
         val work = async(Dispatchers.IO) { runCatching { provider.complete(request, background) {} } }
         try {
@@ -90,7 +92,7 @@ class LocalInferenceSchedulingTest {
                 return ProviderResponse(JSONObject().put("content", "done"))
             }
         })
-        val request = ProviderRequest(AgentModelClient.ModelConfig(baseUrl = "http://localhost", apiKey = "", model = "active-model", systemPrompt = ""),
+        val request = ProviderRequest(ModelConfig(baseUrl = "http://localhost", apiKey = "", model = "active-model", systemPrompt = ""),
             org.json.JSONArray(), org.json.JSONArray())
         val generation = async(Dispatchers.IO) { provider.complete(request, controller) {} }
         assertTrue(entered.await(2, TimeUnit.SECONDS))

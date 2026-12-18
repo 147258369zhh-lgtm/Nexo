@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import android.app.Application
 import io.github.mangi.nexo.agent.model.*
 import io.github.mangi.nexo.agent.runtime.*
@@ -51,10 +54,10 @@ class NexoExecutionDetailsTest {
         val projector = AgentRunMessageProjector()
         var messages = emptyList<io.github.mangi.nexo.ui.model.AgentChatMessageUi>()
         val events = mutableListOf<AgentEvent>()
-        val response = AgentLoop(AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
+        val response = AgentLoop(ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
             systemPrompt = "fixture", supportsTools = true, autoCompactionEnabled = false),
             JSONArray().put(AgentConversationCodec.userTextMessage("Prepare a plan")), AgentWorkflowToolCatalog.schemas(), provider,
-            AgentModelClient.ToolExecutor { call -> AgentModelClient.ToolResult(RuntimeInvocationScope.withControllerSuspend(controller) {
+            AgentToolProtocol.ToolExecutor { call -> AgentToolProtocol.ToolResult(RuntimeInvocationScope.withControllerSuspend(controller) {
                 WorkflowToolExecutor.execute(context, "chat-plan", call.name, JSONObject(call.argumentsJson)).toString()
             }) }, controller, AgentTraceFormatter(), onEvent = {
                 recorder.record(it); events += it; messages = projector.applyEvent("plan-detail", it, messages)

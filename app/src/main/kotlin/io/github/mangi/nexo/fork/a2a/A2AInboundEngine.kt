@@ -2,7 +2,7 @@ package io.github.mangi.nexo.fork.a2a
 
 import android.content.Context
 import android.util.Log
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -103,7 +103,7 @@ internal class A2AInboundEngine(
     constructor(
         port: Int,
         bearerTokenProvider: () -> String,
-        complete: (prompt: String, history: List<AgentModelClient.ConversationMessage>) -> String,
+        complete: (prompt: String, history: List<ConversationMessage>) -> String,
     ) : this(
         port = port,
         bearerTokenProvider = bearerTokenProvider,

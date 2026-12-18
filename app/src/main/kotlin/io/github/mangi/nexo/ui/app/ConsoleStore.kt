@@ -8,11 +8,11 @@ import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentPaths
 import io.github.mangi.nexo.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.nexo.agent.terminal.SharedFolderMounts
 import io.github.mangi.nexo.agent.terminal.TerminalEnvironment
-import io.github.mangi.nexo.agent.terminal.TerminalKey
-import io.github.mangi.nexo.agent.terminal.TerminalKeyEncoder
-import io.github.mangi.nexo.agent.terminal.TerminalModifiers
+import io.github.zhh_lgtm.nexo.workspace.terminal.TerminalKey
+import io.github.zhh_lgtm.nexo.workspace.terminal.TerminalKeyEncoder
+import io.github.zhh_lgtm.nexo.workspace.terminal.TerminalModifiers
 import io.github.mangi.nexo.agent.terminal.TerminalRuntime
-import io.github.mangi.nexo.agent.terminal.TerminalScreenBuffer
+import io.github.zhh_lgtm.nexo.workspace.terminal.TerminalScreenBuffer
 import io.github.mangi.nexo.agent.terminal.isLinux
 import io.github.mangi.nexo.agent.terminal.ptySupported
 import io.github.mangi.nexo.core.AndroidAgentLogger

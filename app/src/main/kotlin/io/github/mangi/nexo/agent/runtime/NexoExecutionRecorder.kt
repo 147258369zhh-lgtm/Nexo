@@ -7,7 +7,7 @@ import io.github.zhh_lgtm.nexo.application.api.RunEventListener
 import io.github.zhh_lgtm.nexo.kernel.api.*
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,7 +24,7 @@ internal class NexoExecutionRecorder(
     private val independentBudget: RunBudget? = null,
 ) {
     private val requestAttempts = mutableMapOf<Int, Int>()
-    private var inputMessages=emptyList<AgentModelClient.ConversationMessage>()
+    private var inputMessages=emptyList<ConversationMessage>()
     private var omittedInputImages=0
     private var approvalBinding: AutoCloseable? = null
     private var pauseBinding: AutoCloseable? = null
@@ -201,15 +201,15 @@ internal class NexoExecutionRecorder(
         pendingApprovals.clear();pendingApprovals.addAll(next)
     }
 
-    @Synchronized fun prepareInput(history: List<AgentModelClient.ConversationMessage>, prompt: String, imageCount: Int) {
+    @Synchronized fun prepareInput(history: List<ConversationMessage>, prompt: String, imageCount: Int) {
         require(imageCount >= 0)
-        inputMessages=history+AgentModelClient.ConversationMessage(role="user",content=prompt)
+        inputMessages=history+ConversationMessage(role="user",content=prompt)
         omittedInputImages=imageCount
         saveCheckpoint(emptyList(),null)
     }
 
     @Synchronized fun saveCheckpoint(
-        transcript: List<AgentModelClient.ConversationMessage>,
+        transcript: List<ConversationMessage>,
         context: AgentContextSnapshot?,
         pendingApproval: PendingApprovalRequest? = null,
     ) {
@@ -262,7 +262,7 @@ internal class NexoExecutionRecorder(
      */
     @Synchronized fun suspendForApproval(
         pending: PendingApprovalRequest,
-        transcript: List<AgentModelClient.ConversationMessage>,
+        transcript: List<ConversationMessage>,
         context: AgentContextSnapshot?,
     ) {
         if (finished) return

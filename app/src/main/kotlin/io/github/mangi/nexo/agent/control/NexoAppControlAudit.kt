@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.agent.control
 
 import android.content.Context
+import io.github.mangi.nexo.agent.runtime.NexoRunMapper
+import io.github.zhh_lgtm.nexo.application.api.SettingsActorKind
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
@@ -70,6 +72,41 @@ internal class NexoAppControlAuditStore(context: Context) {
 
     fun find(auditId: String): JSONObject? = synchronized(lock) {
         readEntries().firstOrNull { it.optString("id") == auditId }
+    }
+
+    /** Resolve only actual tool receipts in durable mutation order, including receipts older than the diagnostics window. */
+    fun butlerReceipts(runId: String, receiptIds: Collection<String>): List<String> = synchronized(lock) {
+        if (runId.isBlank() || receiptIds.isEmpty()) return@synchronized emptyList()
+        val ids = receiptIds.toHashSet()
+        val runs = setOf(runId, NexoRunMapper.canonicalRunId(runId).value)
+        readEntries().filter { it.optString("id") in ids && it.ownedChange(runs) && !it.optBoolean("undone") }
+            .map { it.getString("id") }.distinct()
+    }
+
+    private fun JSONObject.ownedChange(runs: Set<String>): Boolean =
+        optString("sourceRunId") in runs && optString("actor") == SettingsActorKind.LOCAL_AGENT.name &&
+            optString("sourceAgent") == "agent" && optString("capabilityId").startsWith("settings.") &&
+            optString("operation") == "execute" && optString("phase") == "APPLIED" &&
+            optBoolean("success") && optBoolean("rollbackSafe") && optString("beforeHash") != optString("afterHash")
+
+    /** Called under the registry's mutation lock. A later user change can end at the same value (ABA). */
+    fun verifyButlerUndo(runId: String, auditId: String) = synchronized(lock) {
+        check(runId.isNotBlank()) { "SETTINGS_RECEIPT_MISMATCH" }
+        val runs = setOf(runId, NexoRunMapper.canonicalRunId(runId).value)
+        val entries = readEntries()
+        val index = entries.indexOfFirst { it.optString("id") == auditId }
+        val target = entries.getOrNull(index)
+        check(target != null && target.ownedChange(runs) && !target.optBoolean("undone")) { "SETTINGS_RECEIPT_MISMATCH" }
+        val setting = target.getString("capabilityId")
+        for (i in index + 1 until entries.size) {
+            val later = entries[i]
+            if (later.optString("capabilityId") != setting || !isSettingsMutation(later) ||
+                later.optString("phase") in setOf("NO_CHANGE", "FAILED")) continue
+            if (later.ownedChange(runs) && later.optBoolean("undone")) continue
+            if (later.optString("operation") == "undo" && later.optString("phase") == "APPLIED" &&
+                later.optString("sourceAgent") == BUTLER_UNDO && later.optString("sourceRunId") in runs) continue
+            error("SETTINGS_CHANGED_SINCE_AUDIT")
+        }
     }
 
     private fun isSettingsMutation(entry: JSONObject) = entry.optString("capabilityId").startsWith("settings.") &&

@@ -8,8 +8,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import io.github.mangi.nexo.agent.terminal.AnsiSgr
-import io.github.mangi.nexo.agent.terminal.SgrStyle
+import io.github.zhh_lgtm.nexo.workspace.terminal.AnsiSgr
+import io.github.zhh_lgtm.nexo.workspace.terminal.SgrStyle
 
 /** 中性样式到 Compose 的映射；dim 以透明度衰减表达，反显互换显式指定的前景与背景。 */
 internal fun SgrStyle.toSpanStyle(): SpanStyle {

@@ -5,7 +5,9 @@ import android.os.Messenger
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.core.AndroidAgentLogger
@@ -186,7 +188,7 @@ internal object RuntimeServiceApprovalAndPrep {
             val originalUserTurn = if (!baseRequest.resumeFromApproval &&
                 (baseRequest.prompt.isNotBlank() || baseRequest.images.isNotEmpty())
             ) {
-                AgentModelClient.buildUserHistoryMessage(baseRequest.prompt, baseRequest.images)
+                AgentConversationCodec.durableUserMessage(baseRequest.prompt, baseRequest.images)
             } else null
             ResumedInputs(
                 history = baseRequest.history + listOfNotNull(originalUserTurn) + sanitizedTranscript,
@@ -222,16 +224,16 @@ internal object RuntimeServiceApprovalAndPrep {
     }
 
     private data class ResumedInputs(
-        val history: List<AgentModelClient.ConversationMessage>,
+        val history: List<ConversationMessage>,
         val prompt: String,
-        val images: List<AgentModelClient.ModelImage>,
+        val images: List<AgentToolProtocol.ModelImage>,
         val resumeFromApproval: Boolean,
     )
 
     internal fun sanitizeTranscriptForApprovalResume(
-        transcript: List<AgentModelClient.ConversationMessage>,
+        transcript: List<ConversationMessage>,
         pendingItem: PendingApprovalItem?,
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         if (transcript.isEmpty()) return emptyList()
         val mutable = transcript.toMutableList()
         var lastAssistantWithCalls = -1
@@ -274,7 +276,7 @@ internal object RuntimeServiceApprovalAndPrep {
             } else {
                 "因同批次前序调用挂起等待审批，本次 $name 调用尚未执行；现已恢复，请按需继续。"
             }
-            mutable += AgentModelClient.ConversationMessage(
+            mutable += ConversationMessage(
                 role = "tool",
                 toolCallId = id,
                 content = JSONObject()
@@ -352,12 +354,15 @@ internal object RuntimeServiceApprovalAndPrep {
                 request,
                 projectId = durableExecution.request.projectId.orEmpty(),
                 onSnapshot = RunMetricsActions.ingest(context)::record,
-                priceResolver = { provider, model -> AgentTokenPriceStore.resolve(context, provider, model) },
+                priceResolver = { provider, model -> AgentTokenPriceStore(context).resolve(provider, model) },
             ),
             beforeTerminalPublish = {
-                runs.finish(request.runId, session)?.releaseIncoming()
-                AgentExecutionService.release("run:${request.runId}")
-                onSlotReleased()
+                try {
+                    runs.finish(request.runId, session)?.releaseIncoming()
+                } finally {
+                    try { AgentExecutionService.release("run:${request.runId}") }
+                    finally { onSlotReleased() }
+                }
             },
         )
         AndroidRunGateway.get(context).onLiveEvent(durableExecution.request.runId, RunState.ADMITTED, RunEventType.RUN_ADMITTED)

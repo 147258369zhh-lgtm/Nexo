@@ -23,9 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mangi.nexo.agent.runtime.LocalModelMetricSample
-import io.github.mangi.nexo.data.repository.LocalModelRuntimeSnapshot
-import io.github.mangi.nexo.data.repository.LocalModelRuntimeState
+import io.github.mangi.nexo.agent.runtime.HardwareHistory
+import io.github.zhh_lgtm.nexo.application.api.localmodel.LocalModelRuntimeSnapshot
+import io.github.zhh_lgtm.nexo.application.api.localmodel.LocalModelRuntimeState
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsCard
@@ -41,7 +41,7 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocalModelHardwareMetricsCard(
-    samples: List<LocalModelMetricSample>,
+    history: HardwareHistory,
     liveRuntime: LocalModelRuntimeSnapshot? = null,
     title: String = "本地大模型硬件监测",
     showSampleList: Boolean = true,
@@ -53,30 +53,17 @@ internal fun LocalModelHardwareMetricsCard(
             LocalModelRuntimeState.GENERATING,
         )
     }
-    if (samples.isEmpty() && activeLive == null) return
+    if (history.count == 0L && activeLive == null) return
 
     val colors = MiuixTheme.colorScheme
-    val decodeRates = samples.mapNotNull { it.metrics.tokensPerSecond?.takeIf { r -> r > 0.0 } }
-    val prefillRates = samples.mapNotNull { s ->
-        val tokens = s.metrics.promptTokens?.takeIf { it > 0 } ?: return@mapNotNull null
-        val ms = s.metrics.prefillMs?.takeIf { it > 0L } ?: return@mapNotNull null
-        tokens * 1_000.0 / ms
-    }
-    val ttftValues = samples.mapNotNull { it.metrics.firstTokenMs?.takeIf { v -> v >= 0L } }
-    val loadValues = samples.mapNotNull { it.metrics.loadMs?.takeIf { v -> v > 0L } }
-    val latest = samples.firstOrNull()
-
-    val avgDecode = if (decodeRates.isNotEmpty()) decodeRates.average() else activeLive?.liveTokensPerSecond
-    val avgPrefill = if (prefillRates.isNotEmpty()) prefillRates.average() else null
-    val avgTtft = if (ttftValues.isNotEmpty()) ttftValues.average().toLong() else activeLive?.liveFirstTokenMs
-    val avgLoad = if (loadValues.isNotEmpty()) loadValues.average().toLong() else null
+    val latest = history.recent.firstOrNull()
+    val avgDecode = history.decode ?: activeLive?.liveTokensPerSecond
+    val avgPrefill = history.prefill
+    val avgTtft = history.firstTokenMs ?: activeLive?.liveFirstTokenMs
+    val avgLoad = history.loadMs
     val kvUsed = latest?.metrics?.kvCacheUsedTokens
     val kvCap = latest?.metrics?.kvCacheCapacityTokens ?: latest?.metrics?.contextWindow
-    val cacheHits = samples.mapNotNull { s ->
-        val p = s.metrics.promptTokens?.takeIf { it > 0 } ?: return@mapNotNull null
-        val h = s.metrics.promptCacheHitTokens?.takeIf { it >= 0 } ?: return@mapNotNull null
-        (h * 100.0 / p).coerceIn(0.0, 100.0)
-    }
+    val cacheHits = history.cacheHitPercent
 
     Column(Modifier.fillMaxWidth()) {
         NexoSettingsSmallTitle(title)
@@ -119,10 +106,10 @@ internal fun LocalModelHardwareMetricsCard(
                                         },
                                     )
                                     if (activeLive.backend.isNotBlank()) add(activeLive.backend)
-                                    if (samples.isNotEmpty()) add("累计 ${samples.size} 次本地请求")
+                                    if (history.recent.isNotEmpty()) add("累计 ${history.count} 次本地请求")
                                 }.joinToString(" · ")
                             } else {
-                                "端侧硬件采样 ${samples.size} 次"
+                                "端侧硬件采样 ${history.count} 次"
                             },
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
@@ -176,7 +163,7 @@ internal fun LocalModelHardwareMetricsCard(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    if (avgLoad != null || cacheHits.isNotEmpty()) {
+                    if (avgLoad != null || cacheHits != null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LocalKpiCell(
                                 label = "冷加载耗时",
@@ -186,7 +173,7 @@ internal fun LocalModelHardwareMetricsCard(
                             )
                             LocalKpiCell(
                                 label = "Prefix Cache 命中",
-                                value = if (cacheHits.isNotEmpty()) String.format(Locale.US, "%.0f%%", cacheHits.average()) else "未报告",
+                                value = if (cacheHits != null) String.format(Locale.US, "%.0f%%", cacheHits) else "未报告",
                                 accent = Color(0xFFE05A67),
                                 modifier = Modifier.weight(1f),
                             )
@@ -194,10 +181,10 @@ internal fun LocalModelHardwareMetricsCard(
                     }
                 }
 
-                if (showSampleList && samples.isNotEmpty()) {
+                if (showSampleList && history.recent.isNotEmpty()) {
                     Box(Modifier.fillMaxWidth().background(colors.dividerLine.copy(alpha = 0.2f)).padding(top = 0.5.dp))
                     Text("最近本地推理明细", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
-                    samples.take(4).forEach { sample ->
+                    history.recent.forEach { sample ->
                         val m = sample.metrics
                         FlowRow(
                             modifier = Modifier

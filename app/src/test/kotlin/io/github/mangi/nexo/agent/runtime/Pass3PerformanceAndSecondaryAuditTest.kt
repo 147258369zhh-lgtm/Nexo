@@ -3,7 +3,8 @@ package io.github.mangi.nexo.agent.runtime
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.EndpointKind
 import io.github.mangi.nexo.agent.model.ProviderCapabilities
@@ -94,7 +95,7 @@ class Pass3PerformanceAndSecondaryAuditTest {
         Prefs.initLocal(RuntimeEnvironment.getApplication())
         val conversationKey = "pass3-cancel-config"
         val session = SubagentSessionStore.create(conversationKey, SubagentProfile.EXPLORE)
-        SubagentSessionStore.complete(conversationKey, session.subagentId, emptyList())
+        SubagentSessionStore.complete(conversationKey, session, emptyList())
         val parent = AgentRunController()
 
         val executor = SubagentExecutor(
@@ -102,7 +103,7 @@ class Pass3PerformanceAndSecondaryAuditTest {
             parentController = parent,
             configProvider = { _, _, _, _, _ -> throw CancellationException("scope cancelled during config") },
             capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-            baseToolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("{\"ok\":true}") },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor { AgentToolProtocol.ToolResult("{\"ok\":true}") },
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             mcpTools = JSONArray(),
@@ -113,7 +114,7 @@ class Pass3PerformanceAndSecondaryAuditTest {
         try {
             executor.execute(
                 1,
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "call-cancel-cfg",
                     name = "subagent",
                     argumentsJson = JSONObject()
@@ -135,9 +136,9 @@ class Pass3PerformanceAndSecondaryAuditTest {
         Prefs.initLocal(RuntimeEnvironment.getApplication())
         val conversationKey = "pass3-cancel-run"
         val session = SubagentSessionStore.create(conversationKey, SubagentProfile.EXPLORE)
-        SubagentSessionStore.complete(conversationKey, session.subagentId, emptyList())
+        SubagentSessionStore.complete(conversationKey, session, emptyList())
         val parent = AgentRunController()
-        val cfg = AgentModelClient.ModelConfig(
+        val cfg = ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "sk-test",
             model = "test-model",
@@ -173,7 +174,7 @@ class Pass3PerformanceAndSecondaryAuditTest {
                 ResolvedSubagentConfig(cfg, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY)
             },
             capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-            baseToolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("{\"ok\":true}") },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor { AgentToolProtocol.ToolResult("{\"ok\":true}") },
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             mcpTools = JSONArray(),
@@ -185,7 +186,7 @@ class Pass3PerformanceAndSecondaryAuditTest {
         try {
             executor.execute(
                 1,
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = "call-cancel-run",
                     name = "subagent",
                     argumentsJson = JSONObject()

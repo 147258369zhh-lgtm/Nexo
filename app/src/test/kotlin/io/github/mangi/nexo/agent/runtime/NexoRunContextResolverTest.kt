@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.zhh_lgtm.nexo.metrics.AgentRunTelemetrySnapshot
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -59,7 +59,7 @@ class NexoRunContextResolverTest {
     }
     private val context get() = RuntimeEnvironment.getApplication()
     private fun legacy(id: String = "context-run", conversation: String = "context-chat", mode: String = "GOAL") =
-        AgentRuntimeWire.RunRequest(id, "fixture", AgentModelClient.ModelConfig(
+        AgentRuntimeWire.RunRequest(id, "fixture", ModelConfig(
             baseUrl = "https://fixture.invalid", apiKey = "private", model = "fixture", systemPrompt = ""),
             images = emptyList(), handoff = AgentRuntimeWire.EntryHandoff(id, "agent_ui",
                 AgentUiHandoffPayload(conversation, workflowMode = mode).toJson()))

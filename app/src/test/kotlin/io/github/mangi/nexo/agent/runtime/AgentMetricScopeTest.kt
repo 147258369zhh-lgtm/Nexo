@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenCostEstimator
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
@@ -11,7 +15,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentMetricScopeTest {
-    private val config = AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "PRIVATE_KEY",
+    private val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "PRIVATE_KEY",
         model = "fixture", providerId = "p", systemPrompt = "PRIVATE_PROMPT", contextWindow = 128_000)
     private fun telemetry() = AgentRunTelemetry(AgentRuntimeWire.RunRequest(runId = "root", prompt = "PRIVATE_PROMPT", images = emptyList(), config = config),
         priceResolver = { _, _ -> AgentTokenPrice.create("USD", "2", "8", "0.5") })
@@ -81,8 +85,8 @@ class AgentMetricScopeTest {
         val recorder = telemetry()
         val summaries = java.util.concurrent.atomic.AtomicInteger()
         val history = (1..12).flatMap { turn -> listOf(
-            AgentModelClient.ConversationMessage("user", "资料 $turn"),
-            AgentModelClient.ConversationMessage("assistant", "历史事实".repeat(20_000)),
+            ConversationMessage("user", "资料 $turn"),
+            ConversationMessage("assistant", "历史事实".repeat(20_000)),
         ) }
         val provider = provider { request, emit ->
             val summary = request.purpose == ProviderRequestPurpose.COMPACTION
@@ -92,7 +96,7 @@ class AgentMetricScopeTest {
                 billingBasis = AgentBillingTokens.OPENAI)))
             response(if (summary) "完成此前工作，等待后续指令。" else "已完成")
         }
-        val result = AgentModelClient.complete(config, "继续", AgentModelClient.ToolExecutor { error("tools forbidden") },
+        val result = AgentModelClient.complete(config, "继续", AgentToolProtocol.ToolExecutor { error("tools forbidden") },
             history = history, provider = provider, metricsScope = recorder.scope, onEvent = recorder::accept)
         val finished = recorder.finish(true)
         assertEquals("已完成", result.content)
@@ -110,7 +114,7 @@ class AgentMetricScopeTest {
             response("不完整", "length")
         }, AgentRunController(), false, recorder.scope)
         assertThrows(AgentModelFailure::class.java) {
-            kotlinx.coroutines.runBlocking { summarizer.summarize(listOf(AgentModelClient.ConversationMessage("user", "资料"))) }
+            kotlinx.coroutines.runBlocking { summarizer.summarize(listOf(ConversationMessage("user", "资料"))) }
         }
         val child = recorder.finish(false).children.single()
         assertEquals(AgentMetricStatus.FAILED, child.status)

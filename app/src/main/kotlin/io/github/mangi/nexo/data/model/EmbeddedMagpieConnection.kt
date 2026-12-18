@@ -5,7 +5,7 @@ import java.net.URI
 /** Magpie's embedded chat relay is an API-key transport, while GATEWAY_MODE runs the full local daemon pool. */
 internal object EmbeddedMagpieConnection {
     const val MODE = "embedded_magpie"
-    const val GATEWAY_MODE = "embedded_magpie_gateway"
+    const val GATEWAY_MODE = OpenAiEndpointMode.MAGPIE_GATEWAY
     const val GATEWAY_PROVIDER_ID = "nexo_magpie_gateway"
     const val GATEWAY_DEFAULT_BASE_URL = "https://magpie.local/v1"
     const val REVISION = "v0.1.6224"

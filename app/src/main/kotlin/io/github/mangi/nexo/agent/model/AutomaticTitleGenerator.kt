@@ -18,10 +18,10 @@ import org.json.JSONObject
 
 /** Optional, stateless text completion. No agent loop, history, attachments, or tools. */
 internal class AutomaticTitleGenerator(
-    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    private val providerFor: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
     private val timeoutMs: Long = TIMEOUT_MS,
 ) {
-    suspend fun generate(config: AgentModelClient.ModelConfig, prompt: String, reply: String, onDeviceOnly: Boolean = false): String? {
+    suspend fun generate(config: ModelConfig, prompt: String, reply: String, onDeviceOnly: Boolean = false): String? {
         if (onDeviceOnly || LongMessagePromptOptimization.requiresLocalProcessing(prompt) ||
             prompt.isBlank() || reply.isBlank() || config.isEmbeddedLocalTextModel() ||
             config.openAiEndpointMode == EmbeddedMagpieConnection.MODE ||
@@ -41,7 +41,7 @@ internal class AutomaticTitleGenerator(
         }
     }
 
-    private suspend fun complete(config: AgentModelClient.ModelConfig, prompt: String, reply: String): String? = coroutineScope {
+    private suspend fun complete(config: ModelConfig, prompt: String, reply: String): String? = coroutineScope {
         val efforts = config.reasoningCapabilities?.selectableEfforts.orEmpty()
         val effort = when {
             efforts.isEmpty() || ReasoningEffort.OFF in efforts -> ReasoningEffort.OFF

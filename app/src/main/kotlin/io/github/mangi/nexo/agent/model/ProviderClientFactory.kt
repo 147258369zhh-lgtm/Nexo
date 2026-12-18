@@ -7,10 +7,10 @@ import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
 import io.github.mangi.nexo.data.repository.LocalModelRepository
 
 internal object ProviderClientFactory {
-    fun isEmbeddedClient(config: AgentModelClient.ModelConfig, provider: AgentProviderClient): Boolean =
+    fun isEmbeddedClient(config: ModelConfig, provider: AgentProviderClient): Boolean =
         config.isEmbeddedLocalTextModel() && provider === getClient(config)
 
-    fun getClient(config: AgentModelClient.ModelConfig): AgentProviderClient {
+    fun getClient(config: ModelConfig): AgentProviderClient {
         if (config.providerId.startsWith("package-ai-")) {
             error("旧插件模型服务商已移除，请切换至其他可用模型服务商")
         }

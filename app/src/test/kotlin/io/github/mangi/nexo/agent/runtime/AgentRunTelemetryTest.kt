@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.runtime
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentRunTelemetrySnapshot
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,7 +24,7 @@ class AgentRunTelemetryTest {
     }
     private fun request(source: String = "runtime", payload: String = "") = AgentRuntimeWire.RunRequest(
         runId = "metric-run", prompt = "PRIVATE_PROMPT", images = emptyList(),
-        config = AgentModelClient.ModelConfig(baseUrl = "https://private.invalid", apiKey = "PRIVATE_KEY", model = "main", providerId = "provider", systemPrompt = "PRIVATE_SYSTEM_PROMPT"),
+        config = ModelConfig(baseUrl = "https://private.invalid", apiKey = "PRIVATE_KEY", model = "main", providerId = "provider", systemPrompt = "PRIVATE_SYSTEM_PROMPT"),
         handoff = AgentRuntimeWire.EntryHandoff("entry", source, payload),
     )
 

@@ -9,7 +9,7 @@ import io.github.mangi.nexo.agent.browser.BrowserLocalPreviewFile
 import io.github.mangi.nexo.agent.browser.BrowserLocalPreviewPolicy
 import io.github.mangi.nexo.agent.browser.BrowserLocalPreviewResolver
 import io.github.mangi.nexo.agent.browser.BrowserToolResult
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageAssetServer
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.agent.terminal.TerminalRuntime
@@ -148,9 +148,9 @@ internal class AgentBrowserToolHandler(
         checkCancellation = checkCancellation,
         localPreviewResolver = null,
     )
-    fun execute(args: JSONObject, toolCallId: String): AgentModelClient.ToolResult {
+    fun execute(args: JSONObject, toolCallId: String): AgentToolProtocol.ToolResult {
         if (!enabled()) {
-            return AgentModelClient.ToolResult(
+            return AgentToolProtocol.ToolResult(
                 JSONObject().put("ok", false).put("code", "BROWSER_TOOLS_DISABLED")
                     .put("message", "请先启用网页浏览工具").toString(),
             )
@@ -164,7 +164,7 @@ internal class AgentBrowserToolHandler(
         if (isTypeAction && otpVault.containsPlaceholder(rawText)) {
             val resolution = otpVault.resolveForKeystroke(otpRunKey, rawText)
             if (resolution.expiredPlaceholders.isNotEmpty()) {
-                return AgentModelClient.ToolResult(
+                return AgentToolProtocol.ToolResult(
                     JSONObject().put("ok", false).put("code", "OTP_PLACEHOLDER_EXPIRED")
                         .put("message", "验证码占位符已过期或不存在，请重新调用 read_sms_code 获取最新验证码").toString(),
                 )
@@ -178,10 +178,10 @@ internal class AgentBrowserToolHandler(
         val result = executeBrowser(context, effectiveArgs, runId, toolCallId, checkCancellation, localPreviewResolver)
         registerTabHandleIfPresent(effectiveArgs.optString("action"), result.content)
         val safeContent = if (usedOtpPlaceholder) otpVault.redactForPersistence(result.content, otpRunKey) else result.content
-        return AgentModelClient.ToolResult(
+        return AgentToolProtocol.ToolResult(
             content = safeContent,
             images = result.images.map { image ->
-                AgentModelClient.ModelImage(
+                AgentToolProtocol.ModelImage(
                     reference = image.dataUrl,
                     mimeType = image.mimeType,
                     bytes = image.bytes,

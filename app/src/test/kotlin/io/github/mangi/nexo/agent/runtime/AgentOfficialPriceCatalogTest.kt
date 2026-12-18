@@ -36,7 +36,7 @@ class AgentOfficialPriceCatalogTest {
     }
 
     @Test fun verifiedOfficialRatesSeedWithoutReplacingManualRatesOrDeletedPrices() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-        val seeded = AgentTokenPriceStore.resolve(context, BuiltinProviders.OPENAI_ID, "gpt-6.1-sol")!!
+        val seeded = AgentTokenPriceStore(context).resolve(BuiltinProviders.OPENAI_ID, "gpt-6.1-sol")!!
         assertEquals("USD", seeded.currency)
         assertEquals("2", seeded.input)
         assertEquals("10", seeded.output)
@@ -45,15 +45,15 @@ class AgentOfficialPriceCatalogTest {
         assertEquals(LocalDate.of(2026, 11, 12), AgentOfficialPriceCatalog.verifiedOn(seeded))
 
         val manual = AgentTokenPrice.create("CNY", "3", "9", now = 123)
-        AgentTokenPriceStore.save(context, BuiltinProviders.OPENAI_ID, "gpt-6.1-sol", manual)
+        AgentTokenPriceStore(context).save(BuiltinProviders.OPENAI_ID, "gpt-6.1-sol", manual)
         AgentTokenPriceStore.resetForTests()
-        val afterManual = AgentTokenPriceStore.resolve(context, BuiltinProviders.OPENAI_ID, "gpt-6.1-sol")!!
+        val afterManual = AgentTokenPriceStore(context).resolve(BuiltinProviders.OPENAI_ID, "gpt-6.1-sol")!!
         assertEquals(manual, afterManual)
         assertNotEquals(seeded.revision, afterManual.revision)
 
-        AgentTokenPriceStore.remove(context, BuiltinProviders.OPENAI_ID, "gpt-6-luna")
+        AgentTokenPriceStore(context).remove(BuiltinProviders.OPENAI_ID, "gpt-6-luna")
         AgentTokenPriceStore.resetForTests()
-        assertNull(AgentTokenPriceStore.resolve(context, BuiltinProviders.OPENAI_ID, "gpt-6-luna"))
+        assertNull(AgentTokenPriceStore(context).resolve(BuiltinProviders.OPENAI_ID, "gpt-6-luna"))
     }
 
     @Test fun officialPageParserExtractsInputCachedInputAndOutputForKnownModels() {
@@ -116,9 +116,9 @@ class AgentOfficialPriceCatalogTest {
         assertTrue(offPeak.revision.contains(":offpeak:"))
 
         val manual = AgentTokenPrice.create("CNY", "1", "2", now = 1)
-        AgentTokenPriceStore.save(context, BuiltinProviders.DEEPSEEK_ID, "deepseek-flash", manual)
-        assertEquals(manual, AgentTokenPriceStore.resolve(context, BuiltinProviders.DEEPSEEK_ID, "deepseek-flash"))
-        AgentTokenPriceStore.remove(context, BuiltinProviders.DEEPSEEK_ID, "deepseek-flash")
-        assertNull(AgentTokenPriceStore.resolve(context, BuiltinProviders.DEEPSEEK_ID, "deepseek-flash"))
+        AgentTokenPriceStore(context).save(BuiltinProviders.DEEPSEEK_ID, "deepseek-flash", manual)
+        assertEquals(manual, AgentTokenPriceStore(context).resolve(BuiltinProviders.DEEPSEEK_ID, "deepseek-flash"))
+        AgentTokenPriceStore(context).remove(BuiltinProviders.DEEPSEEK_ID, "deepseek-flash")
+        assertNull(AgentTokenPriceStore(context).resolve(BuiltinProviders.DEEPSEEK_ID, "deepseek-flash"))
     }
 }

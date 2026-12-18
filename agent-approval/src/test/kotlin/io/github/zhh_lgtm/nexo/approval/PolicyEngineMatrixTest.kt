@@ -45,6 +45,18 @@ class PolicyEngineMatrixTest {
                             continue
                         }
 
+                        if (origin == PolicyOrigin.MCP_REMOTE) {
+                            val repeated = PolicyEngine.evaluate(req.copy(runSessionGranted = true,
+                                hasLearnedUserPreference = true), mode)
+                            assertEquals(decision, repeated)
+                            if (risk == PolicyRisk.READ_ONLY) assertTrue(decision is PolicyDecision.Allow)
+                            else {
+                                val ask = decision as PolicyDecision.AskUser
+                                assertFalse(ask.allowForThisRunOption)
+                                assertFalse(ask.learnable)
+                            }
+                            continue
+                        }
                         val effectiveMode = if (origin == PolicyOrigin.A2A_REMOTE && mode == AgentPermissionMode.FULL_ACCESS) {
                             AgentPermissionMode.SMART_APPROVAL
                         } else mode

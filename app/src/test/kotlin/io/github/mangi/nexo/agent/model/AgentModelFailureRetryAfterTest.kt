@@ -57,7 +57,7 @@ class AgentModelFailureRetryAfterTest {
         server.start()
         try {
             val request = ProviderRequest(
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     providerSourceType = "custom",
                     baseUrl = "http://127.0.0.1:${server.address.port}",
                     apiKey = "test-key",

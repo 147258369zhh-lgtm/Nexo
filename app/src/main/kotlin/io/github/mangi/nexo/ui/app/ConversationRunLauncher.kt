@@ -9,7 +9,9 @@ import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AutomaticTitleGenerator
 import io.github.mangi.nexo.agent.model.AuxiliaryHistoryPrivacy
 import io.github.mangi.nexo.agent.model.ChatHistoryPrivacy
@@ -64,7 +66,7 @@ import kotlinx.coroutines.withContext
 internal class ConversationRunLauncher(
     private val appContext: Context,
     private val scope: CoroutineScope,
-    private val prepareRuntimeConfig: suspend (String?) -> AgentModelClient.ModelConfig?,
+    private val prepareRuntimeConfig: suspend (String?) -> ModelConfig?,
     private val sessionStore: SessionBranchStore,
     private val streamStore: ConversationStreamStore,
     private val modelStore: ModelToolSelectionStore,
@@ -130,7 +132,7 @@ internal class ConversationRunLauncher(
                 prompt = request.prompt,
                 images = emptyList(),
                 history = state.history,
-                userHistoryMessage = if (query) null else AgentModelClient.buildUserHistoryMessage(
+                userHistoryMessage = if (query) null else AgentConversationCodec.durableUserMessage(
                     text = userMessage.content,
                     images = emptyList(),
                 ).copy(messageId = userMessage.id),
@@ -155,6 +157,29 @@ internal class ConversationRunLauncher(
             }
         }
         return accepted
+    }
+
+    fun continueWorkflow(command: io.github.mangi.nexo.agent.runtime.WorkflowCommand): Boolean {
+        val state = sessionStore.homeState
+        if (sessionStore.selectedConversationId != command.conversation || !state.isConversationLoaded ||
+            state.isStreaming || state.isCompacting || state.messageEdit != null ||
+            state.workflowMode == WorkflowMode.SIMPLE || command.conversation.isReadOnlyExternalArchiveConversation()
+        ) return false
+        // The button targets a snapshot, never the draft, attachments or an inferred recent task.
+        return launchConversationRun(RunLaunchParams(
+            conversationId = command.conversation,
+            runId = "run-${java.util.UUID.randomUUID()}",
+            prompt = if (command.mode == io.github.zhh_lgtm.nexo.kernel.api.RunMode.PLAN)
+                "按此计划执行" else "继续目标",
+            workflowCommand = command,
+            history = state.history,
+            userHistoryMessage = null,
+            messages = state.messages,
+            state = state,
+            images = emptyList(),
+            reasoningEffort = state.reasoningEffort,
+            inheritedOnDeviceOnly = state.history.any { it.onDeviceOnly == true },
+        ))
     }
 
     fun launchConversationRun(params: RunLaunchParams): Boolean {
@@ -240,6 +265,7 @@ internal class ConversationRunLauncher(
                         runId = runId, ok = false, content = "",
                         error = appContext.getString(R.string.capability_background_failed),
                     ),
+                    failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                 )
             },
             awaitSave = { initialPersistence.await() },
@@ -251,6 +277,7 @@ internal class ConversationRunLauncher(
                             runId = runId, ok = false, content = "",
                             error = appContext.getString(R.string.conversation_persistence_failed),
                         ),
+                        failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                     )
                 }
             },
@@ -267,6 +294,7 @@ internal class ConversationRunLauncher(
                             contextSnapshotRef = if (runtimeRequested) runId else "",
                             operation = operation, rewriteTargetMessageId = rewriteTargetMessageId,
                         ),
+                        failedBeforeDispatch = !runtimeRequested && operation == AgentRuntimeWire.OP_CHAT,
                     )
                 }
             },
@@ -309,12 +337,9 @@ internal class ConversationRunLauncher(
                             avatarPath = profile.avatarPath,
                         )
                         val saved = withContext(Dispatchers.Main) {
-                            sessionStore.conversationsById[conversationId]?.let { current ->
-                                sessionStore.updateConversation(conversationId, current.copy(roleplay = updatedBinding))
-                            }
-                            sessionStore.persistConversations()
-                        }.await()
-                        check(saved) { "无法保存角色会话设定" }
+                            sessionStore.refreshCharacterForRun(conversationId, runId, binding, updatedBinding)
+                        }?.await()
+                        check(saved == true) { "无法保存角色会话设定" }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -329,6 +354,7 @@ internal class ConversationRunLauncher(
                                 runId, false, "", "无法读取或保存角色设定，请重试。",
                                 operation = operation, rewriteTargetMessageId = rewriteTargetMessageId,
                             ),
+                            failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                         )
                     }
                     return@prepare
@@ -358,6 +384,7 @@ internal class ConversationRunLauncher(
                             runId = runId, ok = false, content = "",
                             error = appContext.getString(R.string.state_ui_please_configure_the_model_provider_and_model_fi_a36e15),
                         ),
+                        failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                     )
                 }
                 return@prepare
@@ -370,6 +397,7 @@ internal class ConversationRunLauncher(
                             runId, false, "", appContext.getString(R.string.branch_setup_required),
                             operation = operation, rewriteTargetMessageId = rewriteTargetMessageId,
                         ),
+                        failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                     )
                 }
                 return@prepare
@@ -390,7 +418,7 @@ internal class ConversationRunLauncher(
                 }
             } else null
             val modelImages = images.map { p ->
-                AgentModelClient.ModelImage(reference = p.uri, mimeType = p.mimeType, bytes = 0, source = "user_attach")
+                AgentToolProtocol.ModelImage(reference = p.uri, mimeType = p.mimeType, bytes = 0, source = "user_attach")
             }
             val routingHistory = if (effectiveConfig.isEmbeddedLocalTextModel() || operation != AgentRuntimeWire.OP_CHAT) history
             else ChatHistoryPrivacy.cloudHistory(history)
@@ -405,7 +433,7 @@ internal class ConversationRunLauncher(
                         ContextBudgetPolicy.estimateTextTokens(effectiveConfig.systemPrompt) +
                         ContextBudgetPolicy.estimateMessages(routingHistory) +
                         ContextBudgetPolicy.estimateImages(modelImages.size),
-                    requiredTools = operation == AgentRuntimeWire.OP_CHAT &&
+                    requiredTools = effectiveConfig.supportsTools && operation == AgentRuntimeWire.OP_CHAT &&
                         state.workflowMode in setOf(WorkflowMode.PLAN, WorkflowMode.GOAL),
                     requiredVision = modelImages.isNotEmpty(),
                 ),
@@ -438,13 +466,15 @@ internal class ConversationRunLauncher(
                             error = "没有符合本次会话工具、视觉或上下文约束的候选模型。请调整候选模型集合。",
                             operation = operation, rewriteTargetMessageId = rewriteTargetMessageId,
                         ),
+                        failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT,
                     )
                 }
                 return@prepare
             }
             if (withContext(Dispatchers.Main) { streamStore.runStore.isStopRequested(runId) }) {
                 withContext(Dispatchers.Main) {
-                    streamStore.applyRunResult(runId, AgentRuntimeWire.RunResult(runId, false, "", "已停止", operation = operation))
+                    streamStore.applyRunResult(runId, AgentRuntimeWire.RunResult(runId, false, "", "已停止", operation = operation),
+                        failedBeforeDispatch = operation == AgentRuntimeWire.OP_CHAT)
                 }
                 return@prepare
             }
@@ -471,7 +501,19 @@ internal class ConversationRunLauncher(
                     payload = AgentUiHandoffPayload(
                         conversationId = conversationId,
                         onDeviceOnly = submissionController.isOnDeviceOnly,
-                        workflowMode = state.workflowMode.name,
+                        workflowCommand = params.workflowCommand,
+                        reviewRequested = params.workflowCommand == null &&
+                            io.github.mangi.nexo.agent.workflow.WorkflowIntent.reviewOnly(originalText ?: routedPrompt),
+                        workflowMode = params.workflowCommand?.mode?.name ?: if (operation == AgentRuntimeWire.OP_CHAT &&
+                            state.workflowMode != WorkflowMode.SIMPLE && state.roleplay == null
+                        ) {
+                            io.github.mangi.nexo.agent.workflow.WorkflowIntent.route(
+                                state.workflowMode, originalText ?: routedPrompt,
+                            ) {
+                                io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore.get(appContext)
+                                    .executionSnapshot(conversationId)
+                            }.name
+                        } else state.workflowMode.name,
                         selectedSkillIds = params.selectedSkillIds,
                         sourcePluginIds = params.sourcePluginIds,
                         sourcePluginRequestIds = params.sourcePluginRequestIds,
@@ -629,9 +671,9 @@ internal class ConversationRunLauncher(
     }
 }
 
-internal fun List<PendingImageUi>.toHistoryImages(): List<AgentModelClient.ModelImage> =
+internal fun List<PendingImageUi>.toHistoryImages(): List<AgentToolProtocol.ModelImage> =
     map { image ->
-        AgentModelClient.ModelImage(
+        AgentToolProtocol.ModelImage(
             reference = image.uri,
             mimeType = image.mimeType,
             bytes = 0,

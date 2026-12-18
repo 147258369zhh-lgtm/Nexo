@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.application.model
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.ModelCandidateRejection
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
 import io.github.mangi.nexo.agent.model.ModelCandidateSelector
@@ -161,6 +161,20 @@ internal object ModelRoleRouter {
         )
     }
 
+    // An unconfigured role may inherit chat. A configured but unavailable role
+    // must not silently change the cost or provider of a background request.
+    fun inheritsPrimary(
+        settings: ModelRoleSettings,
+        subtask: BackgroundLightSubtask,
+        scopedCompactionBinding: ModelRoleBinding? = null,
+    ): Boolean = settings.auxiliaryModelId.isNullOrBlank() && when (subtask) {
+        BackgroundLightSubtask.COMPACTION -> settings.compactionModelId.isNullOrBlank() && scopedCompactionBinding == null
+        BackgroundLightSubtask.MEMORY -> settings.memoryModelId.isNullOrBlank()
+        BackgroundLightSubtask.LEARNING -> settings.learningModelId.isNullOrBlank()
+        BackgroundLightSubtask.TRANSCRIPT -> settings.transcriptModelId.isNullOrBlank()
+        else -> true
+    }
+
     fun resolveBackgroundLight(
         providers: List<ProviderSetting>,
         roleSettings: ModelRoleSettings,
@@ -185,14 +199,13 @@ internal object ModelRoleRouter {
             findUsableChatModel(providers, explicit.first, explicit.second, credentialReady)?.let {
                 return it.copy(source = "subtask_${subtask.name.lowercase()}", fromGlobalOrder = false)
             }
-            if (subtask != BackgroundLightSubtask.COMPACTION) return primary?.copy(source = "primary_fallback")
         }
         normalized.auxiliaryModelId?.let { auxId ->
             findUsableChatModel(providers, auxId, normalized.auxiliaryProviderId, credentialReady)?.let {
                 return it.copy(source = "auxiliary", fromGlobalOrder = false)
             }
         }
-        return primary?.copy(source = "primary_fallback")
+        return if (inheritsPrimary(normalized, subtask, scopedCompactionBinding)) primary?.copy(source = "primary_fallback") else null
     }
 
     fun resolveRoute(
@@ -200,7 +213,7 @@ internal object ModelRoleRouter {
         providers: List<ProviderSetting>,
         roleSettings: ModelRoleSettings,
         request: ModelRoleRouteRequest,
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
         credentialReady: Map<String, Boolean>? = null,
     ): ModelRoleResolution {
         val roles = roleSettings.normalized()
@@ -228,7 +241,7 @@ internal object ModelRoleRouter {
         exclude: ResolvedModelTarget? = null,
         afterGlobalHead: Boolean = false,
         request: ModelCandidateRouteRequest = ModelCandidateRouteRequest(estimatedInputTokens = 0),
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
     ): List<ResolvedModelTarget> {
         val sliced = if (afterGlobalHead && exclude != null) {
             val idx = table.fallbackChain.indexOfFirst {
@@ -264,7 +277,7 @@ internal object ModelRoleRouter {
         providers: List<ProviderSetting>,
         roleSettings: ModelRoleSettings,
         request: ModelRoleRouteRequest,
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
         credentialReady: Map<String, Boolean>?,
     ): ModelRoleResolution {
         val rejections = mutableListOf<ModelCandidateRejection>()
@@ -298,7 +311,7 @@ internal object ModelRoleRouter {
         providers: List<ProviderSetting>,
         roleSettings: ModelRoleSettings,
         request: ModelRoleRouteRequest,
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
         credentialReady: Map<String, Boolean>?,
     ): ModelRoleResolution {
         val rejections = mutableListOf<ModelCandidateRejection>()
@@ -327,7 +340,7 @@ internal object ModelRoleRouter {
     private fun resolveFallbackChainRoute(
         table: ModelRoleRoutingTable,
         request: ModelRoleRouteRequest,
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
     ): ModelRoleResolution {
         val rejections = mutableListOf<ModelCandidateRejection>()
         val selected = scanChain(table.fallbackChain, request.toCandidateRequest(), buildConfig, rejections)
@@ -342,7 +355,7 @@ internal object ModelRoleRouter {
     private fun scanChain(
         chain: List<FallbackChainEntry>,
         request: ModelCandidateRouteRequest,
-        buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig,
+        buildConfig: (ProviderSetting, Model) -> ModelConfig,
         rejections: MutableList<ModelCandidateRejection>,
     ): ResolvedModelTarget? {
         for (entry in chain) {

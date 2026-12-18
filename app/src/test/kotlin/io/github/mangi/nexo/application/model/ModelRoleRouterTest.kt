@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.application.model
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
 import io.github.mangi.nexo.data.model.AsrProvider
 import io.github.mangi.nexo.data.model.Model
@@ -188,6 +188,35 @@ class ModelRoleRouterTest {
     }
 
     @Test
+    fun unavailableSpecialistsUseOnlyAnAvailableAuxiliary() {
+        val providers = listOf(provider)
+        val primary = requireNotNull(ModelRoleRouter.findUsableChatModel(providers, "heavy"))
+        val roles = ModelRoleSettings(
+            auxiliaryModelId = "light", auxiliaryProviderId = "p-main",
+            memoryModelId = "removed", compactionModelId = "removed",
+            learningModelId = "removed", transcriptModelId = "removed",
+        )
+        for (purpose in listOf(BackgroundLightSubtask.MEMORY, BackgroundLightSubtask.COMPACTION,
+            BackgroundLightSubtask.LEARNING, BackgroundLightSubtask.TRANSCRIPT)) {
+            val selected = ModelRoleRouter.resolveBackgroundLight(providers, roles, primary, purpose)
+            assertEquals("light", selected?.modelId)
+            assertEquals("auxiliary", selected?.source)
+            assertEquals(null, ModelRoleRouter.resolveBackgroundLight(
+                providers, roles.copy(auxiliaryModelId = null), primary, purpose,
+            ))
+            assertEquals(null, ModelRoleRouter.resolveBackgroundLight(
+                providers, roles, primary, purpose, credentialReady = mapOf("p-main" to false),
+            ))
+            assertEquals("heavy", ModelRoleRouter.resolveBackgroundLight(
+                providers, ModelRoleSettings(), primary, purpose,
+            )?.modelId)
+        }
+        assertEquals(null, ModelRoleRouter.resolveBackgroundLight(
+            providers, ModelRoleSettings(), primary, BackgroundLightSubtask.COMPACTION, ModelRoleBinding("removed"),
+        ))
+    }
+
+    @Test
     fun visionFallbackPrefersExplicitBindingThenFallbackChainElseRejectsVisionRequired() {
         val rolesWithExplicit = ModelRoleSettings(
             visionFallbackProviderId = "p-main",
@@ -338,8 +367,8 @@ class ModelRoleRouterTest {
         assertEquals(listOf("vision"), filteredToolsAndWindow.map { it.modelId })
     }
 
-    private fun buildConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig =
-        AgentModelClient.ModelConfig(
+    private fun buildConfig(provider: ProviderSetting, model: Model): ModelConfig =
+        ModelConfig(
             providerId = provider.id,
             providerName = provider.name,
             baseUrl = provider.baseUrl,

@@ -4,17 +4,15 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import android.content.Context
 import android.webkit.MimeTypeMap
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
 import io.github.zhh_lgtm.nexo.application.api.ArtifactStatus
 import java.io.File
 import java.security.MessageDigest
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.BasicFileAttributes
 import org.json.JSONObject
 
@@ -26,13 +24,18 @@ internal object RunArtifactCapture {
         val deliveryBasePath: String? = null,
         val mirrorToWorkspace: Boolean = false,
         val deliverableExtensionsOnly: Boolean = false,
+        val ownedByRun: String? = null,
     )
 
     internal data class TerminalWorkspaceSnapshot(
-        internal val entries: Map<Path, Pair<Long, Long>>,
+        internal val entries: Map<Path, String>,
         internal val incomplete: Boolean = false,
+        internal val reports: List<JSONObject> = emptyList(),
     )
-    private data class TerminalScan(val files: Map<Path, Pair<Path, File>>, val incomplete: Boolean)
+    private data class Candidate(val rootIndex: Int, val relative: String, val file: File, val version: String)
+    private data class TerminalScan(val files: Map<Path, Candidate>, val reports: List<JSONObject>) {
+        val incomplete get() = reports.any { it.optBoolean("incomplete") }
+    }
 
     /**
      * Adds a bounded, read-only receipt of files changed by one foreground terminal command.
@@ -57,18 +60,19 @@ internal object RunArtifactCapture {
         val result = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optBoolean("ok") } ?: return raw
         val jobStartedAt = result.optLong("started_at", 0L).takeIf { it > 0L }
         val since = ((jobStartedAt ?: startedAt) - 1_500L).coerceAtLeast(0L)
-        val scan = scanTerminalFiles(roots) { file, value, attrs ->
-            if (snapshot != null) snapshot.entries[file] != (value.length() to value.lastModified())
+        val scan = scanTerminalFiles(roots) { file, version, attrs ->
+            if (snapshot != null) snapshot.entries[file] != version
             else attrs.lastModifiedTime().toMillis() >= since
         }
         val allFiles = terminalDescriptors(scan.files, roots)
         val files = allFiles.take(24)
         val incomplete = scan.incomplete || snapshot?.incomplete == true
-        if (files.isEmpty() && !incomplete) return raw
         return result
             .put("generated_file_count", allFiles.size)
             .put("generated_files_truncated", allFiles.size > files.size)
             .put("generated_files_scan_incomplete", incomplete)
+            .put("generated_files_scan_roots", org.json.JSONArray(scan.reports))
+            .apply { if (snapshot?.incomplete == true) put("generated_files_initial_scan_roots", org.json.JSONArray(snapshot.reports)) }
             .put("generated_files_notice", "候选来自共享目录，可能包含其他会话文件；使用 list_directory 分页核对，交付须调用 deliver_file。扫描不完整时可能遗漏文件。")
             .put("artifact_registration", "requires_deliver_file")
             .put("generated_files", org.json.JSONArray().apply { files.forEach(::put) })
@@ -87,9 +91,7 @@ internal object RunArtifactCapture {
 
     internal fun snapshotTerminalRoots(roots: Collection<TerminalScanRoot>): TerminalWorkspaceSnapshot {
         val found = scanTerminalFiles(roots) { _, _, _ -> true }
-        return TerminalWorkspaceSnapshot(found.files.mapValues { (_, value) ->
-            value.second.length() to value.second.lastModified()
-        }, found.incomplete)
+        return TerminalWorkspaceSnapshot(found.files.mapValues { it.value.version }, found.incomplete, found.reports)
     }
 
     internal fun changedTerminalFiles(
@@ -97,163 +99,140 @@ internal object RunArtifactCapture {
         snapshot: TerminalWorkspaceSnapshot,
         limit: Int = 24,
     ): List<JSONObject> {
-        val found = scanTerminalFiles(roots) { file, value, _ ->
-            snapshot.entries[file] != (value.length() to value.lastModified())
+        val found = scanTerminalFiles(roots) { file, version, _ ->
+            snapshot.entries[file] != version
         }
         return terminalDescriptors(found.files, roots).take(limit)
     }
 
+
     private fun scanTerminalFiles(
         roots: Collection<TerminalScanRoot>,
-        include: (Path, File, BasicFileAttributes) -> Boolean,
+        include: (Path, String, BasicFileAttributes) -> Boolean,
     ): TerminalScan {
-        var incomplete = false
-        val rootPaths = roots.mapNotNull { root ->
-            runCatching { root.copy(directory = root.directory.canonicalFile) }
-                .getOrNull()?.takeIf { it.directory.isDirectory }.also { if (it == null) incomplete = true }
-        }.distinctBy { it.directory.toPath() }
-        val found = linkedMapOf<Path, Pair<Path, File>>()
-        var visited = 0
-        for (root in rootPaths) {
-            val rootDirectory = root.directory
-            runCatching {
-                Files.walkFileTree(rootDirectory.toPath(), emptySet(), MAX_SCAN_DEPTH, object : SimpleFileVisitor<Path>() {
-                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (++visited > MAX_SCANNED_ENTRIES) { incomplete = true; return FileVisitResult.TERMINATE }
-                        if (dir != rootDirectory.toPath() && dir.fileName?.toString() in EXCLUDED_DIRECTORIES) {
-                            return FileVisitResult.SKIP_SUBTREE
+        val found = linkedMapOf<Path, Candidate>()
+        val reports = mutableListOf<JSONObject>()
+        val scanned = mutableSetOf<Path>()
+        for ((index, root) in roots.withIndex()) {
+            val base = runCatching { root.directory.canonicalFile.toPath() }.getOrNull()
+            if (base != null && !scanned.add(base)) continue
+            val report = JSONObject().put("root_index", index).put("environment", root.environment)
+                .put("entry_limit", MAX_SCANNED_ENTRIES).put("depth_limit", MAX_SCAN_DEPTH)
+            reports.add(report)
+            var visited = 0
+            var failures = 0
+            var depth = 0
+            var remainingHashBytes = if (root.ownedByRun == null) 2L * 1024 * 1024 else MAX_AUTO_REGISTER_BYTES
+            var remainingHashFiles = if (root.ownedByRun == null) 96 else 24
+            val queue = ArrayDeque<Pair<Path, Int>>()
+            if (base == null || !Files.isDirectory(base, NOFOLLOW_LINKS) || Files.isSymbolicLink(root.directory.toPath())) {
+                if (root.ownedByRun == null || root.directory.exists()) failures++
+            } else queue.addLast(base to 0)
+            // 按层访问。根目录的普通文件先于任何深层目录，任何一个根耗尽额度不影响下一个。
+            while (queue.isNotEmpty()) {
+                val (directory, level) = queue.removeFirst()
+                var offset = 0
+                try {
+                    if (!Files.isDirectory(directory, NOFOLLOW_LINKS)) { failures++; continue }
+                    Files.newDirectoryStream(directory).use { children ->
+                        for (file in children) {
+                            if (visited >= MAX_SCANNED_ENTRIES) {
+                                report.put("next_directory", base!!.relativize(directory).toString().replace(File.separatorChar, '/'))
+                                    .put("next_offset", offset)
+                                break
+                            }
+                            visited++
+                            offset++
+                            val name = file.fileName.toString()
+                            val attrs = runCatching { Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }
+                                .getOrNull()
+                            if (attrs == null) { failures++; continue }
+                            if (attrs.isDirectory) {
+                                if (name in EXCLUDED_DIRECTORIES || name == WorkspacePaths.ROOT ||
+                                    name == "artifacts" && directory == base) continue
+                                if (level + 1 >= MAX_SCAN_DEPTH) {
+                                    if (depth++ == 0) report.put("depth_resume", base!!.relativize(file).toString().replace(File.separatorChar, '/'))
+                                } else queue.addLast(file to level + 1)
+                                continue
+                            }
+                            if (!attrs.isRegularFile || name.endsWith(".tmp", true) || name.endsWith(".partial", true)) continue
+                            val value = file.toFile()
+                            if (root.deliverableExtensionsOnly && !isAutoDeliverableTerminalFile(value, true)) continue
+                            val shortHash = if (attrs.size() in 1..remainingHashBytes && remainingHashFiles > 0) {
+                                remainingHashFiles--
+                                remainingHashBytes -= attrs.size()
+                                runCatching { VerifiedFileDelivery.digest(file) }.getOrElse { failures++; "" }
+                            } else ""
+                            val version = listOf(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey(), shortHash).joinToString("|")
+                            if (include(file, version, attrs)) {
+                                val relative = base!!.relativize(file).toString().replace(File.separatorChar, '/')
+                                found.putIfAbsent(file, Candidate(index, relative, value, version))
+                            }
                         }
-                        return FileVisitResult.CONTINUE
                     }
-
-                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (++visited > MAX_SCANNED_ENTRIES) { incomplete = true; return FileVisitResult.TERMINATE }
-                        if (attrs.isDirectory) { incomplete = true; return FileVisitResult.CONTINUE }
-                        val name = file.fileName?.toString().orEmpty()
-                        if (!attrs.isRegularFile || Files.isSymbolicLink(file) ||
-                            name.endsWith(".tmp", ignoreCase = true) || name.endsWith(".partial", ignoreCase = true)
-                        ) return FileVisitResult.CONTINUE
-                        if (include(file, file.toFile(), attrs)) {
-                            found.putIfAbsent(file, rootDirectory.toPath() to file.toFile())
-                        }
-                        return FileVisitResult.CONTINUE
-                    }
-                    override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult {
-                        incomplete = true
-                        return FileVisitResult.CONTINUE
-                    }
-                })
-            }.onFailure { incomplete = true }
+                    if (report.has("next_offset")) break
+                } catch (_: Exception) { failures++ }
+            }
+            report.put("visited", visited).put("access_failures", failures).put("depth_skipped", depth)
+                .put("incomplete", failures != 0 || depth != 0 || report.has("next_offset"))
         }
-        return TerminalScan(found, incomplete)
+        return TerminalScan(found, reports)
     }
 
     private fun terminalDescriptors(
-        found: Map<Path, Pair<Path, File>>,
+        found: Map<Path, Candidate>,
         roots: Collection<TerminalScanRoot>,
-    ): List<JSONObject> = found.values
-        .distinctBy { it.second.canonicalPath }
-        .sortedByDescending { (_, file) -> file.lastModified() }
-        .map { (rootDirectory, file) ->
-            val root = roots.first { root ->
-                runCatching { root.directory.canonicalFile }.getOrNull()?.toPath() == rootDirectory
+    ): List<JSONObject> = found.values.sortedWith(
+        compareByDescending<Candidate> { roots.elementAt(it.rootIndex).ownedByRun != null }
+            .thenByDescending { it.file.lastModified() }.thenBy { it.relative },
+    ).map { item ->
+        val root = roots.elementAt(item.rootIndex)
+        val relative = item.relative
+        JSONObject().put("root_index", item.rootIndex).put("environment", root.environment)
+            .put("path", relative)
+            .put("deliver_path", root.deliveryBasePath?.trimEnd('/')?.plus("/$relative") ?: relative)
+            .put("size_bytes", item.file.length()).put("modified_at", item.file.lastModified())
+            .apply {
+                val hash = item.version.substringAfterLast('|')
+                if (root.ownedByRun != null && hash.length == 64) put("source_sha256", hash)
             }
-            val relative = rootDirectory.relativize(file.toPath()).toString().replace(File.separatorChar, '/')
-            JSONObject()
-                .put("environment", root.environment)
-                .put("path", relative)
-                .put("deliver_path", root.deliveryBasePath?.trimEnd('/')?.plus("/$relative") ?: relative)
-                .put("size_bytes", file.length())
-                .put("modified_at", file.lastModified())
-        }
+    }
 
     fun autoRegisterTerminalFiles(
         context: Context,
-        call: AgentModelClient.ToolCall,
+        call: AgentToolProtocol.ToolCall,
         wrappedRaw: String,
         roots: Collection<TerminalScanRoot>,
         subjectType: String?,
         subjectId: String?,
     ): String {
-        if (subjectType.isNullOrBlank() || subjectId.isNullOrBlank()) return wrappedRaw
+        if (subjectType.isNullOrBlank() || subjectId.isNullOrBlank() || call.name != "terminal") return wrappedRaw
         val owner = RuntimeInvocationScope.controller?.executionIdentity ?: return wrappedRaw
         val payload = runCatching { JSONObject(wrappedRaw) }.getOrNull()
-            ?.takeIf { it.optBoolean("ok") } ?: return wrappedRaw
+            ?.takeIf { it.optBoolean("ok") && it.optInt("exit_code", 0) == 0 } ?: return wrappedRaw
         val generated = payload.optJSONArray("generated_files") ?: return wrappedRaw
-        if (generated.length() == 0) return wrappedRaw
-
-        val workspaceFile = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
-        val workspacePath = workspaceFile.toPath()
-        val ledger = NexoArtifactLedger(context)
         val registeredIds = org.json.JSONArray()
-        val now = System.currentTimeMillis()
-        var registeredCount = 0
-
         for (index in 0 until generated.length()) {
-            if (registeredCount >= MAX_AUTO_REGISTERED_TERMINAL_FILES) break
+            if (registeredIds.length() >= MAX_AUTO_REGISTERED_TERMINAL_FILES) break
             val item = generated.optJSONObject(index) ?: continue
-            val env = item.optString("environment")
-            val relPath = item.optString("path").takeIf(String::isNotBlank) ?: continue
-            val matchedRoot = roots.firstOrNull { root ->
-                root.environment == env && runCatching {
-                    val dir = root.directory.canonicalFile
-                    val f = File(dir, relPath).canonicalFile
-                    f.toPath().startsWith(dir.toPath()) && f.isFile && !Files.isSymbolicLink(f.toPath())
-                }.getOrDefault(false)
-            } ?: continue
-            val sourceFile = runCatching { File(matchedRoot.directory.canonicalFile, relPath).canonicalFile }
-                .getOrNull() ?: continue
-            if (!isAutoDeliverableTerminalFile(sourceFile, matchedRoot.deliverableExtensionsOnly)) continue
-
-            val targetFile = if (matchedRoot.mirrorToWorkspace) {
-                mirrorFileIntoWorkspace(workspaceFile, owner.runId.value, call.id, index, sourceFile) ?: continue
-            } else {
-                sourceFile
+            val root = roots.elementAtOrNull(item.optInt("root_index", -1)) ?: continue
+            if (root.ownedByRun != owner.runId.value || root.environment != item.optString("environment") ||
+                !item.has("source_sha256") || !root.directory.invariantSeparatorsPath.endsWith("/" + WorkspacePaths.relative(owner.runId.value))) continue
+            val source = VerifiedFileDelivery.inRoot(root.directory, File(root.directory, item.optString("path"))) ?: continue
+            if (!isAutoDeliverableTerminalFile(source, root.deliverableExtensionsOnly)) continue
+            val receipt = VerifiedFileDelivery.register(context, source,
+                VerifiedFileDelivery.Owner(owner.runId.value, owner.projectId, subjectType, subjectId),
+                item, automatic = true)
+            if (!receipt.optBoolean("delivery_verified") || !receipt.optBoolean("subject_verified")) continue
+            if (registeredIds.length() == 0) {
+                for (key in listOf("artifact_id", "label", "bytes", "sha256", "mime_type", "delivery_verified",
+                        "subject_verified", "publication", "visible_uri", "visible_path", "artifact_registration")) {
+                    if (receipt.has(key)) payload.put(key, receipt.get(key))
+                }
             }
-            val producedPath = targetFile.toPath()
-            val localWorkspace = producedPath.startsWith(workspacePath)
-            val storedPath = if (localWorkspace) {
-                workspacePath.relativize(producedPath).toString().replace(File.separatorChar, '/')
-            } else {
-                targetFile.absolutePath
-            }
-            val id = fileArtifactId(owner.runId.value, "${call.id}:auto:$index", targetFile.absolutePath)
-            val mime = NexoArtifactMedia.detectedMimeType(
-                mediaType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(targetFile.extension.lowercase()),
-                name = targetFile.name,
-                path = targetFile.absolutePath,
-                header = runCatching { targetFile.inputStream().use { it.readNBytes(512) } }.getOrDefault(ByteArray(0)),
-            )
-            runCatching {
-                val artifact = ledger.record(
-                    ArtifactRecord(
-                        id = id,
-                        runId = owner.runId.value,
-                        path = storedPath,
-                        label = targetFile.name.take(255),
-                        kind = "file",
-                        status = ArtifactStatus.VERIFIED,
-                        createdAt = now,
-                        verifiedAt = now,
-                        projectId = owner.projectId,
-                        subjectType = subjectType,
-                        subjectId = subjectId,
-                        location = if (localWorkspace) "workspace" else "device",
-                        mediaType = mime,
-                        sizeBytes = targetFile.length(),
-                    ),
-                )
-                GeneratedFilesPublicationStore.publishIfNeeded(context, artifact)
-                item.put("artifact_id", artifact.id)
-                registeredIds.put(artifact.id)
-                registeredCount++
-            }
+            registeredIds.put(receipt.getString("artifact_id"))
         }
-        if (registeredCount > 0) {
-            payload.put("artifact_registration", "auto_registered")
-            payload.put("auto_registered_artifact_ids", registeredIds)
-            payload.put("artifact_id", registeredIds.getString(0))
-        }
+        if (registeredIds.length() > 0) payload.put("auto_registered_artifact_ids", registeredIds)
         return payload.toString()
     }
 
@@ -296,8 +275,9 @@ internal object RunArtifactCapture {
         MessageDigest.getInstance("SHA-256").digest("$runId\u0000$callId\u0000$path".toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    fun fileResult(context: Context, call: AgentModelClient.ToolCall, raw: String, subjectType: String?, subjectId: String?,
-        linuxWorkspace: Pair<String, String>? = null, linuxRootfsPath: String? = null): String {
+    fun fileResult(context: Context, call: AgentToolProtocol.ToolCall, raw: String, subjectType: String?, subjectId: String?,
+        linuxWorkspace: Pair<String, String>? = null, linuxRootfsPath: String? = null,
+        transportAttachment: Boolean = false): String {
         if (call.name !in setOf("write_file", "edit_file", "copy_file", "move_file", "voice_synthesize")) return raw
         val request = RuntimeInvocationScope.controller?.executionIdentity ?: return raw
         val result = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optBoolean("ok") } ?: return raw
@@ -305,7 +285,7 @@ internal object RunArtifactCapture {
             if (linuxWorkspace != null) it.startsWith('/') else File(it).isAbsolute
         } ?: return raw
         try {
-            val workspaceFile = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+            val workspaceFile = WorkspacePaths.workspace(context.filesDir).canonicalFile
             val workspace = workspaceFile.toPath()
             val path = if (linuxWorkspace != null) {
                 linuxWorkspaceFile(receiptPath, linuxWorkspace.first, linuxWorkspace.second, workspaceFile)?.path
@@ -317,6 +297,13 @@ internal object RunArtifactCapture {
                 return if (linuxWorkspace != null) result.put("artifact_registration", "requires_deliver_file").toString() else raw
             }
             val localWorkspace = produced.startsWith(workspace)
+            if (!transportAttachment && call.name != "voice_synthesize") {
+                if (!localWorkspace) return result.put("artifact_registration", "requires_deliver_file")
+                    .put("delivery_error", "DELIVERY_OUTSIDE_WORKSPACE").toString()
+                return VerifiedFileDelivery.register(context, File(path),
+                    VerifiedFileDelivery.Owner(request.runId.value, request.projectId, subjectType.takeIf { subjectId != null }, subjectId),
+                    result, automatic = false).toString()
+            }
             val relative = if (localWorkspace) workspace.relativize(produced).toString().replace(File.separatorChar, '/') else path
             val id = fileArtifactId(request.runId.value, call.id, path)
             val now = System.currentTimeMillis()
@@ -349,14 +336,15 @@ internal object RunArtifactCapture {
         val pathParts = components(path) ?: return null
         if (rootParts.isEmpty() || pathParts.size <= rootParts.size || pathParts.take(rootParts.size) != rootParts) return null
         val host = File(hostRoot).canonicalFile.toPath()
-        val target = pathParts.drop(rootParts.size).fold(host.toFile()) { parent, part -> File(parent, part) }.canonicalFile
+        val target = pathParts.drop(rootParts.size).fold(host.toFile()) { parent, part -> File(parent, part) }
+        if (target.canonicalFile != target) return null
         if (!target.toPath().startsWith(host) || !target.toPath().startsWith(privateRoot.canonicalFile.toPath())) return null
         target
     }.getOrNull()
 
     /** Byte attachments came from a transport response, not paths or downloads claimed by remote prose. */
-    fun externalResult(context: Context, call: AgentModelClient.ToolCall, result: AgentModelClient.ToolResult,
-        subjectType: String?, subjectId: String?): AgentModelClient.ToolResult {
+    fun externalResult(context: Context, call: AgentToolProtocol.ToolCall, result: AgentToolProtocol.ToolResult,
+        subjectType: String?, subjectId: String?): AgentToolProtocol.ToolResult {
         if (result.files.isEmpty()) return result
         val owner = RuntimeInvocationScope.controller?.executionIdentity ?: return result.copy(files = emptyList())
         val payload = runCatching { JSONObject(result.content) }.getOrNull()
@@ -371,7 +359,7 @@ internal object RunArtifactCapture {
                 payload.put("artifact_registration", "size_limit"); continue
             }
             try {
-                val root = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+                val root = WorkspacePaths.workspace(context.filesDir).canonicalFile
                 val folder = root.resolve("artifacts/${owner.runId.value}").canonicalFile
                 check(folder.toPath().startsWith(root.toPath()))
                 Files.createDirectories(folder.toPath())
@@ -397,7 +385,8 @@ internal object RunArtifactCapture {
                 if (prior == null) {
                     val receipt = JSONObject().put("ok", true).put("path", file.absolutePath).put("label", name)
                         .put("kind", "file").put("mime_type", mediaType).put("bytes", item.bytes.size)
-                    check(JSONObject(fileResult(context, writeCall, receipt.toString(), subjectType, subjectId)).getString("artifact_id") == id)
+                    check(JSONObject(fileResult(context, writeCall, receipt.toString(), subjectType, subjectId,
+                        transportAttachment = true)).getString("artifact_id") == id)
                 } else {
                     GeneratedFilesPublicationStore.publishIfNeeded(context, prior)
                 }
@@ -455,10 +444,10 @@ internal object RunArtifactCapture {
         }
     }
 
-    fun modelResult(context: Context, runId: String, round: Int, files: List<AgentModelClient.ToolFile>,
+    fun modelResult(context: Context, runId: String, round: Int, files: List<AgentToolProtocol.ToolFile>,
         subjectType: String?, subjectId: String?): List<RunArtifactReference> = externalResult(context,
-        AgentModelClient.ToolCall("model:$runId:$round", "model_output", "{}"),
-        AgentModelClient.ToolResult("{\"ok\":true}", files = files), subjectType, subjectId).artifacts
+        AgentToolProtocol.ToolCall("model:$runId:$round", "model_output", "{}"),
+        AgentToolProtocol.ToolResult("{\"ok\":true}", files = files), subjectType, subjectId).artifacts
 
     private fun linuxRootfsMirroredFile(
         guestPath: String,
@@ -480,7 +469,8 @@ internal object RunArtifactCapture {
         val allowedTop = first in setOf("tmp", "root", "home") ||
             (first == "var" && parts.getOrNull(1) == "tmp")
         if (!allowedTop || parts.size < 2) return@runCatching null
-        val hostFile = parts.fold(rootfsDir) { parent, part -> File(parent, part) }.canonicalFile
+        val hostFile = VerifiedFileDelivery.inRoot(rootfsDir, parts.fold(rootfsDir) { parent, part -> File(parent, part) })
+            ?: return@runCatching null
         if (!hostFile.toPath().startsWith(rootfsDir.toPath()) || !hostFile.isFile || Files.isSymbolicLink(hostFile.toPath())) {
             return@runCatching null
         }

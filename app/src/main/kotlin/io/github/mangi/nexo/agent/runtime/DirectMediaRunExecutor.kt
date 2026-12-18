@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
@@ -115,7 +116,7 @@ internal class DirectMediaRunExecutor(
                                 else -> null
                             }
                             if (denial != null) {
-                                AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", denial).toString())
+                                AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", denial).toString())
                             } else {
                                 val digest = A2AToolCallIdentity.canonicalArgumentsDigest(call.argumentsJson)
                                 try {
@@ -190,7 +191,7 @@ internal class DirectMediaRunExecutor(
 
         val terminalEvent = if (result.ok) AgentEvent.RunFinished(1, result.content.length) else AgentEvent.RunFailed(result.error.orEmpty())
         if (!controller.isUserCancelled) runCatching { event(terminalEvent) }
-        val settlement = RunSettlement.settleSuspend<AgentRuntimeWire.RunResult, AgentRuntimeWire.RunRequest, AgentModelClient.ModelResponse.Text>(
+        val settlement = RunSettlement.settleSuspend<AgentRuntimeWire.RunResult, AgentRuntimeWire.RunRequest, io.github.mangi.nexo.agent.model.AgentModelResponse.Text>(
             surface = RunSettlement.Surface.AUXILIARY,
             result = result, response = null,
             isTerminal = { session.isTerminal }, terminalResult = { session.terminalResult },

@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import io.github.mangi.nexo.agent.device.RootShellDeviceController
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentScreenObservationContract
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.GuiControlCoordinator
@@ -43,7 +43,7 @@ class AgentLocalToolsPermissionTest {
             },
         )
         suspend fun call(name: String, arguments: String = "{}") = JSONObject(
-            tools.execute(AgentModelClient.ToolCall(name, name, arguments)).content,
+            tools.execute(AgentToolProtocol.ToolCall(name, name, arguments)).content,
         )
         tools.use {
             assertTrue(call("observe_screen").getBoolean("ok"))
@@ -68,7 +68,7 @@ class AgentLocalToolsPermissionTest {
         val background = coordinator.openRun("background", AgentRunController())
         try {
             tools(guiControl = background).use { tools ->
-                val result = tools.execute(AgentModelClient.ToolCall("terminal", "terminal", "{}"))
+                val result = tools.execute(AgentToolProtocol.ToolCall("terminal", "terminal", "{}"))
                 assertEquals("TERMINAL_TOOLS_DISABLED", JSONObject(result.content).getString("code"))
                 assertEquals("owner", coordinator.state.value.ownerRunId)
             }
@@ -85,7 +85,7 @@ class AgentLocalToolsPermissionTest {
             screenObservationProvider = { platformStartupCalls++; observation("should-not-observe", false) },
         )
         suspend fun call(name: String, arguments: String) = JSONObject(
-            tools.execute(AgentModelClient.ToolCall(name, name, arguments)).content,
+            tools.execute(AgentToolProtocol.ToolCall(name, name, arguments)).content,
         )
         tools.use {
             val conflictingLaunch = call(
@@ -122,7 +122,7 @@ class AgentLocalToolsPermissionTest {
         tools.use {
             leaseField.set(it, staleLease)
             displayField.setInt(it, 4)
-            val result = afterAction.invoke(it, """{"ok":true,"tool":"tap","display_id":4}""") as AgentModelClient.ToolResult
+            val result = afterAction.invoke(it, """{"ok":true,"tool":"tap","display_id":4}""") as AgentToolProtocol.ToolResult
             val payload = JSONObject(result.content)
 
             assertTrue(payload.getBoolean("ok"))
@@ -148,7 +148,7 @@ class AgentLocalToolsPermissionTest {
             "edit_file" to "{\"path\":\"x\",\"identity\":\"root\",\"old_text\":\"a\",\"new_text\":\"b\"}",
             "press_key" to "{\"button\":\"PASTE\"}",
         ).forEach { (name, args) ->
-            val result = tools.execute(AgentModelClient.ToolCall("old-$name", name, args))
+            val result = tools.execute(AgentToolProtocol.ToolCall("old-$name", name, args))
             assertEquals("ROOT_REQUIRED", JSONObject(result.content).getString("code"))
         }
         tools.close()
@@ -161,7 +161,7 @@ class AgentLocalToolsPermissionTest {
             beforeToolExecution = { error("已关闭个人信息读取时不能进入数据源执行阶段") })
         tools.use {
             enabled.set(false)
-            val result = it.execute(AgentModelClient.ToolCall("personal", "search_bills", "{}"))
+            val result = it.execute(AgentToolProtocol.ToolCall("personal", "search_bills", "{}"))
             assertEquals("DEVICE_SENSITIVE_READ_TOOLS_DISABLED", JSONObject(result.content).getString("code"))
             assertTrue(result.sensitive)
         }
@@ -174,7 +174,7 @@ class AgentLocalToolsPermissionTest {
         enabled.set(false)
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-1",
                 name = "terminal",
                 argumentsJson = "{\"command\":\"id\"}",
@@ -183,7 +183,7 @@ class AgentLocalToolsPermissionTest {
 
         assertEquals("TERMINAL_TOOLS_DISABLED", JSONObject(result.content).getString("code"))
         listOf("terminal_job", "terminal_daemon", "read_file", "edit_file", "glob_files", "grep_files", "stat_file").forEach { name ->
-            val fileResult = tools.execute(AgentModelClient.ToolCall("disabled-$name", name, "{}"))
+            val fileResult = tools.execute(AgentToolProtocol.ToolCall("disabled-$name", name, "{}"))
             assertEquals(name, "TERMINAL_TOOLS_DISABLED", JSONObject(fileResult.content).getString("code"))
         }
         tools.close()
@@ -196,7 +196,7 @@ class AgentLocalToolsPermissionTest {
         enabled.set(false)
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-1",
                 name = "browser_use",
                 argumentsJson = "{\"action\":\"get_page_info\"}",
@@ -205,7 +205,7 @@ class AgentLocalToolsPermissionTest {
 
         assertEquals("BROWSER_TOOLS_DISABLED", JSONObject(result.content).getString("code"))
         listOf("web_search", "fetch_url").forEach { name ->
-            val webResult = tools.execute(AgentModelClient.ToolCall("disabled-$name", name, "{}"))
+            val webResult = tools.execute(AgentToolProtocol.ToolCall("disabled-$name", name, "{}"))
             assertEquals(name, "BROWSER_TOOLS_DISABLED", JSONObject(webResult.content).getString("code"))
         }
         tools.close()
@@ -218,7 +218,7 @@ class AgentLocalToolsPermissionTest {
         enabled.set(false)
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-memory",
                 name = "memory_get",
                 argumentsJson = "{}",
@@ -234,7 +234,7 @@ class AgentLocalToolsPermissionTest {
     fun roleplayCannotWriteRealMemoryEvenWithAStaleToolDeclaration(): Unit = runBlocking {
         val tools = tools(memoryEnabled = { true }, memoryWritable = false)
         try {
-            val result = tools.execute(AgentModelClient.ToolCall("write", "memory_write", "{}"))
+            val result = tools.execute(AgentToolProtocol.ToolCall("write", "memory_write", "{}"))
             assertEquals("REAL_MEMORY_READ_ONLY", JSONObject(result.content).getString("code"))
             assertTrue(result.sensitive)
         } finally {
@@ -254,7 +254,7 @@ class AgentLocalToolsPermissionTest {
         )
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-1",
                 name = "tap",
                 argumentsJson = "{\"x\":100,\"y\":200,\"coordinate_space\":\"screen\"}",
@@ -279,7 +279,7 @@ class AgentLocalToolsPermissionTest {
 
             try {
                 val result = tools.execute(
-                    AgentModelClient.ToolCall(
+                    AgentToolProtocol.ToolCall(
                         id = "call-1",
                         name = "scroll",
                         argumentsJson = "{\"direction\":\"down\"}",
@@ -300,7 +300,7 @@ class AgentLocalToolsPermissionTest {
         val tools = tools()
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-1",
                 name = "tap",
                 argumentsJson = "{\"x\":100,\"y\":200,\"coordinate_space\":\"screenshot\"}",
@@ -321,7 +321,7 @@ class AgentLocalToolsPermissionTest {
                 "type_text" to "{}",
                 "set_clipboard" to "{}",
             ).forEach { (name, arguments) ->
-                val result = tools.execute(AgentModelClient.ToolCall("missing", name, arguments))
+                val result = tools.execute(AgentToolProtocol.ToolCall("missing", name, arguments))
                 assertEquals(name, "INVALID_ARGUMENT", JSONObject(result.content).getString("code"))
             }
         } finally { tools.close() }
@@ -335,12 +335,12 @@ class AgentLocalToolsPermissionTest {
         tools().use { tools ->
             listOf("type_text", "input_text", "replace_text", "set_clipboard", "paste_text", "wait_for_text").forEach { name ->
                 listOf("{}", """{"text":null}""", """{"text":{"value":"replacement"}}""").forEach { args ->
-                    val result = JSONObject(tools.execute(AgentModelClient.ToolCall("invalid-$name", name, args)).content)
+                    val result = JSONObject(tools.execute(AgentToolProtocol.ToolCall("invalid-$name", name, args)).content)
                     assertEquals(result.toString(), "INVALID_ARGUMENT", result.getString("code"))
                     assertEquals("existing text", clipboard.primaryClip!!.getItemAt(0).text.toString())
                 }
             }
-            val cleared = JSONObject(tools.execute(AgentModelClient.ToolCall("clear", "set_clipboard", """{"text":""}""")).content)
+            val cleared = JSONObject(tools.execute(AgentToolProtocol.ToolCall("clear", "set_clipboard", """{"text":""}""")).content)
             assertTrue(cleared.toString(), cleared.getBoolean("ok"))
             assertEquals("", clipboard.primaryClip!!.getItemAt(0).text.toString())
         }
@@ -354,7 +354,7 @@ class AgentLocalToolsPermissionTest {
             "{\"x\":100,\"y\":200,\"coordinate_space\":\"pixel\"}",
             "{\"x\":1000,\"y\":200,\"coordinate_space\":\"normalized\"}",
         ).forEach { arguments ->
-            val result = tools.execute(AgentModelClient.ToolCall(id = "call-1", name = "tap", argumentsJson = arguments))
+            val result = tools.execute(AgentToolProtocol.ToolCall(id = "call-1", name = "tap", argumentsJson = arguments))
             assertEquals(arguments, "INVALID_ARGUMENT", JSONObject(result.content).getString("code"))
         }
         tools.close()
@@ -368,11 +368,11 @@ class AgentLocalToolsPermissionTest {
             "{\"text\":\"\",\"mode\":\"append\"}",
             "{\"text\":\"hi\",\"mode\":\"append\",\"index\":1}",
         ).forEach { arguments ->
-            val result = tools.execute(AgentModelClient.ToolCall(id = "call-1", name = "type_text", argumentsJson = arguments))
+            val result = tools.execute(AgentToolProtocol.ToolCall(id = "call-1", name = "type_text", argumentsJson = arguments))
             assertEquals(arguments, "INVALID_ARGUMENT", JSONObject(result.content).getString("code"))
         }
         // 无障碍未连接时 replace 明确失败，不会退回到盲发按键。
-        val replace = tools.execute(AgentModelClient.ToolCall(id = "call-2", name = "type_text", argumentsJson = "{\"text\":\"hi\"}"))
+        val replace = tools.execute(AgentToolProtocol.ToolCall(id = "call-2", name = "type_text", argumentsJson = "{\"text\":\"hi\"}"))
         assertEquals("ACCESSIBILITY_UNAVAILABLE", JSONObject(replace.content).getString("code"))
         tools.close()
     }
@@ -382,7 +382,7 @@ class AgentLocalToolsPermissionTest {
         val tools = tools()
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "call-1",
                 name = "input_text",
                 argumentsJson = "{\"text\":\"hello\"}",
@@ -407,7 +407,7 @@ class AgentLocalToolsPermissionTest {
         )
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "observe-tree",
                 name = "observe_screen",
                 argumentsJson = "{}",
@@ -427,7 +427,7 @@ class AgentLocalToolsPermissionTest {
     @Test
     fun explicitScreenshotRefreshesTreeAndReturnsImage(): Unit = runBlocking {
         var received: AgentScreenObservationContract.Options? = null
-        val image = AgentModelClient.ModelImage(
+        val image = AgentToolProtocol.ModelImage(
             reference = "data:image/webp;base64,AA==",
             mimeType = "image/webp",
             bytes = 1,
@@ -447,7 +447,7 @@ class AgentLocalToolsPermissionTest {
         )
 
         val result = tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "observe-image",
                 name = "observe_screen",
                 argumentsJson = """{"include_screenshot":true}""",
@@ -485,7 +485,7 @@ class AgentLocalToolsPermissionTest {
             },
         )
         suspend fun call(name: String, arguments: String = "{}") = JSONObject(
-            tools.execute(AgentModelClient.ToolCall(name, name, arguments)).content,
+            tools.execute(AgentToolProtocol.ToolCall(name, name, arguments)).content,
         )
         val base = "\"operation\":\"ocr\",\"request_id\":\"screen-request-0001\",\"input_source\":\"current_screen\""
 
@@ -554,7 +554,7 @@ class AgentLocalToolsPermissionTest {
                 },
             ).use { executor ->
                 suspend fun call(name: String, args: String) =
-                    JSONObject(executor.execute(AgentModelClient.ToolCall(name, name, args)).content)
+                    JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args)).content)
 
                 suspend fun prepareOcr(): String {
                     snapshots.value = originalDisplay
@@ -630,7 +630,7 @@ class AgentLocalToolsPermissionTest {
                 "type_text" to "{}", "tap_element" to "{\"index\":-1}",
                 "press_key" to "{\"button\":\"PASTE\"}",
             ).forEach { (name, args) ->
-                val result = JSONObject(executor.execute(AgentModelClient.ToolCall(name, name, args)).content)
+                val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args)).content)
                 assertTrue(result.getString("code") in setOf("ROOT_REQUIRED", "INVALID_ARGUMENT"))
                 assertEquals(null, coordinator.state.value.ownerRunId)
             }
@@ -649,7 +649,7 @@ class AgentLocalToolsPermissionTest {
             }, beforeToolExecution = { name ->
                 if (name == "observe_screen") ToolExecutionDecision.Allow else ToolExecutionDecision.Reject("ACTION_REACHED", "Boundary")
             }).use { executor ->
-            suspend fun call(name: String, args: String = "{}") = JSONObject(executor.execute(AgentModelClient.ToolCall(name, name, args)).content)
+            suspend fun call(name: String, args: String = "{}") = JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args)).content)
             assertTrue(call("observe_screen").getBoolean("ok"))
             restored.set(true)
             val tap = "{\"x\":1,\"y\":1,\"coordinate_space\":\"screen\"}"
@@ -668,7 +668,7 @@ class AgentLocalToolsPermissionTest {
             accessibilityDisconnectCount = count::get,
             beforeToolExecution = { name -> if (name == "observe_screen") ToolExecutionDecision.Allow else ToolExecutionDecision.Reject("ACTION_REACHED", "Boundary") }
         ).use { executor ->
-            suspend fun call(name: String, args: String = "{}") = JSONObject(executor.execute(AgentModelClient.ToolCall(name, name, args)).content)
+            suspend fun call(name: String, args: String = "{}") = JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args)).content)
             assertTrue(call("observe_screen").getBoolean("ok"))
             count.incrementAndGet()
             assertEquals("NO_OBSERVATION", call("type_text", "{\"text\":\"stale\"}").getString("code"))
@@ -684,7 +684,7 @@ class AgentLocalToolsPermissionTest {
         tools(guiControl = control, accessibilityDisconnectCount = count::get,
             screenObservationProvider = { count.incrementAndGet(); observation("stale", false) }
         ).use { executor ->
-            val result = executor.execute(AgentModelClient.ToolCall("observe", "observe_screen", "{}"))
+            val result = executor.execute(AgentToolProtocol.ToolCall("observe", "observe_screen", "{}"))
             assertEquals("ACCESSIBILITY_OBSERVATION_INTERRUPTED", JSONObject(result.content).getString("code"))
             assertTrue(result.images.isEmpty())
         }
@@ -726,9 +726,9 @@ class AgentLocalToolsPermissionTest {
             virtualDisplayEnabled = virtualDisplayEnabled,
         )
 
-    private fun screenOcrImage(): AgentModelClient.ModelImage {
+    private fun screenOcrImage(): AgentToolProtocol.ModelImage {
         val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        return AgentModelClient.ModelImage(
+        return AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(pngHeader)}",
             mimeType = "image/png",
             bytes = pngHeader.size,
@@ -742,7 +742,7 @@ class AgentLocalToolsPermissionTest {
     private fun observation(
         observationId: String,
         screenshotRequested: Boolean,
-        image: AgentModelClient.ModelImage? = null,
+        image: AgentToolProtocol.ModelImage? = null,
     ): RootShellDeviceController.Observation {
         val elementObservation = RootShellDeviceController.ElementObservation(
             id = observationId,

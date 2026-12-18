@@ -23,6 +23,7 @@ internal data class AppControlMessage(
     val createdAt: Long = System.currentTimeMillis(),
     val auditIds: List<String> = emptyList(),
     val rolledBackAuditIds: List<String> = emptyList(),
+    val sourceRunId: String? = null,
 )
 
 internal class AppControlHistoryStore(context: Context) {
@@ -61,6 +62,11 @@ internal class AppControlHistoryStore(context: Context) {
             }
             .filter { it.id.isNotBlank() && it.text.length <= MAX_MESSAGE_CHARS }
             .takeLast(MAX_MESSAGES)
+            .map { message ->
+                // Old histories inferred ownership from timestamps and can include local user changes.
+                if (message.role == AppControlMessageRole.ASSISTANT && !message.sourceRunId.isNullOrBlank()) message
+                else message.copy(auditIds = emptyList(), rolledBackAuditIds = emptyList())
+            }
 
     private companion object {
         const val MAX_MESSAGES = 80

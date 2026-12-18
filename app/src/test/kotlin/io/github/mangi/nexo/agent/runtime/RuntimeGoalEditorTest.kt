@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
 import android.os.SystemClock
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.workflow.GoalBudgetLimits
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.workflow.OwnerGoalEdit
@@ -138,7 +138,7 @@ class RuntimeGoalEditorTest {
         scope, expectedRunId, edit, SystemClock.elapsedRealtime() + RuntimeGoalEditCommand.TIMEOUT_MS)
 
     private fun wire(id: String, conversation: String) = AgentRuntimeWire.RunRequest(
-        runId = id, prompt = "test", config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid",
+        runId = id, prompt = "test", config = ModelConfig(baseUrl = "https://example.invalid",
             apiKey = "test-key", model = "test-model", systemPrompt = ""), images = emptyList(),
         handoff = AgentRuntimeWire.EntryHandoff(id, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, conversation),
     )

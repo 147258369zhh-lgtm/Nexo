@@ -6,7 +6,7 @@ import io.github.mangi.nexo.agent.cloud.CloudToolContext
 import io.github.mangi.nexo.agent.memory.LocalEmbeddingMemoryProvider
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingRegistry
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.BudgetedAgentProvider
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntime
 import io.github.mangi.nexo.agent.model.ProviderClientFactory
@@ -228,9 +228,9 @@ internal object NexoCliModelBridge {
         }
 
     internal fun applyRequestParameters(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         req: CliLlmCompletionRequest,
-    ): AgentModelClient.ModelConfig {
+    ): ModelConfig {
         val overrides = linkedMapOf<String, CustomBody>()
         req.temperature?.takeIf { !it.isNaN() && !it.isInfinite() }?.let {
             overrides["temperature"] = CustomBody("temperature", JsonPrimitive(it.coerceIn(0.0, 2.0)))
@@ -326,7 +326,7 @@ internal object NexoCliModelBridge {
         requestedModel: String?,
         localOnly: Boolean,
         requireVision: Boolean,
-    ): AgentModelClient.ModelConfig? {
+    ): ModelConfig? {
         runCatching { LocalModelRepository.init(context.applicationContext) }
         val normalized = requestedModel?.trim()?.takeIf(String::isNotEmpty)
         val forceLocal = localOnly || normalized.equals("local", ignoreCase = true) ||
@@ -393,13 +393,13 @@ internal object NexoCliModelBridge {
         else -> LocalModelRepository.BUILTIN_PROVIDER_ID
     }
 
-    private fun localRecordToModelConfig(record: LocalModelRecord): AgentModelClient.ModelConfig {
+    private fun localRecordToModelConfig(record: LocalModelRecord): ModelConfig {
         val (providerId, endpoint) = when (record.format) {
             LocalModelFormat.GGUF -> LocalModelRepository.BUILTIN_GGUF_PROVIDER_ID to LocalModelRepository.BUILTIN_GGUF_ENDPOINT
             LocalModelFormat.MNN -> LocalModelRepository.BUILTIN_MNN_PROVIDER_ID to LocalModelRepository.BUILTIN_MNN_ENDPOINT
             else -> LocalModelRepository.BUILTIN_PROVIDER_ID to LocalModelRepository.BUILTIN_LITERT_ENDPOINT
         }
-        return AgentModelClient.ModelConfig(
+        return ModelConfig(
             providerId = providerId,
             providerName = "Nexo Local",
             providerType = ProviderTypes.OPENAI_COMPATIBLE,

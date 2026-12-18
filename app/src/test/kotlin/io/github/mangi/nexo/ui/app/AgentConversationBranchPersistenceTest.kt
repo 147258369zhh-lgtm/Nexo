@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteConstraintException
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
 import io.github.mangi.nexo.application.conversation.AgentConversationPersistence
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.data.db.NEXO_DATABASE_VERSION
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.db.ConversationBranchSetupEntity

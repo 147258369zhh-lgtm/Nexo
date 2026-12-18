@@ -683,7 +683,7 @@ class OpenAiResponsesProviderTest {
         assertTrue(formatted.contains("https://example.com/b"))
     }
 
-    private fun config(baseUrl: String) = AgentModelClient.ModelConfig(
+    private fun config(baseUrl: String) = ModelConfig(
         providerSourceType = "custom",
         baseUrl = baseUrl,
         apiKey = "test-key",

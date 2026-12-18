@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import io.github.mangi.nexo.core.AgentLogger
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootCommandRevocation
@@ -242,16 +244,20 @@ internal class RootShellTerminalController(
             return rootRevocationJson(RootCommandRevocation.BEFORE_DISPATCH)
         }
         environmentPreflight(effectiveIdentity, effectiveEnvironment, session?.rootfsPath ?: rootfsPathFor(effectiveEnvironment))?.let { return it }
+        val scopedCommand = TerminalTaskOutput.command(
+            command, RuntimeInvocationScope.controller?.executionIdentity?.runId?.value,
+            if (effectiveEnvironment.isLinux) executionContext.linuxWorkspacePath else executionContext.linuxHostWorkspacePath,
+        )
         if (session != null) {
             return execInSession(
                 session = session,
-                command = command,
+                command = scopedCommand,
                 timeoutMs = timeoutMs,
                 mergeStderr = mergeStderr
             )
         }
         return runCommand(
-            command = command,
+            command = scopedCommand,
             cwd = cwd,
             timeoutSeconds = ((timeoutMs.coerceIn(1, MAX_TIMEOUT_SECONDS * 1000) + 999) / 1000)
                 .coerceIn(1, MAX_TIMEOUT_SECONDS),
@@ -662,6 +668,7 @@ internal class RootShellTerminalController(
             val cwd = normalizeCwd(args.optString("cwd").takeIf(String::isNotEmpty), environment, identity)
             val backend = if (environment == TerminalEnvironment.ANDROID && identity == "user") {
                 LocalFileToolBackend(
+                    limits = RuntimeFileTransferLimits,
                     workspace = File(cwd),
                     home = File(executionContext.userWorkspacePath),
                     isCancelled = { checkActive(); false },
@@ -687,6 +694,7 @@ internal class RootShellTerminalController(
                         linuxRootfsPath = rootfsPath,
                         linuxSharedMounts = mounts,
                         maxOutputBytes = outputLimit,
+                        readOnlyFileQuery = name in setOf("stat_file", "read_file", "list_directory", "glob_files", "grep_files", "file_sha256"),
                         rootLifetime = rootLifetime,
                         linuxBackend = if (environment.isLinux) executionContext.linuxBackend else null,
                     )

@@ -5,7 +5,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.cloud.CloudAtomicFileRenameShadow
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeRunExecutor
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeSession
@@ -209,7 +209,7 @@ class BudgetSkillLifecycleTest {
         }
         server.start()
         try {
-            val config = AgentModelClient.ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}", apiKey = "fixture",
+            val config = ModelConfig(baseUrl = "http://127.0.0.1:${server.address.port}", apiKey = "fixture",
                 model = "fixture", systemPrompt = "Use only the local fictional budget fixture.", terminalTools = true,
                 browserTools = false, deviceDirectTools = false, autoCompactionEnabled = false, subagentTools = false)
             val request = AgentRuntimeWire.RunRequest(runId, prompt, config, images = emptyList(), modelSessionId = session,

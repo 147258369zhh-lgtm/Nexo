@@ -16,13 +16,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Pluggable text embedding seam (local ONNX/llama.cpp/LiteRT-LM or configured cloud embedding provider). */
-internal interface MemoryEmbeddingProvider {
-    val modelId: String
-    fun isReady(): Boolean = true
-    suspend fun embed(text: String): FloatArray?
-}
-
 internal object MemoryEmbeddingRegistry {
     @Volatile
     var provider: MemoryEmbeddingProvider? = null

@@ -1,5 +1,10 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolDirectoryPage
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
@@ -62,8 +67,9 @@ internal class FileToolSearch(
             .put("regex", regex).put("context_lines", contextLines)
             .put("environment", backend.environment).put("identity", backend.identity).toString())
         val state = if (cursor.isNullOrBlank()) State(mutableListOf(Frame("", 0, rootStat.revision))) else decodeCursor(cursor, signature)
-        state.frames.forEach { frame ->
-            if (backend.stat(join(root, frame.relative)).revision != frame.revision) {
+        if (!cursor.isNullOrBlank()) state.frames.forEach { frame ->
+            val current = if (frame.relative.isEmpty()) rootStat else backend.stat(join(root, frame.relative))
+            if (current.revision != frame.revision.substringBefore('#')) {
                 throw FileToolException("STALE_CURSOR", "搜索目录已变化，请重新开始搜索")
             }
         }
@@ -216,11 +222,14 @@ internal class FileToolSearch(
             }
             val page = try {
                 if (cached != null && frame.offset >= cached.offset && frame.offset < cached.offset + cached.page.entries.size) cached
-                else CachedPage(frame.offset, backend.list(join(root, frame.relative), frame.offset, minOf(64, budget - visited), frame.revision))
-                    .also { pages[frame.relative] = it }
+                else CachedPage(frame.offset, readPage(join(root, frame.relative), frame, minOf(64, budget - visited)))
+                    .also {
+                        frame.revision = it.page.revision
+                        pages[frame.relative] = it
+                    }
             } catch (error: FileToolException) {
                 backend.checkActive()
-                if (error.isGlobalFailure()) throw error
+                if (frame.relative.isEmpty() || error.isGlobalFailure()) throw error
                 skip(state, skipped, frame.relative, error.code)
                 state.frames.removeAt(state.frames.lastIndex)
                 continue
@@ -252,6 +261,24 @@ internal class FileToolSearch(
     private fun skip(state: State, skipped: JSONArray, relative: String, reason: String) {
         state.skipped++
         if (skipped.length() < 10) skipped.put(JSONObject().put("relative_path", relative).put("reason", reason))
+    }
+
+    private fun readPage(path: String, frame: Frame, limit: Int): FileToolDirectoryPage {
+        return try {
+            backend.list(path, frame.offset, limit, frame.revision)
+        } catch (failure: FileToolException) {
+            // 上层枚举和第一次进入子目录之间可能有改动。只允许同一个目录重新取首页一次。
+            if (failure.code != "STALE_CURSOR" || frame.offset != 0 || '#' in frame.revision) throw failure
+            val delimiter = when (backend) {
+                is ShellFileToolBackend -> '.'
+                is LocalFileToolBackend -> '|'
+                else -> throw failure
+            }
+            val current = backend.stat(path)
+            if (current.kind != FileToolKind.DIRECTORY ||
+                current.revision.substringBefore(delimiter) != frame.revision.substringBefore(delimiter)) throw failure
+            backend.list(path, 0, limit, current.revision)
+        }
     }
 
     private fun encodeCursor(state: State, signature: String): String {
@@ -317,12 +344,12 @@ internal class FileToolSearch(
     }
     private fun safeSuffix(text: String, count: Int): String = if (count == 0) "" else safeSubstring(text, (text.length - count).coerceAtLeast(0), text.length)
     private fun FileToolException.isGlobalFailure(): Boolean = code in setOf(
-        "STALE_CURSOR", "FILE_CHANGED", "ROOT_REQUIRED", "CANCELLED", "TERMINAL_CLOSED",
+        "STALE_CURSOR", "DIRECTORY_REPLACED", "FILE_CHANGED", "ROOT_REQUIRED", "CANCELLED", "TERMINAL_CLOSED",
         "LINUX_ENVIRONMENT_NOT_READY", "LINUX_ENVIRONMENT_REQUIRES_ROOT", "INVALID_IDENTITY",
         "FILE_TIMEOUT", "FILE_PROCESS_FAILED",
     )
 
-    private data class Frame(val relative: String, var offset: Int, val revision: String)
+    private data class Frame(val relative: String, var offset: Int, var revision: String)
     private data class Pending(val relative: String, var offset: Long, var line: Long, val revision: String, var tail: String = "", var lineMatched: Boolean = false, val beforeLines: ArrayDeque<String> = ArrayDeque())
     private data class State(val frames: MutableList<Frame>, var pending: Pending? = null, var skipped: Int = 0)
     private data class NextFile(val file: Pending?, val visited: Int, val timeLimited: Boolean = false)

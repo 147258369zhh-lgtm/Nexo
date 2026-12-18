@@ -175,18 +175,10 @@ internal object OpenAiChatCompletionsDecoder {
 
         if (!sawStreamData) throw AgentModelFailure.incompleteStream("模型接口未返回 SSE data chunk")
         if (!sawDone && finishReason == null) {
-            val hasValidToolCalls = toolCalls.isNotEmpty() && toolCalls.values.all { tc ->
-                val rawArgs = tc.arguments.toString().trim()
-                tc.name.isNotBlank() && (rawArgs.isEmpty() || runCatching { JSONObject(rawArgs) }.isSuccess)
-            }
-            val hasUsableText = content.toString().isNotBlank()
-            if (hasValidToolCalls) {
-                finishReason = "tool_calls"
-            } else if (hasUsableText && toolCalls.isEmpty()) {
-                finishReason = "stop"
-            } else {
-                throw AgentModelFailure.incompleteStream("模型接口 SSE 流未正常结束")
-            }
+            // A syntactically complete tool argument can still be followed by more calls.
+            // Only a protocol terminal can authorise dispatch or a successful reply.
+            val hadOutput = nextContentIndex > 0 || media.length() > 0 || audioData.isNotEmpty()
+            throw AgentModelFailure("STREAM_INCOMPLETE", !hadOutput, "模型接口 SSE 流未正常结束")
         }
 
         finishActiveVisibleBlock()

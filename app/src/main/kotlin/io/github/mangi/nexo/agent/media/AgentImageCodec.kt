@@ -6,7 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -16,7 +16,7 @@ internal object AgentImageCodec {
         source: String,
         mimeHint: String = "image/jpeg",
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage {
+    ): AgentToolProtocol.ModelImage {
         require(bytes.isNotEmpty()) { "图片内容为空" }
         require(bytes.size <= maxBytes) { "图片数据过大：${bytes.size}" }
         // 已编码图片只读取尺寸和格式，正文保留原始字节。
@@ -26,7 +26,7 @@ internal object AgentImageCodec {
         val mime = opts.outMimeType
             ?.takeIf { recognizedImage && it.isNotBlank() }
             ?: mimeHint.normalizedAgentImageMimeType()
-        return AgentModelClient.ModelImage(
+        return AgentToolProtocol.ModelImage(
             reference = "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}",
             mimeType = mime,
             bytes = bytes.size,
@@ -42,7 +42,7 @@ internal object AgentImageCodec {
         source: String,
         mimeHint: String = "image/jpeg",
         targetBytes: Int = 480 * 1024,
-    ): AgentModelClient.ModelImage =
+    ): AgentToolProtocol.ModelImage =
         AgentModelImageEncoder.attachment(bytes, source, mimeHint, targetBytes)
             ?: error("无法解码图片")
 
@@ -51,30 +51,30 @@ internal object AgentImageCodec {
         bytes: ByteArray,
         source: String,
         mimeHint: String = "image/png",
-    ): AgentModelClient.ModelImage =
+    ): AgentToolProtocol.ModelImage =
         fromBytes(bytes, source, mimeHint).copy(preserveOriginal = true)
 
     fun fromScreenBitmap(
         bitmap: Bitmap,
         source: String,
-    ): AgentModelClient.ModelImage = AgentModelImageEncoder.screen(bitmap, source)
+    ): AgentToolProtocol.ModelImage = AgentModelImageEncoder.screen(bitmap, source)
 
     /** 助理与 GUI 截图共用原始像素合同。 */
     fun fromScreenContextBitmap(
         bitmap: Bitmap,
         source: String,
-    ): AgentModelClient.ModelImage = fromScreenBitmap(bitmap, source)
+    ): AgentToolProtocol.ModelImage = fromScreenBitmap(bitmap, source)
 
     /**
      * 为聊天列表生成独立的小预览。模型仍从 [image.reference] 读取原图，预览不会参与模型输入。
      */
     fun previewFromReference(
         context: Context,
-        image: AgentModelClient.ModelImage,
-    ): AgentModelClient.ModelImage? = AgentModelImageEncoder.preview(context, image)
+        image: AgentToolProtocol.ModelImage,
+    ): AgentToolProtocol.ModelImage? = AgentModelImageEncoder.preview(context, image)
 
     /** 文件工具图片会在发送模型前压缩，避免多张原图撑大 OpenAI 兼容请求体。 */
-    fun fromToolFile(file: File, source: String): AgentModelClient.ModelImage? = runCatching {
+    fun fromToolFile(file: File, source: String): AgentToolProtocol.ModelImage? = runCatching {
         AgentModelImageEncoder.toolVision(file.readBytesLimited(), source)
     }.getOrNull()
 
@@ -84,14 +84,14 @@ internal object AgentImageCodec {
         source: String,
         preserveOriginal: Boolean = false,
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? {
+    ): AgentToolProtocol.ModelImage? {
         val trimmed = value.trim()
         if (trimmed.isBlank()) return null
         if (
             trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
         ) {
-            return AgentModelClient.ModelImage(
+            return AgentToolProtocol.ModelImage(
                 reference = trimmed,
                 mimeType = "image/*",
                 bytes = 0,
@@ -149,7 +149,7 @@ internal object AgentImageCodec {
         uri: Uri,
         source: String,
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? {
+    ): AgentToolProtocol.ModelImage? {
         val resolver = context.contentResolver
         val bytes = runCatching {
             resolver.openInputStream(uri)?.use { it.readBytesLimited(maxBytes) }
@@ -180,7 +180,7 @@ internal object AgentImageCodec {
         value: String,
         source: String,
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? {
+    ): AgentToolProtocol.ModelImage? {
         val trimmed = value.trim()
         if (trimmed.isBlank()) return null
         if (
@@ -211,7 +211,7 @@ internal object AgentImageCodec {
         reference: String,
         source: String,
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? = runCatching {
+    ): AgentToolProtocol.ModelImage? = runCatching {
         val length = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
             descriptor.length
         } ?: -1L
@@ -224,7 +224,7 @@ internal object AgentImageCodec {
             ?.takeIf { it.isNotBlank() }
             ?: context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") }
             ?: "image/*"
-        AgentModelClient.ModelImage(
+        AgentToolProtocol.ModelImage(
             reference = reference,
             mimeType = mime,
             bytes = length.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: 0,
@@ -239,7 +239,7 @@ internal object AgentImageCodec {
         reference: String,
         source: String,
         maxBytes: Int = configuredAgentImageByteLimit(),
-    ): AgentModelClient.ModelImage? = runCatching {
+    ): AgentToolProtocol.ModelImage? = runCatching {
         val length = file.length()
         require(file.isFile && length in 1..maxBytes.toLong()) { "图片文件不可读或过大" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -251,7 +251,7 @@ internal object AgentImageCodec {
             // Android takes the direct path above; this fallback also covers unusual providers.
             BitmapFactory.decodeByteArray(file.readBytesLimited(), 0, file.length().toInt(), options)
         }
-        AgentModelClient.ModelImage(
+        AgentToolProtocol.ModelImage(
             reference = reference,
             mimeType = options.outMimeType?.takeIf { it.isNotBlank() } ?: "image/*",
             bytes = length.toInt(),

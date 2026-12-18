@@ -13,7 +13,7 @@ import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlException
 import io.github.mangi.nexo.agent.control.NexoAppControlTool
 import io.github.mangi.nexo.agent.control.SettingsControlSnapshots
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.mangi.nexo.storage.NexoRunDatabase
@@ -218,7 +218,7 @@ class NexoApprovalLifecycleTest {
 
     private val context get()=RuntimeEnvironment.getApplication()
     private fun legacy()=AgentRuntimeWire.RunRequest("approval-run","fixture",
-        AgentModelClient.ModelConfig(baseUrl="https://fixture.invalid",apiKey="MODEL_SECRET",model="fixture",systemPrompt=""),
+        ModelConfig(baseUrl="https://fixture.invalid",apiKey="MODEL_SECRET",model="fixture",systemPrompt=""),
         images=emptyList())
 
     @Test fun visibleApprovalSharesItsIdWithDurableWaitAndLiveSnapshot()= runBlocking {

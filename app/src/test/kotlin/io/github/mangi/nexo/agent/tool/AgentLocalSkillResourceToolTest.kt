@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.data.db.NexoDatabase
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.skill.SkillIndexService
 import io.github.mangi.nexo.agent.skill.SkillResourceReader
 import io.github.mangi.nexo.core.AgentLogger
@@ -70,7 +70,7 @@ class AgentLocalSkillResourceToolTest {
         val fixture = fixture()
         val text = "a".repeat(511) + "😀" + "中".repeat(70_000) + "tail"
         File(fixture.skillRoot, "references/guide.md").apply { parentFile?.mkdirs(); writeText(text) }
-        suspend fun read(offset: Int): JSONObject = JSONObject(fixture.tools.execute(AgentModelClient.ToolCall(
+        suspend fun read(offset: Int): JSONObject = JSONObject(fixture.tools.execute(AgentToolProtocol.ToolCall(
             id = "page-$offset", name = "skills_read_resource", argumentsJson = JSONObject()
                 .put("skillId", "resource-demo").put("relativePath", "references/guide.md")
                 .put("maxChars", 512).put("offset", offset).toString(),
@@ -91,7 +91,7 @@ class AgentLocalSkillResourceToolTest {
         val disabled = fixture()
         val arguments = JSONObject().put("skillId", "resource-demo").toString()
         suspend fun prepare(fixture: Fixture): JSONObject = fixture.tools.use {
-            JSONObject(it.execute(AgentModelClient.ToolCall(id = "prepare", name = "skills_prepare_runtime", argumentsJson = arguments)).content)
+            JSONObject(it.execute(AgentToolProtocol.ToolCall(id = "prepare", name = "skills_prepare_runtime", argumentsJson = arguments)).content)
         }
         assertEquals("TERMINAL_TOOLS_DISABLED", prepare(disabled).getString("code"))
         val readOnly = fixture(terminalEnabled = true, allowedTools = "Read")
@@ -132,7 +132,7 @@ class AgentLocalSkillResourceToolTest {
 
     private suspend fun execute(fixture: Fixture, relativePath: String, maxChars: Int): JSONObject {
         val result = fixture.tools.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 id = "resource-1",
                 name = "skills_read_resource",
                 argumentsJson = JSONObject()

@@ -55,6 +55,8 @@ internal fun AgentHomeScreen(
     onOpenTools: () -> Unit = {},
     onDirectMedia: ((String, Action) -> Boolean)? = null,
     onSaveWorkflowGoal: (suspend (String, io.github.mangi.nexo.agent.workflow.OwnerGoalEdit) -> Unit)? = null,
+    onContinueWorkflow: (io.github.mangi.nexo.agent.runtime.WorkflowCommand) -> Boolean = { false },
+    onRetryFailure: (suspend (String) -> io.github.mangi.nexo.application.conversation.RetryReview?)? = null,
     isLoadingConversation: Boolean = false,
     isRunPaused: Boolean = false,
     conversationLoadFailed: Boolean = false,
@@ -132,6 +134,8 @@ internal fun AgentHomeScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         io.github.mangi.nexo.ui.screens.control.LocalRunInputChatId provides conversationKey,
         io.github.mangi.nexo.ui.components.LocalWorkflowGoalEditor provides saveGoal,
+        io.github.mangi.nexo.ui.components.LocalWorkflowContinuation provides onContinueWorkflow,
+        io.github.mangi.nexo.ui.components.LocalRetryFailure provides onRetryFailure,
     ) {
     ConversationStage(ConversationSubject.chat(conversationKey)) {
         if (!state.isConversationLoaded) {

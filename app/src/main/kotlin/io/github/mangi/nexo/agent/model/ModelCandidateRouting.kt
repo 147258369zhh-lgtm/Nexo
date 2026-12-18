@@ -1,147 +1,64 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.mangi.nexo.data.model.ModelCandidatePurpose
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateCapabilities
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateRouteDecision
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateRouteOption
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateRouteRequest
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateSelector
+import io.github.mangi.nexo.agent.model.routing.AgentModelCandidateSource
 
-internal enum class ModelCandidateSource {
-    PRIMARY,
-    USER_CANDIDATE,
-    FALLBACK,
-}
+internal typealias ModelCandidateSource = AgentModelCandidateSource
+internal typealias ModelCandidateRouteRequest = AgentModelCandidateRouteRequest
+internal typealias ModelCandidateRouteOption = AgentModelCandidateRouteOption<ModelConfig>
+internal typealias ModelCandidateRejection = io.github.mangi.nexo.agent.model.routing.AgentModelCandidateRejection
+internal typealias ModelCandidateRouteDecision = AgentModelCandidateRouteDecision<ModelConfig>
 
-internal data class ModelCandidateRouteRequest(
-    val purpose: ModelCandidatePurpose = ModelCandidatePurpose.CHAT,
-    val estimatedInputTokens: Int,
-    val requiredTools: Boolean = false,
-    val requiredVision: Boolean = false,
-)
-
-internal data class ModelCandidateRouteOption(
-    val providerId: String,
-    val modelId: String,
-    val config: AgentModelClient.ModelConfig?,
-    val source: ModelCandidateSource,
-    val authorized: Boolean,
-    val enabled: Boolean = true,
-    val purpose: ModelCandidatePurpose = ModelCandidatePurpose.ALL,
-    val requiredTools: Boolean = false,
-    val requiredVision: Boolean = false,
-    val minimumContextWindow: Int? = null,
-    val priority: Int = 0,
-)
-
-internal data class ModelCandidateRejection(
-    val providerId: String,
-    val modelId: String,
-    val source: ModelCandidateSource,
-    val reason: String,
-)
-
-internal data class ModelCandidateRouteDecision(
-    val selected: ModelCandidateRouteOption?,
-    val rejections: List<ModelCandidateRejection> = emptyList(),
-)
-
-/** Pure, ordered routing. The current chat model is always evaluated first. */
+/** App adapter keeps provider configuration details and context-budget settings out of the module. */
 internal object ModelCandidateSelector {
     fun select(
         primary: ModelCandidateRouteOption,
         candidates: List<ModelCandidateRouteOption>,
         request: ModelCandidateRouteRequest,
-    ): ModelCandidateRouteDecision {
-        val ordered = buildList {
-            add(primary)
-            addAll(candidates.sortedWith(
-                compareBy<ModelCandidateRouteOption> { sourceOrder(it.source) }
-                    .thenBy { it.priority }
-                    .thenBy { it.providerId }
-                    .thenBy { it.modelId },
-            ))
-        }.distinctBy { it.providerId to it.modelId }
+    ): ModelCandidateRouteDecision = AgentModelCandidateSelector.select(
+        primary,
+        candidates,
+        request,
+        ::capabilities,
+    )
 
-        val rejections = mutableListOf<ModelCandidateRejection>()
-        for (candidate in ordered) {
-            val rejection = rejection(candidate, request)
-            if (rejection == null) return ModelCandidateRouteDecision(candidate, rejections)
-            rejections += ModelCandidateRejection(
-                providerId = candidate.providerId,
-                modelId = candidate.modelId,
-                source = candidate.source,
-                reason = rejection,
-            )
-        }
-        return ModelCandidateRouteDecision(null, rejections)
-    }
-
-    /** Array order is authoritative. Dedicated bindings, if any, precede the shared order. */
     fun eligibleInOrder(
         options: List<ModelCandidateRouteOption>,
         request: ModelCandidateRouteRequest,
-    ): List<ModelCandidateRouteOption> = options.filter { rejection(it, request) == null }
-        .distinctBy { it.config?.let { config -> Triple(config.providerId, config.baseUrl, config.model) } }
+    ): List<ModelCandidateRouteOption> = AgentModelCandidateSelector.eligibleInOrder(
+        options,
+        request,
+        ::capabilities,
+        configIdentity = { Triple(it.providerId, it.baseUrl, it.model) },
+    )
 
     fun selectInOrder(
         options: List<ModelCandidateRouteOption>,
         request: ModelCandidateRouteRequest,
-    ): ModelCandidateRouteDecision {
-        val rejected = mutableListOf<ModelCandidateRejection>()
-        for (option in options) {
-            val reason = rejection(option, request) ?: return ModelCandidateRouteDecision(option, rejected)
-            rejected += ModelCandidateRejection(option.providerId, option.modelId, option.source, reason)
-        }
-        return ModelCandidateRouteDecision(null, rejected)
-    }
+    ): ModelCandidateRouteDecision = AgentModelCandidateSelector.selectInOrder(
+        options,
+        request,
+        ::capabilities,
+    )
 
-    private fun rejection(
-        candidate: ModelCandidateRouteOption,
-        request: ModelCandidateRouteRequest,
-    ): String? {
-        if (!candidate.enabled) return "disabled"
-        if (!candidate.authorized) return "unauthorized"
-        val config = candidate.config ?: return "unavailable"
-        if (request.purpose != ModelCandidatePurpose.ALL &&
-            candidate.purpose !in setOf(ModelCandidatePurpose.ALL, request.purpose)
-        ) return "purpose_mismatch"
-        return capabilityRejection(
-            config = config,
-            request = request.copy(
-                requiredTools = request.requiredTools || candidate.requiredTools,
-                requiredVision = request.requiredVision || candidate.requiredVision,
-            ),
-            minimumContextWindow = candidate.minimumContextWindow,
-        )
-    }
-
-    /**
-     * Capability part of the route decision, shared by candidate routing and the
-     * pre-Runtime check of an already resolved model. Both therefore read the same
-     * `ModelConfig` snapshot instead of re-deriving tools, vision or window per entry.
-     */
     fun capabilityRejection(
-        config: AgentModelClient.ModelConfig?,
+        config: ModelConfig?,
         request: ModelCandidateRouteRequest,
         minimumContextWindow: Int? = null,
-    ): String? {
-        val resolved = config ?: return "unavailable"
-        if (request.requiredTools && !resolved.supportsTools) {
-            return "tools_required"
-        }
-        if (request.requiredVision && !resolved.supportsImageInput) {
-            return "vision_required"
-        }
-        val window = resolved.knownContextWindow
-        if (minimumContextWindow != null) {
-            if (window == null || window < minimumContextWindow) return "context_window_below_minimum"
-        }
-        if (window != null) {
-            val usableInput = ContextBudgetPolicy.of(window)?.usableInputTokens ?: 0
-            if (request.estimatedInputTokens > usableInput) return "input_exceeds_context"
-        }
-        return null
-    }
+    ): String? = AgentModelCandidateSelector.capabilityRejection(
+        config?.let(::capabilities),
+        request,
+        minimumContextWindow,
+    )
 
-    private fun sourceOrder(source: ModelCandidateSource): Int = when (source) {
-        ModelCandidateSource.PRIMARY -> 0
-        ModelCandidateSource.USER_CANDIDATE -> 1
-        ModelCandidateSource.FALLBACK -> 2
-    }
+    private fun capabilities(config: ModelConfig) = AgentModelCandidateCapabilities(
+        supportsTools = config.supportsTools,
+        supportsImageInput = config.supportsImageInput,
+        knownContextWindow = config.knownContextWindow,
+        usableInputTokens = config.knownContextWindow?.let(ContextBudgetPolicy::of)?.usableInputTokens,
+    )
 }

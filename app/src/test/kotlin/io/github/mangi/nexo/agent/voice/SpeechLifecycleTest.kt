@@ -294,7 +294,7 @@ class SpeechLifecycleTest {
     @Test fun refinedTextReplacesTranscriptAndFailureKeepsOriginal() {
         fun refiner(reply: () -> String) = SpeechTranscriptRefiner(
             loadConfig = {
-                io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(
+                io.github.mangi.nexo.agent.model.ModelConfig(
                     baseUrl = "https://fixture.invalid/v1", apiKey = "fixture", model = "fixture", systemPrompt = "",
                 )
             },

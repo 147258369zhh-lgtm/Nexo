@@ -141,7 +141,7 @@ class AgentModelRetryTest {
         retry.complete(
             initialRound = 1,
             request = ProviderRequest(
-                AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
+                ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
                 JSONArray(), JSONArray(), purpose = purpose,
             ),
             provider = provider,

@@ -30,6 +30,9 @@ internal data class MeetingConversationTimeline(
     val messages: List<AgentChatMessageUi>,
     val identities: Map<String, ConversationMessageIdentity>,
     val completedReplyIds: Set<String>,
+    val startIndex: Int = 0,
+    val endIndex: Int = -1,
+    val hasNewer: Boolean = false,
 )
 
 internal class MeetingTimelineMetadataCache {
@@ -81,6 +84,8 @@ internal fun MeetingRoomUiState.conversationTimeline(
 ): MeetingConversationTimeline {
     val summaryId = latestSummary?.id
     val latestUserIndex = messages.indexOfLast { it.authorType == MeetingAuthorType.USER }
+    val hasNewer = latestSortIndex > (messages.lastOrNull()?.sortIndex ?: -1)
+    val currentRoundStart = if (hasNewer) latestUser?.sortIndex ?: -1 else -1
     val waitEvents = timelineEvents.filter { it.roomId == room.id && it.type.startsWith("accessibility_wait:") }
         .groupBy { it.type.removePrefix("accessibility_wait:") }
         .mapValues { (_, events) -> events.maxBy { it.id } }
@@ -151,7 +156,7 @@ internal fun MeetingRoomUiState.conversationTimeline(
         )
         if (stream != null) {
             val task = message.taskId?.let(tasksById::get)
-            val active = isRunning && index > latestUserIndex && (message.taskId == null ||
+            val active = isRunning && message.sortIndex > currentRoundStart && index > latestUserIndex && (message.taskId == null ||
                 task?.status == MeetingTaskStatus.QUEUED || task?.status == MeetingTaskStatus.RUNNING)
             val running = active && stream.phase == MeetingStreamPhase.STREAMING
             val interrupted = stream.phase == MeetingStreamPhase.INTERRUPTED ||
@@ -168,7 +173,7 @@ internal fun MeetingRoomUiState.conversationTimeline(
         }
         if (tool != null) {
             val task = message.taskId?.let(tasksById::get)
-            val active = isRunning && index > latestUserIndex && (message.taskId == null ||
+            val active = isRunning && message.sortIndex > currentRoundStart && index > latestUserIndex && (message.taskId == null ||
                 task?.status == MeetingTaskStatus.QUEUED || task?.status == MeetingTaskStatus.RUNNING)
             val status = when (tool.phase) {
                 MeetingToolPhase.RUNNING -> if (active) ToolActivityStatusUi.Running else ToolActivityStatusUi.Unknown
@@ -210,7 +215,7 @@ internal fun MeetingRoomUiState.conversationTimeline(
                         id = message.id,
                         code = SystemNoticeCode.AccessibilityWaiting,
                         detail = phase.wireValue,
-                        running = isRunning && index > latestUserIndex && phase == AccessibilityWaitPhase.WAITING,
+                        running = isRunning && message.sortIndex > currentRoundStart && index > latestUserIndex && phase == AccessibilityWaitPhase.WAITING,
                     )
                 } else {
                     // Legacy notices have no typed metadata. Keep their text readable without guessing an error state.
@@ -233,5 +238,6 @@ internal fun MeetingRoomUiState.conversationTimeline(
         }
     }
     val stableMessages = withFiles.map { message -> previousMessages[message.id]?.takeIf { it == message } ?: message }
-    return MeetingConversationTimeline(stableMessages, identities, completedReplyIds)
+    return MeetingConversationTimeline(stableMessages, identities, completedReplyIds, messages.firstOrNull()?.sortIndex ?: 0,
+        messages.lastOrNull()?.sortIndex ?: -1, hasNewer)
 }

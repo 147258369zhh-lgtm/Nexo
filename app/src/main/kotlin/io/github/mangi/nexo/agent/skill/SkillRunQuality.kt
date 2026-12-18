@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.skill
 
 import io.github.mangi.nexo.agent.capability.NexoToolDiscoveryCatalog
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import org.json.JSONObject
 
@@ -13,7 +13,7 @@ internal object SkillRunQuality {
         listOf("plan_manage", "goal_manage", "notepad_manage", "wait")
     private val settledStatuses = setOf("", "ok", "success", "succeeded", "complete", "completed", "done")
 
-    fun confirmedResult(result: AgentModelClient.ToolResult): Boolean {
+    fun confirmedResult(result: AgentToolProtocol.ToolResult): Boolean {
         val json = runCatching { JSONObject(result.content) }.getOrNull() ?: return false
         return json.optBoolean("ok", false) && !json.optBoolean("outcome_unknown") &&
             !json.optBoolean("running") && json.optString("status").lowercase() in settledStatuses &&

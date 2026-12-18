@@ -17,7 +17,7 @@ import org.junit.Test
 
 class VertexGenerateContentTest {
     private val standard = VertexEndpoint.standardBase("cloud-project", "us-central1")
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         providerType = ProviderTypes.GEMINI, baseUrl = standard, apiKey = "fixture-cloud-key",
         model = "gemini-3-flash-preview", systemPrompt = "test", contextWindow = 1_048_576,
         autoCompactionEnabled = false, geminiEndpointMode = GeminiEndpointMode.VERTEX_STANDARD,
@@ -58,9 +58,9 @@ class VertexGenerateContentTest {
                 """{"usageMetadata":{"totalTokenCount":115,"thoughtsTokenCount":5,"cachedContentTokenCount":40}}""",
             )
         }
-        val result = AgentModelClient.complete(config, "本轮任务", AgentModelClient.ToolExecutor {
+        val result = AgentModelClient.complete(config, "本轮任务", AgentToolProtocol.ToolExecutor {
             calls += it.name
-            AgentModelClient.ToolResult("""{"ok":true,"source":"fixture"}""")
+            AgentToolProtocol.ToolResult("""{"ok":true,"source":"fixture"}""")
         }, provider = client(fake) { event -> if (event is ProviderEvent.Usage) usage += event.usage })
         assertEquals(listOf("get_current_context"), calls)
         assertEquals(2, bodies.size)
@@ -80,7 +80,7 @@ class VertexGenerateContentTest {
             sse(signedCall.replace("\"args\":{}", "\"partialArgs\":[],\"willContinue\":true"), stop))
         for (stream in endings) {
             val failure = assertThrows(AgentModelExecutionException::class.java) {
-                AgentModelClient.complete(config, "本轮任务", AgentModelClient.ToolExecutor { error("partial call must not run") },
+                AgentModelClient.complete(config, "本轮任务", AgentToolProtocol.ToolExecutor { error("partial call must not run") },
                     provider = client(stub { stream }))
             }
             assertTrue(failure.cause is AgentModelFailure)
@@ -103,7 +103,7 @@ class VertexGenerateContentTest {
         })
     }
 
-    private fun request(config: AgentModelClient.ModelConfig) = ProviderRequest(config,
+    private fun request(config: ModelConfig) = ProviderRequest(config,
         JSONArray().put(AgentConversationCodec.userTextMessage("test")), JSONArray())
     private fun sse(vararg frames: String) = frames.joinToString("") { "data: $it\n\n" }
     private fun stub(reply: (okhttp3.Request) -> String) = OkHttpClient.Builder().addInterceptor { chain ->

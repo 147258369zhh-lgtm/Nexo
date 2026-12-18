@@ -1,0 +1,27 @@
+<resources>
+    <string name="model_gateway_section_title">Nexo 統一模型入口</string>
+    <string name="model_gateway_enabled_title">本機 API 服務</string>
+    <string name="model_gateway_intro">將本裝置已接入的聊天模型提供給本機或區域網路用戶端呼叫。這是 Nexo 本機 API 服務，與喜鵲帳號池閘道分開運作。</string>
+    <string name="model_gateway_starting">正在啟動已驗證的本機服務…</string>
+    <string name="model_gateway_enabled_summary">執行中，支援 OpenAI Chat Completions、Responses 和 Anthropic Messages。</string>
+    <string name="model_gateway_disabled_summary">已關閉，僅在此處開啟後執行。</string>
+    <string name="model_gateway_lan_title">允許區域網路裝置連線</string>
+    <string name="model_gateway_lan_enabled_summary">監聽本機網路介面。變更此設定前請先停止閘道。</string>
+    <string name="model_gateway_lan_disabled_summary">僅允許本機應用程式連線。變更此設定前請先停止閘道。</string>
+    <string name="model_gateway_lan_apply_after_stop">請先停止閘道，再變更網路連線範圍。</string>
+    <string name="model_gateway_lan_no_address">找不到私有 IPv4 位址，請檢查手機 Wi-Fi 連線。</string>
+    <string name="model_gateway_endpoint_label">API 基礎位址</string>
+    <string name="model_gateway_client_hint">GET /models 查看可用模型（ID 為 provider/model），請求需攜帶下方密鑰。</string>
+    <string name="model_gateway_copy_endpoint">複製位址</string>
+    <string name="model_gateway_endpoint_copied">閘道位址已複製</string>
+    <string name="model_gateway_key_label">閘道密鑰</string>
+    <string name="model_gateway_key_loading">正在讀取加密密鑰…</string>
+    <string name="model_gateway_key_unavailable">無法讀取已儲存的密鑰，請輪替密鑰以建立新密鑰。</string>
+    <string name="model_gateway_show_key">顯示密鑰</string>
+    <string name="model_gateway_hide_key">隱藏密鑰</string>
+    <string name="model_gateway_copy_key">複製密鑰</string>
+    <string name="model_gateway_rotate_key">輪替密鑰</string>
+    <string name="model_gateway_key_copied">閘道密鑰已複製</string>
+    <string name="model_gateway_lan_save_failed">網路連線設定儲存失敗</string>
+    <string name="model_gateway_security_note">區域網路請求使用未加密 HTTP，請僅在可信任網路中使用。輪替密鑰會使現有用戶端失效。密鑰在本機加密儲存且不納入備份。</string>
+</resources>

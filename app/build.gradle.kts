@@ -106,6 +106,65 @@ val buildEmbeddedAdb = tasks.register<Exec>("buildEmbeddedAdb") {
     ) + (magpieGo.orNull?.let { listOf("--go", it) } ?: emptyList()))
 }
 
+// The three pinned Go workers share a toolchain cache. Serialize their builds so a clean
+// parallel Gradle invocation cannot race while downloading or extracting the same Go release.
+buildEmbeddedTsnet.configure { dependsOn(buildEmbeddedMagpie) }
+buildEmbeddedAdb.configure { dependsOn(buildEmbeddedTsnet) }
+
+val testEmbeddedMagpieHost = tasks.register<Exec>("testEmbeddedMagpieHost") {
+    group = "verification"
+    description = "Runs host tests for Nexo's embedded Magpie bridge and provider integrations."
+    dependsOn(buildEmbeddedMagpie)
+    val script = rootProject.file("scripts/build_embedded_magpie.py")
+    inputs.file(script)
+    inputs.dir(rootProject.file("native/embedded-magpie"))
+    inputs.property("goOverride", magpieGo.orElse(""))
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(listOf(
+        python, script.absolutePath,
+        "--work", magpieCache.orNull ?: magpieWork.get().asFile.absolutePath,
+        "--jni", magpieJni.get().asFile.absolutePath,
+        "--assets", magpieAssets.get().asFile.absolutePath,
+        "--host-test",
+    ) + (magpieGo.orNull?.let { listOf("--go", it) } ?: emptyList()))
+}
+
+val testEmbeddedTsnetHost = tasks.register<Exec>("testEmbeddedTsnetHost") {
+    group = "verification"
+    description = "Runs host tests for the embedded Tailscale tsnet worker."
+    dependsOn(buildEmbeddedTsnet)
+    val script = rootProject.file("scripts/build_embedded_tsnet.py")
+    inputs.file(script)
+    inputs.dir(rootProject.file("native/embedded-tsnet"))
+    inputs.property("goOverride", magpieGo.orElse(""))
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(listOf(
+        python, script.absolutePath,
+        "--work", magpieCache.orNull ?: magpieWork.get().asFile.absolutePath,
+        "--jni", tsnetJni.get().asFile.absolutePath,
+        "--assets", tsnetAssets.get().asFile.absolutePath,
+        "--host-test",
+    ) + (magpieGo.orNull?.let { listOf("--go", it) } ?: emptyList()))
+}
+
+val testEmbeddedAdbHost = tasks.register<Exec>("testEmbeddedAdbHost") {
+    group = "verification"
+    description = "Runs host tests for the embedded static ADB client."
+    dependsOn(buildEmbeddedAdb)
+    val script = rootProject.file("scripts/build_embedded_adb.py")
+    inputs.file(script)
+    inputs.dir(rootProject.file("native/embedded-adb"))
+    inputs.property("goOverride", magpieGo.orElse(""))
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(listOf(
+        python, script.absolutePath,
+        "--work", magpieCache.orNull ?: magpieWork.get().asFile.absolutePath,
+        "--jni", adbJni.get().asFile.absolutePath,
+        "--assets", adbAssets.get().asFile.absolutePath,
+        "--host-test",
+    ) + (magpieGo.orNull?.let { listOf("--go", it) } ?: emptyList()))
+}
+
 // Android source sets consume the directory paths, not the producer of a FileCollection.
 tasks.configureEach {
     if ((name.startsWith("merge") && (name.endsWith("Assets") || name.endsWith("JniLibFolders"))) ||
@@ -133,8 +192,8 @@ android {
         applicationId = "io.github.zhh_lgtm.nexo"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2026121103
-        versionName = "1.0.2.3"
+        versionCode = 2026121601
+        versionName = "1.0.2.4"
         testInstrumentationRunner = "io.github.mangi.nexo.agent.plugin2.QuickJsInstallProbe"
         buildConfigField("String", "WORKBUDDY_BROKER_ORIGIN", "\"$workBuddyBrokerOrigin\"")
         buildConfigField("String", "OUTLOOK_CLIENT_ID", "\"$outlookClientId\"")
@@ -269,6 +328,9 @@ val verifyRaTeXRuntime = tasks.register("verifyRaTeXRuntime") {
 
 androidComponents {
     onVariants { variant ->
+        variant.hostTests.values.forEach { test ->
+            test.sources.kotlin?.addStaticSourceDirectory(rootProject.file("test-support/notebook/kotlin").path)
+        }
         val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
         val ratexRuntime = variant.runtimeConfiguration.incoming.artifactView {
             attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
@@ -294,6 +356,11 @@ dependencies {
     implementation(project(":kernel-api"))
     implementation(project(":application-api"))
     implementation(project(":run-metrics"))
+    implementation(project(":metrics-store"))
+    implementation(project(":media-store"))
+    implementation(project(":core-store"))
+    implementation(project(":backup-store"))
+    implementation(project(":agent-automation"))
     implementation(project(":ui-metrics"))
     implementation(project(":ui-foundation"))
     implementation(project(":ui-plugins"))
@@ -304,6 +371,7 @@ dependencies {
     implementation(project(":ui-capabilities"))
     implementation(project(":agent-memory"))
     implementation(project(":agent-voice"))
+    implementation(project(":agent-workspace"))
     implementation(project(":agent-run"))
     implementation(project(":agent-approval"))
     implementation(project(":tool-permissions"))

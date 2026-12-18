@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.run.RunResourceScope
 import kotlin.coroutines.CoroutineContext
 
@@ -20,7 +20,7 @@ internal object RuntimeInvocationScope {
     val toolInvocation: ToolInvocation? get() = RunInvocationContext.current()?.toolInvocation
     val controller: AgentRunController? get() = RunInvocationContext.current()?.controller
     val resourceScope: RunResourceScope? get() = RunInvocationContext.current()?.resourceScope
-    val nestedToolExecutor: AgentModelClient.ToolExecutor? get() = RunInvocationContext.current()?.nestedToolExecutor
+    val nestedToolExecutor: AgentToolProtocol.ToolExecutor? get() = RunInvocationContext.current()?.nestedToolExecutor
 
     /** Captures the active [RunInvocationContext] element for propagation across coroutine dispatchers. */
     fun coroutineContext(controller: AgentRunController? = this.controller): CoroutineContext {
@@ -65,10 +65,10 @@ internal object RuntimeInvocationScope {
             action()
         }
 
-    fun <T> withNestedTools(executor: AgentModelClient.ToolExecutor, action: () -> T): T =
+    fun <T> withNestedTools(executor: AgentToolProtocol.ToolExecutor, action: () -> T): T =
         RunInvocationContext.withSyncUpdate({ it.copy(nestedToolExecutor = executor) }, action)
 
-    suspend fun <T> withNestedToolsSuspend(executor: AgentModelClient.ToolExecutor, action: suspend () -> T): T =
+    suspend fun <T> withNestedToolsSuspend(executor: AgentToolProtocol.ToolExecutor, action: suspend () -> T): T =
         RunInvocationContext.withSuspendUpdate({ it.copy(nestedToolExecutor = executor) }, action)
 
     fun <T> withController(controller: AgentRunController, action: () -> T): T =

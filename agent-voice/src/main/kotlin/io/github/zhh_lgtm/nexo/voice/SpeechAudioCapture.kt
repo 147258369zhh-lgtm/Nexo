@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 
 object SpeechCaptureFormat {
     const val RATE = 16_000
+    const val FRAME_BYTES = 6_400
     const val MAX_BYTES = RATE * 2 * 60
 }
 

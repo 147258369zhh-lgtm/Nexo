@@ -726,7 +726,7 @@ class OpenAiChatCompletionsProviderTest {
     @Test
     fun officialDeepSeekRequestsPreserveTheSelectedModelId() {
         val request = OpenAiChatCompletionsProvider.buildRequestJson(
-            AgentModelClient.ModelConfig(
+            ModelConfig(
                 providerId = "builtin-deepseek",
                 providerSourceType = "deepseek",
                 baseUrl = "https://api.deepseek.com",
@@ -810,11 +810,11 @@ class OpenAiChatCompletionsProviderTest {
 
     private fun providerRequest(
         baseUrl: String,
-        configTransform: (AgentModelClient.ModelConfig) -> AgentModelClient.ModelConfig = { it }
+        configTransform: (ModelConfig) -> ModelConfig = { it }
     ): ProviderRequest =
         ProviderRequest(
             config = configTransform(
-                AgentModelClient.ModelConfig(
+                ModelConfig(
                     providerSourceType = "custom",
                     baseUrl = baseUrl,
                     apiKey = "test-key",

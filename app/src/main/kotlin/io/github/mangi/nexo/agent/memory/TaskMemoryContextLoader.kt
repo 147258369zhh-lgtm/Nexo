@@ -98,6 +98,7 @@ internal object TaskMemoryContextLoader {
             contextWindow = contextWindow,
             now = now,
             semanticScorer = semanticScorer,
+            deferPromptBudget = true,
         )
 
         val app = context.applicationContext
@@ -112,7 +113,7 @@ internal object TaskMemoryContextLoader {
             selectedEntries = routed.selected.map { it.renderedText },
             selectedTrace = routed.selected.map { item ->
                 val e = item.candidate.entry
-                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString())
+                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString(), item.candidate.pinned)
             },
         )
         return memory.copy(recordConfirmedUsage = { operationId, request ->

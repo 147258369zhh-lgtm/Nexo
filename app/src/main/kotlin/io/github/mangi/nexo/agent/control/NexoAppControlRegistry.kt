@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.control
 
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
+import io.github.mangi.nexo.agent.model.LocalModelRuntimeStateHost
 import io.github.zhh_lgtm.nexo.application.api.AppControlCapabilityCatalog
 import io.github.zhh_lgtm.nexo.application.api.AppControlNavigation
 import io.github.zhh_lgtm.nexo.run.ControlMutationSettlement
@@ -24,7 +25,6 @@ import io.github.mangi.nexo.data.model.ModelCandidatePurpose
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.EntryTextModelRole
 import io.github.mangi.nexo.data.model.ModelRoleSettings
-import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.AppearanceAccentColor
 import io.github.mangi.nexo.data.model.AppearanceFontFamily
 import io.github.mangi.nexo.data.model.AppearanceGlassStyle
@@ -38,7 +38,6 @@ import io.github.mangi.nexo.data.model.AppearanceTopBarBlurStyle
 import io.github.mangi.nexo.data.model.MessageTypographySettings
 import io.github.mangi.nexo.data.model.normalizeInterfaceScale
 import io.github.mangi.nexo.data.model.enabledModel
-import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.data.repository.AutoBackupStore
 import io.github.mangi.nexo.data.repository.LocalModelRepository
@@ -48,12 +47,9 @@ import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.mangi.nexo.fork.learning.LearningRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.mangi.nexo.fork.learning.LearningSettingsStore
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
@@ -68,56 +64,6 @@ import kotlinx.serialization.json.Json
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.SubagentSettings
 import java.time.ZoneId
-
-internal enum class NexoControlDanger {
-    SAFE,
-    WRITE,
-    CONFIRM,
-}
-
-internal data class NexoControlCapabilityInfo(
-    val id: String,
-    val title: String,
-    val category: String,
-    val summary: String,
-    val danger: NexoControlDanger,
-    val parameters: JSONObject,
-    val canRead: Boolean,
-)
-
-/** Provider contract for feature modules that own app-shell capabilities. */
-internal data class NexoControlRegistration(
-    val info: NexoControlCapabilityInfo,
-    val read: (suspend (Context) -> JSONObject)? = null,
-    val snapshot: (suspend (Context, JSONObject) -> JSONObject)? = null,
-    val rollback: (suspend (Context, JSONObject) -> JSONObject)? = null,
-    val execute: suspend (Context, JSONObject) -> JSONObject,
-)
-
-internal interface NexoControlProvider {
-    val providerId: String
-
-    fun capabilities(): List<NexoControlRegistration>
-}
-
-internal sealed interface NexoAppControlEvent {
-    data class Navigate(val routeKey: String) : NexoAppControlEvent
-}
-
-/** Runtime service and the app shell share the main process, so navigation stays in-process. */
-internal object NexoAppControlEvents {
-    private val channel = Channel<NexoAppControlEvent>(Channel.BUFFERED)
-    val events: Flow<NexoAppControlEvent> = channel.receiveAsFlow()
-
-    fun navigate(routeKey: String) {
-        channel.trySend(NexoAppControlEvent.Navigate(routeKey))
-    }
-}
-
-internal class NexoControlException(
-    val code: String,
-    override val message: String,
-) : IllegalArgumentException(message)
 
 /**
  * Stable, model-readable registry for operations owned by the Nexo app shell.
@@ -182,6 +128,9 @@ internal object NexoAppControlRegistry {
     fun search(query: String): List<NexoControlCapabilityInfo> = catalog.search(query).map(Definition::info)
 
     fun canUndo(id: String): Boolean = catalog.find(id)?.rollback != null
+
+    fun isSafeReadOnly(id: String): Boolean =
+        id.isNotBlank() && catalog.find(id)?.info?.let { it.danger == NexoControlDanger.SAFE && it.canRead } == true
 
     suspend fun updateAppearance(context: Context, transform: (AppearanceSettings) -> AppearanceSettings): JSONObject =
         settingsMutationLock.withLock {
@@ -263,7 +212,7 @@ internal object NexoAppControlRegistry {
         }
         requireLiveSettingsGrant(context, origin)
         NexoControlSchema.validate(definition.info.parameters, parameters)
-        val permissionMode = AgentPermissionPolicy.effectiveMode()
+        val permissionMode = AgentPermissionPolicy.effectiveMode(io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope.controller)
         NexoControlPolicyAdapter.authorizeAppControl(context, definition.info, parameters, permissionMode, origin)
         return if (id.startsWith("settings.")) settingsMutationLock.withLock {
             executeDefinition(context, definition, parameters, origin, durable = true, approvedMode = permissionMode)
@@ -342,7 +291,7 @@ internal object NexoAppControlRegistry {
             .put("entries", JSONArray(store.list(limit)))
     }
 
-    suspend fun undo(context: Context, auditId: String): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun undo(context: Context, auditId: String, butlerRunId: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val store = NexoAppControlAuditStore(context)
         val entry = store.find(auditId)
             ?: throw NexoControlException("AUDIT_NOT_FOUND", "未找到可撤销的审计记录")
@@ -359,7 +308,7 @@ internal object NexoAppControlRegistry {
         if (currentCoroutineContext()[SettingsControlOrigin]?.actor == SettingsActorKind.REMOTE_AGENT) {
             throw NexoControlException("REMOTE_SETTINGS_REQUEST_ONLY", "远端 Agent 不能撤销本机设置")
         }
-        val permissionMode = AgentPermissionPolicy.effectiveMode()
+        val permissionMode = AgentPermissionPolicy.effectiveMode(io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope.controller)
         NexoControlPolicyAdapter.authorizeAppControl(
             context,
             definition.info,
@@ -369,6 +318,7 @@ internal object NexoAppControlRegistry {
             isUndo = true,
         )
         settingsMutationLock.withLock {
+        if (butlerRunId != null) store.verifyButlerUndo(butlerRunId, auditId)
         val current = snapshotOrRead(definition, context, entry.optJSONObject("parameters") ?: JSONObject())
             ?: throw NexoControlException("ROLLBACK_SNAPSHOT_MISSING", "当前设置不可读取")
         check(SettingsControlSnapshots.hash(current) == entry.optString("afterHash")) { "SETTINGS_CHANGED_SINCE_AUDIT" }
@@ -1103,7 +1053,7 @@ internal object NexoAppControlRegistry {
             summary = "读取本地文本、视觉、语音与向量模型的安装、绑定和运行状态",
         ) { context ->
             LocalModelRepository.init(context)
-            val runtime = LocalModelRepository.runtime.value
+            val runtime = LocalModelRuntimeStateHost.runtime.value
             val download = LocalModelRepository.download.value
             JSONObject()
                 .put(

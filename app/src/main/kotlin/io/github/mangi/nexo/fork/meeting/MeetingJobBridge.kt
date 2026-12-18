@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.meeting
 
+import io.github.mangi.nexo.fork.jobs.jobKernelForContext
 import android.content.Context
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
@@ -63,15 +64,20 @@ internal object MeetingJobBridge {
         val app = context.applicationContext ?: context
         appContextRef = app
         val jobId = currentCoroutineContext()[MeetingJobScopeElement]?.jobId ?: activeRoomJobIds[roomId]
-        val kernel = jobId?.let { NexoJobKernel.forContext(app) }
+        val kernel = jobId?.let { jobKernelForContext(app) }
         if (jobId != null && kernel != null) kernel.attachRuntimeRunId(jobId, runtimeRunId)
         return try {
             block()
         } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { runCatching { onCancel() } }
+            withContext(NonCancellable) {
+                runCatching { kotlinx.coroutines.withTimeout(5_000L) { onCancel() } }
+                    .onFailure { cancelled.addSuppressed(it) }
+            }
             throw cancelled
         } finally {
-            if (jobId != null && kernel != null) kernel.detachRuntimeRunId(jobId, runtimeRunId)
+            if (jobId != null && kernel != null) withContext(NonCancellable) {
+                kernel.detachRuntimeRunId(jobId, runtimeRunId)
+            }
         }
     }
 
@@ -85,7 +91,7 @@ internal object MeetingJobBridge {
         val app = context.applicationContext ?: context
         appContextRef = app
         val jobId = currentCoroutineContext()[MeetingJobScopeElement]?.jobId ?: activeRoomJobIds[roomId]
-        val kernel = jobId?.let { NexoJobKernel.forContext(app) }
+        val kernel = jobId?.let { jobKernelForContext(app) }
         if (jobId != null && kernel != null) kernel.attachRemoteBinding(jobId, agentId, remoteTaskId)
         return try {
             block()
@@ -106,7 +112,7 @@ internal object MeetingJobBridge {
         appContextRef = app
         val resolvedParent = parentJobId ?: currentCoroutineContext()[MeetingJobScopeElement]?.jobId
         val jobId = meetingTurnJobId(roomId, turnId)
-        val kernel = NexoJobKernel.forContext(app)
+        val kernel = jobKernelForContext(app)
         kernel.enqueueJob(
             jobId = jobId,
             domain = JobDomain.MEETING_TURN,
@@ -161,7 +167,7 @@ internal object MeetingJobBridge {
         val resolvedParent = parentJobId
             ?: currentCoroutineContext()[MeetingJobScopeElement]?.jobId
             ?: activeRoomJobIds[roomId]
-        val kernel = NexoJobKernel.forContext(app)
+        val kernel = jobKernelForContext(app)
         var currentAttempt = attempt.coerceAtLeast(1)
         var jobId = workflowStageJobId(roomId, workflowRunId, stageId, actorProfile, currentAttempt)
         var enqueued = false
@@ -215,7 +221,7 @@ internal object MeetingJobBridge {
     ): List<JobCancelReport> {
         val app = context.applicationContext ?: context
         appContextRef = app
-        val kernel = NexoJobKernel.forContext(app)
+        val kernel = jobKernelForContext(app)
         val activeJobId = activeRoomJobIds.remove(roomId)
         val reports = mutableListOf<JobCancelReport>()
         if (activeJobId != null) {
@@ -235,7 +241,7 @@ internal object MeetingJobBridge {
         val app = appContextRef ?: return
         cancelScope.launch {
             try {
-                val kernel = NexoJobKernel.forContext(app)
+                val kernel = jobKernelForContext(app)
                 if (jobId != null) {
                     kernel.cancelTree(jobId, reason)
                 }

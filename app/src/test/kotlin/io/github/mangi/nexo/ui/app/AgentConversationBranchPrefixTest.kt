@@ -2,7 +2,7 @@ package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState

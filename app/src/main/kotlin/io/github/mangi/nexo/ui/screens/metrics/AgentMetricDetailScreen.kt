@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseSummarizer
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseMetricSample
+import io.github.mangi.nexo.agent.runtime.HardwareHistory
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +65,7 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
         detail?.children.orEmpty().mapNotNull { it.price?.currency }).distinct().sorted()
     LaunchedEffect(recordId, currencies) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { io.github.mangi.nexo.agent.runtime.AgentCnyExchangeStore.capture(context, recordId, currencies) }
+            runCatching { RunMetricsActions.exchange(context).capture(recordId, currencies) }
         }
     }
     MiuixScaffoldPage(title = stringResource(R.string.metrics_detail_title), onBack = onBack, overlay = {
@@ -149,7 +152,7 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
                 AgentMetricsOverview(listOf(record), billable, billable.map { it.metrics }.ifEmpty { listOf(record.metrics) }, costAvailable = !failed)
                 if (localSamples.isNotEmpty()) {
                     LocalModelHardwareMetricsCard(
-                        samples = localSamples,
+                        history = HardwareHistory.fromSamples(localSamples),
                         liveRuntime = null,
                         title = "本次本地推理硬件指标",
                         showSampleList = true,
@@ -173,17 +176,9 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
             }
             if (loaded.phases.isNotEmpty()) item(key = "run_phases") {
                 val summaries = remember(loaded.phases) {
-                    io.github.mangi.nexo.agent.runtime.summarizeRuntimePhases(
-                        loaded.phases.map {
-                            io.github.mangi.nexo.agent.runtime.RuntimePhaseSample(
-                                phase = it.phase,
-                                runId = record.recordId,
-                                completedAt = it.completedAt,
-                                elapsedMs = it.elapsedMs,
-                                outcome = it.outcome,
-                            )
-                        },
-                    )
+                    RuntimePhaseSummarizer.summarize(loaded.phases.map {
+                        RuntimePhaseMetricSample(it.phase, it.completedAt, it.elapsedMs, it.outcome)
+                    })
                 }
                 if (summaries.isNotEmpty()) {
                     AgentRuntimePhaseCard(summaries)

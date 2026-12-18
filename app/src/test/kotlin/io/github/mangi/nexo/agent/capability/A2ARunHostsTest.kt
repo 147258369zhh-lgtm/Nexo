@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.capability
 
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.fork.a2a.*
 import io.github.zhh_lgtm.nexo.application.api.InMemoryCapabilityDirectory
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
@@ -61,7 +61,7 @@ class A2ARunHostsTest {
                 assertEquals(EffectClass.HIGH_RISK, hosts.describe(send)!!.effectClass)
                 assertEquals(EffectClass.READ, hosts.describe(status)!!.effectClass)
                 assertTrue(hosts.list("remote").any { it.id == send })
-                val call = AgentModelClient.ToolCall("call-1", send, """{"message":"make report"}""")
+                val call = AgentToolProtocol.ToolCall("call-1", send, """{"message":"make report"}""")
                 val sent = JSONObject(hosts.execute(call).content)
                 assertTrue(sent.toString(), sent.getBoolean("ok"))
                 val localId = sent.getString("local_task_id")
@@ -71,18 +71,18 @@ class A2ARunHostsTest {
                 assertTrue(JSONObject(hosts.execute(call).content).getBoolean("already_registered"))
                 assertEquals(1, calls.get())
                 val args = JSONObject().put("local_task_id", localId).toString()
-                assertEquals("COMPLETED", JSONObject(hosts.execute(AgentModelClient.ToolCall("read", status, args)).content).getString("state"))
-                assertEquals("CANCELED", JSONObject(hosts.execute(AgentModelClient.ToolCall("cancel", cancel, args)).content).getString("state"))
+                assertEquals("COMPLETED", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("read", status, args)).content).getString("state"))
+                assertEquals("CANCELED", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("cancel", cancel, args)).content).getString("state"))
                 assertEquals(3, calls.get())
                 dao.setAgentEnabled(peer.id, false, System.currentTimeMillis())
                 assertFalse(hosts.isAvailable(send))
-                assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(AgentModelClient.ToolCall("later", send, """{"message":"again"}""")).content).getString("code"))
+                assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("later", send, """{"message":"again"}""")).content).getString("code"))
                 assertEquals(3, calls.get())
                 assertEquals(0, JSONArray().also(A2ARunSnapshot.load(context)::appendModelTools).length())
                 dao.setAgentEnabled(peer.id, true, System.currentTimeMillis())
                 assertTrue(hosts.isAvailable(send))
                 assertEquals(3, JSONArray().also(A2ARunSnapshot.load(context)::appendModelTools).length())
-                assertTrue(JSONObject(hosts.execute(AgentModelClient.ToolCall("restored", status, args)).content).getBoolean("ok"))
+                assertTrue(JSONObject(hosts.execute(AgentToolProtocol.ToolCall("restored", status, args)).content).getBoolean("ok"))
                 assertEquals(4, calls.get())
 
                 // A card-only edit changes the capabilities presented to the model.
@@ -91,7 +91,7 @@ class A2ARunHostsTest {
                 assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(call).content).getString("code"))
                 NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), A2ARunSnapshot.load(context).bindings(context)).use { refreshed ->
                     assertTrue(refreshed.describe(send)!!.modelDescription.contains("Updated source"))
-                    assertTrue(JSONObject(refreshed.execute(AgentModelClient.ToolCall("new-status", status, args)).content).getBoolean("ok"))
+                    assertTrue(JSONObject(refreshed.execute(AgentToolProtocol.ToolCall("new-status", status, args)).content).getBoolean("ok"))
                 }
                 assertEquals(5, calls.get())
             }
@@ -115,7 +115,7 @@ class A2ARunHostsTest {
             dao.upsertAgent(first); dao.upsertAgent(second)
             val snapshot = A2ARunSnapshot.load(context)
             NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.bindings(context)).use { hosts ->
-                val call = AgentModelClient.ToolCall("uncertain", A2ARunSnapshot.toolName(first.id, "send"), """{"message":"do work"}""")
+                val call = AgentToolProtocol.ToolCall("uncertain", A2ARunSnapshot.toolName(first.id, "send"), """{"message":"do work"}""")
                 val initial = JSONObject(hosts.execute(call).content)
                 assertFalse(initial.getBoolean("ok"))
                 assertTrue(initial.toString(), initial.has("local_task_id"))
@@ -123,7 +123,7 @@ class A2ARunHostsTest {
                 assertEquals("SEND_UNCONFIRMED", dao.task(localId)!!.errorCode)
                 assertTrue(JSONObject(hosts.execute(call).content).getBoolean("unconfirmed"))
                 val args = JSONObject().put("local_task_id", localId).toString()
-                val other = hosts.execute(AgentModelClient.ToolCall("cross-peer", A2ARunSnapshot.toolName(second.id, "status"), args))
+                val other = hosts.execute(AgentToolProtocol.ToolCall("cross-peer", A2ARunSnapshot.toolName(second.id, "status"), args))
                 assertFalse(JSONObject(other.content).getBoolean("ok"))
                 assertEquals(1, calls.get())
             }
@@ -157,10 +157,10 @@ class A2ARunHostsTest {
             val snapshot = A2ARunSnapshot.load(context)
             NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.bindings(context)).use { hosts ->
                 val send = A2ARunSnapshot.toolName(peer.id, "send")
-                val first = JSONObject(hosts.execute(AgentModelClient.ToolCall("initial", send, """{"message":"build it"}""")).content)
+                val first = JSONObject(hosts.execute(AgentToolProtocol.ToolCall("initial", send, """{"message":"build it"}""")).content)
                 assertEquals("INPUT_REQUIRED", first.getString("state"))
                 val args = JSONObject().put("message", "the reader").put("local_task_id", first.getString("local_task_id")).toString()
-                val followup = AgentModelClient.ToolCall("followup", send, args)
+                val followup = AgentToolProtocol.ToolCall("followup", send, args)
                 val second = JSONObject(hosts.execute(followup).content)
                 assertEquals("continued answer", second.getString("text"))
                 assertEquals(first.getString("local_task_id"), second.getString("local_task_id"))

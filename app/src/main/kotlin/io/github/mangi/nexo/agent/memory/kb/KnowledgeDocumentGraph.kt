@@ -12,10 +12,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 
-internal data class KnowledgeGraphDocument(
-    val id: String, val title: String, val tags: String, val sourceUri: String, val updatedAt: Long,
-)
-
 internal object KnowledgeDocumentGraph {
     private val titleReference = Regex("""\[\[([^\]\n|#]{1,160})(?:[|#][^\]\n]*)?\]\]|《([^《》\n]{1,160})》""")
     private val markdownTarget = Regex("""\]\(<?(https?://[^\s>)]+)>?\)""", RegexOption.IGNORE_CASE)

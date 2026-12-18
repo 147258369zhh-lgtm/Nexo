@@ -1,11 +1,12 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.terminal.RuntimeFileTransferLimits
 import android.app.Application
 import android.net.Uri
-import io.github.mangi.nexo.agent.terminal.FileToolBackend
-import io.github.mangi.nexo.agent.terminal.FileToolStat
-import io.github.mangi.nexo.agent.terminal.FileToolKind
-import io.github.mangi.nexo.agent.terminal.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolStat
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
 import org.junit.Assert.assertArrayEquals
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import java.io.File
@@ -63,9 +64,9 @@ class WorkspaceFileStoreTest {
         var reads = 0
         val store = WorkspaceFileStore(context) { root ->
             val artifact = File(root, "root.txt").path
-            object : FileToolBackend by LocalFileToolBackend(root) {
+            object : FileToolBackend by LocalFileToolBackend(RuntimeFileTransferLimits, root) {
                 override fun list(path: String, offset: Int, limit: Int, expectedRevision: String?) =
-                    io.github.mangi.nexo.agent.terminal.FileToolDirectoryPage(
+                    io.github.zhh_lgtm.nexo.workspace.files.FileToolDirectoryPage(
                         listOf(FileToolStat(artifact, "root.txt", FileToolKind.FILE, content.size.toLong(), "1")),
                         1, false, "1",
                     )
@@ -89,7 +90,7 @@ class WorkspaceFileStoreTest {
         val bytes = ByteArray(70_000) { (it % 256).toByte() }
         var reads = 0
         val store = WorkspaceFileStore(context) { root ->
-            object : FileToolBackend by LocalFileToolBackend(root) {
+            object : FileToolBackend by LocalFileToolBackend(RuntimeFileTransferLimits, root) {
                 override val identity = "root"
                 override fun stat(path: String) = FileToolStat(path, "root.bin", FileToolKind.FILE, bytes.size.toLong(), "revision")
                 override fun readBytes(path: String, offset: Long, limit: Int): ByteArray {
@@ -180,7 +181,7 @@ class WorkspaceFileStoreTest {
 
         val error = runCatching { store.copyInto("$sourceFolder/report.txt", destinationFolder) }.exceptionOrNull()
 
-        assertTrue(error is io.github.mangi.nexo.agent.terminal.FileToolException)
+        assertTrue(error is io.github.zhh_lgtm.nexo.workspace.files.FileToolException)
         assertEquals("existing", File(root, "$destinationFolder/report.txt").readText())
         store.delete(sourceFolder)
         store.delete(destinationFolder)

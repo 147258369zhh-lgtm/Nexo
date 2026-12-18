@@ -8,7 +8,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 
 /** Shared idle policy for memory and skill consolidation; local inference has no network gate. */
 internal object MaintenanceEligibility {
@@ -23,7 +23,7 @@ internal object MaintenanceEligibility {
     fun isBudgetDenial(code: String?): Boolean =
         code != null && budgetDenials.any { code.startsWith(it) }
 
-    fun reason(context: Context, settings: MemoryAutomationSettings, config: AgentModelClient.ModelConfig?,
+    fun reason(context: Context, settings: MemoryAutomationSettings, config: ModelConfig?,
         manual: Boolean, budgetExhausted: Boolean = false, now: Long = System.currentTimeMillis()): String? {
         if (MemoryAutomationCapture.activeRuns.get() > 0) return "等待 Agent 任务完成"
         if (io.github.mangi.nexo.agent.workflow.NotebookRecording.state.value.active ||

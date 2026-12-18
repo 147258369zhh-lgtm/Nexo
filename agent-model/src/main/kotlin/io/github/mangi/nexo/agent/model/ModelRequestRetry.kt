@@ -14,17 +14,18 @@ object ModelRequestRetry {
         val code: String,
     )
 
-    inline fun complete(
+    suspend fun complete(
         initialRound: Int,
         purpose: ProviderRequestPurpose,
         useRelayEmptyCompletionHandling: () -> Boolean,
         throwIfCancelled: () -> Unit,
-        waitBeforeRetry: (Long) -> Unit,
+        waitBeforeRetry: suspend (Long) -> Unit,
         onRoundStarted: (Int) -> Unit,
         onRetryScheduled: (ScheduledRetry) -> Unit,
-        crossinline onProviderEvent: (Int, ProviderEvent) -> Unit,
+        onProviderEvent: (Int, ProviderEvent) -> Unit,
         discardAttemptReasoning: () -> Unit,
-        completeAttempt: (AttemptOptions, (ProviderEvent) -> Unit) -> ProviderResponse,
+        reserveRetry: () -> Unit = {},
+        completeAttempt: suspend (AttemptOptions, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): Result {
         var round = initialRound
         var retries = 0
@@ -44,7 +45,20 @@ object ModelRequestRetry {
                     if (event is ProviderEvent.HostedToolStarted || event is ProviderEvent.HostedToolFinished) {
                         hostedToolStarted = true
                     }
-                    if (event == ProviderEvent.RequestStarted) transportRequests++
+                    if (event == ProviderEvent.RequestStarted) {
+                        if (transportRequests > 0) {
+                            throwIfCancelled()
+                            if (businessOutputStarted || hostedToolStarted || explicitlyFiltered) {
+                                throw AgentModelFailure("MODEL_REPLAY_BLOCKED", false, "请求已有结果，已阻止自动重发。")
+                            }
+                            if (!purpose.allowsAutomaticRetry || retries >= configuredDefaultMaxRetries.coerceIn(0, 10)) {
+                                throw AgentModelFailure("MODEL_RETRY_LIMIT", false, "已达到本次请求的重试上限。")
+                            }
+                            reserveRetry()
+                            retries++
+                        }
+                        transportRequests++
+                    }
                     if (event is ProviderEvent.ResponseHeaders) httpCode = event.httpCode
                     if (RelayEmptyCompletion.hasBusinessOutput(event)) businessOutputStarted = true
                     if (event is ProviderEvent.Completed &&
@@ -72,7 +86,7 @@ object ModelRequestRetry {
                 if (callbackFailed || Thread.currentThread().isInterrupted) throw failure
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (explicitlyFiltered) throw AgentModelFailure.contentFilter()
-                if (hostedToolStarted || replayedEmpty) throw AgentModelFailure(
+                if (hostedToolStarted || replayedEmpty || businessOutputStarted) throw AgentModelFailure(
                     classified.code, false, classified.message.orEmpty(),
                     localRuntime = classified.localRuntime,
                 )
@@ -90,6 +104,7 @@ object ModelRequestRetry {
                         classified.localRuntime,
                     )
                 }
+                reserveRetry()
                 retries += 1
                 val adaptiveRetry = classified.code == AnthropicAdaptiveRetry.FAILURE_CODE
                 if (adaptiveRetry) adaptiveThinking = true

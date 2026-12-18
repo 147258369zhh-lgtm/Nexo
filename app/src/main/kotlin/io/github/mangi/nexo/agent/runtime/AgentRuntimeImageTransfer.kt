@@ -9,7 +9,7 @@ import android.util.Base64InputStream
 import io.github.mangi.nexo.agent.media.AgentImageCodec
 import io.github.mangi.nexo.agent.media.configuredAgentImageByteLimit
 import io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -41,7 +41,12 @@ internal object AgentRuntimeImageTransfer {
         configuredAgentImageByteLimit(),
     )
     private fun maxTotalImageBytes(): Long = AgentRuntimeLimitsStore.current().imageTotalMaxMb.toLong() * 1024L * 1024L
-    private fun maxEncodedImageChars(): Int = maxImageBytes() * 2
+    private fun maxEncodedImageChars(): Long = maxImageBytes().toLong() * 2L
+
+    internal fun checkStagingCapacity(available: Long, requested: Long) {
+        if (requested < 0L || available < requested || available - requested < 1024L * 1024L)
+            throw ImageTransferException("图片暂存空间不足，请清理存储空间后再试")
+    }
 
     class ImageTransferException(
         message: String,
@@ -63,7 +68,7 @@ internal object AgentRuntimeImageTransfer {
 
     fun prepare(
         context: Context,
-        images: List<AgentModelClient.ModelImage>,
+        images: List<AgentToolProtocol.ModelImage>,
     ): PreparedImages {
         if (images.size > MAX_IMAGE_COUNT) {
             throw ImageTransferException("一次最多支持 $MAX_IMAGE_COUNT 张图片")
@@ -198,7 +203,7 @@ internal object AgentRuntimeImageTransfer {
                 if (reference.length > MAX_REMOTE_URL_CHARS) {
                     throw ImageTransferException("远程图片链接过长")
                 }
-                return@mapIndexed AgentModelClient.ModelImage(
+                return@mapIndexed AgentToolProtocol.ModelImage(
                     reference = reference,
                     mimeType = image.mimeType,
                     bytes = image.bytes,
@@ -222,7 +227,7 @@ internal object AgentRuntimeImageTransfer {
         request.materializeText().copy(images = images)
     }
 
-    private fun AgentModelClient.ModelImage.toWireImage(
+    private fun AgentToolProtocol.ModelImage.toWireImage(
         remoteUrl: String? = null,
         fileDescriptor: ParcelFileDescriptor? = null,
         bytes: Int = this.bytes,
@@ -258,7 +263,7 @@ internal object AgentRuntimeImageTransfer {
         }
         input.use { source ->
             FileOutputStream(outputFile).use { target ->
-                source.copyToLimited(target, maxImageBytes())
+                source.copyToLimited(target, maxImageBytes(), outputFile.parentFile!!.usableSpace)
             }
         }
     }
@@ -303,13 +308,15 @@ internal object AgentRuntimeImageTransfer {
     private fun InputStream.copyToLimited(
         output: FileOutputStream,
         maxBytes: Int,
+        available: Long,
     ) {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0
+        var total = 0L
         while (true) {
             val read = read(buffer)
             if (read < 0) return
             total += read
+            checkStagingCapacity(available, total)
             if (total > maxBytes) {
                 throw ImageTransferException("单张图片不能超过 ${maxBytes / 1024 / 1024} MiB")
             }
@@ -320,7 +327,7 @@ internal object AgentRuntimeImageTransfer {
     private fun InputStream.readBytesLimited(maxBytes: Int): ByteArray {
         val output = ByteArrayOutputStream(minOf(maxBytes, 256 * 1024))
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0
+        var total = 0L
         while (true) {
             val read = read(buffer)
             if (read < 0) return output.toByteArray()

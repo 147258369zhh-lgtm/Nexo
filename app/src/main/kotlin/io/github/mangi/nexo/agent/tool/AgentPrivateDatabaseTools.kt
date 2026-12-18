@@ -4,7 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,7 +14,7 @@ internal class AgentPrivateDatabaseTools(
     private val context: Context,
     private val root: BoundedRootCommandExecutor,
 ) {
-    fun execute(name: String, args: JSONObject): AgentModelClient.ToolResult? = when (name) {
+    fun execute(name: String, args: JSONObject): AgentToolProtocol.ToolResult? = when (name) {
         "list_alarms" -> sensitive(readDatabase(CLOCK_DATABASE, "CLOCK_DATA_UNAVAILABLE") { listAlarms(it, args) })
         "list_active_timers" -> sensitive(readDatabase(CLOCK_DATABASE, "CLOCK_DATA_UNAVAILABLE") { listTimers(it, args) })
         "search_clipboard_history" -> sensitive(readDatabase(CLIPBOARD_DATABASE, "CLIPBOARD_HISTORY_UNAVAILABLE") { searchClipboard(it, args) })
@@ -248,7 +248,7 @@ internal class AgentPrivateDatabaseTools(
     private fun String.escapeLike(): String = replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
     private fun error(code: String, message: String): String = JSONObject().put("ok", false).put("code", code).put("message", message).toString()
-    private fun sensitive(content: String) = AgentModelClient.ToolResult(content = content, sensitive = true)
+    private fun sensitive(content: String) = AgentToolProtocol.ToolResult(content = content, sensitive = true)
 
     private data class DatabaseSource(val path: String, val maxBytes: Long, val unavailableMessage: String)
 

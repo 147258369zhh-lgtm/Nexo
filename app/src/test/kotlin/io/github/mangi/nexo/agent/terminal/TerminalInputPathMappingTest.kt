@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

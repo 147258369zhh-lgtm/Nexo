@@ -17,12 +17,12 @@ internal interface AgentRunExtensions : AutoCloseable {
         process(messages, systemCount, maxTokens)
     fun event(event: AgentEvent) = Unit
     fun finished(success: Boolean) = Unit
-    fun intercept(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult? = null
-    fun completed(call: AgentModelClient.ToolCall, result: AgentModelClient.ToolResult) = Unit
-    fun permissionChecked(call: AgentModelClient.ToolCall, allowed: Boolean) = Unit
-    fun toolStarting(call: AgentModelClient.ToolCall) = Unit
-    fun toolFailed(call: AgentModelClient.ToolCall) = Unit
-    fun executeTool(call: AgentModelClient.ToolCall, execute: () -> AgentModelClient.ToolResult): AgentModelClient.ToolResult {
+    fun intercept(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult? = null
+    fun completed(call: AgentToolProtocol.ToolCall, result: AgentToolProtocol.ToolResult) = Unit
+    fun permissionChecked(call: AgentToolProtocol.ToolCall, allowed: Boolean) = Unit
+    fun toolStarting(call: AgentToolProtocol.ToolCall) = Unit
+    fun toolFailed(call: AgentToolProtocol.ToolCall) = Unit
+    fun executeTool(call: AgentToolProtocol.ToolCall, execute: () -> AgentToolProtocol.ToolResult): AgentToolProtocol.ToolResult {
         val denied = intercept(call)
         if (denied != null) return denied
         val result = try { execute() } catch (failure: Throwable) {
@@ -38,9 +38,9 @@ internal interface AgentRunExtensions : AutoCloseable {
     }
 
     suspend fun executeToolSuspend(
-        call: AgentModelClient.ToolCall,
-        execute: suspend () -> AgentModelClient.ToolResult,
-    ): AgentModelClient.ToolResult {
+        call: AgentToolProtocol.ToolCall,
+        execute: suspend () -> AgentToolProtocol.ToolResult,
+    ): AgentToolProtocol.ToolResult {
         val denied = intercept(call)
         if (denied != null) return denied
         val result = try { execute() } catch (failure: Throwable) {

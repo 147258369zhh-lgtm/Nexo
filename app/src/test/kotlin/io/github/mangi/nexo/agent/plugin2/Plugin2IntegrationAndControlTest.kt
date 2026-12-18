@@ -7,7 +7,7 @@ import io.github.mangi.nexo.agent.memory.PersonaEmojiPolicy
 import io.github.mangi.nexo.agent.memory.PersonaProfile
 import io.github.mangi.nexo.agent.memory.PersonaTone
 import io.github.mangi.nexo.agent.memory.PersonaVerbosity
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
@@ -203,7 +203,7 @@ class Plugin2IntegrationAndControlTest {
             runId = "plugin-inspect-gate-test",
             prompt = "inspect",
             images = emptyList(),
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://fixture.invalid",
                 apiKey = "fixture",
                 model = "fixture",

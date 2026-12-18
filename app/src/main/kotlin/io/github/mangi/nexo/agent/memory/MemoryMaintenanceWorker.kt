@@ -8,7 +8,7 @@ import android.os.PowerManager
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.room.withTransaction
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.application.model.BackgroundLightSubtask
 import io.github.mangi.nexo.application.model.NexoModelCatalog
@@ -332,7 +332,7 @@ internal class MemoryMaintenanceWorker(context: Context, parameters: WorkerParam
          * Resolves the silent background-light model configuration via Stage 2's unified
          * [NexoModelCatalog.resolveBackgroundLightConfig] (`BackgroundLightSubtask.MEMORY`).
          */
-        internal suspend fun resolveBackgroundLightModelConfig(): AgentModelClient.ModelConfig? =
+        internal suspend fun resolveBackgroundLightModelConfig(): ModelConfig? =
             NexoModelCatalog.resolveBackgroundLightConfig(BackgroundLightSubtask.MEMORY)
     }
 }

@@ -9,7 +9,7 @@ import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpExchange
 import io.github.mangi.nexo.agent.cloud.CloudAtomicFileRenameShadow
 import io.github.mangi.nexo.agent.model.AgentFileResultFormatter
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.OpenAiChatCompletionsProvider
 import io.github.mangi.nexo.agent.model.ProviderEvent
@@ -311,7 +311,7 @@ class BudgetCsvSummaryChatTest {
             server.createContext("/") { relay.handle(it) }
             server.start()
             val runId = file.nameWithoutExtension
-            val config = AgentModelClient.ModelConfig(baseUrl = "http://127.0.0.1:" + server.address.port,
+            val config = ModelConfig(baseUrl = "http://127.0.0.1:" + server.address.port,
                 apiKey = relay.sessionKey, model = BudgetLiveRelay.MODEL,
                 systemPrompt = if (skillId == null) "仅核对本次测试文件，可按需激活 stat_file、read_file。使用工具实际返回的汇总。"
                     else "仅核对本次测试文件。使用工具实际返回的汇总。",
@@ -381,7 +381,7 @@ class BudgetCsvSummaryChatTest {
             }
             server.start()
             val runtime = chatRuntime()
-            val config = AgentModelClient.ModelConfig(baseUrl = "http://127.0.0.1:" + server.address.port,
+            val config = ModelConfig(baseUrl = "http://127.0.0.1:" + server.address.port,
                 apiKey = "fixture", model = "fixture", systemPrompt = "Use the available workspace file tools.",
                 terminalTools = true, browserTools = false, deviceDirectTools = false, autoCompactionEnabled = false,
                 subagentTools = false)

@@ -144,7 +144,8 @@ internal fun ToolActivityRow(
         null
     }
     val failed = message.status == ToolActivityStatusUi.Failed
-    val title = message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) }
+    val fullTitle = message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) }
+    val title = if (!expanded && message.isFileOrTerminal()) mobileActivityTitle(fullTitle) else fullTitle
     val outcome = remember(message.status, message.resultSummary) { message.outcomeLine() }
     val browserLine = browserSnapshot?.let { snapshot ->
         when {
@@ -157,7 +158,8 @@ internal fun ToolActivityRow(
     val subtitle = browserLine ?: outcome
     // 结果只有一行且已作为结论显示时，展开不会带来新信息，不提供展开入口。
     val resultDetail = message.resultSummary?.trim()?.takeIf { it.isNotEmpty() && it != outcome }
-    val hasDetail = !message.command.isNullOrBlank() ||
+    val hasDetail = (message.isFileOrTerminal() && mobileActivityTitle(fullTitle) != fullTitle) ||
+        !message.command.isNullOrBlank() ||
         resultDetail != null ||
         message.executionItemId != null ||
         showBrowserShortcut
@@ -350,7 +352,7 @@ private fun ToolActivityDetail(
             )
             SelectionContainer {
                 Text(
-                    text = result,
+                    text = if (message.isTerminalTool()) terminalSummary(result) else result,
                     style = if (message.isTerminalTool()) {
                         MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace)
                     } else {
@@ -407,6 +409,22 @@ private fun rememberRunningSeconds(id: String, running: Boolean): Int? {
 
 private fun ToolActivityMessageUi.isTerminalTool(): Boolean =
     toolName in setOf("terminal", "terminal_job", "terminal_daemon", "run_command")
+
+private fun ToolActivityMessageUi.isFileOrTerminal() = isTerminalTool() ||
+    toolName in setOf("list_directory", "read_file", "write_file", "edit_file", "glob_files", "grep_files", "stat_file")
+
+internal fun mobileActivityTitle(value: String): String {
+    val line = value.replace('\n', ' ').trim()
+    if (line.length <= 54) return line
+    val name = line.substringAfterLast('/').takeLast(32)
+    return line.take(18) + " … " + name.ifEmpty { line.takeLast(26) }
+}
+
+internal fun terminalSummary(value: String): String {
+    val lines = value.lineSequence().toList()
+    if (lines.size <= MAX_RESULT_LINES) return value
+    return (lines.take(3) + "…" + lines.takeLast(MAX_RESULT_LINES - 4)).joinToString("\n")
+}
 
 @Composable
 private fun ToolActivityStatusUi.dotColor() = when (this) {

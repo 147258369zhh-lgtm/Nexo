@@ -1,16 +1,14 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.voice.speechCaptureLevel
+import io.github.zhh_lgtm.nexo.voice.timeDomainWaveform
 import io.github.zhh_lgtm.nexo.voice.SpeechAudioCapture
 import io.github.zhh_lgtm.nexo.voice.SpeechCaptureFormat
 import io.github.zhh_lgtm.nexo.voice.speechFrameChannel
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -65,13 +63,8 @@ internal class SpeechRecorder : SpeechAudioCapture {
                     throw SpeechFailure(SpeechErrorCode.BACKPRESSURE, "网络上传不及时，请重试")
                 }
                 total += count
-                var energy = 0.0
-                for (index in bytes.indices step 2) {
-                    val sample = ((bytes[index].toInt() and 255) or (bytes[index + 1].toInt() shl 8)).toShort().toDouble()
-                    energy += sample * sample
-                }
-                onLevel((sqrt(energy / (count / 2)) / 4000).toFloat().coerceIn(0f, 1f))
-                onWaveform(timeDomainWaveform(bytes, count))
+                onLevel(speechCaptureLevel(bytes))
+                onWaveform(timeDomainWaveform(bytes))
             }
         } catch (denied: SecurityException) {
             throw denied.speechFailure()
@@ -103,55 +96,7 @@ internal class SpeechRecorder : SpeechAudioCapture {
 
     companion object {
         const val RATE = SpeechCaptureFormat.RATE
-        const val FRAME_BYTES = 6_400
+        const val FRAME_BYTES = SpeechCaptureFormat.FRAME_BYTES
         const val MAX_BYTES = SpeechCaptureFormat.MAX_BYTES
     }
-}
-
-/** A fixed-size, time-domain snapshot for the voice orb; no audio history leaves this callback. */
-private fun timeDomainWaveform(bytes: ByteArray, count: Int, targetSamples: Int = 128): FloatArray {
-    val samples = count / 2
-    if (samples <= 0) return FloatArray(targetSamples)
-    return FloatArray(targetSamples) { slot ->
-        val start = slot * samples / targetSamples
-        val end = ((slot + 1) * samples / targetSamples).coerceAtLeast(start + 1)
-        var peak = 0
-        for (sampleIndex in start until minOf(end, samples)) {
-            val byteIndex = sampleIndex * 2
-            val sample = ((bytes[byteIndex].toInt() and 255) or (bytes[byteIndex + 1].toInt() shl 8)).toShort().toInt()
-            if (kotlin.math.abs(sample) > kotlin.math.abs(peak)) peak = sample
-        }
-        (peak / 32768f).coerceIn(-1f, 1f)
-    }
-}
-
-internal fun pcmToWav(pcm: ByteArray, sampleRate: Int = SpeechRecorder.RATE): ByteArray {
-    require(sampleRate > 0) { "Sample rate must be positive" }
-    return ByteBuffer.allocate(44 + pcm.size)
-        .order(ByteOrder.LITTLE_ENDIAN).apply {
-        put("RIFF".toByteArray()); putInt(36 + pcm.size); put("WAVEfmt ".toByteArray())
-        putInt(16); putShort(1); putShort(1); putInt(sampleRate)
-        putInt(sampleRate * 2); putShort(2); putShort(16)
-        put("data".toByteArray()); putInt(pcm.size); put(pcm)
-        }.array()
-}
-
-internal suspend fun collectSpeechAudio(frames: kotlinx.coroutines.channels.ReceiveChannel<ByteArray>): ByteArray {
-    val pcm = collectSpeechPcm(frames)
-    return pcmToWav(pcm)
-}
-
-/** 本地语音适配器直接消费 16 kHz、16-bit、单声道 PCM。 */
-internal suspend fun collectSpeechPcm(
-    frames: kotlinx.coroutines.channels.ReceiveChannel<ByteArray>,
-): ByteArray {
-    val out = ByteArrayOutputStream()
-    for (frame in frames) {
-        if (out.size() + frame.size > SpeechRecorder.MAX_BYTES) {
-            throw SpeechFailure(SpeechErrorCode.AUDIO, "录音超过长度限制")
-        }
-        out.write(frame)
-    }
-    if (out.size() == 0) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "没有录到语音，请重试")
-    return out.toByteArray()
 }

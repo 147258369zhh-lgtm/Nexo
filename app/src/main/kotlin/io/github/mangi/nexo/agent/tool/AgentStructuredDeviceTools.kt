@@ -25,7 +25,7 @@ import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.device.DeviceToolContract
 import io.github.mangi.nexo.agent.device.FlashlightController
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.zhh_lgtm.nexo.approval.OtpPlaceholderVault
@@ -93,7 +93,7 @@ internal class AgentStructuredDeviceTools(
         DeviceStateMutations(context) { root.execute(it, maxOutputBytes = 32 * 1024) }
     private val logcatQuery = LogcatQuery { root.execute(it, maxOutputBytes = 512 * 1024) }
 
-    fun execute(name: String, args: JSONObject): AgentModelClient.ToolResult? {
+    fun execute(name: String, args: JSONObject): AgentToolProtocol.ToolResult? {
         val canonical = PersonalSearchTools.canonical(name)
         return try {
             personalSearch.execute(canonical, args)?.let {
@@ -208,7 +208,7 @@ internal class AgentStructuredDeviceTools(
         }
     }
 
-    private fun searchPersonalOrders(args: JSONObject): AgentModelClient.ToolResult {
+    private fun searchPersonalOrders(args: JSONObject): AgentToolProtocol.ToolResult {
         val limit = args.optInt("limit", 10).coerceIn(1, 30)
         val query = args.optString("query").trim()
         val memoryResult =
@@ -268,7 +268,7 @@ internal class AgentStructuredDeviceTools(
                     .put("code", "NOTIFICATION_HISTORY_ACCESS_REQUIRED")
                     .put("message", "授予通知使用权后可从新通知中识别订单状态")
             }
-        return AgentModelClient.ToolResult(
+        return AgentToolProtocol.ToolResult(
             content =
                 JSONObject()
                     .put("ok", memoryResult.optBoolean("ok") || notificationResult.optBoolean("ok"))
@@ -849,10 +849,10 @@ internal class AgentStructuredDeviceTools(
     private fun error(code: String, message: String): String =
         JSONObject().put("ok", false).put("code", code).put("message", message).toString()
 
-    private fun text(content: String) = AgentModelClient.ToolResult(content)
+    private fun text(content: String) = AgentToolProtocol.ToolResult(content)
 
     private fun sensitive(content: String) =
-        AgentModelClient.ToolResult(content = content, sensitive = true)
+        AgentToolProtocol.ToolResult(content = content, sensitive = true)
 
     private data class ProcessUsage(val pid: Int, val rssKb: Long, val name: String)
 

@@ -5,7 +5,7 @@ import android.app.Application
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferenceKind
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptStage
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.config.Prefs
@@ -163,7 +163,7 @@ class MeetingDelegationTest {
         ): ResolvedSubagentConfig {
             estimates.add(estimatedInputTokens)
             return ResolvedSubagentConfig(
-                AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
+                ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture",
                     systemPrompt = "Complete everything yourself", supportsTools = true, terminalTools = true,
                     browserTools = true, deviceDirectTools = true, subagentTools = true, hostedWebSearchEnabled = true,
                     extraBodyJson = """{"tools":[{"type":"web_search"}]}"""),

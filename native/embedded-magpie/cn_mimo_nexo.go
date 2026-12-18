@@ -471,11 +471,15 @@ func refreshNexoMiMoIfNeeded(ctx context.Context, a nexoMiMoAuth, user string, f
 	return next, nil
 }
 
-func resolveNexoMiMoTokenPlan(ctx context.Context, a nexoMiMoAuth) (mimoTPKey, bool) {
+func cachedNexoMiMoPlan(userID string) (mimoTPKey, bool) {
 	nexoMiMoTPMu.Lock()
-	cached, ok := nexoMiMoTPCache[a.UserID]
-	nexoMiMoTPMu.Unlock()
-	if ok && time.Since(cached.at) < time.Hour {
+	defer nexoMiMoTPMu.Unlock()
+	cached, ok := nexoMiMoTPCache[userID]
+	return cached, userID != "" && ok && time.Since(cached.at) < time.Hour
+}
+
+func resolveNexoMiMoTokenPlan(ctx context.Context, a nexoMiMoAuth) (mimoTPKey, bool) {
+	if cached, ok := cachedNexoMiMoPlan(a.UserID); ok {
 		return cached, true
 	}
 	// Step 1: trigger loginUrl from open platform
@@ -582,13 +586,10 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 				}
 				reqModel := cnExtractRequestModel(rawBody)
 				body := mimoRewriteModel(rawBody, map[string]string{"mimo-auto": "mimo-pro"})
-				client := cnHTTPClient(180 * time.Second)
-				hint := nexoRequestHintFrom(req.Context())
-				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoMiMoID, listEnabledNexoCNRecords(NexoMiMoID))
-				if pinned && len(candidates) == 0 {
-					return cnErrorResponse(http.StatusBadRequest, "Xiaomi MiMo pinned account not found: "+hint.AccountPin), nil
+				candidates, unavailable := cnPoolReady(req.Context(), NexoMiMoID, listEnabledNexoCNRecords(NexoMiMoID))
+				if unavailable != nil {
+					return unavailable, nil
 				}
-				var lastRes *http.Response
 				var lastErr error
 				fallbackReason := ""
 				for idx, rec := range candidates {
@@ -609,14 +610,22 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 						}
 						continue
 					}
-					handled := false
-					for attempt := 0; attempt < 2; attempt++ {
-						targetURL := strings.TrimRight(a.Base, "/") + "/route/chat/completions"
-						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
-						if err != nil {
-							release()
-							return nil, err
-						}
+					plan, usePlan := cachedNexoMiMoPlan(a.UserID)
+					targetURL := strings.TrimRight(a.Base, "/") + "/route/chat/completions"
+					payload := body
+					if usePlan {
+						targetURL = plan.base + "/chat/completions"
+						payload = mimoRewriteModel(body, nexoMiMoTPModelMap)
+					}
+					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, bytes.NewReader(payload))
+					if err != nil {
+						release()
+						return nil, err
+					}
+					if usePlan {
+						upReq.Header.Set("Accept", "text/event-stream, application/json")
+						upReq.Header.Set("Authorization", "Bearer "+plan.key)
+					} else {
 						upReq.Header = req.Header.Clone()
 						upReq.Header.Del("Authorization")
 						upReq.Header.Del("Content-Length")
@@ -624,96 +633,51 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 						upReq.Header.Set("X-Mimo-Source", nexoMiMoSource)
 						upReq.Header.Set("User-Agent", nexoMiMoUA)
 						upReq.Header.Set("X-Client-Version", nexoMiMoAppVersion)
-						if upReq.Header.Get("Content-Type") == "" {
-							upReq.Header.Set("Content-Type", "application/json")
-						}
-
-						res, err := client.Do(upReq)
-						if err != nil {
-							lastErr = err
-							break
-						}
-						if res.StatusCode == http.StatusUnauthorized && attempt == 0 {
-							res.Body.Close()
-							a, err = refreshNexoMiMoIfNeeded(req.Context(), a, rec.User, true)
-							if err != nil {
-								lastErr = err
-								break
-							}
-							continue
-						}
-						if res.StatusCode == http.StatusForbidden {
-							errBytes, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-							res.Body.Close()
-							var errEnv struct {
-								Error struct {
-									Code string `json:"code"`
-								} `json:"error"`
-							}
-							if json.Unmarshal(errBytes, &errEnv) == nil && errEnv.Error.Code == "membership_required" {
-								if tp, ok := resolveNexoMiMoTokenPlan(req.Context(), a); ok {
-									tpBody := mimoRewriteModel(body, nexoMiMoTPModelMap)
-									tpReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, tp.base+"/chat/completions", bytes.NewReader(tpBody))
-									if err == nil {
-										tpReq.Header.Set("Content-Type", "application/json")
-										tpReq.Header.Set("Accept", "text/event-stream, application/json")
-										tpReq.Header.Set("Authorization", "Bearer "+tp.key)
-										if tpRes, err := client.Do(tpReq); err == nil {
-											if tpRes.StatusCode == http.StatusUnauthorized {
-												nexoMiMoTPMu.Lock()
-												delete(nexoMiMoTPCache, a.UserID)
-												nexoMiMoTPMu.Unlock()
-											}
-											if idx == 0 {
-												fallbackReason = ""
-											}
-											cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
-											handled = true
-											return cnWrapResponseWithPool(tpRes, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
-										}
-									}
-								}
-							}
-							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-							if idx == 0 && fallbackReason == "" {
-								fallbackReason = "failover:http_403"
-							}
-							lastRes = &http.Response{
-								StatusCode: res.StatusCode,
-								Status:     res.Status,
-								Header:     res.Header.Clone(),
-								Body:       io.NopCloser(bytes.NewReader(errBytes)),
-							}
-							break
-						}
-						if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable {
-							errBytes, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-							res.Body.Close()
-							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-							if idx == 0 && fallbackReason == "" {
-								fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
-							}
-							lastRes = &http.Response{
-								StatusCode: res.StatusCode,
-								Status:     res.Status,
-								Header:     res.Header.Clone(),
-								Body:       io.NopCloser(bytes.NewReader(errBytes)),
-							}
-							break
-						}
-						if idx == 0 {
-							fallbackReason = ""
-						}
-						cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
-						handled = true
-						return cnWrapResponseWithPool(res, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
-					if !handled {
+					upReq.Header.Set("Content-Type", "application/json")
+					res, err := cnSendModel(upReq)
+					if err != nil {
 						release()
+						return nil, err
 					}
-				}
-				if lastRes != nil {
-					return lastRes, nil
+					if usePlan && res.StatusCode == http.StatusUnauthorized {
+						nexoMiMoTPMu.Lock()
+						if nexoMiMoTPCache[a.UserID] == plan {
+							delete(nexoMiMoTPCache, a.UserID)
+						}
+						nexoMiMoTPMu.Unlock()
+						release()
+						return res, nil
+					}
+					if !usePlan && res.StatusCode == http.StatusForbidden && a.UserID != "" {
+						raw, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+						res.Body.Close()
+						var envelope struct {
+							Error struct{ Code string }
+						}
+						if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Code == "membership_required" {
+							if _, ready := resolveNexoMiMoTokenPlan(req.Context(), a); ready {
+								release()
+								return cnErrorResponse(http.StatusServiceUnavailable, "account plan ready, retry within run budget", "account_plan_ready"), nil
+							}
+						}
+						res.Body = io.NopCloser(bytes.NewReader(raw))
+					}
+					if res.StatusCode == http.StatusUnauthorized {
+						res.Body.Close()
+						release()
+						_, failure := refreshNexoMiMoIfNeeded(req.Context(), a, rec.User, true)
+						return cnAuthRefreshResult(req.Context(), failure == nil)
+					}
+					if res.StatusCode >= 400 {
+						if cnShouldCoolDown(res.StatusCode) {
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
+						}
+						release()
+						return cnWrapResponseWithPool(res, nil, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
+					}
+					cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
+					return cnWrapResponseWithPool(res, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
 				}
 				if lastErr != nil {
 					return cnErrorResponse(http.StatusBadGateway, lastErr.Error()), nil

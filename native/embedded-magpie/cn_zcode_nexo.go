@@ -480,20 +480,16 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 					_ = req.Body.Close()
 				}
 				reqModel := cnExtractRequestModel(body)
-				client := cnHTTPClient(180 * time.Second)
 				suffix := "/v1/messages"
 				if req.URL != nil && strings.Contains(req.URL.RawQuery, "beta=true") {
 					suffix = "/v1/messages?beta=true"
 				}
-				hint := nexoRequestHintFrom(req.Context())
-				candidates, pinned := cnPoolSelectOrder(req.Context(), NexoZCodeID, listEnabledNexoCNRecords(NexoZCodeID))
-				if pinned && len(candidates) == 0 {
-					return cnErrorResponse(http.StatusBadRequest, "ZCode pinned account not found: "+hint.AccountPin), nil
+				candidates, unavailable := cnPoolReady(req.Context(), NexoZCodeID, listEnabledNexoCNRecords(NexoZCodeID))
+				if unavailable != nil {
+					return unavailable, nil
 				}
-				var lastRes *http.Response
-				var lastErr error
 				fallbackReason := ""
-				for idx, rec := range candidates {
+				for _, rec := range candidates {
 					var a nexoZCodeAuth
 					if json.Unmarshal(rec.Auth, &a) != nil {
 						continue
@@ -531,45 +527,23 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 					if upReq.Header.Get("Content-Type") == "" {
 						upReq.Header.Set("Content-Type", "application/json")
 					}
-					res, err := client.Do(upReq)
+					res, err := cnSendModel(upReq)
 					if err != nil {
 						release()
-						lastErr = err
-						if idx == 0 && fallbackReason == "" {
-							fallbackReason = "failover:network"
-						}
-						continue
+						return nil, err
 					}
-					if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusTooManyRequests || res.StatusCode == 405 || res.StatusCode == http.StatusServiceUnavailable {
-						rawErr, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-						res.Body.Close()
-						release()
+					if res.StatusCode >= 400 {
 						if res.StatusCode == http.StatusUnauthorized && a.Key == "" {
 							updateNexoCNAuth(NexoZCodeID, a.UID, rec.User, a, "ZCode session expired")
 						}
-						cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-						if idx == 0 && fallbackReason == "" {
-							fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
+						if cnShouldCoolDown(res.StatusCode) || res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusMethodNotAllowed {
+							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
 						}
-						lastRes = &http.Response{
-							StatusCode: res.StatusCode,
-							Status:     res.Status,
-							Header:     res.Header.Clone(),
-							Body:       io.NopCloser(bytes.NewReader(rawErr)),
-						}
-						continue
-					}
-					if idx == 0 {
-						fallbackReason = ""
+						release()
+						return cnWrapResponseWithPool(res, nil, NexoZCodeID, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
 					cnPoolRememberSticky(req.Context(), NexoZCodeID, rec)
 					return cnWrapResponseWithPool(res, release, NexoZCodeID, rec, reqModel, fallbackReason, inFlightNow), nil
-				}
-				if lastRes != nil {
-					return lastRes, nil
-				}
-				if lastErr != nil {
-					return cnErrorResponse(http.StatusBadGateway, lastErr.Error()), nil
 				}
 				return cnErrorResponse(http.StatusUnauthorized, "ZCode has no active signed-in account"), nil
 			},

@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolStat
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolKind
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.AccessDeniedException
@@ -159,6 +163,7 @@ internal class AgentFileOperations(private val backend: FileToolBackend) {
             val result = backend.write(backend.resolve(path), bytes, append, expectedRevision)
             base("write_file").put("path", result.stat.path).put("revision", result.stat.revision)
                 .put("mode", if (append) "append" else "overwrite").put("bytes_written", bytes.size)
+                .apply { if (!append) put("source_sha256", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }) }
                 .put("size_bytes", result.stat.sizeBytes).put("atomic", result.atomic)
         }
 
@@ -232,6 +237,7 @@ internal class AgentFileOperations(private val backend: FileToolBackend) {
         base("edit_file").put("path", result.stat.path).put("revision", result.stat.revision)
             .put("replacements", totalReplacements).put("edits_applied", edits.size)
             .put("bytes_written", replacement.size).put("atomic", result.atomic)
+            .put("source_sha256", MessageDigest.getInstance("SHA-256").digest(replacement).joinToString("") { "%02x".format(it) })
             .also { if (revisionRefreshed) it.put("revision_refreshed", true) }
     }
 

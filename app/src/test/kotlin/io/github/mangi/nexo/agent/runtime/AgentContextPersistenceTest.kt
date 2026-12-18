@@ -3,7 +3,8 @@ package io.github.mangi.nexo.agent.runtime
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -40,12 +41,12 @@ class AgentContextPersistenceTest {
     @Test
     fun committedSnapshotSurvivesDatabaseReopenAndOutboxAcknowledgement() = runBlocking {
         val request = AgentRuntimeWire.RunRequest(
-            "context-persist", "", AgentModelClient.ModelConfig(
+            "context-persist", "", ModelConfig(
                 baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""),
             emptyList(), handoff = AgentRuntimeWire.EntryHandoff("context-persist", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
             operation = AgentRuntimeWire.OP_COMPACT,
         )
-        val summary = AgentModelClient.ConversationMessage("assistant", "已完成前序操作。",
+        val summary = ConversationMessage("assistant", "已完成前序操作。",
             contextSummary = true, compactedUserTurns = 2, summaryThroughUserTurn = 2)
         val snapshot = AgentContextSnapshot(operationId = request.runId, messages = listOf(summary),
             coveredUserTurns = 2, consumedUserTurns = 2)

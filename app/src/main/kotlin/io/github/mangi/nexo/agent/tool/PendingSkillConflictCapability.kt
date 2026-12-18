@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -26,7 +26,7 @@ internal object PendingSkillConflictCapabilityParser {
      * 只信任最近一个历史用户消息之后，且能回溯到对应 assistant tool call 的工具结果。
      */
     fun parse(
-        history: List<AgentModelClient.ConversationMessage>,
+        history: List<ConversationMessage>,
     ): PendingSkillConflictCapability? {
         val latestUserIndex = history.indexOfLast { message -> message.role == "user" }
         if (latestUserIndex < 0 || latestUserIndex == history.lastIndex) return null
@@ -34,7 +34,7 @@ internal object PendingSkillConflictCapabilityParser {
         val toolNamesByCallId = mutableMapOf<String, String>()
         val ambiguousCallIds = mutableSetOf<String>()
         var latestInstallCallId: String? = null
-        var latestInstallResult: AgentModelClient.ConversationMessage? = null
+        var latestInstallResult: ConversationMessage? = null
 
         history.subList(latestUserIndex + 1, history.size).forEach { message ->
             when (message.role) {
@@ -91,7 +91,7 @@ internal object PendingSkillConflictCapabilityParser {
     }
 
     private fun parseConflictResult(
-        message: AgentModelClient.ConversationMessage,
+        message: ConversationMessage,
     ): PendingSkillConflictCapability? {
         if (message.contentJson.isNotBlank()) return null
         val result = parseStrictJson(message.content) as? JSONObject ?: return null

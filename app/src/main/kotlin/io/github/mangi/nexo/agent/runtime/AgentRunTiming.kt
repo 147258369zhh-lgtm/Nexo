@@ -2,19 +2,18 @@ package io.github.mangi.nexo.agent.runtime
 
 import android.os.SystemClock
 import io.github.mangi.nexo.core.AgentLogger
+import io.github.zhh_lgtm.nexo.run.RunTimingTracker
 
 /** 记录首请求关键边界，区分本地准备、网络握手和模型首 Token 延迟。 */
 internal class AgentRunTiming(
     private val logger: AgentLogger,
 ) {
-    private val runStartedAt = SystemClock.elapsedRealtime()
-    private val requestStartedAt = mutableMapOf<Int, Long>()
-    private val responseStartedAt = mutableMapOf<Int, Long>()
-    private val firstDeltaRounds = mutableSetOf<Int>()
+    private val tracker = RunTimingTracker(SystemClock.elapsedRealtime())
 
     fun preparationFinished(skillCount: Int) {
+        val elapsed = tracker.preparationElapsed(SystemClock.elapsedRealtime())
         logger.debug {
-            "Agent runtime preparation finished: elapsed_ms=${elapsedSince(runStartedAt)}, " +
+            "Agent runtime preparation finished: elapsed_ms=$elapsed, " +
                 "skills=$skillCount"
         }
     }
@@ -22,27 +21,28 @@ internal class AgentRunTiming(
     fun accept(event: AgentEvent) {
         when (event) {
             is AgentEvent.ProviderRequestStarted -> {
-                requestStartedAt[event.round] = SystemClock.elapsedRealtime()
+                val runElapsed = tracker.requestStarted(event.round, SystemClock.elapsedRealtime())
                 logger.debug {
                     "Agent provider request started: round=${event.round}, " +
-                        "run_elapsed_ms=${elapsedSince(runStartedAt)}"
+                        "run_elapsed_ms=$runElapsed"
                 }
             }
 
             is AgentEvent.ProviderResponseStarted -> {
-                responseStartedAt[event.round] = SystemClock.elapsedRealtime()
+                val requestElapsed = tracker.responseStarted(event.round, SystemClock.elapsedRealtime())
                 logger.debug {
                     "Agent provider response headers received: round=${event.round}, " +
-                        "request_elapsed_ms=${elapsedSince(requestStartedAt[event.round])}"
+                        "request_elapsed_ms=$requestElapsed"
                 }
             }
 
             is AgentEvent.AssistantBlockDelta -> {
-                if (firstDeltaRounds.add(event.round)) {
+                val timing = tracker.firstDelta(event.round, SystemClock.elapsedRealtime())
+                if (timing != null) {
                     logger.debug {
                         "Agent provider first delta received: round=${event.round}, " +
-                            "request_elapsed_ms=${elapsedSince(requestStartedAt[event.round])}, " +
-                            "headers_elapsed_ms=${elapsedSince(responseStartedAt[event.round])}"
+                            "request_elapsed_ms=${timing.requestElapsedMs}, " +
+                            "headers_elapsed_ms=${timing.headersElapsedMs}"
                     }
                 }
             }
@@ -51,6 +51,4 @@ internal class AgentRunTiming(
         }
     }
 
-    private fun elapsedSince(startedAt: Long?): Long =
-        startedAt?.let { SystemClock.elapsedRealtime() - it } ?: -1L
 }

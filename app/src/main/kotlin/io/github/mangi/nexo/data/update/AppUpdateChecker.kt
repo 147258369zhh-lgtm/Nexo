@@ -63,7 +63,7 @@ internal object AppUpdateChecker {
         throw IOException("没有找到该版本的正式 APK")
     }
 
-    private val stableTag = Regex("""v[0-9]+\.[0-9]+\.[0-9]+""")
+    private val stableTag = Regex("""v[0-9]+(?:\.[0-9]+){2,3}""")
 
     fun isNewer(latest: String, current: String): Boolean {
         val latestParts = latest.removePrefix("v").split('.')

@@ -11,12 +11,12 @@ import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.mcp.McpServerManager
 import io.github.mangi.nexo.agent.memory.LocalEmbeddingMemoryProvider
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingRegistry
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntime
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import io.github.mangi.nexo.agent.voice.SpeechCredentialPolicy
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import io.github.mangi.nexo.agent.voice.recognizeSpeechFile
 import io.github.mangi.nexo.agent.voice.synthesizeSpeech
 import io.github.mangi.nexo.agent.voice.validateSpeechSettings
@@ -440,7 +440,7 @@ internal class MiniAppBrokerExtensions(
                             if (!executor.contains(toolId)) {
                                 throw Plugin2InvocationDenied("OpenAPI 工具未激活：$toolId", "PLUGIN2_BUS_TARGET_UNAPPROVED")
                             }
-                            val call = AgentModelClient.ToolCall(
+                            val call = AgentToolProtocol.ToolCall(
                                 id = "p2bus-${UUID.randomUUID()}",
                                 name = toolId,
                                 argumentsJson = args.toString(),
@@ -457,7 +457,7 @@ internal class MiniAppBrokerExtensions(
                         val binding = MailCapabilityBusAdapter.binding(appContext)
                         try {
                             val res = binding.executor.execute(
-                                AgentModelClient.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
+                                AgentToolProtocol.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
                             )
                             runCatching { JSONObject(res.content) }.getOrElse { JSONObject().put("text", res.content) }
                         } finally {
@@ -470,7 +470,7 @@ internal class MiniAppBrokerExtensions(
                         val binding = CloudDriveCapabilityBusAdapter.binding(appContext)
                         try {
                             val res = binding.executor.execute(
-                                AgentModelClient.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
+                                AgentToolProtocol.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
                             )
                             runCatching { JSONObject(res.content) }.getOrElse { JSONObject().put("text", res.content) }
                         } finally {

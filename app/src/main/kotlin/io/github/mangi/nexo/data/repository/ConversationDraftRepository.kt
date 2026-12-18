@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.mangi.nexo.agent.approval.PluginChatAudit
 import io.github.mangi.nexo.data.model.ConversationSubject
+import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import java.io.Closeable
 import java.util.LinkedHashMap
 import java.util.Collections
@@ -21,13 +22,17 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONArray
 
+internal data class DraftPreset(val id: String, val name: String, val updatedAt: Long, val mode: WorkflowMode? = null)
+
 internal data class ConversationDraft(
     val text: String,
     val selectionStart: Int = text.length,
     val selectionEnd: Int = selectionStart,
     val sourcePluginIds: Set<String> = emptySet(),
     val sourcePluginRequestIds: Set<String> = emptySet(),
+    val preset: DraftPreset? = null,
 ) {
+    val isEmpty: Boolean get() = text.isEmpty() && preset == null
     fun normalized() = copy(selectionStart = selectionStart.coerceIn(0, text.length), selectionEnd = selectionEnd.coerceIn(0, text.length))
 }
 
@@ -117,7 +122,7 @@ internal class ConversationDraftRepository(
                 .forEach { retiredEditors.add(it.lease) }
             // Capture live input before invalidating the old page's late onDispose. The receiving
             // editor restores this snapshot even when the previous 300 ms debounce never ran.
-            if (handoff != null) enqueueWrite(lease.subject.key, handoff.normalized().takeUnless { it.text.isEmpty() })
+            if (handoff != null) enqueueWrite(lease.subject.key, handoff.normalized().takeUnless { it.isEmpty })
             activeEditors[token] = ActiveEditor(lease, read, replace)
         }
         return Closeable { synchronized(lock) { activeEditors.remove(token) } }
@@ -155,7 +160,8 @@ internal class ConversationDraftRepository(
         if (content.length > 64_000) return false
         val changed = ConversationDraft(content, start + text.length,
             sourcePluginIds = current.sourcePluginIds + listOfNotNull(sourcePluginId),
-            sourcePluginRequestIds = current.sourcePluginRequestIds + listOfNotNull(sourcePluginRequestId))
+            sourcePluginRequestIds = current.sourcePluginRequestIds + listOfNotNull(sourcePluginRequestId),
+            preset = current.preset)
         active?.replace?.invoke(changed)
         save(lease, changed).await()
         return true
@@ -180,7 +186,7 @@ internal class ConversationDraftRepository(
     fun save(lease: Lease, draft: ConversationDraft): Deferred<Unit> = synchronized(lock) {
         if (!valid(lease)) return@synchronized CompletableDeferred(Unit)
         val normalized = draft.normalized()
-        val value = normalized.takeUnless { it.text.isEmpty() }
+        val value = normalized.takeUnless { it.isEmpty }
         enqueueWrite(lease.subject.key, value)
     }
 
@@ -242,6 +248,10 @@ internal class ConversationDraftRepository(
             json.getString("text"), json.getInt("start"), json.getInt("end"),
             sources?.let { array -> (0 until array.length()).mapNotNull { array.opt(it) as? String }.toSet() }.orEmpty(),
             PluginChatAudit.readRequestIds(json),
+            json.optJSONObject("preset")?.let { preset ->
+                DraftPreset(preset.getString("id"), preset.getString("name"), preset.getLong("updatedAt"),
+                    WorkflowMode.entries.firstOrNull { it.name == preset.optString("mode") })
+            },
         ).normalized()
     }
 
@@ -251,6 +261,8 @@ internal class ConversationDraftRepository(
         if (draft == null) editor.remove(key) else editor.putString(key, JSONObject()
             .put("version", 1).put("text", draft.text).put("start", draft.selectionStart).put("end", draft.selectionEnd)
             .put("sourcePluginIds", JSONArray(draft.sourcePluginIds))
+            .put("preset", draft.preset?.let { JSONObject().put("id", it.id).put("name", it.name)
+                .put("updatedAt", it.updatedAt).put("mode", it.mode?.name) })
             .put("sourcePluginRequestIds", JSONArray(draft.sourcePluginRequestIds)).toString())
         check(editor.commit()) { "Draft write failed" }
     }

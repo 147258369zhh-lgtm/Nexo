@@ -14,7 +14,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RelayCompatibilityTest {
-    private val request = ProviderRequest(AgentModelClient.ModelConfig(
+    private val request = ProviderRequest(ModelConfig(
         providerId = "custom-relay", baseUrl = "https://relay.example.invalid", apiKey = "fixture",
         model = "claude-opus-5-5", systemPrompt = "",
     ), JSONArray(), JSONArray())
@@ -27,7 +27,7 @@ class RelayCompatibilityTest {
         wait: (AgentRunController, Long) -> Unit = { _, _ -> },
         controller: AgentRunController = AgentRunController(),
         action: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
-    ): AgentModelRetry.Result {
+    ): ModelRequestRetry.Result {
         val provider = object : AgentProviderClient {
             override val id = AnthropicMessagesProvider.id
             override val capabilities = AnthropicMessagesProvider.capabilities

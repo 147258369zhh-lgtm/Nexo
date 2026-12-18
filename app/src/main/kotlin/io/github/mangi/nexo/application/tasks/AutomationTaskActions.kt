@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.application.tasks
 
+import io.github.mangi.nexo.fork.jobs.jobKernelForContext
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.core.AndroidAgentLogger
-import io.github.mangi.nexo.fork.jobs.NexoJobKernel
 import io.github.mangi.nexo.fork.tasks.AgentScheduleRule
 import io.github.mangi.nexo.fork.tasks.AgentTaskBackgroundExecutor
 import io.github.mangi.nexo.fork.tasks.AgentTaskCoordinator
@@ -119,7 +119,7 @@ internal object AutomationTaskActions {
             runtimeCanceller = AgentTaskRuntimeCanceller(AgentRuntimeClient(context, AndroidAgentLogger)::cancelRun),
             remoteCanceller = AgentTaskRemoteCanceller { agentId, remoteTaskId -> cancelRemoteA2ATask(context, agentId, remoteTaskId) },
             resultStore = AgentTaskResultStore(context),
-            jobKernel = NexoJobKernel.forContext(context) { agentId, remoteTaskId ->
+            jobKernel = jobKernelForContext(context) { agentId, remoteTaskId ->
                 cancelRemoteA2ATask(context, agentId, remoteTaskId)
             },
         )

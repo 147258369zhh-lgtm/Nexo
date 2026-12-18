@@ -174,9 +174,9 @@ func startNexoWorkBuddySignIn(agent string) (SignInState, error) {
 		site.endpoint,
 		"/v2/plugin/auth/state?platform="+url.QueryEscape(site.platform),
 		map[string]string{
-			"X-No-Authorization": "true",
-			"X-No-User-Id":       "true",
-			"X-No-Enterprise-Id": "true",
+			"X-No-Authorization":   "true",
+			"X-No-User-Id":         "true",
+			"X-No-Enterprise-Id":   "true",
 			"X-No-Department-Info": "true",
 		},
 		map[string]any{},
@@ -544,19 +544,17 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 				}
 				reqModel := cnExtractRequestModel(body)
 				body = wbRewriteBodyPrompts(body)
-				client := cnHTTPClient(180 * time.Second)
 				msgID := cnRandHex(16)
 				hint := nexoRequestHintFrom(req.Context())
 				convSeed := firstNonEmpty(hint.SessionID, "default")
 				convID := wbSHA256Hex("conv", site.id, convSeed)
 				turnID := wbSHA256Hex("turn", convID, msgID)
 
-				candidates, pinned := cnPoolSelectOrder(req.Context(), site.id, listEnabledNexoCNRecords(site.id))
-				if pinned && len(candidates) == 0 {
-					return cnErrorResponse(http.StatusBadRequest, site.name+" pinned account not found: "+hint.AccountPin), nil
+				candidates, unavailable := cnPoolReady(req.Context(), site.id, listEnabledNexoCNRecords(site.id))
+				if unavailable != nil {
+					return unavailable, nil
 				}
 
-				var lastRes *http.Response
 				var lastErr error
 				fallbackReason := ""
 				for idx, rec := range candidates {
@@ -574,93 +572,66 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						}
 						continue
 					}
-					handled := false
-					for attempt := 0; attempt < 2; attempt++ {
-						targetURL := strings.TrimRight(site.endpointFor(a), "/") + "/v2/chat/completions"
-						var payloadReader io.Reader = bytes.NewReader(body)
-						gzipped := false
-						if len(body) > 1024 {
-							var buf bytes.Buffer
-							gz := gzip.NewWriter(&buf)
-							_, _ = gz.Write(body)
-							if gz.Close() == nil {
-								payloadReader = &buf
-								gzipped = true
-							}
+					targetURL := strings.TrimRight(site.endpointFor(a), "/") + "/v2/chat/completions"
+					var payloadReader io.Reader = bytes.NewReader(body)
+					gzipped := false
+					if len(body) > 1024 {
+						var buf bytes.Buffer
+						gz := gzip.NewWriter(&buf)
+						_, _ = gz.Write(body)
+						if gz.Close() == nil {
+							payloadReader = &buf
+							gzipped = true
 						}
-						upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, payloadReader)
-						if err != nil {
-							release()
-							return nil, err
-						}
-						upReq.Header.Set("Content-Type", "application/json")
-						upReq.Header.Set("Accept", "application/json")
-						if gzipped {
-							upReq.Header.Set("Content-Encoding", "gzip")
-						}
-						wbSignHeaders(site, a, upReq.Header)
-						upReq.Header.Set("X-Conversation-ID", convID)
-						upReq.Header.Set("X-Conversation-Request-ID", turnID)
-						upReq.Header.Set("X-Conversation-Message-ID", msgID)
-						upReq.Header.Set("X-Request-ID", msgID)
-						upReq.Header.Set("X-Stainless-Retry-Count", "0")
-						upReq.Header.Set("X-Stainless-Timeout", "1200")
-						upReq.Header.Set("X-Stainless-Lang", "js")
-						upReq.Header.Set("X-Stainless-Package-Version", "6.25.0")
-						upReq.Header.Set("X-Stainless-Runtime", "node")
-						upReq.Header.Set("X-Stainless-Runtime-Version", "v22.21.1")
+					}
+					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, payloadReader)
+					if err != nil {
+						release()
+						return nil, err
+					}
+					upReq.Header.Set("Content-Type", "application/json")
+					upReq.Header.Set("Accept", "application/json")
+					if gzipped {
+						upReq.Header.Set("Content-Encoding", "gzip")
+					}
+					wbSignHeaders(site, a, upReq.Header)
+					upReq.Header.Set("X-Conversation-ID", convID)
+					upReq.Header.Set("X-Conversation-Request-ID", turnID)
+					upReq.Header.Set("X-Conversation-Message-ID", msgID)
+					upReq.Header.Set("X-Request-ID", msgID)
+					upReq.Header.Set("X-Stainless-Retry-Count", "0")
+					upReq.Header.Set("X-Stainless-Timeout", "1200")
+					upReq.Header.Set("X-Stainless-Lang", "js")
+					upReq.Header.Set("X-Stainless-Package-Version", "6.25.0")
+					upReq.Header.Set("X-Stainless-Runtime", "node")
+					upReq.Header.Set("X-Stainless-Runtime-Version", "v22.21.1")
 
-						res, err := client.Do(upReq)
-						if err != nil {
-							lastErr = err
-							if idx == 0 && fallbackReason == "" {
-								fallbackReason = "failover:network"
-							}
-							break
-						}
-						if res.StatusCode == http.StatusUnauthorized && attempt == 0 {
-							res.Body.Close()
-							a, err = refreshNexoWBAuth(req.Context(), site, a, rec.User, true)
-							if err != nil {
-								lastErr = err
-								if idx == 0 && fallbackReason == "" {
-									fallbackReason = "failover:http_401"
-								}
-								break
-							}
-							continue
-						}
-						if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusServiceUnavailable {
+					res, err := cnSendModel(upReq)
+					if err != nil {
+						release()
+						return nil, err
+					}
+					if res.StatusCode == http.StatusUnauthorized {
+						res.Body.Close()
+						release()
+						next, failure := refreshNexoWBAuth(req.Context(), site, a, rec.User, true)
+						return cnAuthRefreshResult(req.Context(), failure == nil && next.Access != "" && next.Access != a.Access)
+					}
+					if res.StatusCode >= 400 {
+						if cnShouldCoolDown(res.StatusCode) {
 							rawErr, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 							res.Body.Close()
 							if WBRestricted(res.StatusCode, rawErr) {
 								updateNexoCNAuth(site.id, a.UID, rec.User, a, WBRestrictedHint)
 							}
+							res.Body = io.NopCloser(bytes.NewReader(rawErr))
 							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
-							if idx == 0 && fallbackReason == "" {
-								fallbackReason = fmt.Sprintf("failover:http_%d", res.StatusCode)
-							}
-							lastRes = &http.Response{
-								StatusCode: res.StatusCode,
-								Status:     res.Status,
-								Header:     res.Header.Clone(),
-								Body:       io.NopCloser(bytes.NewReader(rawErr)),
-							}
-							break
 						}
-						if idx == 0 {
-							fallbackReason = ""
-						}
-						cnPoolRememberSticky(req.Context(), site.id, rec)
-						handled = true
-						return cnWrapResponseWithPool(res, release, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
-					}
-					if !handled {
 						release()
+						return cnWrapResponseWithPool(res, nil, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
-				}
-				if lastRes != nil {
-					return lastRes, nil
+					cnPoolRememberSticky(req.Context(), site.id, rec)
+					return cnWrapResponseWithPool(res, release, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
 				}
 				if lastErr != nil {
 					return cnErrorResponse(http.StatusBadGateway, lastErr.Error()), nil

@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
@@ -51,7 +52,7 @@ internal object AgentPendingResultRecovery {
             retainPendingSupplements = !result.ok || result.contextSnapshot != null,
             additions = listOfNotNull(
                 promptSupplement?.let { supplement ->
-                    AgentModelClient.buildUserHistoryMessage(
+                    AgentConversationCodec.durableUserMessage(
                         text = supplement.text,
                         images = emptyList(),
                     ).copy(messageId = supplementMessageId(runId, supplement.index))

@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.capability
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.cloud.CloudToolAvailability
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RunDataBoundary
@@ -27,14 +27,14 @@ internal data class SensitiveEgressApproval(
     val toolName: String,
     val argumentsDigest: String,
     val recipientDigest: String,
-    val origins: Set<RunDataBoundary.Origin>,
+    val origins: Set<io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin>,
     val expiresAt: Long,
 )
 
 /** Uses existing executors, while one registered owner supplies discovery, execution and close. */
 internal class NexoRunHosts(private val native: CapabilityDirectory, bindings: List<RunHostBinding>, private val localHosts: List<RunLocalHostBinding> = emptyList(),
-    private val captureResult: (AgentModelClient.ToolCall, AgentModelClient.ToolResult) -> AgentModelClient.ToolResult = { _, result -> result },
-    private val beforeDispatch: suspend (AgentModelClient.ToolCall) -> AgentModelClient.ToolResult? = { null }) :
+    private val captureResult: (AgentToolProtocol.ToolCall, AgentToolProtocol.ToolResult) -> AgentToolProtocol.ToolResult = { _, result -> result },
+    private val beforeDispatch: suspend (AgentToolProtocol.ToolCall) -> AgentToolProtocol.ToolResult? = { null }) :
     CapabilityDirectory, CapabilityToolProvider {
     private data class Entry(val binding: RunHostBinding, val descriptor: ToolDescriptor, val modelSchema: JSONObject) {
         val schema: JSONObject = modelSchema.getJSONObject("function").getJSONObject("parameters")
@@ -153,7 +153,7 @@ internal class NexoRunHosts(private val native: CapabilityDirectory, bindings: L
         return CapabilityActivation(toolId, entry.descriptor.inputSchemaRef, expiresAt)
     }
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         val entry = entries[toolCall.name] ?: return failure("HOST_TOOL_UNKNOWN")
         val controller = RuntimeInvocationScope.controller
         val approval = controller?.let { egressApprovals.remove(it to toolCall.id) }
@@ -250,7 +250,7 @@ internal class NexoRunHosts(private val native: CapabilityDirectory, bindings: L
         executors.forEach { runCatching { it.close() } }
     }
 
-    private fun failure(code: String) = AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", code)
+    private fun failure(code: String) = AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", code)
         .put("message", when (code) {
             "HOST_BUSY" -> "等待该连接的并发空位超时，本次未执行"
             "HOST_CALL_FAILED" -> "外部调用未取得成功回执，请核对状态，不要自动重复提交"

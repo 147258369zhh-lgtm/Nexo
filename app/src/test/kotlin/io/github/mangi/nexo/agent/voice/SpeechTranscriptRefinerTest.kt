@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.OpenAiChatCompletionsProvider
 import io.github.mangi.nexo.agent.model.ProviderEvent
@@ -25,14 +25,14 @@ import org.junit.Test
 class SpeechTranscriptRefinerTest {
     private val requests = mutableListOf<io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.RunRequest>()
 
-    private fun config(capabilities: ModelReasoningCapabilities? = null) = AgentModelClient.ModelConfig(
+    private fun config(capabilities: ModelReasoningCapabilities? = null) = ModelConfig(
         baseUrl = "https://fixture.invalid/v1", apiKey = "fixture", model = "fixture",
         systemPrompt = "PROVIDER_IDENTITY", reasoningEffort = ReasoningEffort.HIGH,
         reasoningCapabilities = capabilities,
     )
 
     private fun refiner(
-        config: AgentModelClient.ModelConfig? = config(),
+        config: ModelConfig? = config(),
         reply: (AgentRunController) -> ProviderResponse,
     ) = SpeechTranscriptRefiner(loadConfig = { config }, runTask = { request, controller ->
         requests += request

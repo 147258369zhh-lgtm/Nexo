@@ -1,0 +1,27 @@
+<resources>
+    <string name="model_gateway_section_title">Nexo 统一模型入口</string>
+    <string name="model_gateway_enabled_title">本机 API 服务</string>
+    <string name="model_gateway_intro">将本设备已接入的聊天模型提供给本机或局域网客户端调用。这是 Nexo 本机 API 服务，与喜鹊账号池网关分开运行。</string>
+    <string name="model_gateway_starting">正在启动已认证的本机服务…</string>
+    <string name="model_gateway_enabled_summary">运行中，支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。</string>
+    <string name="model_gateway_disabled_summary">已关闭，仅在此处开启后运行。</string>
+    <string name="model_gateway_lan_title">允许局域网设备接入</string>
+    <string name="model_gateway_lan_enabled_summary">监听本机网络接口。修改此设置前请先停止网关。</string>
+    <string name="model_gateway_lan_disabled_summary">仅允许本机应用接入。修改此设置前请先停止网关。</string>
+    <string name="model_gateway_lan_apply_after_stop">请先停止网关，再修改网络接入范围。</string>
+    <string name="model_gateway_lan_no_address">未找到私有 IPv4 地址，请检查手机 Wi-Fi 连接。</string>
+    <string name="model_gateway_endpoint_label">API 基础地址</string>
+    <string name="model_gateway_client_hint">GET /models 查看可用模型（ID 为 provider/model），请求需携带下方口令。</string>
+    <string name="model_gateway_copy_endpoint">复制地址</string>
+    <string name="model_gateway_endpoint_copied">网关地址已复制</string>
+    <string name="model_gateway_key_label">网关口令</string>
+    <string name="model_gateway_key_loading">正在读取加密口令…</string>
+    <string name="model_gateway_key_unavailable">无法读取已保存的口令，请轮换口令以创建新口令。</string>
+    <string name="model_gateway_show_key">显示口令</string>
+    <string name="model_gateway_hide_key">隐藏口令</string>
+    <string name="model_gateway_copy_key">复制口令</string>
+    <string name="model_gateway_rotate_key">轮换口令</string>
+    <string name="model_gateway_key_copied">网关口令已复制</string>
+    <string name="model_gateway_lan_save_failed">网络接入设置保存失败</string>
+    <string name="model_gateway_security_note">局域网请求使用未加密 HTTP，请仅在可信网络中使用。轮换口令会使现有客户端失效。口令在本机加密保存且不纳入备份。</string>
+</resources>

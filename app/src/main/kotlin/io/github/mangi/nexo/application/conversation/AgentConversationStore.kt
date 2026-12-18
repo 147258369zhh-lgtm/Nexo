@@ -1,11 +1,13 @@
 package io.github.mangi.nexo.application.conversation
 
+import io.github.mangi.nexo.data.db.replaceMessageSuffix
+import io.github.mangi.nexo.data.db.writeBranches
 import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
 import androidx.room.withTransaction
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
 import io.github.mangi.nexo.data.db.ConversationContextCheckpointEntity
@@ -147,7 +149,7 @@ internal object AgentConversationStore {
                                     reasoningEffort = state.reasoningEffort.wireValue,
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
                                     roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
-                                    revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
+                                    revisionsJson = if (state.roleplayMessages == RoleplayMessageState()) "" else json.encodeToString(state.roleplayMessages),
                                     createdAt = stored[id]?.createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     updatedAt = state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     modelId = state.modelId,
@@ -177,30 +179,14 @@ internal object AgentConversationStore {
                                 dao.updateContextCheckpoint(id, history, journal)
                             }
                             if (old == null || old.messages != state.messages || old.messageStartIndex != state.messageStartIndex) {
-                                val oldMessages = old?.messages.orEmpty()
-                                var prefix = 0
-                                val aligned = old != null && old.messageStartIndex == state.messageStartIndex &&
-                                    dao.nextMessageIndex(id) == old.messageStartIndex + oldMessages.size
-                                while (aligned && prefix < minOf(oldMessages.size, state.messages.size)) {
-                                    val before = oldMessages[prefix]
-                                    val after = state.messages[prefix]
-                                    val sortIndex = state.messageStartIndex + prefix
-                                    if (before != after && before.toEntityOrNull(id, sortIndex) != after.toEntityOrNull(id, sortIndex)) break
-                                    prefix++
-                                }
-                                val origins = dao.messageOriginsFrom(id, state.messageStartIndex + prefix)
-                                phase = "delete_message_suffix"
-                                dao.deleteMessagesFrom(id, state.messageStartIndex + prefix)
-                                for (index in prefix until state.messages.size) {
-                                    phase = "encode_message"
-                                    val row = state.messages[index].toEntityOrNull(id, state.messageStartIndex + index, appContext) ?: continue
-                                    phase = "write_message"
-                                    dao.insertMessages(listOf(row))
-                                }
-                                // 后缀重写删除再插入同 ID 的消息时保留真实来源；真正删除的消息不恢复来源。
-                                origins.forEach { origin ->
-                                    if (dao.hasMessage(id, origin.messageId)) dao.insertMessageOrigin(origin)
-                                }
+                                dao.replaceMessageSuffix(
+                                    id, state.messageStartIndex, state.messages, old?.messageStartIndex, old?.messages.orEmpty(),
+                                    equivalent = { before, after, index ->
+                                        before.toEntityOrNull(id, index) == after.toEntityOrNull(id, index)
+                                    },
+                                    encode = { message, index -> message.toEntityOrNull(id, index, appContext) },
+                                    onPhase = { phase = it },
+                                )
                             }
                             if (state.roleplay != null && state.roleplayMessages.revisions != old?.roleplayMessages?.revisions) {
                                 val visibleIds = state.messages.mapTo(mutableSetOf()) { it.id }
@@ -214,15 +200,7 @@ internal object AgentConversationStore {
                             }
                         }
                         phase = "write_branches"
-                        branchDrafts.filter { it.node.conversationId in current }.forEach { draft ->
-                            draft.root?.takeIf { it.conversationId in current }?.let { dao.insertBranch(it) }
-                            val parentId = draft.node.parentConversationId?.takeIf { it in current }
-                            dao.insertBranch(draft.node.copy(parentConversationId = parentId))
-                            draft.setup?.let { dao.insertBranchSetup(it) }
-                            draft.origins.forEach { origin ->
-                                if (dao.hasMessage(origin.conversationId, origin.messageId)) dao.insertMessageOrigin(origin)
-                            }
-                        }
+                        dao.writeBranches(branchDrafts, current.keys)
                         phase = "write_selection"
                         val selected = selectedConversationId?.takeIf { it in current }
                             ?: current.maxByOrNull { it.value.updatedAt }?.key
@@ -449,7 +427,11 @@ internal object AgentConversationStore {
         context: Context,
         query: String,
         matchingNoticeCodes: List<SystemNoticeCode> = emptyList(),
-    ): Set<String> = ConversationSearchRepository.search(context, query, matchingNoticeCodes.map { it.wireValue })
+    ): Set<String> {
+        if (query.isBlank()) return emptySet()
+        val db = NexoDatabase.get(context.applicationContext)
+        return ConversationSearchRepository(db, db.conversationDao()).search(query, matchingNoticeCodes.map { it.wireValue })
+    }
 
     fun unloadConversation(state: AgentChatUiState): AgentChatUiState = state.copy(
         messages = listOfNotNull(state.messages.lastOrNull()?.let { message -> when (message) {
@@ -496,7 +478,7 @@ internal object AgentConversationStore {
 
     private suspend fun loadExecutionHistory(
         dao: ConversationDao, id: String, checkpoint: ConversationContextCheckpointEntity?,
-    ): Pair<List<AgentModelClient.ConversationMessage>, List<AgentModelClient.ConversationMessage>> {
+    ): Pair<List<ConversationMessage>, List<ConversationMessage>> {
         val journal = decodeCheckpoint(dao, id, "journal", checkpoint?.journalJson)
         val history = if (checkpoint != null && checkpoint.historyJson == checkpoint.journalJson &&
             !checkpoint.historyJson.startsWith(io.github.mangi.nexo.data.db.ChunkedTextDao.REFERENCE_PREFIX)
@@ -505,14 +487,14 @@ internal object AgentConversationStore {
         return io.github.mangi.nexo.agent.model.ChatHistoryPrivacy.restoreFromJournal(restored, journal) to journal
     }
 
-    private fun decodeCheckpoint(dao: ConversationDao, conversationId: String, field: String, stored: String?): List<AgentModelClient.ConversationMessage> {
+    private fun decodeCheckpoint(dao: ConversationDao, conversationId: String, field: String, stored: String?): List<ConversationMessage> {
         if (stored.isNullOrBlank()) return emptyList()
         return dao.openTextStream("conversation_context_checkpoints", conversationId, field, stored).use { stream ->
             AgentConversationCodec.decodeTranscript(stream)
         }
     }
 
-    private suspend fun loadLegacyHistory(dao: ConversationDao, conversationId: String): List<AgentModelClient.ConversationMessage> =
+    private suspend fun loadLegacyHistory(dao: ConversationDao, conversationId: String): List<ConversationMessage> =
         buildList {
             var offset = 0
             while (true) {
@@ -577,6 +559,7 @@ internal object AgentConversationStore {
                 type = TYPE_SYSTEM_NOTICE,
                 content = code.wireValue,
                 resultSummary = detail,
+                argumentsSummary = compactionSummary?.takeIf { code == SystemNoticeCode.ContextCompaction },
                 contextTokens = contextTokens,
                 renderMarkdown = false,
             )
@@ -653,6 +636,7 @@ internal object AgentConversationStore {
                     id = id,
                     code = code,
                     detail = resultSummary,
+                    compactionSummary = argumentsSummary?.takeIf { code == SystemNoticeCode.ContextCompaction },
                     contextTokens = contextTokens,
                 )
             }
@@ -707,10 +691,10 @@ internal object AgentConversationStore {
             }
         }.getOrDefault(emptyList())
 
-    private fun List<ConversationMessageEntity>.toLegacyHistory(): List<AgentModelClient.ConversationMessage> =
+    private fun List<ConversationMessageEntity>.toLegacyHistory(): List<ConversationMessage> =
         mapNotNull { message ->
             when (message.type) {
-                TYPE_USER -> AgentModelClient.ConversationMessage(
+                TYPE_USER -> ConversationMessage(
                     role = "user",
                     messageId = message.id,
                     content = message.content,
@@ -718,7 +702,7 @@ internal object AgentConversationStore {
                 TYPE_ASSISTANT -> message.content
                     .takeIf { it.isNotBlank() }
                     ?.let { content ->
-                        AgentModelClient.ConversationMessage(
+                        ConversationMessage(
                             role = "assistant",
                             messageId = message.id,
                             content = content,

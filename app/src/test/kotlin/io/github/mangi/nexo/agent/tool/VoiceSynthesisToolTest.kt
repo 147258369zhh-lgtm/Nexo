@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals

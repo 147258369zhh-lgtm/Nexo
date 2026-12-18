@@ -12,6 +12,42 @@ class MeetingStreamReducerTest {
     private fun end(text: String?, index: Int = 0, round: Int = 1, kind: AssistantBlockKind = AssistantBlockKind.TEXT) =
         AgentEvent.AssistantBlockEnd(round, kind, index, contentChars = text?.length ?: 0, replacementContent = text)
 
+    @Test fun longMeetingReleasesOldBodiesAndIgnoresLateRounds() {
+        val reducers = List(6) { MeetingStreamReducer("participant-$it") }
+        repeat(60) { turn ->
+            val round = turn + 1
+            reducers.forEach { reducer ->
+                reducer.accept(AgentEvent.RoundStarted(round, 60))
+                val body = "议".repeat(110_000) + "完成 $round"
+                reducer.accept(delta(body, round = round))
+                reducer.accept(end(null, round = round))
+                assertEquals(body, reducer.drain().single().content)
+                assertEquals(1, reducer.retainedSegmentCount)
+                reducer.accept(delta("late chunk", round = round - 1))
+                assertTrue(reducer.drain().isEmpty())
+            }
+        }
+        reducers.forEach { reducer ->
+            reducer.finish()
+            assertTrue(reducer.drain().isEmpty())
+            assertEquals(0, reducer.retainedSegmentCount)
+        }
+    }
+
+    @Test fun incrementTracksTheExactPriorRevisionAndResetsForReplacement() {
+        val reducer = MeetingStreamReducer("run")
+        reducer.accept(delta("甲🚲"))
+        val first = reducer.drain().single()
+        reducer.accept(delta("乙"))
+        val second = reducer.drain().single()
+        assertEquals(first.patch!!.revision, second.patch!!.base)
+        assertEquals("乙", second.content.substring(second.patch!!.offset))
+        reducer.accept(end("改写首段"))
+        val replacement = reducer.drain().single()
+        assertNull(replacement.patch!!.base)
+        assertEquals(0, replacement.patch!!.offset)
+    }
+
     @Test fun deltasAreCoalescedByRoundAndKindWithAuthoritativeBlockReplacement() {
         val reducer = MeetingStreamReducer("run")
         reducer.accept(delta("preliminary")); reducer.accept(delta(" body"))

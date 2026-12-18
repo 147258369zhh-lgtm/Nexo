@@ -24,7 +24,7 @@ import io.github.mangi.nexo.agent.accessibility.MainThreadCallGate
 import io.github.mangi.nexo.agent.artifact.ArtifactBusEndpointBridges
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.media.encodeAgentScreenPng
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.tool.ToolPreconditionException
 import io.github.mangi.nexo.data.model.AppearanceThemeMode
@@ -462,7 +462,7 @@ internal object Plugin2PageInspector {
     private const val LOAD_TIMEOUT_MS = 12_000L
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun inspect(context: Context, args: JSONObject): AgentModelClient.ToolResult {
+    fun inspect(context: Context, args: JSONObject): AgentToolProtocol.ToolResult {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             throw ToolPreconditionException("MAIN_THREAD_CALL", "plugin inspect 不能阻塞主线程")
         }
@@ -719,7 +719,7 @@ internal object Plugin2PageInspector {
                     .put("image_height", image.height)
                     .put("image_bytes", image.bytes)
             }
-            return AgentModelClient.ToolResult(
+            return AgentToolProtocol.ToolResult(
                 content = payload.toString(2),
                 images = listOfNotNull(image),
             )
@@ -762,7 +762,7 @@ internal object Plugin2PageInspector {
         runCatching { painted.await(1_000L, TimeUnit.MILLISECONDS) }
     }
 
-    private fun capturePng(view: WebView, backgroundColor: Int = Color.WHITE): AgentModelClient.ModelImage? {
+    private fun capturePng(view: WebView, backgroundColor: Int = Color.WHITE): AgentToolProtocol.ModelImage? {
         val bitmap = callOnMain {
             val w = view.width.coerceAtLeast(1)
             val h = view.height.coerceAtLeast(1)
@@ -785,7 +785,7 @@ internal object Plugin2PageInspector {
         }
         return try {
             val bytes = encodeAgentScreenPng(bitmap)
-            AgentModelClient.ModelImage(
+            AgentToolProtocol.ModelImage(
                 reference = "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP),
                 mimeType = "image/png",
                 bytes = bytes.size,

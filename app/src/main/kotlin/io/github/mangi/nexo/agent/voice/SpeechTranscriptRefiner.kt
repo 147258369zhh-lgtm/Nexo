@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentAppContext
@@ -23,7 +23,7 @@ import kotlinx.coroutines.withTimeout
  */
 internal class SpeechTranscriptRefiner(
     context: android.content.Context? = null,
-    private val loadConfig: suspend () -> AgentModelClient.ModelConfig? = {
+    private val loadConfig: suspend () -> ModelConfig? = {
         RuntimeConfigRepository.currentRuntimeConfig()?.let { primary ->
             RuntimeConfigRepository.modelRoleRuntimeConfig(ModelRolePurpose.TRANSCRIPT, primary)
         }
@@ -62,7 +62,7 @@ internal class SpeechTranscriptRefiner(
     }
 
     /** 单段失败只影响该段；超时与普通异常都回退原文，父协程取消则原样向上传播。 */
-    private suspend fun refineSegment(config: AgentModelClient.ModelConfig, span: String, deadline: Long): String {
+    private suspend fun refineSegment(config: ModelConfig, span: String, deadline: Long): String {
         val start = span.indexOfFirst { !it.isWhitespace() }
         if (start < 0) return span
         val end = span.indexOfLast { !it.isWhitespace() } + 1
@@ -82,10 +82,10 @@ internal class SpeechTranscriptRefiner(
         return span.substring(0, start) + output + span.substring(end)
     }
 
-    private suspend fun refineConfig(): AgentModelClient.ModelConfig =
+    private suspend fun refineConfig(): ModelConfig =
         loadConfig()?.let(::lightweight) ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "请先配置对话模型")
 
-    private suspend fun request(config: AgentModelClient.ModelConfig, input: String): String = coroutineScope {
+    private suspend fun request(config: ModelConfig, input: String): String = coroutineScope {
         val controller = AgentRunController()
         val request = RuntimeModelTasks.request(RuntimeModelTaskKind.TRANSCRIPT, config, SYSTEM_PROMPT, input, "speech-input")
         // Provider 调用阻塞在 HTTP 上，不响应协程取消；等待方被取消或超时时由这里取消底层调用。
@@ -107,7 +107,7 @@ internal class SpeechTranscriptRefiner(
     }
 
     /** 纠错只需几十字的短输出，避免沿用用户为对话选择的深度思考拖慢语音提交。 */
-    private fun lightweight(config: AgentModelClient.ModelConfig): AgentModelClient.ModelConfig {
+    private fun lightweight(config: ModelConfig): ModelConfig {
         val capabilities = config.reasoningCapabilities ?: return config
         val selectable = capabilities.selectableEfforts
         val effort = if (ReasoningEffort.OFF in selectable) {

@@ -76,10 +76,10 @@ internal class SpeechAudioLease(
                 conflicting
             }
         }
-        previous.forEach { owner ->
-            dispatchInterruptOnMain { owner.interrupt.invoke() }
-        }
         try {
+            previous.forEach { owner ->
+                dispatchInterruptOnMain { owner.interrupt.invoke() }
+            }
             val filter = IntentFilter().apply {
                 if (interruptOnBecomingNoisy) addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
                 if (interruptOnScreenOff) addAction(Intent.ACTION_SCREEN_OFF)

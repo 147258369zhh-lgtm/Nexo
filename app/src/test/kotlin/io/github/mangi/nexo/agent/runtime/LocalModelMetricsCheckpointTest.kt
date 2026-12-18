@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.runtime
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeMetrics
 import androidx.room.Room
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -75,7 +75,7 @@ class LocalModelMetricsCheckpointTest {
                 runId = "failed-run",
                 prompt = "private",
                 images = emptyList(),
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     baseUrl = "local://embedded",
                     apiKey = "",
                     model = "local-model",

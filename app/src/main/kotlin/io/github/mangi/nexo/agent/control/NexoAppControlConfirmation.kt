@@ -392,6 +392,7 @@ internal object NexoAppControlConfirmation {
         PolicyOrigin.PLUGIN_RUNTIME -> "MiniApp 插件运行时"
         PolicyOrigin.AUTOMATION_TASK -> "后台自动化任务"
         PolicyOrigin.A2A_REMOTE -> "远端 A2A 对等体"
+        PolicyOrigin.MCP_REMOTE -> "本地 MCP 客户端"
     }
 
     private fun resolve(

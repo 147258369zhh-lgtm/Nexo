@@ -2,7 +2,8 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.ProviderRequestPurpose
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.util.UUID
@@ -25,8 +26,8 @@ internal object RuntimeModelTasks {
             ?: error("MODEL_TASK_SOURCE_INVALID")
     }
 
-    fun request(kind: RuntimeModelTaskKind, config: AgentModelClient.ModelConfig, instruction: String, input: String,
-        ownerId: String, projectId: String? = null, images: List<AgentModelClient.ModelImage> = emptyList()): AgentRuntimeWire.RunRequest {
+    fun request(kind: RuntimeModelTaskKind, config: ModelConfig, instruction: String, input: String,
+        ownerId: String, projectId: String? = null, images: List<AgentToolProtocol.ModelImage> = emptyList()): AgentRuntimeWire.RunRequest {
         require(instruction.isNotBlank() && instruction.length <= 16_000 && input.length in 1..64_000)
         require(ownerId.isNotBlank() && ownerId.length <= 512)
         require(images.isEmpty() || kind == RuntimeModelTaskKind.NOTEPAD && config.supportsImageInput && images.size <= 4) { "记事本图片输入不可用" }
@@ -37,13 +38,13 @@ internal object RuntimeModelTasks {
             modelSessionId = "${kind.source}:$ownerId", toolPolicy = AgentToolPolicy(allowedTools = emptyList()))
     }
 
-    fun restrictedConfig(config: AgentModelClient.ModelConfig, instruction: String) =
+    fun restrictedConfig(config: ModelConfig, instruction: String) =
         config.copy(systemPrompt = instruction, supportsTools = false,
             terminalTools = false, browserTools = false, deviceDirectTools = false, deviceSensitiveReadTools = false,
             deviceSensitiveActionTools = false, subagentTools = false, hostedWebSearchEnabled = false,
             autoCompactionEnabled = false, supportsSearchSuggestions = false, extraBodyJson = "", customBody = emptyList())
 
-    fun run(context: Context, kind: RuntimeModelTaskKind, config: AgentModelClient.ModelConfig, instruction: String,
+    fun run(context: Context, kind: RuntimeModelTaskKind, config: ModelConfig, instruction: String,
         input: String, ownerId: String, controller: AgentRunController, projectId: String? = null): String =
         run(context, request(kind, config, instruction, input, ownerId, projectId), controller).let { result ->
             requireSuccess(result)

@@ -68,6 +68,7 @@ internal fun LazyListScope.installedMcpConnectionItems(
     directoryByCatalogId: Map<String, ConnectorCatalogEntry>,
     onAdd: () -> Unit,
     onOpenServer: (String) -> Unit,
+    showServerHeading: Boolean = true,
 ) {
     val workshopRow: (@Composable (McpInstalledConnection, () -> Unit) -> Unit)? = workshopServers?.let { servers ->
         { connection, onClick ->
@@ -87,7 +88,7 @@ internal fun LazyListScope.installedMcpConnectionItems(
             )
         },
         heading = { count ->
-            NexoSettingsSmallTitle(
+            if (showServerHeading) NexoSettingsSmallTitle(
                 stringResource(R.string.mcp_configured_servers, count),
                 modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
             )

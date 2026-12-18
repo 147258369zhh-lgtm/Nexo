@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException
 import org.json.JSONObject
 
@@ -10,10 +10,10 @@ internal class AgentToolExecutionAudit(private val store: ApprovalLearningStore)
     suspend fun executeSuspend(
         runId: String,
         controller: AgentRunController,
-        call: AgentModelClient.ToolCall,
-        onSettled: (AgentModelClient.ToolCall) -> Unit = {},
-        dispatch: suspend ((AgentModelClient.ToolCall, String) -> Unit) -> AgentModelClient.ToolResult,
-    ): AgentModelClient.ToolResult {
+        call: AgentToolProtocol.ToolCall,
+        onSettled: (AgentToolProtocol.ToolCall) -> Unit = {},
+        dispatch: suspend ((AgentToolProtocol.ToolCall, String) -> Unit) -> AgentToolProtocol.ToolResult,
+    ): AgentToolProtocol.ToolResult {
         var dispatchedCall = call
         var handlerHost: String? = null
         val deviceTrace = DeviceExecutionTrace()
@@ -56,10 +56,10 @@ internal class AgentToolExecutionAudit(private val store: ApprovalLearningStore)
     fun execute(
         runId: String,
         controller: AgentRunController,
-        call: AgentModelClient.ToolCall,
-        onSettled: (AgentModelClient.ToolCall) -> Unit = {},
-        dispatch: ((AgentModelClient.ToolCall, String) -> Unit) -> AgentModelClient.ToolResult,
-    ): AgentModelClient.ToolResult {
+        call: AgentToolProtocol.ToolCall,
+        onSettled: (AgentToolProtocol.ToolCall) -> Unit = {},
+        dispatch: ((AgentToolProtocol.ToolCall, String) -> Unit) -> AgentToolProtocol.ToolResult,
+    ): AgentToolProtocol.ToolResult {
         var dispatchedCall = call
         var handlerHost: String? = null
         val deviceTrace = DeviceExecutionTrace()
@@ -95,11 +95,11 @@ internal class AgentToolExecutionAudit(private val store: ApprovalLearningStore)
         }
     }
 
-    fun rejected(runId: String, controller: AgentRunController, call: AgentModelClient.ToolCall) {
+    fun rejected(runId: String, controller: AgentRunController, call: AgentToolProtocol.ToolCall) {
         store.executionResult(runId, call.name, digest(call), "not_dispatched", call.id,
             sourcePluginIds = controller.sourcePluginIds)
     }
 
-    private fun digest(call: AgentModelClient.ToolCall): String =
+    private fun digest(call: AgentToolProtocol.ToolCall): String =
         A2AToolCallIdentity.canonicalArgumentsDigest(call.argumentsJson)
 }

@@ -36,7 +36,7 @@ internal object AutomationSetupChecks {
                         ?: AgentModelClient.loadConfig()
                     val tokens = ContextBudgetPolicy.estimateTextTokens(taskPrompt) + ContextBudgetPolicy.estimateTextTokens(config.systemPrompt)
                     val resolved = RuntimeConfigRepository.automationRuntimeConfig(config, profileName = profile, estimatedInputTokens = tokens)
-                    with(AgentModelClient) { resolved.config.validate() }
+                    resolved.config.validate()
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { add(Issue.Model(profile)) }
             }

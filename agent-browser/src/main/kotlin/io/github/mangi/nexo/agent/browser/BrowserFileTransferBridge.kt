@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.browser
 
+import java.util.concurrent.atomic.AtomicReference
 import android.net.Uri
 import android.util.Base64
 import android.webkit.MimeTypeMap
@@ -129,7 +130,7 @@ class BrowserFileTransferBridge(
     @Volatile private var downloadRootDir: File? = null
     @Volatile private var allowedUploadRoots: List<File> = emptyList()
     @Volatile private var onDownloadCompleted: ((BrowserDownloadRecord) -> Unit)? = null
-    @Volatile private var onUserDownloadEvent: ((BrowserDownloadRecord) -> Unit)? = null
+    private val onUserDownloadEvent = AtomicReference<((BrowserDownloadRecord) -> Unit)?>()
     @Volatile private var uploadUriProvider: ((File) -> Uri?)? = null
 
     private data class ArmedUpload(val token: String, val uris: Array<Uri>, val expiresAtMs: Long)
@@ -142,7 +143,10 @@ class BrowserFileTransferBridge(
         allowedUploadRoots = roots.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }.distinct()
     }
     fun setOnDownloadCompletedListener(listener: ((BrowserDownloadRecord) -> Unit)?) { onDownloadCompleted = listener }
-    fun setUserDownloadListener(listener: ((BrowserDownloadRecord) -> Unit)?) { onUserDownloadEvent = listener }
+    internal fun observeUserDownloads(listener: (BrowserDownloadRecord) -> Unit): AutoCloseable {
+        onUserDownloadEvent.set(listener)
+        return AutoCloseable { onUserDownloadEvent.compareAndSet(listener, null) }
+    }
     fun setUploadUriProvider(provider: ((File) -> Uri?)?) { uploadUriProvider = provider }
 
     /** Resolves [rawPath] strictly within [allowedUploadRoots], rejecting traversal, symlinks, and external files. */
@@ -351,7 +355,7 @@ class BrowserFileTransferBridge(
         val resolvedMime = mimeType?.trim()?.takeIf(String::isNotBlank) ?: guessMimeType(initialName)
         fun fail(reason: String) = BrowserDownloadRecord(
             id, url.take(320), initialName, "", resolvedMime, 0L, "failed", reason,
-        ).also { rec -> recordDownload(rec); runCatching { onUserDownloadEvent?.invoke(rec) } }
+        ).also { rec -> recordDownload(rec); runCatching { onUserDownloadEvent.get()?.invoke(rec) } }
 
         val trimmedUrl = url.trim()
         val parsed = runCatching { URI(trimmedUrl) }.getOrNull() ?: return fail("UNSUPPORTED_SCHEME")
@@ -573,12 +577,12 @@ class BrowserFileTransferBridge(
         val resolvedMime = mimeType?.trim()?.takeIf(String::isNotBlank) ?: "application/octet-stream"
         val cleanName = sanitizeFileName(fileName, url, resolvedMime)
         return BrowserDownloadRecord(newDownloadId(), url.take(320), cleanName, "", resolvedMime, 0L, "failed", reason)
-            .also { rec -> recordDownload(rec); runCatching { onUserDownloadEvent?.invoke(rec) } }
+            .also { rec -> recordDownload(rec); runCatching { onUserDownloadEvent.get()?.invoke(rec) } }
     }
 
     private fun notifyCompleted(record: BrowserDownloadRecord) {
         runCatching { onDownloadCompleted?.invoke(record) }
-        runCatching { onUserDownloadEvent?.invoke(record) }
+        runCatching { onUserDownloadEvent.get()?.invoke(record) }
     }
 
     private fun newDownloadId(): String = "dl_${UUID.randomUUID().toString().replace("-", "").take(12)}"

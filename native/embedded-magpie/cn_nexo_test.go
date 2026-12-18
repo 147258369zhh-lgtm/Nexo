@@ -8,11 +8,177 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/yetone/magpie/internal/qoder"
 )
+
+func TestNexoWorkBuddyQuotaDistinguishesZeroMissingAndInvalid(t *testing.T) {
+	for _, tc := range []struct {
+		name, body         string
+		remaining, percent float64
+		fail               bool
+	}{
+		{"package-zero", `{"Packages":[{"CycleTotalCapacity":"1500","CycleUsedCapacity":0,"RemainCapacity":"0"}]}`, 0, 100, false},
+		{"wallet-zero", `{"TotalCapacity":100,"UsedCapacity":0,"RemainCapacity":0}`, 0, 100, false},
+		{"zero-beats-packages", `{"RemainCapacity":"0","Packages":[{"TotalCapacity":100,"UsedCapacity":3}]}`, 0, 100, false},
+		{"missing-can-derive", `{"Packages":[{"CycleTotalCapacity":"1500","CycleUsedCapacity":"300"}]}`, 1200, 20, false},
+		{"cycle-usage-zero", `{"Packages":[{"CycleTotalCapacity":100,"CycleUsedCapacity":0,"UsedCapacity":75}]}`, 100, 0, false},
+		{"multiple-packages", `{"Packages":[{"TotalCapacity":100,"RemainCapacity":0},{"TotalCapacity":100,"UsedCapacity":60}]}`, 40, 80, false},
+		{"remaining-alone", `{"RemainCapacity":0}`, 0, 0, false},
+		{"invalid-data", `"bad"`, 0, 0, true},
+		{"invalid-number", `{"RemainCapacity":"oops"}`, 0, 0, true},
+		{"overflow", `{"RemainCapacity":1e999}`, 0, 0, true},
+		{"empty", `{}`, 0, 0, true},
+		{"unknown-usage", `{"TotalCapacity":100}`, 0, 0, true},
+		{"partial", `{"Packages":[{"RemainCapacity":25},{"TotalCapacity":100}]}`, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			card := parseNexoWorkBuddyQuota(NexoQuotaCard{}, json.RawMessage(tc.body))
+			if tc.fail {
+				if card.Error == "" || len(card.Windows) != 0 || card.PrimaryLabel != "" {
+					t.Fatalf("invalid quota became a balance: %+v", card)
+				}
+				return
+			}
+			if card.Error != "" || len(card.Windows) != 1 || card.Windows[0].Balance == nil ||
+				*card.Windows[0].Balance != tc.remaining || card.Windows[0].Used != tc.percent ||
+				(tc.remaining == 0 && !card.LowWarning) {
+				t.Fatalf("unexpected quota: %+v", card)
+			}
+		})
+	}
+}
+
+func TestNexoAttemptBudgetAndAccountIsolation(t *testing.T) {
+	ctx := WithNexoAttempt(context.Background())
+	if !cnReserveAttempt(ctx) || cnReserveAttempt(WithNexoRequestHint(ctx, "", "next")) {
+		t.Fatal("nested routes did not share the same attempt")
+	}
+	cancelled, cancel := context.WithCancel(WithNexoAttempt(context.Background()))
+	cancel()
+	if cnReserveAttempt(cancelled) {
+		t.Fatal("cancelled request must not reach upstream")
+	}
+	a := nexoCNRecord{Agent: NexoWorkBuddyID, UID: "cooling-fixture", On: true}
+	b := nexoCNRecord{Agent: NexoWorkBuddyID, UID: "healthy-fixture", On: true}
+	c := nexoCNRecord{Agent: NexoMiMoID, UID: a.UID, On: true}
+	restore := func() {
+		nexoCNPool.mu.Lock()
+		defer nexoCNPool.mu.Unlock()
+		delete(nexoCNPool.cooldown, a.stableKey())
+	}
+	defer restore()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cnPoolMarkCooldown(a, http.StatusTooManyRequests, time.Now().Add(20*time.Minute).UTC().Format(http.TimeFormat))
+	cnPoolMarkCooldown(a, http.StatusTooManyRequests, "1")
+	ready, reply := cnPoolReady(ctx, a.Agent, []nexoCNRecord{a, b})
+	if reply != nil || len(ready) != 1 || ready[0].UID != b.UID {
+		t.Fatal("cooldown leaked to a second account or the cooling account was reused")
+	}
+	ready, reply = cnPoolReady(ctx, c.Agent, []nexoCNRecord{c})
+	if reply != nil || len(ready) != 1 {
+		t.Fatal("cooldown crossed provider boundaries")
+	}
+	_, reply = cnPoolReady(WithNexoRequestHint(ctx, a.pinID(), ""), a.Agent, []nexoCNRecord{a, b})
+	if reply == nil || reply.StatusCode != 429 {
+		t.Fatal("pinned request must not escape cooldown through another account")
+	}
+	defer reply.Body.Close()
+	if len(reply.Header.Get("Retry-After")) < 4 {
+		t.Fatal("server time shortened by a subsequent failure or a local ten-minute cap")
+	}
+}
+
+func TestNexoSinglePostAndRefreshOutcome(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	ctx := WithNexoAttempt(context.Background())
+	for i, want := range []int{400, 502} {
+		req, err := http.NewRequestWithContext(WithNexoAttempt(ctx), http.MethodPost, server.URL, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := cnSendModel(req)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("post %d: %+v %v", i, res, err)
+		}
+		res.Body.Close()
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("unexpected model POST count %d", hits.Load())
+	}
+	for ok, want := range map[bool]int{true: 503, false: 401} {
+		reply, err := cnAuthRefreshResult(ctx, ok)
+		if err != nil || reply.StatusCode != want {
+			t.Fatalf("refresh %v: %+v %v", ok, reply, err)
+		}
+		reply.Body.Close()
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if reply, err := cnAuthRefreshResult(cancelled, true); err != context.Canceled || reply != nil {
+		t.Fatal("cancelled refresh may not schedule a retry")
+	}
+}
+
+func TestNexoMiMoPlanUsesOnePostAndRespectsCooldown(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("XDG_CACHE_HOME", tmp)
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path != "/chat/completions" || r.Header.Get("Cookie") != "" {
+			t.Error("plan request reused the original route or session headers")
+		}
+		w.WriteHeader(http.StatusPaymentRequired)
+	}))
+	defer server.Close()
+	uid := "plan-fixture"
+	auth, _ := json.Marshal(nexoMiMoAuth{UserID: uid, Base: server.URL, PassToken: "stub", Cookies: map[string]string{"fixture": "stub"}, IssuedMs: time.Now().UnixMilli()})
+	rec := nexoCNRecord{Agent: NexoMiMoID, UID: uid, On: true, User: uid, Auth: auth}
+	if err := upsertNexoCNRecord(rec); err != nil {
+		t.Fatal(err)
+	}
+	nexoMiMoTPMu.Lock()
+	nexoMiMoTPCache[uid] = mimoTPKey{key: "fixture", base: server.URL, at: time.Now()}
+	nexoMiMoTPMu.Unlock()
+	defer func() {
+		nexoMiMoTPMu.Lock()
+		delete(nexoMiMoTPCache, uid)
+		nexoMiMoTPMu.Unlock()
+		nexoCNPool.mu.Lock()
+		delete(nexoCNPool.cooldown, rec.stableKey())
+		nexoCNPool.mu.Unlock()
+	}()
+	provider := buildNexoMiMoProvider([]nexoCNRecord{rec})
+	for _, want := range []int{402, 429} {
+		ctx := WithNexoRequestHint(WithNexoAttempt(context.Background()), rec.pinID(), "")
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := provider.Account.transport(req)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("expected %d, got %+v %v", want, res, err)
+		}
+		res.Body.Close()
+	}
+	inFlight, until := NexoCNAccountRuntimeStatus(rec.Agent, uid, uid)
+	if hits.Load() != 1 || inFlight != 0 || until < time.Now().Add(59*time.Minute).UnixMilli() {
+		t.Fatalf("hits=%d active=%d until=%d", hits.Load(), inFlight, until)
+	}
+}
 
 func TestNexoCNAccountStoreRoundTrip(t *testing.T) {
 	tmp := t.TempDir()
@@ -139,6 +305,87 @@ func TestNexoQoderSSETranslation(t *testing.T) {
 	msg, _ := choices[0].(map[string]any)["message"].(map[string]any)
 	if msg["content"] != "OK" {
 		t.Fatalf("expected content OK, got %+v", msg)
+	}
+}
+
+func TestNexoTranslatorsRequireTerminalEvent(t *testing.T) {
+	frame := func(body string) string {
+		data, _ := json.Marshal(map[string]any{"statusCodeValue": 200, "body": body})
+		return "data: " + string(data) + "\n\n"
+	}
+	for _, kind := range []string{"trae", "qoder"} {
+		translate := traeTranslateSSEToOpenAI
+		delta := "event: output\ndata: {\"delta\":\"partial\"}\n\n"
+		end := "event: done\ndata: {\"finish_reason\":\"length\",\"usage\":{\"total_tokens\":8}}\n\n"
+		bad := "data: not-json\n\n"
+		failed := "event: error\ndata: {}\n\n"
+		if kind == "qoder" {
+			translate = qoderTranslateSSEToOpenAI
+			delta = frame(`{"choices":[{"index":0,"delta":{"content":"partial"}}]}`)
+			end = frame(`{"choices":[{"index":0,"finish_reason":"length"}],"usage":{"total_tokens":8}}`) + frame("[DONE]")
+			bad = frame("not-json")
+			failed = frame(`{"error":{"message":"bad"}}`)
+		}
+		for _, tc := range []struct {
+			name string
+			tail string
+			err  error
+		}{
+			{"confirmed", end, nil},
+			{"missing", ": ping\n\n", nil},
+			{"broken", "", io.ErrUnexpectedEOF},
+			{"cancel", "", context.Canceled},
+			{"malformed", bad + end, nil},
+			{"error", failed + end, nil},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				source := func() io.Reader {
+					r := strings.NewReader(delta + tc.tail)
+					if tc.err == nil {
+						return r
+					}
+					return io.MultiReader(r, iotest.ErrReader(tc.err))
+				}
+				stream := translate(source(), "demo")
+				defer stream.Body.Close()
+				data, err := io.ReadAll(stream.Body)
+				out := string(data)
+				aggregate := cnCollectOpenAISSEToJSON(translate(source(), "demo"), "demo")
+				defer aggregate.Body.Close()
+				body, _ := io.ReadAll(aggregate.Body)
+				if !strings.Contains(out, "partial") {
+					t.Fatalf("lost partial output: %s", out)
+				}
+				if tc.name == "confirmed" {
+					if err != nil || strings.Count(out, "[DONE]") != 1 || aggregate.StatusCode != 200 ||
+						!strings.Contains(string(body), `"finish_reason":"length"`) || !strings.Contains(string(body), `"total_tokens":8`) {
+						t.Fatalf("lost terminal marker or usage: %v %s %s", err, out, body)
+					}
+					return
+				}
+				if err == nil || strings.Contains(out, "[DONE]") || strings.Contains(out, `"finish_reason":"stop"`) ||
+					!strings.Contains(out, "stream_incomplete") || aggregate.StatusCode != http.StatusBadGateway ||
+					!strings.Contains(string(body), "stream_incomplete") || strings.Contains(string(body), `"choices"`) {
+					t.Fatalf("unconfirmed response: %v %s %s", err, out, body)
+				}
+			})
+		}
+	}
+}
+
+func TestNexoCollectRejectsBrokenOpenAIStream(t *testing.T) {
+	const delta = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n"
+	for _, r := range []io.Reader{
+		strings.NewReader(delta),
+		io.MultiReader(strings.NewReader(delta), iotest.ErrReader(io.ErrUnexpectedEOF)),
+		strings.NewReader(delta + "data: invalid\n\ndata: [DONE]\n\n"),
+		strings.NewReader(delta + "data: {\"choices\":[{\"index\":1,\"finish_reason\":\"stop\"}]}\n\n"),
+	} {
+		res := cnCollectOpenAISSEToJSON(&http.Response{StatusCode: 200, Body: io.NopCloser(r)}, "demo")
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadGateway {
+			t.Errorf("incomplete stream returned %v", res.StatusCode)
+		}
 	}
 }
 

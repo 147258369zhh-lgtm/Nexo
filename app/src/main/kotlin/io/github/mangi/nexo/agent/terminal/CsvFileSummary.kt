@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.FileToolException
 import io.github.mangi.nexo.data.csv.CsvRecords
 import java.math.BigDecimal
 import org.json.JSONObject

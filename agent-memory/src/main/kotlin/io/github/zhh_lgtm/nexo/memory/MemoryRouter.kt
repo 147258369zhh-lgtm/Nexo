@@ -62,6 +62,7 @@ object MemoryRouter {
         contextWindow: Int?,
         now: Long,
         semanticScorer: MemorySemanticScorer<E>? = null,
+        deferPromptBudget: Boolean = false,
     ): MemoryRouteResult<E> {
         val totalBudget = TaskMemorySelector.budget(contextWindow)
         val coreBudget = TaskMemorySelector.coreBudget(contextWindow)
@@ -163,12 +164,12 @@ object MemoryRouter {
                 query.isBlank()
             val rendered = renderEntry(candidate)
             val size = rendered.length + 2
-            val isResidentHere = resident && size <= coreRemaining
+            val isResidentHere = resident && (deferPromptBudget || size <= coreRemaining)
             val omitReason = when {
                 candidate.crossProject && (!hasSignal || crossIncluded >= 2) -> "unrelated"
                 !isResidentHere && !hasSignal -> "unrelated"
                 !seenContent.add(dedup) -> "duplicate"
-                size > remaining -> "budget"
+                !deferPromptBudget && size > remaining -> "budget"
                 else -> null
             }
             if (omitReason != null) {

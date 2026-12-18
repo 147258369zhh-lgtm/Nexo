@@ -1,5 +1,13 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
+import io.github.mangi.nexo.agent.prompt.PromptPresetResources
+import io.github.mangi.nexo.agent.prompt.PromptScopeBinding
+import io.github.mangi.nexo.agent.prompt.PromptTarget
+import io.github.mangi.nexo.agent.prompt.PromptTemplate
+import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.data.repository.DraftPreset
+import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.data.repository.ConversationDraft
@@ -30,6 +38,45 @@ class ComposerDraftStoreTest {
     @After
     fun tearDown() {
         scope.cancel()
+    }
+
+    @Test
+    fun presetOnlyDraftBindsRealNewConversationAndRejectsStaleResults() {
+        val fixture = Fixture(null, emptyChatState(false))
+        val draft = ConversationDraft("", preset = DraftPreset("weekly", "每周周报", 11L, WorkflowMode.PLAN))
+        val key = ConversationSubject.chat(null)
+        fixture.gateway.activeDraftBySubject[key] = draft
+        val accepted = mutableListOf<Boolean>()
+        fixture.gateway.prepareGate = CompletableDeferred()
+        fixture.store.submitComposerMessage("", false) { accepted += it }
+        assertTrue(fixture.launched.isEmpty())
+        fixture.gateway.activeDraftBySubject[key] = draft.copy(text = "新内容")
+        fixture.gateway.prepareGate.complete(Unit)
+        assertEquals(listOf(false), accepted)
+        assertTrue(fixture.launched.isEmpty())
+        fixture.gateway.activeDraftBySubject[key] = draft
+        fixture.store.submitComposerMessage("", false) { accepted += it }
+        assertEquals(listOf(false, true), accepted)
+        assertEquals("按周整理", fixture.launched.single().prompt)
+        assertEquals(WorkflowMode.PLAN, fixture.launched.single().state.workflowMode)
+        assertEquals(WorkflowMode.CHAT, fixture.home.workflowMode)
+        assertEquals(PromptTarget.conversation(requireNotNull(fixture.selectedId)), fixture.gateway.bound?.target)
+        assertEquals("weekly", fixture.gateway.bound?.templateId)
+    }
+
+    @Test
+    fun failedLaunchRollsBackOnlyTheAppliedPreset() {
+        val fixture = Fixture("existing", emptyChatState(false))
+        fixture.acceptLaunch = false
+        val key = ConversationSubject.chat("existing")
+        val draft = ConversationDraft("重点华东", preset = DraftPreset("weekly", "周报", 11L))
+        fixture.gateway.activeDraftBySubject[key] = draft
+        var result: Boolean? = null
+        fixture.store.submitComposerMessage(draft.text, false) { result = it }
+        assertEquals(false, result)
+        assertTrue(fixture.launched.single().prompt.endsWith("重点华东"))
+        assertNull(fixture.gateway.bound)
+        assertEquals(draft, fixture.gateway.activeDraftBySubject[key])
     }
 
     @Test
@@ -183,6 +230,7 @@ class ComposerDraftStoreTest {
         var createConversationCalls = 0
         var nextPersistDeferred: Deferred<Boolean> = CompletableDeferred(true)
         val launched = mutableListOf<ComposerLaunchRequest>()
+        var acceptLaunch = true
         val gateway = FakeComposerDraftGateway()
         val store: ComposerDraftStore = ComposerDraftStore(
             scope = scope,
@@ -227,7 +275,7 @@ class ComposerDraftStoreTest {
             setPaneSelectedConversationId = {},
             refreshConversationSummaries = {},
             persistConversations = { nextPersistDeferred },
-            launchRun = { launched += it; true },
+            launchRun = { launched += it; acceptLaunch },
             mainImmediateDispatcher = Dispatchers.Unconfined,
         ).also { it.gateway = gateway }
 
@@ -269,6 +317,21 @@ class ComposerDraftStoreTest {
             CompletableDeferred(Unit)
         override fun isTerminalToolsEnabled(): Boolean = true
         override fun bindNewConversationDefault(conversationId: String): Boolean = true
+        var prepareGate = CompletableDeferred(Unit)
+        var bound: PromptScopeBinding? = null
+        override suspend fun preparePreset(preset: DraftPreset, text: String): io.github.mangi.nexo.application.prompt.PreparedPromptPreset {
+            prepareGate.await()
+            return PromptPresetAccess.resolve(PromptTemplate(id = preset.id, name = preset.name,
+                preset = PromptPresetResources(requirements = "按周整理")), text) { null }
+        }
+        override fun bindPreset(template: PromptTemplate, conversationId: String): PromptTemplateStore.SubmissionBinding {
+            val next = PromptScopeBinding(template.id, PromptTarget.conversation(conversationId))
+            return PromptTemplateStore.SubmissionBinding(next, bound).also { bound = next }
+        }
+        override fun rollbackPreset(binding: PromptTemplateStore.SubmissionBinding): Boolean {
+            bound = binding.previous
+            return true
+        }
         override fun unbindPrompt(conversationId: String): Boolean = true
         override suspend fun sendSupplement(
             runId: String,

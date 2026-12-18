@@ -39,13 +39,13 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
     }
 
     internal fun buildRequestJson(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         messages: JSONArray,
         tools: JSONArray,
     ): JSONObject = AnthropicMessagesRequest.build(config.anthropicRequestOptions(), messages, tools)
 }
 
-private fun AgentModelClient.ModelConfig.anthropicRequestOptions() = AnthropicMessagesRequestOptions(model) { request ->
+private fun ModelConfig.anthropicRequestOptions() = AnthropicMessagesRequestOptions(model) { request ->
     RequestBodyMerge.mergeCustomBody(request, customBody)
     val explicitMaxTokens = request.opt("max_tokens").takeIf { customBody.any { body -> body.key == "max_tokens" } }
     ProviderReasoning.applyAnthropicRequest(request, this)

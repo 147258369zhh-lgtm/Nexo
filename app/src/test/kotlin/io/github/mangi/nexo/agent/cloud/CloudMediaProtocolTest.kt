@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.cloud
 
-import io.github.mangi.nexo.agent.voice.pcmToWav
+import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

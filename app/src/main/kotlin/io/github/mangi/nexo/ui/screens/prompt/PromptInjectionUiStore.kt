@@ -13,6 +13,14 @@ import io.github.mangi.nexo.agent.prompt.PromptScopeType
 import io.github.mangi.nexo.agent.prompt.PromptInheritance
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
+import io.github.mangi.nexo.agent.prompt.PromptInjectionResolver
+import io.github.mangi.nexo.agent.prompt.PromptRunScope
+import io.github.mangi.nexo.agent.prompt.PromptWirePreviewBuilder
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.data.model.GeminiProviderSetting
+import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
+import io.github.mangi.nexo.data.model.OpenAiEndpointMode
+import io.github.mangi.nexo.data.model.runtimeProviderType
 import io.github.mangi.nexo.application.prompt.PromptAutomationOption as AppPromptAutomationOption
 import io.github.mangi.nexo.application.prompt.PromptCharacterOption as AppPromptCharacterOption
 import io.github.mangi.nexo.application.prompt.PromptConversationOption as AppPromptConversationOption
@@ -49,6 +57,37 @@ internal data class PromptScopeTargetUi(
  */
 internal class PromptInjectionUiStore(context: Context) {
     private val appContext = context.applicationContext
+    data class DraftEstimate(val summary: String, val tokens: Map<String, Int>)
+    var composerPreview by mutableStateOf<DraftEstimate?>(null)
+        private set
+
+    suspend fun previewDraft(draft: PromptTemplate) {
+        val provider = providers.firstOrNull { it.isEnabled && it.models.any { model -> model.isEnabled } }
+        val model = provider?.models?.firstOrNull { it.isEnabled }
+        val config = ModelConfig(
+            providerId = provider?.id.orEmpty(), providerName = provider?.name.orEmpty(),
+            providerType = provider?.runtimeProviderType ?: io.github.mangi.nexo.data.model.ProviderTypes.OPENAI_COMPATIBLE,
+            providerSourceType = provider?.sourceType.orEmpty(),
+            model = model?.modelId ?: "OpenAI", modelDisplayName = model?.displayName.orEmpty(),
+            contextWindow = model?.effectiveContextWindow, systemPrompt = provider?.systemPrompt.orEmpty(),
+            openAiEndpointMode = (provider as? OpenAiCompatibleProviderSetting)?.endpointMode ?: OpenAiEndpointMode.CHAT_COMPLETIONS,
+            geminiEndpointMode = (provider as? GeminiProviderSetting)?.geminiEndpointMode.orEmpty(),
+            supportsTools = model?.supportsTools ?: true, baseUrl = "", apiKey = "",
+            reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.DEFAULT,
+            reasoningCapabilities = model?.reasoningCapabilitiesOverride ?: model?.reasoningCapabilities,
+        )
+        composerPreview = withContext(Dispatchers.Default) {
+            runCatching {
+                val input = draft.preset.portable().request("请根据本次要求处理。", null)
+                val resolved = PromptInjectionResolver.resolve(PromptInjectionConfig(
+                    listOf(draft.copy(enabled = true)), listOf(PromptScopeBinding(draft.id, PromptTarget.GLOBAL)),
+                ), config, PromptRunScope(), latestUserText = input)
+                val manifest = checkNotNull(PromptWirePreviewBuilder.build(config, resolved, input).manifest)
+                DraftEstimate("${config.model} · 示例约 ${manifest.input} / ${manifest.limit} Token",
+                    manifest.blocks.groupBy { it.key }.mapValues { (_, items) -> items.sumOf { it.tokens } })
+            }.getOrElse { DraftEstimate(it.message ?: "当前无法估算", emptyMap()) }
+        }
+    }
 
     var config by mutableStateOf(PromptInjectionConfig())
         private set

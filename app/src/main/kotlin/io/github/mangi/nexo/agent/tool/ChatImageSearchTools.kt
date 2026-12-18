@@ -2,21 +2,21 @@ package io.github.mangi.nexo.agent.tool
 
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.media.MAX_AGENT_IMAGE_BYTES
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** 读取聊天应用的图片缓存；系统个人数据由原生 Provider 通道负责。 */
 internal class ChatImageSearchTools(private val root: BoundedRootCommandExecutor) {
-    fun execute(name: String, args: JSONObject): AgentModelClient.ToolResult? =
+    fun execute(name: String, args: JSONObject): AgentToolProtocol.ToolResult? =
         when (name) {
             "search_qq_chat_images" -> searchQqChatImages(args)
             "search_wechat_chat_images" -> searchWechatChatImages(args)
             else -> null
         }
 
-    private fun searchQqChatImages(args: JSONObject): AgentModelClient.ToolResult =
+    private fun searchQqChatImages(args: JSONObject): AgentToolProtocol.ToolResult =
         searchPrivateChatImages(
             tool = "search_qq_chat_images",
             directory = QQ_CHAT_IMAGES_DIRECTORY,
@@ -28,7 +28,7 @@ internal class ChatImageSearchTools(private val root: BoundedRootCommandExecutor
             kind = ::qqImageKind,
         )
 
-    private fun searchWechatChatImages(args: JSONObject): AgentModelClient.ToolResult =
+    private fun searchWechatChatImages(args: JSONObject): AgentToolProtocol.ToolResult =
         searchPrivateChatImages(
             tool = "search_wechat_chat_images",
             directory = WECHAT_CHAT_IMAGES_DIRECTORY,
@@ -47,7 +47,7 @@ internal class ChatImageSearchTools(private val root: BoundedRootCommandExecutor
         unavailableMessage: String,
         args: JSONObject,
         kind: (String) -> String,
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         val result =
             root.execute(
                 "test -d $directory && " +
@@ -121,7 +121,7 @@ internal class ChatImageSearchTools(private val root: BoundedRootCommandExecutor
         JSONObject().put("ok", false).put("code", code).put("message", message).toString()
 
     private fun sensitive(content: String) =
-        AgentModelClient.ToolResult(content = content, sensitive = true)
+        AgentToolProtocol.ToolResult(content = content, sensitive = true)
 
     private companion object {
         const val DEFAULT_LIMIT = 10

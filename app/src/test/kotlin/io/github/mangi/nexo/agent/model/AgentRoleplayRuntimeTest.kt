@@ -97,7 +97,7 @@ class AgentRoleplayRuntimeTest {
             AgentModelClient.complete(
                 config = config(), prompt = "重新措辞", rewriteReply = true,
                 provider = provider,
-                toolExecutor = { executions++; AgentModelClient.ToolResult("{}") },
+                toolExecutor = { executions++; AgentToolProtocol.ToolResult("{}") },
                 onTranscript = { transcriptCommits++ },
             )
         }
@@ -291,7 +291,7 @@ class AgentRoleplayRuntimeTest {
         contextWindow = 128_000,
     )
 
-    private fun config() = AgentModelClient.ModelConfig(
+    private fun config() = ModelConfig(
         baseUrl = "https://fixture.invalid/v1", apiKey = "fixture", model = "fixture",
         contextWindow = 128_000,
         systemPrompt = "PROVIDER_IDENTITY", browserTools = false,

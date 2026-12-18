@@ -20,7 +20,7 @@ class ProviderBudgetOutputLimitTest {
         assertEquals(2_048, body.getInt("max_tokens"))
         assertTrue(body.getInt("thinking_budget") < body.getInt("max_tokens"))
     }
-    private val request = ProviderRequest(AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "",
+    private val request = ProviderRequest(ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "",
         model = "fixture", systemPrompt = ""), JSONArray(), JSONArray(), budgetOutputTokenCeiling = 512)
 
     @Test fun everyProtocolAppliesTheBudgetAfterCustomFieldsWithoutRaisingSmallerLimits() {

@@ -416,7 +416,7 @@ internal object BreenoDirectiveAdapter {
             }
         }
 
-        fun finish(response: AgentModelClient.ModelResponse.Text, fallbackRequest: BreenoTextRequest): Boolean {
+        fun finish(response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text, fallbackRequest: BreenoTextRequest): Boolean {
             if (disabled) return false
             finished = true
             handler.removeCallbacks(flushRunnable)

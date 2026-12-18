@@ -1,10 +1,11 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.agent.terminal.RuntimeFileTransferLimits
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.agent.terminal.FileToolDispatcher
-import io.github.mangi.nexo.agent.terminal.LocalFileToolBackend
+import io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
@@ -39,9 +40,9 @@ class NexoArtifactsAndContentTest {
 
     @Test fun actualFileReceiptRegistersOneStableArtifactForRunConversationAndProject() {
         val workspace = TerminalPrivateStorage.workspace(context.filesDir).apply { mkdirs() }
-        val backend = LocalFileToolBackend(workspace)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, workspace)
         val args = JSONObject().put("path", "reports/result.md").put("content", "actual file body")
-        val call = AgentModelClient.ToolCall("write-1", "write_file", args.toString())
+        val call = AgentToolProtocol.ToolCall("write-1", "write_file", args.toString())
         val raw = FileToolDispatcher.execute(backend, call.name, args)
         assertTrue(JSONObject(raw).getBoolean("ok"))
         NexoExecutionStore(context).use { store ->
@@ -56,7 +57,10 @@ class NexoArtifactsAndContentTest {
             val found = ledger.find(id)!!
             assertEquals(id, ledger.forSubject("conversation", "chat-1").single().id)
             assertEquals(id, ledger.forProject("project-1").single().id)
-            assertEquals("reports/result.md", found.path)
+            assertTrue(found.path.startsWith("artifacts/delivered/$id/"))
+            assertEquals("actual file body", File(workspace, "reports/result.md").readText())
+            assertTrue(JSONObject(first).getBoolean("delivery_verified"))
+            assertTrue(JSONObject(first).getBoolean("subject_verified"))
             assertEquals("workspace", found.location)
             assertEquals(ArtifactStatus.VERIFIED, found.status)
             assertTrue(NexoArtifactAccess(context).readableUri(id)!!.startsWith("file:"))
@@ -71,14 +75,14 @@ class NexoArtifactsAndContentTest {
 
     @Test fun meetingFileReceiptsRegisterFilesButNotDirectories() {
         val workspace = TerminalPrivateStorage.workspace(context.filesDir).apply { mkdirs() }
-        val backend = LocalFileToolBackend(workspace)
+        val backend = LocalFileToolBackend(RuntimeFileTransferLimits, workspace)
         val source = File(workspace, "meeting-receipts/source.txt").apply { parentFile!!.mkdirs(); writeText("report") }
         NexoExecutionStore(context).use { store ->
             val request = RunRequest(RunId("meeting-receipts-run"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))
             val recorder = NexoExecutionRecorder(store, request); val controller = AgentRunController()
             recorder.bindController(controller); recorder.start()
             fun capture(name: String, id: String, args: JSONObject): JSONObject {
-                val call = AgentModelClient.ToolCall(id, name, args.toString())
+                val call = AgentToolProtocol.ToolCall(id, name, args.toString())
                 val raw = FileToolDispatcher.execute(backend, name, args)
                 assertTrue(JSONObject(raw).getBoolean("ok"))
                 return JSONObject(RuntimeInvocationScope.withController(controller) {
@@ -179,7 +183,7 @@ class NexoArtifactsAndContentTest {
     }
 
     @Test fun registeringFailedOrUntrustedTextCannotPretendToProduceAFile() {
-        val call = AgentModelClient.ToolCall("fixture", "write_file", "{}")
+        val call = AgentToolProtocol.ToolCall("fixture", "write_file", "{}")
         assertEquals("{\"ok\":false}", RunArtifactCapture.fileResult(context, call, "{\"ok\":false}", "conversation", "chat"))
         assertTrue(NexoArtifactLedger(context).list().isEmpty())
         assertThrows(IllegalArgumentException::class.java) {

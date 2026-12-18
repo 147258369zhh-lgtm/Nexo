@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.zhh_lgtm.nexo.application.api.ExecutionFact
@@ -53,7 +54,7 @@ class RunJournalSingleTruthTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = "single-truth-run-1",
             prompt = "整理今日笔记",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.invalid/v1",
                 apiKey = "test-key",
                 model = "test-model",
@@ -71,7 +72,7 @@ class RunJournalSingleTruthTest {
         journal.appendInFlightEvent(request.runId, 0, AgentEvent.RunStarted(0, 0, 2, false))
         journal.saveInFlightTranscript(
             request.runId,
-            listOf(AgentModelClient.ConversationMessage(role = "assistant", content = "已完成整理")),
+            listOf(ConversationMessage(role = "assistant", content = "已完成整理")),
         )
         assertEquals(1, journal.listInFlight().size)
         assertEquals("已完成整理", journal.listInFlight().single().transcript.single().content)

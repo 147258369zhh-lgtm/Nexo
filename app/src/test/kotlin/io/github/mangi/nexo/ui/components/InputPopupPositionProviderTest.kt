@@ -8,6 +8,32 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 
 class InputPopupPositionProviderTest {
+    @Test fun sessionPopupFollowsPhysicalLeftControlAndRemainsAboveTheComposer() {
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            val result = InputPopupPositionProvider(inputContainerTopPxProvider = { 950 }, anchorLeftPx = 86)
+                .calculatePosition(
+                    anchorBounds = IntRect(820, 960, 910, 1020),
+                    windowBounds = IntRect(30, 72, 1080, 1850),
+                    layoutDirection = direction, popupContentSize = IntSize(540, 402),
+                    popupMargin = IntRect(14, 20, 14, 20), alignment = PopupPositionProvider.Align.TopStart,
+                )
+            assertEquals(86, result.x)
+            assertEquals(528, result.y)
+        }
+    }
+
+    @Test fun sessionPopupKeepsTheSystemMarginWhenTheLeftEdgeIsTooClose() {
+        val result = InputPopupPositionProvider(inputContainerTopPxProvider = { 590 }, anchorLeftPx = 12)
+            .calculatePosition(
+                anchorBounds = IntRect(12, 590, 150, 620),
+                windowBounds = IntRect(0, 25, 280, 800),
+                layoutDirection = LayoutDirection.Ltr, popupContentSize = IntSize(188, 332),
+                popupMargin = IntRect(14, 10, 14, 10), alignment = PopupPositionProvider.Align.TopStart,
+            )
+        assertEquals(14, result.x)
+        assertEquals(248, result.y)
+    }
+
     @Test
     fun calculatePosition_alignsToWindowEndAboveInputContainer() {
         val result = InputPopupPositionProvider(

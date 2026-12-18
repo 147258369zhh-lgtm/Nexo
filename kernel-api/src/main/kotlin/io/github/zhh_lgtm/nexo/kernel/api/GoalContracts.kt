@@ -25,6 +25,8 @@ data class GoalSpec(
     val revision: Long = 0,
     val state: GoalState = GoalState.DRAFT,
     val budget: RunBudget = RunBudget(),
+    /** Identifies the execution that owns this revision, even when there is no checklist. */
+    val executionRunId: String? = null,
 ) {
     init {
         require(objective.isNotBlank()) { "Goal objective must not be blank" }
@@ -88,6 +90,9 @@ data class PlanDocument(
     val executionRunId: String? = null,
     val reviewOnly: Boolean = false,
     val progress: Map<String, PlanStepProgress> = emptyMap(),
+    /** Reviewed text is independent from the optional progress projection. */
+    val proposal: String? = null,
+    val originalRequest: String? = null,
 ) {
     init {
         require(revision >= 0) { "revision must be non-negative" }

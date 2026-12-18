@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.model.*
@@ -33,7 +35,7 @@ class RunBudgetIncreaseTest {
         .put("soft_rounds", 4).put("hard_rounds", 4).put("cost_limit_micros", 200).put("confirmed", true)
     private fun parent(api: NexoRunApplicationApi, controller: AgentRunController): NexoExecutionRecorder {
         lateinit var parent: NexoExecutionRecorder
-        val wire = AgentRuntimeWire.RunRequest("increase-parent", "fixture", AgentModelClient.ModelConfig(
+        val wire = AgentRuntimeWire.RunRequest("increase-parent", "fixture", ModelConfig(
             baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), images = emptyList())
         api.admit(wire) { recorder ->
             parent = recorder; recorder.bindController(controller)

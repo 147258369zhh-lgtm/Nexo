@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.PendingFileReferenceUi
 import io.github.mangi.nexo.ui.model.PendingImageUi
@@ -134,7 +134,7 @@ class ChatMessageDispatchPlannerTest {
         thinkingEnabled = false,
     )
 
-    private fun historyMessage(text: String) = AgentModelClient.ConversationMessage(role = "user", content = text)
+    private fun historyMessage(text: String) = ConversationMessage(role = "user", content = text)
 
     private fun imageDraft(id: String = "image") = PendingImageUi(
         id = id,

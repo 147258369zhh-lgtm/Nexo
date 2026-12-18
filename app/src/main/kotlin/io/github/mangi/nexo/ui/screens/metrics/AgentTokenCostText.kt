@@ -1,14 +1,14 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import androidx.compose.runtime.getValue
+import io.github.mangi.nexo.application.metrics.RunMetricsActions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.nexo.R
 import io.github.zhh_lgtm.nexo.metrics.AgentCostSummary
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenCost
-import io.github.mangi.nexo.agent.runtime.AgentCnyExchangeStore
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
 import java.math.BigDecimal
 import java.text.NumberFormat
 import top.yukonga.miuix.kmp.basic.Text
@@ -22,10 +22,11 @@ internal fun metricMoney(amount: BigDecimal): String {
 
 @Composable
 internal fun metricCostLabel(cost: AgentTokenCost, recordId: String? = null): String {
-    val revision by AgentCnyExchangeStore.revision.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
+    val exchange = androidx.compose.runtime.remember(context) { RunMetricsActions.exchange(context) }
+    val revision by exchange.revision.collectAsStateWithLifecycle()
     val cny = androidx.compose.runtime.remember(cost, recordId, revision) {
-        AgentCnyExchangeStore.convert(context, cost, recordId)
+        exchange.convert(cost, recordId)
     }
     val amount = cny.amount ?: return "费用未报告"
     return cnyAmountText(amount) + if (cny.complete) " · 估算" else " · 部分估算"
@@ -36,9 +37,10 @@ internal fun AgentTokenCostSummary(summary: AgentCostSummary) {
     Text(stringResource(R.string.metrics_cost_title), style = MiuixTheme.textStyles.body1)
     if (summary.currencies.isEmpty()) Text(stringResource(R.string.metrics_cost_unknown), style = MiuixTheme.textStyles.body2)
     val context = LocalContext.current.applicationContext
-    val revision by AgentCnyExchangeStore.revision.collectAsStateWithLifecycle()
+    val exchange = androidx.compose.runtime.remember(context) { RunMetricsActions.exchange(context) }
+    val revision by exchange.revision.collectAsStateWithLifecycle()
     val converted = androidx.compose.runtime.remember(summary, revision) {
-        summary.currencies.map { AgentCnyExchangeStore.convert(context, AgentTokenCost(it.currency, it.amount,
+        summary.currencies.map { exchange.convert(AgentTokenCost(it.currency, it.amount,
             summary.completeModels == summary.totalModels && summary.totalModels > 0)) }
     }
     val amounts = converted.mapNotNull { it.amount }

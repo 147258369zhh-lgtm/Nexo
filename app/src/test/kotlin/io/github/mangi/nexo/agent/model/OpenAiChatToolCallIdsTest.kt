@@ -59,7 +59,7 @@ class OpenAiChatToolCallIdsTest {
             val firstCalls = AgentConversationCodec.parseToolCalls(first)
             val history = JSONArray(request.messages.toString())
                 .put(AgentConversationCodec.assistantHistoryMessage(first, firstCalls))
-                .put(AgentConversationCodec.toolResultMessage(firstCalls.single(), AgentModelClient.ToolResult("完成")))
+                .put(AgentConversationCodec.toolResultMessage(firstCalls.single(), AgentToolProtocol.ToolResult("完成")))
             val (second, secondEvents) = complete(request.copy(messages = history))
             val secondId = AgentConversationCodec.parseToolCalls(second).single().id
 
@@ -70,7 +70,7 @@ class OpenAiChatToolCallIdsTest {
             assertEquals(secondId, AgentConversationCodec.assistantHistoryMessage(second, secondCalls)
                 .getJSONArray("tool_calls").getJSONObject(0).getString("id"))
             assertEquals(secondId, AgentConversationCodec.toolResultMessage(secondCalls.single(),
-                AgentModelClient.ToolResult("完成")).getString("tool_call_id"))
+                AgentToolProtocol.ToolResult("完成")).getString("tool_call_id"))
         }
     }
 
@@ -191,7 +191,7 @@ class OpenAiChatToolCallIdsTest {
         server.start()
         try {
             block(ProviderRequest(
-                config = AgentModelClient.ModelConfig(
+                config = ModelConfig(
                     providerSourceType = "custom",
                     baseUrl = "http://127.0.0.1:${server.address.port}",
                     apiKey = "", model = "fixture-model", systemPrompt = "",

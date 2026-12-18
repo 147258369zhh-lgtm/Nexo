@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.meeting
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptStage
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -278,7 +278,7 @@ class MeetingOverhaulTest {
 
     @Test
     fun hostAndWorkerToolPermissionsPreserveWorkerToolsAndGrantSafeReadOnlyToolsToHost() {
-        val fullConfig = AgentModelClient.ModelConfig(
+        val fullConfig = ModelConfig(
             baseUrl = "https://fixture.invalid",
             apiKey = "key",
             model = "model",
@@ -409,7 +409,7 @@ class MeetingOverhaulTest {
             requiresVision: Boolean,
             estimatedInputTokens: Int,
         ): ResolvedSubagentConfig = ResolvedSubagentConfig(
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://fixture.invalid",
                 apiKey = "fixture",
                 model = "fixture",

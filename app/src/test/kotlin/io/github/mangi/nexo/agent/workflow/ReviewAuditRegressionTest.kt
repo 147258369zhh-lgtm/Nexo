@@ -1,12 +1,21 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import io.github.zhh_lgtm.nexo.kernel.api.GoalState
 import android.app.Application
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.control.NexoControlSchema
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentWorkflowToolCatalog
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -78,7 +87,7 @@ class ReviewAuditRegressionTest {
         File(context.filesDir, "workflow-state").deleteRecursively()
     }
 
-    private fun fixtureConfig(terminalTools: Boolean = true) = AgentModelClient.ModelConfig(
+    private fun fixtureConfig(terminalTools: Boolean = true) = ModelConfig(
         baseUrl = "https://fixture.invalid",
         apiKey = "fixture",
         model = "fixture",
@@ -158,7 +167,7 @@ class ReviewAuditRegressionTest {
                 controller1.cancel()
             }
 
-            // Turn 2: Back in CHAT mode with explicit resumeAllowed=true -> adopt MUST escalate to GOAL and adopt snapshot.plan!
+            // Only the approved goal transition promotes this turn. Chat cards use the separate checklist.
             val run2 = RunRequest(RunId("run-chat-goal-2"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"), sessionId = SessionId(scope))
             val controller2 = AgentRunController()
             val recorder2 = NexoExecutionRecorder(execStore, run2)
@@ -174,10 +183,19 @@ class ReviewAuditRegressionTest {
             ) { store.executionSnapshot(scope) }
             controller2.workflowPolicy = policy2
             try {
-                assertTrue(
-                    "CHAT auto-escalation must allow plan_manage(adopt) for an active Goal's plan even when checklist is null",
-                    policy2.allows("plan_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "adopt")),
-                )
+                val start = async(Dispatchers.Default) {
+                    RuntimeInvocationScope.withControllerSuspend(controller2) {
+                        WorkflowToolExecutor.execute(context, scope, "goal_manage", JSONObject()
+                            .put("action", "transition").put("goal_id", goalId).put("transition", "start_running"))
+                    }
+                }
+                val approval = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                assertEquals("workflow.goal.start_running", approval.capabilityId)
+                assertEquals(GoalState.WAITING_PLAN_APPROVAL, store.executionSnapshot(scope).goal?.state)
+                assertTrue(NexoAppControlConfirmation.approve(approval.id))
+                val started = withTimeout(5_000) { start.await() }
+                assertEquals(started.toString(), "GOAL", started.getString("mode_escalated"))
+                assertEquals(GoalState.RUNNING, store.executionSnapshot(scope).goal?.state)
                 val adopted = RuntimeInvocationScope.withControllerSuspend(controller2) {
                     WorkflowToolExecutor.execute(
                         context,
@@ -187,23 +205,16 @@ class ReviewAuditRegressionTest {
                     )
                 }
                 assertTrue(adopted.toString(), adopted.getBoolean("ok"))
-                assertEquals("GOAL", adopted.getString("mode_escalated"))
+                assertFalse(adopted.has("mode_escalated"))
                 assertEquals(RunMode.GOAL, policy2.mode)
                 assertEquals(run2.runId.value, store.executionSnapshot(scope).plan?.executionRunId)
-                // Now goal_manage(start_running) is allowed because policy2 owns the adopted plan!
-                assertTrue(
-                    policy2.allows(
-                        "goal_manage",
-                        EffectClass.REVERSIBLE_WRITE,
-                        JSONObject().put("action", "transition").put("goal_id", goalId).put("transition", "start_running"),
-                    ),
-                )
+                assertTrue(policy2.ownsActiveGoal(requireNotNull(store.executionSnapshot(scope).goal).goalId))
             } finally {
                 recorder2.finish(AgentRuntimeWire.RunResult(run2.runId.value, true, "resumed"), false)
                 controller2.cancel()
             }
 
-            // Turn 3: plan_manage(replace, goal_id=...) in CHAT mode must escalate to GOAL, not detached PLAN checklist.
+            // A later Chat turn can explicitly pause the active goal without replacing its plan.
             val run3 = RunRequest(RunId("run-chat-goal-3"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"), sessionId = SessionId(scope))
             val controller3 = AgentRunController()
             val recorder3 = NexoExecutionRecorder(execStore, run3)
@@ -219,23 +230,17 @@ class ReviewAuditRegressionTest {
             ) { store.executionSnapshot(scope) }
             controller3.workflowPolicy = policy3
             try {
-                // First pause test: simulate active RUNNING goal in store -> CHAT resume allows pause transition
                 val snap = store.executionSnapshot(scope)
-                assertNotNull(snap.goal)
-                assertEquals(null, snap.checklist)
-                val replaced = RuntimeInvocationScope.withControllerSuspend(controller3) {
-                    WorkflowToolExecutor.execute(
-                        context,
-                        scope,
-                        "plan_manage",
-                        JSONObject()
-                            .put("action", "adopt")
-                            .put("goal_id", goalId)
-                            .put("expected_revision", snap.plan!!.revision),
-                    )
+                assertEquals(GoalState.RUNNING, snap.goal?.state)
+                val paused = RuntimeInvocationScope.withControllerSuspend(controller3) {
+                    WorkflowToolExecutor.execute(context, scope, "goal_manage", JSONObject()
+                        .put("action", "transition").put("goal_id", goalId).put("transition", "pause"))
                 }
-                assertTrue(replaced.toString(), replaced.getBoolean("ok"))
+                assertTrue(paused.toString(), paused.getBoolean("ok"))
                 assertEquals(RunMode.GOAL, policy3.mode)
+                assertEquals(GoalState.PAUSED, store.executionSnapshot(scope).goal?.state)
+                assertEquals(snap.plan, store.executionSnapshot(scope).plan)
+                assertEquals(null, store.executionSnapshot(scope).checklist)
             } finally {
                 recorder3.finish(AgentRuntimeWire.RunResult(run3.runId.value, true, "ok"), false)
                 controller3.cancel()
@@ -271,6 +276,7 @@ class ReviewAuditRegressionTest {
             allowAutoEscalation = true,
         ) { store.executionSnapshot(scope) }
         assertTrue(suspendedPolicy.escalateFromChat(RunMode.PLAN))
+        assertFalse(suspendedPolicy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
         assertTrue(
             store.checklistManage(
                 scope,
@@ -286,6 +292,14 @@ class ReviewAuditRegressionTest {
             ).getBoolean("ok"),
         )
         val savedChecklist = requireNotNull(store.executionSnapshot(scope).checklist)
+        assertTrue(savedChecklist.reviewOnly)
+        val adopted = store.checklistManage(scope, JSONObject().put("action", "adopt")
+            .put("expected_revision", savedChecklist.revision), suspendedPolicy)
+        assertEquals("CHECKLIST_RESUME_REQUIRES_USER", adopted.getString("code"))
+        val approvedPolicy = WorkflowRunPolicy(RunMode.PLAN, canonicalRunId.value, scope,
+            reviewOnly = false, resumeAllowed = true) { store.executionSnapshot(scope) }
+        assertTrue(store.checklistManage(scope, JSONObject().put("action", "adopt")
+            .put("expected_revision", savedChecklist.revision), approvedPolicy).getBoolean("ok"))
         assertEquals(EffectClass.REVERSIBLE_WRITE, savedChecklist.steps[0].effectClass)
         assertTrue(savedChecklist.steps[0].reversible)
         assertEquals(EffectClass.HIGH_RISK, savedChecklist.steps[1].effectClass)
@@ -297,8 +311,8 @@ class ReviewAuditRegressionTest {
                     .put("action", "progress")
                     .put("step_id", "edit")
                     .put("status", "running")
-                    .put("expected_revision", 1),
-                suspendedPolicy,
+                    .put("expected_revision", savedChecklist.revision + 1),
+                approvedPolicy,
             ).getBoolean("ok"),
         )
 
@@ -324,11 +338,11 @@ class ReviewAuditRegressionTest {
         )
         recorder.bindController(controller)
         recorder.start()
-        controller.workflowPolicy = suspendedPolicy
+        controller.workflowPolicy = approvedPolicy
         recorder.suspendForApproval(
             pending = pendingReq,
             transcript = listOf(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     content = "",
                     toolCallsJson = JSONArray().put(
@@ -338,12 +352,12 @@ class ReviewAuditRegressionTest {
                             .put("function", JSONObject().put("name", "plan_manage").put("arguments", "{\"action\":\"replace\"}")),
                     ).toString(),
                 ),
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "tool",
                     toolCallId = "tc-plan",
                     content = """{"ok":true}""",
                 ),
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     content = "",
                     toolCallsJson = JSONArray().put(
@@ -416,8 +430,14 @@ class ReviewAuditRegressionTest {
             reviewOnly = false,
             resumeAllowed = true,
         ) { store.executionSnapshot(scope) }
-        assertFalse(resumedPolicy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
+        assertFalse(resumedPolicy.owns(store.executionSnapshot(scope).checklist))
+        store.resumeApprovalCheckpoint(resumedPolicy, setOf("unrelated"))
+        assertFalse(resumedPolicy.owns(store.executionSnapshot(scope).checklist))
         store.resumeApprovalCheckpoint(resumedPolicy, setOf(canonicalRunId.value))
+        val transferred = requireNotNull(store.executionSnapshot(scope).checklist)
+        assertTrue(resumedPolicy.owns(transferred))
+        assertEquals(PlanStepState.RUNNING, transferred.progress.getValue("edit").state)
+        assertFalse(transferred.progress.getValue("edit").recoveryVerification)
         assertTrue(
             "After approval-inbox checkpoint transfer, resumed PLAN run must immediately allow retrying the approved write step",
             resumedPolicy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()),
@@ -476,12 +496,12 @@ class ReviewAuditRegressionTest {
             return (0 until local.length()).map { local.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         }
 
-        // Before auto-escalation (CHAT without project/attachments): workflow tools exposed, file tools not pre-seeded.
+        // Chat exposes research tools before planning.
         val before = exposedNames()
         assertTrue("plan_manage" in before)
-        assertFalse("read_file" in before)
+        assertTrue("read_file" in before)
 
-        // After CHAT auto-escalates to PLAN and starts a READ audit step: all 5 code-audit tools unlock dynamically!
+        // Review keeps reads available and denies writes.
         assertTrue(policy.escalateFromChat(RunMode.PLAN))
         snapshot = snapshot.copy(
             checklist = PlanDocument(
@@ -494,6 +514,8 @@ class ReviewAuditRegressionTest {
             ),
         )
         policy.beginModelRound()
+        assertTrue(policy.requiresReadOnlySubagent())
+        assertFalse(policy.visible("write_file", EffectClass.REVERSIBLE_WRITE))
         val after = exposedNames().filter { policy.visible(it, NexoToolDescriptors.describe(it)!!.effectClass) }.toSet()
         assertTrue("read_file" in after)
         assertTrue("list_directory" in after)
@@ -508,7 +530,7 @@ class ReviewAuditRegressionTest {
         val planSchema = NexoToolDescriptors.schemas.getValue("plan_manage")
 
         // 1. Flat request_user_input with title, allow_other, object options, duplicates, and extra keys
-        val flatCall = AgentModelClient.ToolCall(
+        val flatCall = AgentToolProtocol.ToolCall(
             id = "u1",
             name = "request_user_input",
             argumentsJson = JSONObject()
@@ -531,7 +553,7 @@ class ReviewAuditRegressionTest {
         assertEquals(2, flatNorm.getJSONArray("options").length())
 
         // 2. Structured questions[] with type="multi_select", max_selections=0, extra keys, and omitted-kind free text question
-        val structuredCall = AgentModelClient.ToolCall(
+        val structuredCall = AgentToolProtocol.ToolCall(
             id = "u2",
             name = "request_user_input",
             argumentsJson = JSONObject()
@@ -570,7 +592,7 @@ class ReviewAuditRegressionTest {
         assertEquals("text", parsedQuestions[1].kind)
 
         // 3. Invalid kind is still rejected
-        val badKindCall = AgentModelClient.ToolCall(
+        val badKindCall = AgentToolProtocol.ToolCall(
             id = "u3",
             name = "request_user_input",
             argumentsJson = JSONObject()
@@ -581,7 +603,7 @@ class ReviewAuditRegressionTest {
         assertThrows(Exception::class.java) { NexoControlSchema.validate(inputSchema, badNorm) }
 
         // 4. plan_manage with lowercase effect and extra step keys
-        val planCall = AgentModelClient.ToolCall(
+        val planCall = AgentToolProtocol.ToolCall(
             id = "p1",
             name = "plan_manage",
             argumentsJson = JSONObject()
@@ -604,7 +626,7 @@ class ReviewAuditRegressionTest {
         val step0 = planNorm.getJSONArray("steps").getJSONObject(0)
         assertEquals("扫描代码", step0.getString("title"))
         assertEquals("READ", step0.getString("effect"))
-        assertFalse(step0.has("status"))
+        assertEquals("pending", step0.getString("status"))
         assertFalse(step0.has("notes"))
     }
 
@@ -718,7 +740,7 @@ class ReviewAuditRegressionTest {
 
         // Mixed explicit/implicit/duplicate option IDs, blank string options, duplicate question IDs,
         // empty options single-select fallback, and out-of-range min_selections cleanup.
-        val edgeInputCall = AgentModelClient.ToolCall(
+        val edgeInputCall = AgentToolProtocol.ToolCall(
             id = "u-edge-1",
             name = "request_user_input",
             argumentsJson = JSONObject().put(
@@ -768,7 +790,7 @@ class ReviewAuditRegressionTest {
         assertEquals(0, parsed[2].minSelections)
 
         // Uppercase plan_manage progress action & status (without steps array)
-        val planProgress = AgentModelClient.ToolCall(
+        val planProgress = AgentToolProtocol.ToolCall(
             id = "p-edge-1",
             name = "plan_manage",
             argumentsJson = JSONObject()
@@ -784,7 +806,7 @@ class ReviewAuditRegressionTest {
         assertEquals("running", normPlan.getString("status"))
 
         // Invalid action="RUNNING" must remain rejected by strict schema
-        val badPlanAction = AgentModelClient.ToolCall(
+        val badPlanAction = AgentToolProtocol.ToolCall(
             id = "p-edge-bad",
             name = "plan_manage",
             argumentsJson = JSONObject().put("action", "RUNNING").put("step_id", "s1").toString(),
@@ -793,7 +815,7 @@ class ReviewAuditRegressionTest {
         assertThrows(Exception::class.java) { NexoControlSchema.validate(planSchema, normBadPlan) }
 
         // Uppercase goal_manage action & transition
-        val goalTrans = AgentModelClient.ToolCall(
+        val goalTrans = AgentToolProtocol.ToolCall(
             id = "g-edge-1",
             name = "goal_manage",
             argumentsJson = JSONObject()
@@ -813,8 +835,8 @@ class ReviewAuditRegressionTest {
         val rawRunId = "input-resume-apr-99"
         val canonicalRunId = NexoRunMapper.canonicalRunId(rawRunId)
         val recoveredHistory = listOf(
-            AgentModelClient.ConversationMessage(role = "user", content = "帮我修改配置"),
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(role = "user", content = "帮我修改配置"),
+            ConversationMessage(
                 role = "assistant",
                 content = "",
                 toolCallsJson = JSONArray().put(
@@ -824,7 +846,7 @@ class ReviewAuditRegressionTest {
                         .put("function", JSONObject().put("name", "request_user_input").put("arguments", "{\"question\":\"确认路径\"}")),
                 ).toString(),
             ),
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "tool",
                 toolCallId = "tc-input-1",
                 content = """{"ok":true,"status":"answered","answer":"config.json"}""",

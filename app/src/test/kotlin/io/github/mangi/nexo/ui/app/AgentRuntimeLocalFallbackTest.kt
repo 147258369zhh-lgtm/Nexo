@@ -2,7 +2,8 @@ package io.github.mangi.nexo.ui.app
 
 import android.app.Application
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.EndpointKind
 import io.github.mangi.nexo.agent.model.ProviderCapabilities
@@ -39,7 +40,7 @@ class AgentRuntimeLocalFallbackTest {
 
     private val request = AgentRuntimeWire.RunRequest(
         runId = "fallback-test", prompt = "你好", images = emptyList(),
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture",
             systemPrompt = "保持既有约束", hostedWebSearchEnabled = true,
             extraBodyJson = "{\"tools\":[{\"type\":\"web_search\"}]}",
@@ -78,7 +79,7 @@ class AgentRuntimeLocalFallbackTest {
         listOf(
             failure.copy(ok = true), failure.copy(runId = "another-run"),
             failure.copy(content = "真实结果"), failure.copy(reasoningContent = "已有思考"),
-            failure.copy(transcript = listOf(AgentModelClient.ConversationMessage("assistant", "已完成工具"))),
+            failure.copy(transcript = listOf(ConversationMessage("assistant", "已完成工具"))),
             failure.copy(contextSnapshot = AgentContextSnapshot(operationId = request.runId, messages = emptyList())),
             failure.copy(contextSnapshotRef = request.runId),
         ).forEach { assertFalse(AgentRuntimeLocalFallback.shouldUse(request, it)) }

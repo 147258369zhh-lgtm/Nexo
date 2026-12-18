@@ -5,11 +5,11 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,11 +29,8 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -50,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.memory.kb.KbTableEntity
+import io.github.mangi.nexo.agent.memory.kb.KnowledgeSearchHit
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeConversionOutcome
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeDocumentConverter
@@ -58,17 +56,16 @@ import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconButton
-import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSegmentedTabs
 import io.github.mangi.nexo.ui.components.NexoSettingsCard
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle
 import io.github.mangi.nexo.ui.components.NexoTextField
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
-import io.github.mangi.nexo.ui.components.smoothShape
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -92,6 +89,10 @@ internal fun MemoryKnowledgeBaseScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = 文档库, 1 = 结构化微表
     var search by rememberSaveable { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<List<KnowledgeSearchHit>>(emptyList()) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var searchRequest by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -172,22 +173,36 @@ internal fun MemoryKnowledgeBaseScreen(
         if (uri != null) importFileUri(uri, allowLocalTruncate = false)
     }
 
-    val filteredDocs = remember(documents, search) {
-        val needle = search.trim()
-        if (needle.isEmpty()) documents
-        else documents.filter {
-            it.title.contains(needle, ignoreCase = true) ||
-                it.markdownContent.contains(needle, ignoreCase = true) ||
-                it.tags.contains(needle, ignoreCase = true)
-        }
-    }
-
     val currentTable = selectedTable
     val currentRows by remember(context, currentTable?.id) {
         val tid = currentTable?.id
         if (tid == null) kotlinx.coroutines.flow.flowOf(emptyList())
         else KnowledgeBaseRepository.observeRows(context, tid).catch { emit(emptyList()) }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(search, selectedTab, currentTable?.id, documents) {
+        val query = search.trim()
+        if (selectedTab != 0 || currentTable != null || query.isBlank()) {
+            searchHits = emptyList()
+            searchError = null
+            searchLoading = false
+            return@LaunchedEffect
+        }
+        val requestId = ++searchRequest
+        searchLoading = true
+        searchHits = emptyList()
+        searchError = null
+        try {
+            delay(300)
+            searchHits = KnowledgeBaseRepository.search(context, query, limit = 20)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            searchError = error.message?.take(200) ?: "知识库检索失败，请稍后重试。"
+        } finally {
+            if (requestId == searchRequest) searchLoading = false
+        }
+    }
 
     readingId?.let { id ->
         KnowledgeDocumentReader(id, onBack = { readingId = null })
@@ -536,66 +551,124 @@ internal fun MemoryKnowledgeBaseScreen(
             }
         } else if (selectedTab == 0) {
             item("kb_actions") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                val chunkCount = remember(documents) { documents.sumOf { it.chunkCount.coerceAtLeast(0) } }
+                NexoSettingsCard(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    insideMargin = PaddingValues(0.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        KnowledgeEntryActionCard(
-                            title = "导入文件",
-                            caption = "文档 / PDF / 图片OCR",
-                            icon = Icons.Rounded.UploadFile,
-                            tone = NexoIconTone.MODEL,
-                            enabled = !busy,
-                            onClick = { runCatching { filePicker.launch(arrayOf("*/*")) } },
-                            modifier = Modifier.weight(1f),
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KnowledgeOverviewMetric("${documents.size}", "文档", Modifier.weight(1f))
+                            KnowledgeOverviewDivider()
+                            KnowledgeOverviewMetric("$chunkCount", "检索块", Modifier.weight(1f))
+                            KnowledgeOverviewDivider()
+                            KnowledgeOverviewMetric("${tables.size}", "数据表", Modifier.weight(1f))
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .heightIn(min = 1.dp)
+                                .background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.28f)),
                         )
-                        KnowledgeEntryActionCard(
-                            title = "网页剪藏",
-                            caption = "链接转 Markdown",
-                            icon = Icons.Rounded.Language,
-                            tone = NexoIconTone.SYSTEM,
-                            enabled = !busy,
-                            onClick = { showClipUrlDialog = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                        KnowledgeEntryActionCard(
-                            title = "新建笔记",
-                            caption = "手动记录与沉淀",
-                            icon = Icons.Rounded.EditNote,
-                            tone = NexoIconTone.MEMORY,
-                            enabled = !busy,
-                            onClick = { showManualNoteDialog = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    NexoSettingsCard(Modifier.fillMaxWidth()) {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            NexoTextField(
-                                value = search,
-                                onValueChange = { search = it.take(100) },
-                                label = "搜索知识库文档与正文",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            NexoCompactAction(
+                                text = "导入资料",
+                                icon = Icons.Rounded.UploadFile,
+                                enabled = !busy,
+                                horizontalPadding = 5.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = { runCatching { filePicker.launch(arrayOf("*/*")) } },
+                            )
+                            NexoCompactAction(
+                                text = "网页剪藏",
+                                icon = Icons.Rounded.Language,
+                                enabled = !busy,
+                                horizontalPadding = 5.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = { showClipUrlDialog = true },
+                            )
+                            NexoCompactAction(
+                                text = "新建笔记",
+                                icon = Icons.Rounded.EditNote,
+                                enabled = !busy,
+                                horizontalPadding = 5.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = { showManualNoteDialog = true },
                             )
                         }
                     }
                 }
             }
-            if (filteredDocs.isEmpty()) {
+            item("kb_search") {
+                NexoSettingsCard(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        NexoTextField(
+                            value = search,
+                            onValueChange = { search = it.take(100) },
+                            label = "搜索知识库文档与正文",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            if (search.isNotBlank()) {
+                when {
+                    searchLoading -> item("kb_search_loading") {
+                        Text(
+                            "正在检索文档与相关片段…",
+                            Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    searchError != null -> item("kb_search_error") {
+                        NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            BasicComponent(title = "知识库检索失败", summary = searchError.orEmpty())
+                        }
+                    }
+                    searchHits.isEmpty() -> item("kb_search_empty") {
+                        NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            BasicComponent(
+                                title = "没有找到相关内容",
+                                summary = "试试更短的关键词，或检查文档是否已经完成索引。",
+                            )
+                        }
+                    }
+                    else -> {
+                        item("kb_search_summary") {
+                            Text(
+                                "关键词检索与可用的本地语义索引 · ${searchHits.size} 个片段",
+                                Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        items(searchHits, key = { "${it.documentId}:${it.chunkIndex}" }) { hit ->
+                            KnowledgeSearchResultCard(hit = hit, onClick = { readingId = hit.documentId })
+                        }
+                    }
+                }
+            } else if (documents.isEmpty()) {
                 item("kb_docs_empty") {
                     NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         BasicComponent(
-                            title = if (search.isBlank()) "本地知识库为空" else "未匹配到相关文档",
+                            title = "本地知识库为空",
                             summary = "支持 TXT / MD / CSV / JSON / HTML / DOCX / PDF 与图片离线 OCR 识别入库。",
                         )
                     }
                 }
             } else {
-                items(filteredDocs, key = { it.id }) { doc ->
+                items(documents, key = { it.id }) { doc ->
                     val dateLabel = remember(doc.updatedAt) { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(doc.updatedAt)) }
                     NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -615,7 +688,7 @@ internal fun MemoryKnowledgeBaseScreen(
                             }
                             if (doc.hasKnowledgeOriginal) {
                                 NexoIconButton(onClick = { readingId = doc.id }) {
-                                    Icon(Icons.Rounded.LibraryBooks, contentDescription = "在 Nexo 阅读")
+                                Icon(Icons.Rounded.LibraryBooks, contentDescription = "在 Nexo 阅读")
                                 }
                             }
                         }
@@ -659,48 +732,70 @@ internal fun MemoryKnowledgeBaseScreen(
 }
 
 @Composable
-private fun KnowledgeEntryActionCard(
-    title: String,
-    caption: String,
-    icon: ImageVector,
-    tone: NexoIconTone,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.42f
-    val shape = remember { smoothShape(16.dp) }
-    NexoSettingsCard(modifier = modifier) {
+private fun KnowledgeSearchResultCard(hit: KnowledgeSearchHit, onClick: () -> Unit) {
+    NexoSettingsCard(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clickable(onClick = onClick),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .clickable(enabled = enabled, onClick = onClick)
-                .background(tone.accent.copy(alpha = if (dark) 0.08f else 0.055f))
-                .border(0.5.dp, tone.accent.copy(alpha = if (dark) 0.22f else 0.16f), shape)
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            NexoIconTile(icon = icon, tone = tone, size = 38.dp, glyphSize = 20.dp)
             Text(
-                text = title,
-                style = MiuixTheme.textStyles.body2,
+                hit.documentTitle,
+                style = MiuixTheme.textStyles.body1,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface.copy(alpha = if (enabled) 1f else 0.45f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (hit.heading.isNotBlank()) {
+                Text(
+                    hit.heading,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
-                text = caption,
+                hit.excerpt,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "相关片段 · 第 ${hit.chunkIndex + 1} 段",
                 style = MiuixTheme.textStyles.footnote2,
-                color = colors.onSurfaceVariantSummary,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
+}
+
+@Composable
+private fun KnowledgeOverviewMetric(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Text(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun KnowledgeOverviewDivider() {
+    Box(
+        Modifier
+            .size(width = 1.dp, height = 30.dp)
+            .background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.28f)),
+    )
 }
 
 internal fun conversionLabel(mode: String): String = when (mode) {

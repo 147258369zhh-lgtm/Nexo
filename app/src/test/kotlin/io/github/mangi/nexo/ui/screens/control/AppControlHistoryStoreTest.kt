@@ -13,6 +13,14 @@ import org.robolectric.annotation.Config
 class AppControlHistoryStoreTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
+    @Test fun oldTimeMatchedReceiptsAreNotRestoredAsUndoable() {
+        val store = AppControlHistoryStore(context)
+        val legacy = AppControlMessage("old", AppControlMessageRole.ASSISTANT, "previous result", auditIds = listOf("user-action"))
+        val current = legacy.copy(id = "new", auditIds = listOf("tool-action"), sourceRunId = "actual-run")
+        store.save(listOf(legacy, current))
+        assertEquals(listOf(legacy.copy(auditIds = emptyList()), current), store.load())
+    }
+
     @Test
     fun historyRoundTripsAndKeepsNewestEightyMessages() {
         val store = AppControlHistoryStore(context)

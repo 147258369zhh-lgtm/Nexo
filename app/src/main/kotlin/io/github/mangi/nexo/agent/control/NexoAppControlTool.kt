@@ -12,6 +12,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object NexoAppControlTool {
+    fun settingsReceipt(arguments: String, result: String): String? = runCatching {
+        val args = JSONObject(arguments)
+        val setting = args.optString("id").trim()
+        if (!args.optString("action").trim().equals("execute", ignoreCase = true) || !setting.startsWith("settings.")) {
+            return@runCatching null
+        }
+        val response = JSONObject(result)
+        response.optString("auditId").takeIf {
+            it.length == 36 && response.optBoolean("ok") && response.optString("id") == setting
+        }
+    }.getOrNull()
+
     suspend fun execute(context: Context, args: JSONObject): String = try {
         executeSuspend(context, args)
     } catch (suspended: RunSuspendedForApprovalException) {

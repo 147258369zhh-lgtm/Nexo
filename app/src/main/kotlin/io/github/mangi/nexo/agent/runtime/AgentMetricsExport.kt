@@ -28,24 +28,13 @@ internal object AgentMetricsExport {
                 AgentRunMetricsStore.flush()
                 val db = AgentMetricsDatabase.get(context)
                 AgentRunMetricsStore.migrateLegacy(context, db)
-                var details = emptyList<AgentMetricDetail>()
-                db.runInTransaction { details = ids.mapNotNull(db.dao()::detail) }
-                ensureActive()
-                if (details.isEmpty()) throw IOException("METRICS_RECORDS_MISSING")
-                val result = AgentMetricsExportResult(details.size, ids.size - details.size)
-                val sampledRunIds = details.filter { it.requests.isNotEmpty() }.map { it.run.recordId }
-                val samples = LocalModelMetricsStore.samplesForRuns(context, sampledRunIds).first()
-                    .associateBy { it.runId to it.requestId }
                 val temporary = File.createTempFile("nexo-metrics-export-", ".json", context.cacheDir)
                 try {
-                    val views = details.map { detail ->
-                        val view = detail.toMetricsView()
-                        view.copy(requests = view.requests.map { request ->
-                            val sample = samples[request.recordId to request.requestId]
-                            request.copy(localRuntime = sample?.takeIf { it.providerId == request.providerId }?.metrics)
-                        })
+                    val result = temporary.outputStream().buffered().use { output ->
+                        db.dao().writeDiagnostics(ids, output) { runs ->
+                            LocalModelMetricsStore.samplesForRuns(context, runs).first()
+                        }
                     }
-                    temporary.outputStream().buffered().use { RunMetricsDocument.writeDocument(it, views, result.missingRuns) }
                     if (temporary.length() > MAX_BYTES) throw IOException("METRICS_EXPORT_TOO_LARGE")
                     ensureActive()
                     val caller = currentCoroutineContext()

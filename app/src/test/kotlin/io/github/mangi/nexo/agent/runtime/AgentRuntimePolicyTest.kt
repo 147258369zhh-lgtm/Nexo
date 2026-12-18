@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.SharedPreferences
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.model.CustomBody
 import io.github.mangi.nexo.data.model.ReasoningEffort
@@ -182,8 +182,8 @@ class AgentRuntimePolicyTest {
         terminalTools: Boolean,
         browserTools: Boolean,
         thinking: Boolean,
-    ): AgentModelClient.ModelConfig =
-        AgentModelClient.ModelConfig(
+    ): ModelConfig =
+        ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "test-key",
             model = "test-model",

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
@@ -71,7 +71,7 @@ class PersistentSubjectMemoryTest {
         }
         suspend fun prompt(owner: SubjectMemory.Access) = TaskMemoryContextLoader.build(context, owner.readable, "unrelated", 32000).coreContent
         suspend fun find(owner: SubjectMemory.Access): List<JSONObject> {
-            val call = AgentModelClient.ToolCall("search", "memory_search", JSONObject().put("query", topic).toString())
+            val call = AgentToolProtocol.ToolCall("search", "memory_search", JSONObject().put("query", topic).toString())
             val result = JSONObject(MemorySearchTool(context, owner.readable).execute(call).content)
             assertTrue(result.toString(), result.getBoolean("ok"))
             assertFalse(result.getBoolean("partial"))

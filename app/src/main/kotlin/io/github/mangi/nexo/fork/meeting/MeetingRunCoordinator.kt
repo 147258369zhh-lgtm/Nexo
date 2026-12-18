@@ -9,7 +9,6 @@ import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.fork.diagnostics.RuntimeDebugTrace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,7 +66,7 @@ internal object MeetingRunCoordinator {
         MeetingRepository.lifecycleMutex.withLock {
             val roomId = input.targetId ?: return@withLock false
             if (isRunning(roomId)) return@withLock false
-            val snapshot = MeetingRepository.snapshot(context, roomId).first() ?: return@withLock false
+            val snapshot = MeetingRepository.runtimeSnapshot(context, roomId) ?: return@withLock false
             val participant = snapshot.participants.firstOrNull {
                 it.enabled && if (input.actorId.isNullOrBlank()) it.isHost else it.profileName == input.actorId
             } ?: return@withLock false

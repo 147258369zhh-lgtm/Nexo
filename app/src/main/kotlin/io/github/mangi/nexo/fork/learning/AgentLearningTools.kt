@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.fork.learning
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,7 +12,7 @@ internal class AgentLearningTools(
     private val sourceRef: String = "agent-proposal",
     private val observedEvidence: (() -> String)? = null,
 ) {
-    suspend fun execute(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    suspend fun execute(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         val arguments = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }
             .getOrElse { throwable -> return failure("LEARNING_ARGUMENTS_INVALID", throwable.message) }
         return when (call.name) {
@@ -20,7 +20,7 @@ internal class AgentLearningTools(
                 val query = arguments.optString("query").trim()
                 if (query.isBlank()) return failure("LEARNING_QUERY_REQUIRED", "query 不能为空")
                 val rules = repository.search(query, arguments.optInt("limit", 12), scopes)
-                AgentModelClient.ToolResult(JSONObject().put("ok", true).put(
+                AgentToolProtocol.ToolResult(JSONObject().put("ok", true).put(
                     "rules",
                     JSONArray().also { array ->
                         rules.forEach { rule ->
@@ -53,7 +53,7 @@ internal class AgentLearningTools(
         }
     }
 
-    private fun proposalResult(result: LearningProposalResult): AgentModelClient.ToolResult =
+    private fun proposalResult(result: LearningProposalResult): AgentToolProtocol.ToolResult =
         when (result) {
             is LearningProposalResult.Created -> proposalCandidateResult(result.candidate)
             is LearningProposalResult.Existing -> proposalCandidateResult(result.candidate, deduplicated = true)
@@ -68,9 +68,9 @@ internal class AgentLearningTools(
     private fun proposalCandidateResult(
         candidate: LearningCandidateView,
         deduplicated: Boolean = false,
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         val rejected = candidate.status == LearningStatus.REJECTED
-        return AgentModelClient.ToolResult(JSONObject()
+        return AgentToolProtocol.ToolResult(JSONObject()
             .put("ok", !rejected)
             .put("code", if (rejected) "LEARNING_BUTLER_REJECTED" else "")
             .put("candidate_id", candidate.id)
@@ -136,8 +136,8 @@ internal class AgentLearningTools(
                 maximum?.let { target.put("maximum", it) }
             }
 
-        private fun failure(code: String, message: String?): AgentModelClient.ToolResult =
-            AgentModelClient.ToolResult(JSONObject()
+        private fun failure(code: String, message: String?): AgentToolProtocol.ToolResult =
+            AgentToolProtocol.ToolResult(JSONObject()
                 .put("ok", false)
                 .put("code", code)
                 .put("message", message.orEmpty().ifBlank { code })

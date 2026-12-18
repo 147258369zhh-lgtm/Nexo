@@ -180,7 +180,7 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
 
     data class CompletedContext(
         val request: AgentRuntimeWire.RunRequest,
-        val response: AgentModelClient.ModelResponse.Text,
+        val response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
     )
 
     private val admission = RunAdmissionRegistry(capacity, Run::runId, Run::conversationId)

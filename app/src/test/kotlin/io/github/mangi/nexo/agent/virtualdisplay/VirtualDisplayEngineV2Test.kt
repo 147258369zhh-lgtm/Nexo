@@ -3,8 +3,10 @@ package io.github.mangi.nexo.agent.virtualdisplay
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.CapabilitySearch
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
+import io.github.mangi.nexo.agent.model.ModelRequestProjector
 import io.github.mangi.nexo.agent.model.AgentTraceFormatter
 import io.github.mangi.nexo.agent.model.ProviderRequest
 import io.github.mangi.nexo.agent.skill.SkillContext
@@ -98,7 +100,7 @@ class VirtualDisplayEngineV2Test {
 
     @Test
     fun partialGuiToolsStillInjectVirtualDisplayPromptAndFormatterSurfacesNestedErrors() {
-        val cfg = AgentModelClient.ModelConfig(
+        val cfg = ModelConfig(
             providerId = "p",
             baseUrl = "https://example.invalid",
             apiKey = "k",
@@ -119,7 +121,7 @@ class VirtualDisplayEngineV2Test {
                 .put("type", "function")
                 .put("function", JSONObject().put("name", "launch_app").put("description", "launch").put("parameters", JSONObject().put("type", "object"))),
         )
-        val filtered = AgentPromptBuilder.forRequest(
+        val filtered = ModelRequestProjector.forRequest(
             ProviderRequest(cfg, init.messages, launchOnlyTools),
         )
         val joined = (0 until filtered.messages.length()).joinToString("\n") {
@@ -131,7 +133,7 @@ class VirtualDisplayEngineV2Test {
         val formatter = AgentTraceFormatter()
         val summary = formatter.summarizeResult(
             "plugin__fixture__tap",
-            AgentModelClient.ToolResult("""{"done":true,"ok":false,"value":{"success":false,"message":"节点无响应"}}"""),
+            AgentToolProtocol.ToolResult("""{"done":true,"ok":false,"value":{"success":false,"message":"节点无响应"}}"""),
         )
         assertTrue(summary.contains("节点无响应"))
     }

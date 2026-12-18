@@ -37,10 +37,13 @@ internal sealed interface AgentEvent {
         val tokensBefore: Int? = null,
         val tokensAfter: Int? = null,
         val reasonCode: String = "",
+        val summary: String = "",
     ) : AgentEvent {
         val displayMessage: String get() = when (phase) {
             PHASE_STARTED -> RUNNING_DETAIL
-            PHASE_COMPLETED -> if (reasonCode == "FALLBACK_TO_CHAT_MODEL") {
+            PHASE_COMPLETED -> if (reasonCode == "MICRO_COMPACTED") {
+                "上下文已微压缩"
+            } else if (reasonCode == "FALLBACK_TO_CHAT_MODEL") {
                 "独立压缩模型不可用，已使用当前聊天模型完成压缩。"
             } else {
                 "上下文已压缩，用量将在下一次模型响应后更新。"
@@ -49,6 +52,8 @@ internal sealed interface AgentEvent {
         }
         override fun toLogLine(): String =
             "context_compaction phase=${phase.toSafeLogToken()}, before=$tokensBefore, after=$tokensAfter, code=${reasonCode.toSafeLogToken()}"
+
+        override fun toString(): String = toLogLine()
 
         companion object {
             const val PHASE_STARTED = "started"
@@ -235,6 +240,8 @@ internal sealed interface AgentEvent {
         /** Runtime-local evidence for Skill usage. Older or replayed events carry no proof. */
         val confirmedForSkill: Boolean = false,
         val verifiedCsvTotals: Boolean = false,
+        /** The settings mutation receipt, independent of display summary truncation. */
+        val settingsAuditId: String? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "tool_finished round=$round, name=${name.toSafeLogToken()}, " +

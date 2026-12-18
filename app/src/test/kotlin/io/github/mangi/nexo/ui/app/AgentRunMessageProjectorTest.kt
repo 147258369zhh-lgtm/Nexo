@@ -688,6 +688,21 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
+    fun completedCompactionSummaryIsScopedToOperationAndNotReplacedByFinalRunStatus() {
+        val projector = AgentRunMessageProjector()
+        val runId = "run-compact"
+        val a = AgentEvent.ContextCompaction("op-a", "completed", summary = "甲")
+        val b = AgentEvent.ContextCompaction("op-b", "completed", summary = "乙")
+        val one = projector.applyEvent(runId, a, emptyList())
+        val two = projector.applyEvent(runId, b, one)
+        val final = AgentRunMessageProjector.mergeCompactionResultNotice(runId, two, true, "已完成")
+        assertEquals(listOf("甲", "乙"), final.filterIsInstance<SystemNoticeMessageUi>().map { it.compactionSummary })
+        assertEquals(-1, AgentRunMessageProjector.resultTargetIndex(runId, final, includeNotices = true))
+        val reply = AgentMessageUi("assistant-$runId-1", "回答", isStreaming = false)
+        assertEquals(0, AgentRunMessageProjector.resultTargetIndex(runId, listOf(reply) + final, includeNotices = true))
+    }
+
+    @Test
     fun compactionResultMergesIntoExistingMarkerInsteadOfAppending() {
         val projector = AgentRunMessageProjector(nowElapsedRealtime = { 1_000L })
         val runId = "run-compact"

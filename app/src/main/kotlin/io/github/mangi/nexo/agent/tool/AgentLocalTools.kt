@@ -14,7 +14,7 @@ import io.github.mangi.nexo.agent.device.DeviceControlUnavailableException
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootShellDeviceController
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.agent.web.AgentWebTools
@@ -121,7 +121,7 @@ internal class AgentLocalTools(
     private val automationWritesAllowed: () -> Boolean = { true },
     private val projectWorkspace: io.github.mangi.nexo.fork.projects.ProjectWorkspace? = null,
     attachedAndroidPaths: Set<String> = emptySet(),
-) : AgentModelClient.ToolExecutor, AutoCloseable {
+) : AgentToolProtocol.ToolExecutor, AutoCloseable {
 
     private val scheduleTools = agentScheduleToolHandlers(context, automationWritesAllowed)
     private val memoryTools = AgentMemoryToolHandler(
@@ -345,7 +345,7 @@ internal class AgentLocalTools(
         guiControl?.close()
     }
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult = executeChecked(toolCall).let { result ->
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult = executeChecked(toolCall).let { result ->
         val transcriptSensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name, toolCall.argumentsJson)
         val boundarySensitive = result.boundarySensitive
             ?: io.github.mangi.nexo.agent.runtime.RunDataBoundary.isSensitiveTool(toolCall.name, toolCall.argumentsJson)
@@ -356,7 +356,7 @@ internal class AgentLocalTools(
         )
     }
 
-    private suspend fun executeChecked(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    private suspend fun executeChecked(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
         val controller = RuntimeInvocationScope.controller
         if (!OnDeviceToolBoundary.allows(toolCall.name, controller)) {
@@ -400,10 +400,10 @@ internal class AgentLocalTools(
     }
 
     private suspend fun executeCurrentScreenOcr(
-        toolCall: AgentModelClient.ToolCall,
+        toolCall: AgentToolProtocol.ToolCall,
         args: JSONObject,
         control: GuiControlCoordinator.RunControl,
-    ): AgentModelClient.ToolResult = AgentCloudScreenOcrHandler(
+    ): AgentToolProtocol.ToolResult = AgentCloudScreenOcrHandler(
         claimScreenshot = { request, expectedToken, consume ->
             control.withAction { generation ->
                 val current = publishedObservation.get()
@@ -519,9 +519,9 @@ internal class AgentLocalTools(
             args.optString("input_source") == "current_screen"
 
     private suspend fun executeLocal(
-        toolCall: AgentModelClient.ToolCall,
+        toolCall: AgentToolProtocol.ToolCall,
         guiGeneration: Long?,
-    ): AgentModelClient.ToolResult =
+    ): AgentToolProtocol.ToolResult =
         runCatching {
             if (closed.get()) throw AgentRunCancelledException()
             val args = JSONObject(toolCall.argumentsJson.ifBlank { "{}" })
@@ -637,7 +637,7 @@ internal class AgentLocalTools(
                 "memory_get" -> textResult(memoryTools.read(args))
                 "memory_write" -> textResult(memoryTools.write(args))
                 in io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseTools.NAMES -> textResult(io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseTools.execute(context, toolCall.name, args))
-                "request_user_input" -> AgentModelClient.ToolResult(io.github.mangi.nexo.agent.runtime.RunUserInput.executeSuspend(context, args).toString(), sensitive = true)
+                "request_user_input" -> AgentToolProtocol.ToolResult(io.github.mangi.nexo.agent.runtime.RunUserInput.executeSuspend(context, args).toString(), sensitive = true)
                 "goal_manage" -> textResult(workflowTool("goal_manage", args))
                 "plan_manage" -> textResult(workflowTool("plan_manage", args))
                 "notepad_manage" -> textResult(workflowTool("notepad_manage", args))
@@ -696,7 +696,7 @@ internal class AgentLocalTools(
             }
         }
 
-    private suspend fun preflightPermissionError(name: String, args: JSONObject): AgentModelClient.ToolResult? {
+    private suspend fun preflightPermissionError(name: String, args: JSONObject): AgentToolProtocol.ToolResult? {
         return permissionGate.preflight(name, args)
     }
 
@@ -748,7 +748,7 @@ internal class AgentLocalTools(
         return block()
     }
 
-    private fun fileVisionTool(block: () -> AgentModelClient.ToolResult): AgentModelClient.ToolResult {
+    private fun fileVisionTool(block: () -> AgentToolProtocol.ToolResult): AgentToolProtocol.ToolResult {
         if (!terminalToolsEnabled()) {
             return textResult(errorResult("TERMINAL_TOOLS_DISABLED", "请先启用终端/文件工具"))
         }
@@ -887,7 +887,7 @@ internal class AgentLocalTools(
         }
     }
 
-    private fun observeScreen(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
+    private fun observeScreen(args: JSONObject, generation: Long?): AgentToolProtocol.ToolResult {
         selectRequestedSession(args)?.let { return textResult(it) }
         preservePublishedObservationUntilOwnerRejects()
         val startedAt = SystemClock.elapsedRealtime()
@@ -951,13 +951,13 @@ internal class AgentLocalTools(
                 "image=${observation.image?.bytes ?: 0} elapsed_ms=${SystemClock.elapsedRealtime() - startedAt} " +
                 "coordinate=${observation.coordinateSpace?.summary()}"
         }
-        return AgentModelClient.ToolResult(
+        return AgentToolProtocol.ToolResult(
             content = addDisplaySessions(JSONObject(observation.content)).toString(),
             images = listOfNotNull(observation.image)
         )
     }
 
-    private fun afterAction(action: () -> String): AgentModelClient.ToolResult {
+    private fun afterAction(action: () -> String): AgentToolProtocol.ToolResult {
         val lease = activeDisplayLease.takeIf { screenObservationProvider == null }
         val previousRevision = lease?.let(deviceController::displayChangeRevision)
         val started = SystemClock.elapsedRealtime()
@@ -974,7 +974,7 @@ internal class AgentLocalTools(
      * 失败或结果未知的动作不附带，保持"先重新观察"的既有约束。
      */
     @JvmOverloads
-    private fun afterAction(raw: String, previousRevision: Long? = null): AgentModelClient.ToolResult {
+    private fun afterAction(raw: String, previousRevision: Long? = null): AgentToolProtocol.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
         val result = runCatching { JSONObject(raw) }.getOrNull()
         if (result == null) return textResult(raw)
@@ -1194,14 +1194,14 @@ internal class AgentLocalTools(
             .put("message", message)
             .toString()
 
-    private fun textResult(content: String): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(content)
+    private fun textResult(content: String): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(content)
 
     private data class PublishedObservation(
         val elements: RootShellDeviceController.ElementObservation? = null,
         val coordinateSpace: RootShellDeviceController.CoordinateSpace? = null,
         val generation: Long? = null,
-        val screenshot: AgentModelClient.ModelImage? = null,
+        val screenshot: AgentToolProtocol.ModelImage? = null,
         val observedAtElapsedRealtime: Long = 0L,
         val disconnectCount: Int = -1,
         val displayLease: VirtualDisplayLease? = null,

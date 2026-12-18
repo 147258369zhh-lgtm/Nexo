@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.mcp
 
 import android.util.Base64
 import io.github.mangi.nexo.agent.capability.CapabilityToolProvider
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.data.model.McpProtocolMode
 import io.github.mangi.nexo.data.model.McpCredential
 import io.github.mangi.nexo.data.model.McpServerSetting
@@ -252,7 +252,7 @@ internal class McpToolExecutor(
     private val persistentStdioClients = mutableMapOf<PersistentStdioKey, McpClient>()
     private var closed = false
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         val tool = snapshot.resolve(toolCall.name) ?: return failure(
             code = "UNKNOWN_MCP_TOOL",
             message = "MCP 工具未在本次运行中启用",
@@ -415,7 +415,7 @@ internal class McpToolExecutor(
         closing.forEach { runCatching { it.close() } }
     }
 
-    internal fun adaptResult(tool: McpRunTool, result: JSONObject, protocolVersion: String?): AgentModelClient.ToolResult {
+    internal fun adaptResult(tool: McpRunTool, result: JSONObject, protocolVersion: String?): AgentToolProtocol.ToolResult {
         val resultType = result.optString("resultType")
         if (resultType == "input_required") {
             return failure(
@@ -431,12 +431,12 @@ internal class McpToolExecutor(
         }
         val content = result.optJSONArray("content") ?: JSONArray()
         val textItems = JSONArray()
-        val images = mutableListOf<AgentModelClient.ModelImage>()
-        val files = mutableListOf<AgentModelClient.ToolFile>()
+        val images = mutableListOf<AgentToolProtocol.ModelImage>()
+        val files = mutableListOf<AgentToolProtocol.ToolFile>()
         var fileBytes = 0L
         fun attachment(name: String, mime: String, bytes: ByteArray): Boolean {
             if (result.optBoolean("isError", false) || files.size >= 8 || bytes.isEmpty() || bytes.size > 8 * 1024 * 1024 || fileBytes + bytes.size > 16 * 1024 * 1024) return false
-            files += AgentModelClient.ToolFile(name, mime.take(120), bytes); fileBytes += bytes.size; return true
+            files += AgentToolProtocol.ToolFile(name, mime.take(120), bytes); fileBytes += bytes.size; return true
         }
         var textBytes = 0
         var imageBytes = 0
@@ -470,7 +470,7 @@ internal class McpToolExecutor(
                         omittedItems += 1
                         continue
                     }
-                    images += AgentModelClient.ModelImage(
+                    images += AgentToolProtocol.ModelImage(
                         reference = "data:$mimeType;base64,$data",
                         mimeType = mimeType,
                         bytes = bytes,
@@ -542,7 +542,7 @@ internal class McpToolExecutor(
         if (truncated) payload.put("truncated", true)
         if (omittedItems > 0) payload.put("omitted_items", omittedItems)
         if (result.optBoolean("isError", false)) payload.put("code", "MCP_TOOL_ERROR")
-        return AgentModelClient.ToolResult(
+        return AgentToolProtocol.ToolResult(
             content = payload.toString(),
             images = images,
             sensitive = true,
@@ -550,8 +550,8 @@ internal class McpToolExecutor(
         )
     }
 
-    private fun failure(code: String, message: String, outcomeUnknown: Boolean = false): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(
+    private fun failure(code: String, message: String, outcomeUnknown: Boolean = false): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(
             content = JSONObject()
                 .put("ok", false)
                 .put("code", code)
@@ -580,15 +580,15 @@ internal class McpToolExecutor(
 }
 
 internal class RoutingToolExecutor(
-    private val local: AgentModelClient.ToolExecutor,
+    private val local: AgentToolProtocol.ToolExecutor,
     private val providers: List<CapabilityToolProvider>,
-) : AgentModelClient.ToolExecutor, AutoCloseable {
+) : AgentToolProtocol.ToolExecutor, AutoCloseable {
     constructor(
-        local: AgentModelClient.ToolExecutor,
+        local: AgentToolProtocol.ToolExecutor,
         mcp: McpToolExecutor,
     ) : this(local, listOf(mcp))
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult =
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult =
         providers.firstOrNull { it.contains(toolCall.name) }?.execute(toolCall)
             ?: local.execute(toolCall)
 

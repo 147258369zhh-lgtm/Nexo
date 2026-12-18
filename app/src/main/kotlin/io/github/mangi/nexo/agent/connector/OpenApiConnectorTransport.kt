@@ -5,7 +5,7 @@ import io.github.mangi.nexo.agent.capability.ApiConnectorRunTool
 import io.github.mangi.nexo.agent.capability.ApiConnectorService
 import io.github.mangi.nexo.agent.capability.ApiConnectorSnapshot
 import io.github.mangi.nexo.agent.capability.ApiToolExecutor
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,7 +64,7 @@ internal class OpenApiConnectorTransport(
         val forwardedArguments = JSONObject(request.arguments.toString()).apply { remove("confirmed") }
         val result = ApiToolExecutor(appContext, snapshot, allowPrivateEndpoints = allowPrivateEndpoints).use { executor ->
             executor.execute(
-                AgentModelClient.ToolCall(
+                AgentToolProtocol.ToolCall(
                     id = UUID.randomUUID().toString(),
                     name = modelName,
                     argumentsJson = forwardedArguments.toString(),

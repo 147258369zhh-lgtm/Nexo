@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.hook.breeno
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 
 internal object BreenoConversationHistory {
     private const val MAX_MESSAGES = 24
@@ -22,7 +22,7 @@ internal object BreenoConversationHistory {
         entries: Iterable<Entry>,
         currentRecordId: String,
         currentContent: String = "",
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         val entryList = entries.toList()
         val fallbackCurrentIndex = if (currentRecordId.isBlank() && currentContent.isNotBlank()) {
             entryList.indexOfLast { entry ->
@@ -44,12 +44,12 @@ internal object BreenoConversationHistory {
                 }
                 val content = entry.content.trim()
                 if (content.isBlank()) return@mapNotNull null
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = role,
                     content = content.boundedMessage(),
                 )
             }
-            .fold(mutableListOf<AgentModelClient.ConversationMessage>()) { messages, message ->
+            .fold(mutableListOf<ConversationMessage>()) { messages, message ->
                 val previous = messages.lastOrNull()
                 if (previous?.role == message.role) {
                     messages[messages.lastIndex] = previous.copy(
@@ -61,7 +61,7 @@ internal object BreenoConversationHistory {
                 messages
             }
 
-        val selected = ArrayDeque<AgentModelClient.ConversationMessage>()
+        val selected = ArrayDeque<ConversationMessage>()
         var totalChars = 0
         for (message in normalized.asReversed()) {
             if (selected.size >= MAX_MESSAGES) break

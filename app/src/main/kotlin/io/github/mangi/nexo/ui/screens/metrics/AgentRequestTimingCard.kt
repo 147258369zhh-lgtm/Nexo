@@ -65,7 +65,7 @@ internal fun AgentRequestTimingCard(summaries: List<AgentRequestTimingSummary>) 
 }
 
 @Composable
-internal fun AgentRuntimePhaseCard(stats: List<io.github.mangi.nexo.agent.runtime.RuntimePhaseSummary>) {
+internal fun AgentRuntimePhaseCard(stats: List<io.github.zhh_lgtm.nexo.metrics.RuntimePhaseSummary>) {
     NexoSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("分阶段耗时", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)

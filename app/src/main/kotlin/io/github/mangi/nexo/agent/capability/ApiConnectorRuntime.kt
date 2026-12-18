@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.capability
 import android.content.Context
 import android.net.Uri
 import io.github.mangi.nexo.agent.model.AgentHttpClient
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.data.repository.CredentialVaultRepository
@@ -187,7 +187,7 @@ internal class ApiConnectorService(
         }
     }
 
-    suspend fun testAction(connectorId: String, actionName: String, argumentsJson: String = "{}"): AgentModelClient.ToolResult {
+    suspend fun testAction(connectorId: String, actionName: String, argumentsJson: String = "{}"): AgentToolProtocol.ToolResult {
         val connector = store.load().firstOrNull { it.id == connectorId }
             ?: throw ApiConnectorException("CONNECTOR_NOT_FOUND", "API 连接不存在")
         val action = connector.actions.firstOrNull { it.name == actionName }
@@ -198,7 +198,7 @@ internal class ApiConnectorService(
             appContext, snapshot, baseClient, secretStore = secrets,
             allowPrivateEndpoints = allowPrivateEndpoints || connector.allowPrivateEndpoints,
             vaultRepository = vault, forManualTest = true,
-        ).use { it.execute(AgentModelClient.ToolCall("manual-test", testToolName, argumentsJson)) }
+        ).use { it.execute(AgentToolProtocol.ToolCall("manual-test", testToolName, argumentsJson)) }
     }
 
     private fun persistNewConnector(
@@ -650,7 +650,7 @@ internal class ApiToolExecutor(
         else -> secrets.encryptedSnapshot(apiConnectorSecretKey(connector.id))?.let { RunHostIdentity.of("api-grant", it).value }
     }
 
-    override suspend fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+    override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (http.isClosed) return failure("API_EXECUTOR_CLOSED", "该任务的外部连接已关闭")
         val tool = snapshot.resolve(toolCall.name) ?: return failure(
             "UNKNOWN_API_TOOL",
@@ -711,7 +711,7 @@ internal class ApiToolExecutor(
     private suspend fun call(
         tool: ApiConnectorRunTool,
         arguments: JSONObject,
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         val action = tool.action
         val schema = JSONObject(action.inputSchemaJson)
         val allowedProperties = schema.optJSONObject("properties")
@@ -854,7 +854,7 @@ internal class ApiToolExecutor(
         request: Request,
         activeHttp: CapabilityHttpSession,
         effectivePrivate: Boolean,
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         val dispatch = SingleHttpDispatch()
         return try {
             activeHttp.executeSuspending(request.withSingleHttpDispatch(dispatch)) { response ->
@@ -874,7 +874,7 @@ internal class ApiToolExecutor(
         }
     }
 
-    private fun unknownMutationOutcome(status: Int? = null) = AgentModelClient.ToolResult(
+    private fun unknownMutationOutcome(status: Int? = null) = AgentToolProtocol.ToolResult(
         JSONObject().put("ok", false).put("code", "ACTION_OUTCOME_UNKNOWN")
             .put("outcome_unknown", true).put("http_status", status)
             .put("message", "API 操作结果未确认。请先查询远端状态，避免重复执行。").toString(),
@@ -886,7 +886,7 @@ internal class ApiToolExecutor(
         action: ApiConnectorAction,
         response: okhttp3.Response,
         effectivePrivate: Boolean = allowPrivateEndpoints,
-    ): AgentModelClient.ToolResult {
+    ): AgentToolProtocol.ToolResult {
         if (response.isRedirect) {
             ApiConnectorSsrfGuard.validateRedirectTarget(
                 currentUrl = response.request.url,
@@ -915,13 +915,13 @@ internal class ApiToolExecutor(
                 ?.let { it.groupValues[1].ifBlank { it.groupValues[2].trim() } }
                 ?: "response." + (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin")
             payload.put("content", "API 返回了文件").put("media_type", mime).put("size_bytes", body.bytes.size)
-            listOf(AgentModelClient.ToolFile(fileName, mime.ifBlank { "application/octet-stream" }, body.bytes))
+            listOf(AgentToolProtocol.ToolFile(fileName, mime.ifBlank { "application/octet-stream" }, body.bytes))
         } else {
             if (parsed != null) payload.put("content", parsed) else payload.put("content", body.text)
             emptyList()
         }
         if (!response.isSuccessful) payload.put("code", "API_HTTP_ERROR")
-        return AgentModelClient.ToolResult(content = payload.toString(), sensitive = true, files = attachment)
+        return AgentToolProtocol.ToolResult(content = payload.toString(), sensitive = true, files = attachment)
     }
 
     private fun credential(connector: ApiConnectorDefinition): String = try {
@@ -955,8 +955,8 @@ internal class ApiToolExecutor(
         return ResponseBody(text = bytes.toString(charset), bytes = bytes)
     }
 
-    private fun failure(code: String, message: String): AgentModelClient.ToolResult =
-        AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", code).put("message", message).toString(), sensitive = true)
+    private fun failure(code: String, message: String): AgentToolProtocol.ToolResult =
+        AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", code).put("message", message).toString(), sensitive = true)
 
     private fun argumentText(value: Any?): String? = when (value) {
         null, JSONObject.NULL -> null

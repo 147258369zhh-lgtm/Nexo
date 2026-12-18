@@ -7,7 +7,7 @@ import android.content.ComponentName
 import android.net.Uri
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentExternalArchivePayload
 import io.github.mangi.nexo.agent.runtime.AgentRunArchiveStore
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -623,7 +623,7 @@ class AgentAppStateConversationLoadingTest {
     private fun AgentAppState.completeRunForTest(runId: String, content: String) {
         val result = AgentRuntimeWire.RunResult(
             runId, true, content,
-            transcript = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = content)),
+            transcript = listOf(ConversationMessage(role = "assistant", content = content)),
         )
         AgentAppState::class.java.getDeclaredMethod("applyRunResult", String::class.java,
             AgentRuntimeWire.RunResult::class.java, Boolean::class.javaPrimitiveType,
@@ -644,7 +644,7 @@ class AgentAppStateConversationLoadingTest {
     private fun conversation(id: String, count: Int = 3): AgentChatHomeUiState {
         val messages = (0 until count).map { index -> UserMessageUi("$id-$index", "$id-message-$index-end") }
         val history = messages.map { message ->
-            AgentModelClient.ConversationMessage(role = "user", content = message.content, messageId = message.id)
+            ConversationMessage(role = "user", content = message.content, messageId = message.id)
         }
         return AgentChatHomeUiState(
             messages = messages, history = history, journal = history,

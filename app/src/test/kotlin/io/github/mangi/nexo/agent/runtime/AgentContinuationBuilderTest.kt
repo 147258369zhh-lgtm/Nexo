@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -13,13 +15,13 @@ class AgentContinuationBuilderTest {
         fun handoff(value: AgentUiHandoffPayload) =
             AgentRuntimeWire.EntryHandoff("id", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, value.toJson())
         val first = AgentRuntimeWire.RunRequest("first", "整理表格", modelConfig(), emptyList(), handoff = handoff(payload))
-        val continued = AgentContinuationBuilder.build(first, AgentModelClient.ModelResponse.Text("ok"), "继续", "continued")
+        val continued = AgentContinuationBuilder.build(first, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("ok"), "继续", "continued")
         assertTrue(RunProcessingConstraint.fromRequest(continued))
         assertEquals(true, AgentUiHandoffPayload.from(continued.handoff!!.payload).onDeviceOnly)
         val fresh = first.copy(runId = "new", prompt = "查天气", handoff = handoff(payload.copy(onDeviceOnly = false)),
-            history = listOf(AgentModelClient.ConversationMessage("user", "上一项任务仅本机处理")))
+            history = listOf(ConversationMessage("user", "上一项任务仅本机处理")))
         assertEquals(false, RunProcessingConstraint.fromRequest(fresh))
-        assertTrue(AgentContinuationBuilder.build(fresh, AgentModelClient.ModelResponse.Text("ok"), "不要发云端").onDeviceOnly)
+        assertTrue(AgentContinuationBuilder.build(fresh, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("ok"), "不要发云端").onDeviceOnly)
     }
 
     @Test
@@ -47,14 +49,14 @@ class AgentContinuationBuilderTest {
                 handoff = AgentRuntimeWire.EntryHandoff("run-old", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
             )
             assertThrows(IllegalArgumentException::class.java) {
-                AgentContinuationBuilder.build(request, AgentModelClient.ModelResponse.Text("改写正文"), "继续")
+                AgentContinuationBuilder.build(request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("改写正文"), "继续")
             }
         }
     }
 
     @Test
     fun continuationPreservesPromptImagesAndFullTranscript() {
-        val image = AgentModelClient.ModelImage(
+        val image = AgentToolProtocol.ModelImage(
             reference = "data:image/png;base64,AA==",
             mimeType = "image/png",
             bytes = 1,
@@ -64,7 +66,7 @@ class AgentContinuationBuilderTest {
             prompt = "观察屏幕",
             config = modelConfig(),
             images = listOf(image),
-            history = listOf(AgentModelClient.ConversationMessage(role = "user", content = "更早的问题")),
+            history = listOf(ConversationMessage(role = "user", content = "更早的问题")),
             handoff = AgentRuntimeWire.EntryHandoff(
                 id = "run-old",
                 source = "agent_ui",
@@ -74,19 +76,19 @@ class AgentContinuationBuilderTest {
                 ).toJson(),
             ),
         )
-        val response = AgentModelClient.ModelResponse.Text(
+        val response = io.github.mangi.nexo.agent.model.AgentModelResponse.Text(
             content = "完成",
             transcript = listOf(
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "assistant",
                     toolCallsJson = "[{\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"observe_screen\",\"arguments\":\"{}\"}}]",
                 ),
-                AgentModelClient.ConversationMessage(
+                ConversationMessage(
                     role = "tool",
                     toolCallId = "call-1",
                     content = "{\"ok\":true}",
                 ),
-                AgentModelClient.ConversationMessage(role = "assistant", content = "完成"),
+                ConversationMessage(role = "assistant", content = "完成"),
             ),
         )
 
@@ -133,7 +135,7 @@ class AgentContinuationBuilderTest {
             runId = "entry-run", prompt = "开始", config = modelConfig(), images = emptyList(),
         )
         val continuation = AgentContinuationBuilder.build(
-            request, AgentModelClient.ModelResponse.Text("完成"), "继续", newRunId = "next-run",
+            request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("完成"), "继续", newRunId = "next-run",
         )
         assertEquals("entry-run", continuation.effectiveModelSessionId)
     }
@@ -145,12 +147,12 @@ class AgentContinuationBuilderTest {
             runId = "run-old", prompt = "续接正文", config = modelConfig(), images = emptyList(),
             handoff = AgentRuntimeWire.EntryHandoff("run-old", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, payload.toJson()),
         )
-        val continuation = AgentContinuationBuilder.build(request, AgentModelClient.ModelResponse.Text("完成"), "继续")
+        val continuation = AgentContinuationBuilder.build(request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("完成"), "继续")
         assertEquals("user-run-old-supplement-7", continuation.history.single().messageId)
     }
 
-    private fun modelConfig(): AgentModelClient.ModelConfig =
-        AgentModelClient.ModelConfig(
+    private fun modelConfig(): ModelConfig =
+        ModelConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "test-key",
             model = "test-model",

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -171,6 +172,7 @@ internal fun AgentAppShell(
     onMeetingArchiveViewChange: (Boolean) -> Unit = {},
     homeCharacter: RoleplayChatUi? = null,
     onOpenCharacter: () -> Unit = {},
+    onDetachCharacter: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val glass = LocalNexoDesignTokens.current.skin.isGlass
@@ -240,6 +242,7 @@ internal fun AgentAppShell(
                                         homeTitle = homeTitle,
                                         homeCharacter = homeCharacter,
                                         onOpenCharacter = onOpenCharacter,
+                                        onDetachCharacter = onDetachCharacter,
                                         onOpenAppControl = onOpenAppControl,
                                         onOpenNotepad = onOpenNotepad,
                                     )
@@ -351,6 +354,7 @@ private fun AgentTopBar(
     homeTitle: String?,
     homeCharacter: RoleplayChatUi?,
     onOpenCharacter: () -> Unit,
+    onDetachCharacter: (() -> Unit)?,
     onOpenAppControl: () -> Unit,
     onOpenNotepad: (() -> Unit)? = null,
 ) {
@@ -394,6 +398,7 @@ private fun AgentTopBar(
                 }
                 TopBarOverflowMenu(
                     overWallpaper = overWallpaper,
+                    onDetachCharacter = onDetachCharacter,
                     onOpenTerminal = onOpenTerminal,
                     onOpenBrowser = onOpenBrowser,
                     onOpenBranches = onOpenBranches,
@@ -625,6 +630,7 @@ private val TopBarMenuIconSize = 18.dp
 @Composable
 private fun TopBarOverflowMenu(
     overWallpaper: Boolean = false,
+    onDetachCharacter: (() -> Unit)? = null,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenBranches: () -> Unit,
@@ -676,6 +682,7 @@ private fun TopBarOverflowMenu(
                     autoReadText,
                     hasSpeechPlayback,
                     autoReadEnabled,
+                    onDetachCharacter != null,
                 ) {
                     listOf(
                         DropdownItem(
@@ -718,7 +725,7 @@ private fun TopBarOverflowMenu(
                                 )
                             },
                         ),
-                    ) + if (hasSpeechPlayback) {
+                    ) + (if (hasSpeechPlayback) {
                         listOf(
                             DropdownItem(
                                 text = autoReadText,
@@ -732,6 +739,13 @@ private fun TopBarOverflowMenu(
                                 },
                             ),
                         )
+                    } else emptyList()) + if (onDetachCharacter != null) {
+                        listOf(DropdownItem(
+                            text = "取消角色，恢复普通助手",
+                            icon = { modifier ->
+                                Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = modifier.size(TopBarMenuIconSize))
+                            },
+                        ))
                     } else emptyList()
                 }
                 ListPopupColumn {
@@ -748,7 +762,8 @@ private fun TopBarOverflowMenu(
                                     index == 1 -> onOpenTerminal()
                                     index == 2 -> onOpenBrowser()
                                     index == 3 -> onOpenBranches()
-                                    hasSpeechPlayback && index == menuItems.lastIndex -> speechSettings?.let { current ->
+                                    onDetachCharacter != null && index == menuItems.lastIndex -> onDetachCharacter()
+                                    hasSpeechPlayback && index == 4 -> speechSettings?.let { current ->
                                         scope.launch {
                                             SpeechSettingsRepository.save(current.copy(chatAutoSpeak = !current.chatAutoSpeak))
                                         }

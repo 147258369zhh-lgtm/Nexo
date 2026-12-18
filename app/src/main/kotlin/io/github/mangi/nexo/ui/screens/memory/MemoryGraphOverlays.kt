@@ -77,7 +77,7 @@ internal enum class GraphFilter(val label: String, val dotColor: Color?) {
     CORE("核心", Color(0xFFF59E0B)),
     PROJECT("项目", Color(0xFF60A5FA)),
     KNOWLEDGE("知识", Color(0xFF34D399)),
-    DOCUMENTS("本地知识库", Color(0xFF34D399)),
+    DOCUMENTS("知识库", Color(0xFF34D399)),
     EXPERIENCE("经验", Color(0xFFA78BFA)),
     CROSS("跨项目", Color(0xFF2DD4BF)),
 }

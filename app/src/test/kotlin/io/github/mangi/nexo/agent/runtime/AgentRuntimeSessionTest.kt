@@ -4,7 +4,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +16,7 @@ class AgentRuntimeSessionTest {
     @Test fun cancellationCompletesOpenCallsWithoutExecutingThem() {
         val session = AgentRuntimeSession("open-calls")
         val openCalls = listOf(
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "assistant",
                 content = "",
                 toolCallsJson = """[
@@ -25,7 +25,7 @@ class AgentRuntimeSessionTest {
                     {"id":"unknown","type":"function","function":{"name":"unknown_tool","arguments":"{}"}}
                 ]""",
             ),
-            AgentModelClient.ConversationMessage("tool", "preserved", toolCallId = "settled"),
+            ConversationMessage("tool", "preserved", toolCallId = "settled"),
         )
         var realExecutions = 0
         session.updateTranscript(openCalls)
@@ -398,5 +398,5 @@ class AgentRuntimeSessionTest {
     }
 }
 
-private fun List<AgentModelClient.ConversationMessage>.interruptedCode(id: String): String =
+private fun List<ConversationMessage>.interruptedCode(id: String): String =
     JSONObject(single { it.toolCallId == id }.content).getString("code")

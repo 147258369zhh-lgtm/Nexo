@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 
 /**
  * 在途 run 的 UI 事件、完整脱敏 transcript 与模型上下文快照。
@@ -18,7 +18,7 @@ internal object AgentRunCheckpointStore {
         val updatedAt: Long,
         val contextSnapshot: AgentContextSnapshot? = null,
         val operation: String = AgentRuntimeWire.OP_CHAT,
-        val transcript: List<AgentModelClient.ConversationMessage> = emptyList(),
+        val transcript: List<ConversationMessage> = emptyList(),
         val rewriteTargetMessageId: String? = null,
     )
 
@@ -40,7 +40,7 @@ internal object AgentRunCheckpointStore {
     /** 返回所有未确认 run；是否 active 或已完成由恢复协调器结合 Runtime 状态判断。 */
     suspend fun list(context: Context): List<Checkpoint> = RunJournal.get(context).listInFlight()
 
-    suspend fun saveTranscript(context: Context, runId: String, transcript: List<AgentModelClient.ConversationMessage>) =
+    suspend fun saveTranscript(context: Context, runId: String, transcript: List<ConversationMessage>) =
         RunJournal.get(context).saveInFlightTranscript(runId, transcript)
 
     suspend fun saveContext(context: Context, runId: String, snapshot: AgentContextSnapshot) =

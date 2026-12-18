@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidatePurpose
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
@@ -95,7 +95,7 @@ class ModelEntryCapabilityConsistencyTest {
     private fun resolve(
         provider: OpenAiCompatibleProviderSetting,
         purpose: ModelCandidatePurpose,
-    ): AgentModelClient.ModelConfig = RuntimeConfigRepository.resolveSubagentRuntimeConfig(
+    ): ModelConfig = RuntimeConfigRepository.resolveSubagentRuntimeConfig(
         primaryConfig = primary(),
         settings = SubagentSettings(),
         providers = listOf(provider),
@@ -138,7 +138,7 @@ class ModelEntryCapabilityConsistencyTest {
         ),
     )
 
-    private fun primary() = AgentModelClient.ModelConfig(
+    private fun primary() = ModelConfig(
         providerId = "primary-provider",
         providerName = "Primary",
         baseUrl = "https://primary.invalid/v1",

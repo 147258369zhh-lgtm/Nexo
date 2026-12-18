@@ -2,7 +2,10 @@ package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
 import io.github.zhh_lgtm.nexo.kernel.api.AgentFileReference
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.PendingFileReferenceUi
 import io.github.mangi.nexo.ui.model.PendingImageUi
@@ -14,9 +17,9 @@ internal object ChatMessageDispatchPlanner {
         val runtimePrompt: String,
         val fileReferences: List<AgentFileReference>,
         val userMessage: UserMessageUi,
-        val history: List<AgentModelClient.ConversationMessage>,
+        val history: List<ConversationMessage>,
         val messages: List<io.github.mangi.nexo.ui.model.AgentChatMessageUi>,
-        val userHistoryMessage: AgentModelClient.ConversationMessage,
+        val userHistoryMessage: ConversationMessage,
         val nextState: AgentChatHomeUiState,
         val selectedSkillIds: List<String>,
         val previousOptimizedPrompt: String?,
@@ -50,7 +53,7 @@ internal object ChatMessageDispatchPlanner {
             state.messages.take(editBoundary.userMessageIndex) + userMessage
         }
         val historyImages = pendingImages.map { image ->
-            AgentModelClient.ModelImage(
+            AgentToolProtocol.ModelImage(
                 reference = image.uri,
                 mimeType = image.mimeType,
                 bytes = 0,
@@ -62,7 +65,7 @@ internal object ChatMessageDispatchPlanner {
                 candidate.isNotBlank() && !candidate.startsWith("data:", ignoreCase = true)
             }
         }.distinct().take(8)
-        val userHistoryMessage = AgentModelClient.buildUserHistoryMessage(
+        val userHistoryMessage = AgentConversationCodec.durableUserMessage(
             text = runtimePrompt,
             images = historyImages,
         ).copy(

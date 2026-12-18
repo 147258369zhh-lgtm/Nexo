@@ -1,10 +1,12 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.ContentValues
 import android.content.Context
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentToolBatchRecovery
 import io.github.mangi.nexo.agent.workflow.WorkflowRevisionStore
 import io.github.mangi.nexo.storage.NexoRunDatabase
@@ -32,7 +34,7 @@ internal class RecoveredRunInputStore(context: Context) : Closeable {
         val requestId: String,
         val runId: String,
         val originalRunId: String,
-        val messages: List<AgentModelClient.ConversationMessage>,
+        val messages: List<ConversationMessage>,
         val providerId: String,
         val model: String,
         val uncertainTools: Set<String>,
@@ -50,7 +52,7 @@ internal class RecoveredRunInputStore(context: Context) : Closeable {
         val onDeviceOnly: Boolean = false,
         private val settledReplayKeys: Set<SettledInputReplayGuard.Key> = emptySet(),
     ) {
-        fun settledReplayDenial(call: AgentModelClient.ToolCall, effect: EffectClass): AgentModelClient.ToolResult? =
+        fun settledReplayDenial(call: AgentToolProtocol.ToolCall, effect: EffectClass): AgentToolProtocol.ToolResult? =
             SettledInputReplayGuard.denial(settledReplayKeys, call, effect)
     }
 
@@ -139,7 +141,7 @@ internal class RecoveredRunInputStore(context: Context) : Closeable {
         context: Context,
         request: RunInputRequest,
         answer: String,
-        fallbackHistory: List<AgentModelClient.ConversationMessage> = emptyList(),
+        fallbackHistory: List<ConversationMessage> = emptyList(),
     ): Prepared {
         require(request.recovered)
         require(request.part.deadlineAtMillis?.let { System.currentTimeMillis() <= it } != false) { "追问已过期，未启动恢复" }
@@ -185,11 +187,11 @@ internal class RecoveredRunInputStore(context: Context) : Closeable {
                 if (verdict.decision != io.github.zhh_lgtm.nexo.application.api.ReplayDecision.RESUME_AUTOMATIC) uncertain.add(name)
             }
             if (mcpRecoverable) base else
-                AgentToolBatchRecovery.completeInterrupted(base + AgentModelClient.ConversationMessage("tool", result.toString(), toolCallId = callId))
+                AgentToolBatchRecovery.completeInterrupted(base + ConversationMessage("tool", result.toString(), toolCallId = callId), NexoToolDescriptors::replayVerdict)
         } else {
             uncertain.add("*")
             val taskHistory = if (base.any { it.role == "user" }) base else fallbackHistory
-            AgentToolBatchRecovery.completeInterrupted(taskHistory) + AgentModelClient.ConversationMessage(
+            AgentToolBatchRecovery.completeInterrupted(taskHistory, NexoToolDescriptors::replayVerdict) + ConversationMessage(
                 "user",
                 "[明确降级恢复：旧记录缺少原始工具调用或协议续答状态，本消息不是原 tool_result。不得重放先前产生副作用的操作，只能依据现有记录整理答复与待核对项。]\n" +
                     "原问题：${request.part.question}\n用户本次补充：${if (answers == null) answer else answers.toString()}",

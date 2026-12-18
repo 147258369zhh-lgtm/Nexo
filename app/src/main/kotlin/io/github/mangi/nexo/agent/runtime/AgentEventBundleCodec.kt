@@ -50,6 +50,7 @@ internal object AgentEventBundleCodec {
                 event.tokensBefore?.let { putInt("tokens_before", it) }
                 event.tokensAfter?.let { putInt("tokens_after", it) }
                 putString("reason_code", event.reasonCode)
+                if (event.summary.isNotBlank()) putString("compaction_summary", event.summary)
             }
             is AgentEvent.ModelRetryScheduled -> {
                 putString(KEY_TYPE, "model_retry_scheduled")
@@ -150,6 +151,7 @@ internal object AgentEventBundleCodec {
                 event.artifactName?.let { putString("artifact_name", it) }
                 if (event.artifacts.isNotEmpty()) putString("artifacts", AgentArtifactReferenceCodec.encode(event.artifacts).toString())
                 event.workflowReference?.let { putString("workflow_reference", it) }
+                event.settingsAuditId?.let { putString("settings_audit_id", it) }
             }
             is AgentEvent.SubagentProgress -> {
                 putString(KEY_TYPE, "subagent_progress")
@@ -244,6 +246,7 @@ internal object AgentEventBundleCodec {
             tokensBefore = bundle.optionalInt("tokens_before"),
             tokensAfter = bundle.optionalInt("tokens_after"),
             reasonCode = bundle.getString("reason_code").orEmpty(),
+            summary = bundle.getString("compaction_summary").orEmpty(),
         )
         "model_retry_scheduled" -> AgentEvent.ModelRetryScheduled(
             round = bundle.getInt("round"),
@@ -328,6 +331,10 @@ internal object AgentEventBundleCodec {
             artifacts = AgentArtifactReferenceCodec.decode(bundle.getString("artifacts")),
             workflowReference = bundle.getString("workflow_reference")?.takeIf {
                 it.matches(Regex("nexo-workflow://[a-f0-9]{64}/(?:plan|goal|notepad)/[a-f0-9]{64}"))
+            },
+            settingsAuditId = bundle.getString("settings_audit_id")?.takeIf {
+                it.length == 36 && bundle.getString("name") == "nexo_control" &&
+                    bundle.getBoolean("success") && !bundle.getBoolean("effect_unknown", false)
             },
         )
         "subagent_progress" -> AgentEvent.SubagentProgress(

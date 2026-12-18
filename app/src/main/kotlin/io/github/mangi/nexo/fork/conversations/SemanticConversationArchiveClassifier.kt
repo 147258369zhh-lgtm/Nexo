@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.conversations
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AssistantStopReason
 import io.github.mangi.nexo.agent.model.ConversationArchiveClassification
@@ -35,10 +35,10 @@ import org.json.JSONObject
  * gracefully to deterministic offline heuristics if no remote text model is available.
  */
 internal class SemanticConversationArchiveClassifier(
-    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    private val providerFor: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
     private val timeoutMs: Long = TIMEOUT_MS,
-) {
-    suspend fun classify(
+) : ConversationArchiveClassifier {
+    override suspend fun classify(
         context: Context,
         conversationId: String,
         title: String,
@@ -63,7 +63,7 @@ internal class SemanticConversationArchiveClassifier(
         return finalDecision
     }
 
-    private fun isEligibleModel(config: AgentModelClient.ModelConfig): Boolean =
+    private fun isEligibleModel(config: ModelConfig): Boolean =
         !config.isEmbeddedLocalTextModel() &&
             config.openAiEndpointMode != EmbeddedMagpieConnection.MODE &&
             config.openAiEndpointMode != EmbeddedMagpieConnection.GATEWAY_MODE
@@ -71,7 +71,7 @@ internal class SemanticConversationArchiveClassifier(
     private suspend fun classifyWithModel(
         context: Context,
         conversationId: String,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         title: String,
         messageCount: Int,
         ageDays: Int,
@@ -94,7 +94,7 @@ internal class SemanticConversationArchiveClassifier(
     private suspend fun complete(
         context: Context,
         conversationId: String,
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         title: String,
         messageCount: Int,
         ageDays: Int,

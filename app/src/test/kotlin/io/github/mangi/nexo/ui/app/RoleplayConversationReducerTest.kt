@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
-import io.github.mangi.nexo.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
@@ -13,6 +13,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RoleplayConversationReducerTest {
+    @Test fun detachingKeepsTheSelectedReplyAndAuditButRemovesAllRoleControls() {
+        val edited = requireNotNull(RoleplayConversationReducer.edit(conversation(), "greeting", "修订开场"))
+            .copy(conversationCharacterName = "角色", conversationCharacterAvatarPath = "avatar.jpg")
+        val detached = requireNotNull(RoleplayConversationReducer.detach(edited))
+        assertNull(detached.roleplay)
+        assertNull(detached.conversationCharacterName)
+        assertNull(detached.conversationCharacterAvatarPath)
+        assertEquals(edited.history, detached.history)
+        assertEquals(edited.journal, detached.journal)
+        assertEquals("修订开场", (detached.messages.first() as AgentMessageUi).content)
+        assertTrue(detached.messages.filterIsInstance<AgentMessageUi>().all {
+            !it.characterEditable && it.candidateCount == 1 && it.selectedCandidate == 0
+        })
+        val persisted = io.github.mangi.nexo.application.conversation.AgentConversationPersistence.Content(detached, "会话", 1)
+        assertNull(persisted.roleplay)
+        assertEquals(listOf("你好", "修订开场"), persisted.roleplayMessages.revisions.getValue("greeting").candidates)
+        assertNull(RoleplayConversationReducer.select(detached, "greeting", 0))
+        assertNull(RoleplayConversationReducer.rewriteHistory(detached, "greeting"))
+        assertNull(RoleplayConversationReducer.detach(detached))
+    }
+
+    @Test fun inFlightAndUnloadedConversationsCannotBeDetached() {
+        val state = conversation()
+        assertNull(RoleplayConversationReducer.detach(state.copy(isStreaming = true)))
+        assertNull(RoleplayConversationReducer.detach(state.copy(isCompacting = true)))
+        assertNull(RoleplayConversationReducer.detach(state.copy(isConversationLoaded = false)))
+        assertNull(RoleplayConversationReducer.detach(RoleplayConversationReducer.restorePendingRewrite(state, "r1", "greeting")))
+    }
+
     private fun conversation(): AgentChatUiState {
         val journal = listOf(
             ConversationMessage("assistant", "你好", messageId = "greeting"),

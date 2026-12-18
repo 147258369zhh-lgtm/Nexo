@@ -1,15 +1,13 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.metrics.MetricBudgetSpend
+import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
+import io.github.mangi.nexo.application.metrics.MetricAccounts
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricsActivity
 import io.github.zhh_lgtm.nexo.metrics.AgentModelRequestStatistics
 import io.github.zhh_lgtm.nexo.metrics.ModelRequestStatistics
-import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
-import io.github.zhh_lgtm.nexo.metrics.MetricModel
-import io.github.zhh_lgtm.nexo.metrics.MetricOverview
-import io.github.zhh_lgtm.nexo.metrics.MetricRun
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,24 +27,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
-import io.github.mangi.nexo.agent.runtime.*
-import io.github.mangi.nexo.data.repository.ProviderRepository
+import io.github.mangi.nexo.agent.runtime.HardwareHistory
 import io.github.mangi.nexo.ui.components.*
 import io.github.mangi.nexo.ui.metrics.FailureAttributionCard
 import io.github.mangi.nexo.ui.metrics.ModelEfficiencyComparisonCard
 import io.github.mangi.nexo.ui.metrics.aggregateFailureAttributions
 import io.github.mangi.nexo.ui.metrics.aggregateModelEfficiency
-import java.text.DateFormat
 import java.text.NumberFormat
 import java.time.LocalDate
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
@@ -69,8 +63,10 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             .catch { failed = true; loading = false }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val timingSummaries by remember(context) { RunMetricsActions.queries(context).requestTimingSummaries().catch { emit(emptyList()) } }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val providerSettings by remember(context) { flow { emitAll(ProviderRepository.providersFlow()) }.catch { emit(emptyList()) } }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val providerNames = remember(providerSettings) { providerSettings.associate { it.id to it.name } }
+    val accounts by remember(context) {
+        MetricAccounts.observe(context).catch { emit(MetricAccounts.Empty) }
+    }.collectAsStateWithLifecycle(initialValue = MetricAccounts.Empty)
+    val providerNames = accounts.names
     fun providerName(id: String) = metricProviderDisplayName(id, providerNames)
     var source by rememberSaveable { mutableStateOf<String?>(null) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,9 +94,6 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     val modelEffListState = rememberLazyListState()
     val taskRunListState = rememberLazyListState()
     val runDetailListState = rememberLazyListState()
-    val dailyRollups by remember(context, reload) {
-        RunMetricsActions.dailyRollups(context).catch { emit(emptyList()) }
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val allLabel = stringResource(R.string.metrics_filter_all)
     val statuses = listOf(AgentMetricStatus.RUNNING, AgentMetricStatus.SUCCEEDED, AgentMetricStatus.FAILED, AgentMetricStatus.CANCELLED, AgentMetricStatus.INTERRUPTED, AgentMetricStatus.LEGACY)
     val today = LocalDate.now()
@@ -110,7 +103,9 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
         (customEndText.isNotBlank() && customEnd == null) || customStart != null && customEnd != null && customStart.isAfter(customEnd))
     val configuration = LocalConfiguration.current
     val resources = LocalResources.current
-    val sourceLabels = remember(resources, configuration) { metricSourceResources.associateWith(resources::getString) }
+    val sourceLabels = remember(resources, configuration, snapshots) {
+        snapshots.map { it.run.source }.distinct().associateWith { resources.getString(metricSourceResource(it)) }
+    }
     val filters = MetricScreenFilters(source, model, provider, status, period, today, customStart, customEnd, invalidCustom)
     val requestDurationByRun = remember(timingSummaries, provider, model) {
         buildMap<String, Long> {
@@ -188,12 +183,14 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
         phases
     } else emptyList()
 
-    val localSamples by remember(context, reload) {
-        RunMetricsActions.localModelSamples(context, limit = 1000).catch { emit(emptyList()) }
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val liveLocalRuntime by RunMetricsActions.liveLocalRuntime().collectAsStateWithLifecycle()
-    val filteredLocalSamples = remember(localSamples, ids, projectionReady) {
-        if (!projectionReady) localSamples else localSamples.filter { it.runId in ids }
+    val hardware = key(context, reload, projectionReady, ids, provider, model) {
+        if (projectionReady && selectedTab == 1) {
+            val history by remember {
+                RunMetricsActions.hardwareHistory(context, ids, provider, model).catch { emit(HardwareHistory()) }
+            }.collectAsStateWithLifecycle(initialValue = HardwareHistory())
+            history
+        } else HardwareHistory()
     }
     val failureAttributions = remember(modelRequestStatistics) {
         aggregateFailureAttributions(modelRequestStatistics)
@@ -201,72 +198,17 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     val modelEfficiencyRows = remember(selectedModels, modelRequestStatistics) {
         aggregateModelEfficiency(selectedModels, modelRequestStatistics)
     }
-    val exchangeRev by AgentCnyExchangeStore.revision.collectAsStateWithLifecycle()
-    val precomputedCosts by produceState(
-        initialValue = Triple(emptyMap<String, String>(), emptyMap<Int, Double>(), emptyList<ModelCostRankRow>()),
-        filtered, modelsByRun, timeline, selectedModels, providerNames, exchangeRev,
-    ) {
-        value = withContext(Dispatchers.IO) {
-            val appCtx = context.applicationContext
-            val costLabels = hashMapOf<String, String>()
-            val costNums = hashMapOf<String, Double>()
-            for (run in filtered) {
-                val runModels = modelsByRun[run.recordId].orEmpty()
-                if (runModels.isEmpty()) continue
-                val est = runCatching { AgentCnyExchangeStore.estimate(appCtx, runModels) }.getOrNull()
-                if (est?.amount != null) {
-                    costLabels[run.recordId] = cnyAmountText(est.amount!!) + if (est.complete) "" else " · 部分"
-                    costNums[run.recordId] = est.amount!!.toDouble()
-                }
-            }
-            val zone = java.time.ZoneId.systemDefault()
-            val bucketCosts = hashMapOf<Int, Double>()
-            timeline.buckets.forEachIndexed { idx, bucket ->
-                val bStart = bucket.start.atZone(zone).toInstant().toEpochMilli()
-                val bEnd = bucket.endExclusive.atZone(zone).toInstant().toEpochMilli()
-                var sum = 0.0
-                for (run in filtered) {
-                    if (metricRunStartedInWindow(run, bStart, bEnd)) {
-                        sum += costNums[run.recordId] ?: 0.0
-                    }
-                }
-                if (sum > 0.0) bucketCosts[idx] = sum
-            }
-            val rank = computeModelCostRanking(appCtx, selectedModels, providerNames)
-            Triple(costLabels, bucketCosts, rank)
-        }
+    val exchange = remember(context) { RunMetricsActions.exchange(context) }
+    val exchangeRev by exchange.revision.collectAsStateWithLifecycle()
+    val spend by remember(context, reload, today, exchangeRev) {
+        RunMetricsActions.budgetSpend(context, today).catch { emit(MetricBudgetSpend()) }
+    }.collectAsStateWithLifecycle(initialValue = MetricBudgetSpend())
+    val costs by produceState(MetricScreenCosts(), data, providerNames, exchangeRev, today) {
+        value = withContext(Dispatchers.IO) { projectMetricCosts(data, providerNames, exchange, today) }
     }
-    val runCostLabels = precomputedCosts.first
-    val bucketCostCny = precomputedCosts.second
-    val modelCostRanking = precomputedCosts.third
-    val cacheSavingsCny by produceState(0.0, selectedModels, exchangeRev) {
-        value = withContext(Dispatchers.IO) { estimateCacheSavingsCny(context.applicationContext, selectedModels) }
-    }
-    val todayFallbackCny = remember(filtered, runCostLabels, today) {
-        var total = 0.0
-        for (run in filtered) {
-            val d = AgentMetricsActivity.knownDate(run.startedAt)
-            if (d == today) {
-                val models = modelsByRun[run.recordId].orEmpty()
-                val est = runCatching { AgentCnyExchangeStore.estimate(context.applicationContext, models) }.getOrNull()
-                total += est?.amount?.toDouble() ?: 0.0
-            }
-        }
-        total
-    }
-    val monthFallbackCny = remember(filtered, runCostLabels, today) {
-        val firstOfMonth = today.withDayOfMonth(1)
-        var total = 0.0
-        for (run in filtered) {
-            val d = AgentMetricsActivity.knownDate(run.startedAt)
-            if (d != null && !d.isBefore(firstOfMonth)) {
-                val models = modelsByRun[run.recordId].orEmpty()
-                val est = runCatching { AgentCnyExchangeStore.estimate(context.applicationContext, models) }.getOrNull()
-                total += est?.amount?.toDouble() ?: 0.0
-            }
-        }
-        total
-    }
+    val runCostLabels = costs.labels
+    val bucketCostCny = costs.buckets
+    val modelCostRanking = costs.ranking
     val searchedShown = remember(shown, runSearch, providerNames) {
         val needle = runSearch.trim()
         if (needle.isEmpty()) shown
@@ -450,16 +392,16 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             }
             item("budget_card") {
                 AgentMetricsBudgetCard(
-                    rollups = dailyRollups,
-                    todayFallbackCny = todayFallbackCny,
-                    monthFallbackCny = monthFallbackCny,
-                    cacheSavingsCny = cacheSavingsCny,
+                    spend = spend,
+                    todayFallbackCny = costs.todayFallbackCny,
+                    monthFallbackCny = costs.monthFallbackCny,
+                    cacheSavingsCny = costs.cacheSavingsCny,
                     onOpenPrices = onOpenPrices,
                 )
             }
             item("upstream_balances") {
                 UpstreamBalancesDeck(
-                    providers = providerSettings,
+                    accounts = accounts,
                     onFilterProvider = { chosen ->
                         provider = chosen
                         model = null
@@ -469,6 +411,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             item("activity_heatmap") {
                 SmallTitle("运行活动")
                 AgentMetricsHeatmap(
+                    components = NexoMetricCharts,
                     timeline = timeline,
                     tokenMode = false,
                     bucketCostCny = bucketCostCny,
@@ -504,6 +447,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
                     }
                 }
                 AgentAdaptiveTrendCard(
+                    components = NexoMetricCharts,
                     timeline = trendTimeline,
                     tokenMode = true,
                     focusLabel = focused?.third,
@@ -514,6 +458,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
                 )
                 Spacer(Modifier.height(6.dp))
                 AgentTokenSpeedLineChartCard(
+                    components = NexoMetricCharts,
                     timeline = trendTimeline,
                     focusLabel = focused?.third,
                     onClearFocus = focused?.let { { focusedHeatmapWindow = null } },
@@ -557,7 +502,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             }
             item("local_runtime_monitoring") {
                 LocalModelHardwareMetricsCard(
-                    samples = filteredLocalSamples,
+                    history = hardware,
                     liveRuntime = liveLocalRuntime,
                     title = "本地大模型性能与实时监测",
                     showSampleList = true,
@@ -658,131 +603,6 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     }
 }
 
-internal data class MetricScreenFilters(
-    val source: String?, val model: String?, val provider: String?, val status: String?,
-    val period: Int, val today: LocalDate, val customStart: LocalDate? = null, val customEnd: LocalDate? = null,
-    val invalidCustom: Boolean = false,
-)
-
-internal data class MetricScreenData(
-    val sources: List<String>,
-    val models: List<MetricModel>,
-    val providers: List<String>,
-    val filtered: List<MetricRun>,
-    val selectedModels: List<MetricModel>,
-    val usages: List<AgentRunMetrics>,
-    val approvalUsages: List<AgentRunMetrics>?,
-    val modelDistribution: List<MetricDistribution>,
-    val sourceDistribution: List<MetricDistribution>,
-    val timeline: MetricTimeline,
-    val modelsByRun: Map<String, List<MetricModel>>,
-    val ids: Set<String>,
-    val hasCompleted: Boolean,
-) {
-    companion object {
-        val Empty = MetricScreenData(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
-            null, emptyList(), emptyList(), MetricTimeline("按天", emptyList()), emptyMap(), emptySet(), false)
-    }
-}
-
-internal fun projectMetricScreen(
-    snapshots: List<MetricOverview>,
-    filters: MetricScreenFilters,
-    providerNames: Map<String, String> = emptyMap(),
-    sourceLabels: Map<Int, String> = emptyMap(),
-    requestDurationByRun: Map<String, Long> = emptyMap(),
-): MetricScreenData {
-    val (source, model, provider, status, period, today, customStart, customEnd, invalidCustom) = filters
-    val records = snapshots.map { it.run }
-    val modelRecords = snapshots.flatMap(::metricScopedModels)
-    val sources = records.map { it.source }.distinct().sorted()
-    val models = modelRecords.distinctBy { "${it.providerId}:${it.modelId}" }
-    val providers = modelRecords.map { it.providerId }.filter { it.isNotBlank() }.distinct().sorted()
-    val matchingModels = modelRecords.filter { (provider == null || provider == it.providerId) && (model == null || model == "${it.providerId}:${it.modelId}") }
-    val matchingIds = matchingModels.map { it.recordId }.toSet()
-    val matchingRecords = records.filter { (source == null || source == it.source) &&
-        (model == null && provider == null || it.recordId in matchingIds) &&
-        (status == null || status == it.status) }
-    val dates = matchingRecords.associate { it.recordId to AgentMetricsActivity.knownDate(it.startedAt) }
-    val dated = dates.values.filterNotNull()
-    val actualStart = dated.minOrNull()
-    val actualEnd = dated.maxOrNull()
-    val anchor = today
-    val requestedStart = when(period) { 0 -> anchor; 1 -> anchor.minusDays(6); 2 -> anchor.minusDays(29); 3 -> customStart; else -> null }
-    val requestedEnd = if(period == 3) customEnd else if(period == 4) null else today
-    val rangeStart = listOfNotNull(requestedStart, actualStart).maxOrNull()
-    val rangeEnd = listOfNotNull(requestedEnd, actualEnd).minOrNull()
-    val filtered = matchingRecords.filter { run ->
-        val date = dates[run.recordId]
-        !invalidCustom && if(date == null) period == 4 else
-            (rangeStart == null || !date.isBefore(rangeStart)) && (rangeEnd == null || !date.isAfter(rangeEnd))
-    }
-    val ids = filtered.map { it.recordId }.toSet()
-    val selectedModels = matchingModels.filter { it.recordId in ids }
-    val modelsByRun = selectedModels.groupBy { it.recordId }
-    val metricsByRun = modelsByRun.mapValues { (_, entries) -> entries.map { it.metrics } }
-    val usages = filtered.flatMap { metricsByRun[it.recordId] ?: listOf(it.metrics) }
-    // Root approval phases are repeated on parent model snapshots: count the root once, then its child scopes.
-    val approvalUsages = if (provider != null || model != null) null else filtered.map { it.metrics } +
-        snapshots.filter { it.run.recordId in ids }.flatMap { overview -> overview.children.map { it.metrics } }
-    val modelDistribution = selectedModels.groupBy { Triple(it.providerId, it.modelId, it.name) }.map { (key, values) ->
-        MetricDistribution(key.third.ifBlank { key.second }, metricKnownSum(values.map { it.metrics }) { it.reportedTotalTokens() },
-            "${(providerNames[key.first] ?: key.first)} · ${values.sumOf { it.metrics.requestAttempts }} 请求", values.any { !it.metrics.usageComplete })
-    }
-    val sourceDistribution = filtered.groupBy { it.source }.map { (source, runs) ->
-        val samples = runs.flatMap { metricsByRun[it.recordId] ?: listOf(it.metrics) }
-        MetricDistribution(sourceLabels[metricSourceResource(source)].orEmpty(), metricKnownSum(samples) { it.reportedTotalTokens() },
-            "${runs.size} 次运行 · ${samples.sumOf { it.requestAttempts }} 请求", samples.any { !it.usageComplete })
-    }
-    val timeline = adaptiveMetricTimeline(
-        filtered,
-        metricsByRun,
-        requestDurationByRun = requestDurationByRun,
-        modelsByRun = modelsByRun,
-    )
-    return MetricScreenData(sources, models, providers, filtered, selectedModels, usages, approvalUsages,
-        modelDistribution, sourceDistribution, timeline, modelsByRun, ids, records.any { it.status != AgentMetricStatus.RUNNING })
-}
-
-internal fun metricDateInPeriod(
-    date: LocalDate?,
-    period: Int,
-    customStart: LocalDate?,
-    customEnd: LocalDate?,
-    today: LocalDate,
-): Boolean {
-    // A run with an unknown start date cannot be proven to fall in a bounded window; it stays
-    // visible only under the unfiltered period.
-    if (date == null) return period == 4
-    val start = when (period) {
-        0 -> today
-        1 -> today.minusDays(6)
-        2 -> today.minusDays(29)
-        3 -> customStart
-        else -> null
-    }
-    val end = if (period == 3) customEnd else today
-    return (start == null || !date.isBefore(start)) && (end == null || !date.isAfter(end))
-}
-
-internal fun metricWindowDays(
-    period: Int,
-    earliestDay: LocalDate?,
-    today: LocalDate,
-    customStart: LocalDate?,
-    customEnd: LocalDate?,
-): Int = when (period) {
-    0 -> 1
-    1 -> 7
-    2 -> 30
-    3 -> {
-        val start = customStart ?: earliestDay
-        val end = customEnd ?: today
-        start?.let { (end.toEpochDay() - it.toEpochDay() + 1).toInt().coerceAtLeast(1) } ?: 1
-    }
-    else -> earliestDay?.let { (today.toEpochDay() - it.toEpochDay() + 1).toInt().coerceAtLeast(1) } ?: 1
-}
-
 @Composable
 private fun MetricsRangeSelector(selected: Int, onSelected: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -812,9 +632,6 @@ private fun MetricsRangeSelector(selected: Int, onSelected: (Int) -> Unit) {
 }
 
 @Composable internal fun metricNumber(value: Long?): String = value?.let { NumberFormat.getIntegerInstance().format(it) } ?: stringResource(R.string.metrics_unknown)
-private val metricSourceResources = intArrayOf(R.string.metrics_source_chat, R.string.metrics_source_meeting,
-    R.string.metrics_source_voice, R.string.metrics_source_schedule, R.string.metrics_source_legacy, R.string.metrics_source_external)
-
 @Composable internal fun metricSourceLabel(source: String): String = when (source.trim().lowercase()) {
     "utility" -> "后台辅助"
     "a2a", "a2a_inbound", "a2a_outbound" -> "A2A 协作"

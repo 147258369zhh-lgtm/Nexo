@@ -4,7 +4,7 @@ import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeMetrics
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -185,7 +185,7 @@ class AgentRequestMetricsTest {
         runId = "metric-run",
         prompt = "PRIVATE_PROMPT",
         images = emptyList(),
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://private.invalid", apiKey = "PRIVATE_KEY", model = "main",
             providerId = "provider", modelDisplayName = "Main", systemPrompt = "PRIVATE_SYSTEM_PROMPT",
         ),

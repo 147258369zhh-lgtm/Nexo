@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.capability.NexoRunHosts
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.deferredForSteering
 import io.github.mangi.nexo.agent.plugin2.Plugin2CallUnconfirmed
 import io.github.mangi.nexo.agent.plugin2.Plugin2InvocationDenied
@@ -21,16 +21,16 @@ internal object RunPlugin2ToolBridge {
     suspend fun execute(
         plugin2Runtime: Plugin2RuntimeManager,
         plugin2Entry: Plugin2ToolEntry,
-        call: AgentModelClient.ToolCall,
+        call: AgentToolProtocol.ToolCall,
         runController: AgentRunController,
         runHosts: NexoRunHosts,
-        authorizeToolCall: suspend (AgentModelClient.ToolCall, AgentRunController) -> AgentModelClient.ToolResult?,
-        onDispatch: (AgentModelClient.ToolCall, String) -> Unit,
-    ): AgentModelClient.ToolResult = RuntimeInvocationScope.withControllerSuspend(runController) {
+        authorizeToolCall: suspend (AgentToolProtocol.ToolCall, AgentRunController) -> AgentToolProtocol.ToolResult?,
+        onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
+    ): AgentToolProtocol.ToolResult = RuntimeInvocationScope.withControllerSuspend(runController) {
         val rawArgs = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
         val before = plugin2Runtime.dispatchToolBefore(plugin2Entry, rawArgs)
         if (before.optBoolean("_cancelled", false)) {
-            AgentModelClient.ToolResult(
+            AgentToolProtocol.ToolResult(
                 JSONObject()
                     .put("ok", false)
                     .put("code", "PLUGIN2_HOOK_CANCELLED")
@@ -74,7 +74,7 @@ internal object RunPlugin2ToolBridge {
                 }
             }
             plugin2Runtime.dispatchToolAfter(plugin2Entry, out)
-            AgentModelClient.ToolResult(out.toString())
+            AgentToolProtocol.ToolResult(out.toString())
         }
     }
 }

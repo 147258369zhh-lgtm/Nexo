@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.cloud
 
+import io.github.mangi.nexo.agent.model.ModelHttpTransport
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -41,7 +42,7 @@ internal class CloudMediaDownload(baseClient: OkHttpClient = OkHttpClient()) {
             controller.throwIfStopped()
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0) throw CloudApiException("media_download_timeout")
-            val call = client.newCall(Request.Builder().url(url).header("Accept", "image/*,video/mp4,application/octet-stream").get().build())
+            val call = ModelHttpTransport.googleFrontendClientForLargeResponse(client, url.toString()).newCall(Request.Builder().url(url).header("Accept", "image/*,video/mp4,application/octet-stream").get().build())
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
             val binding = controller.register(call::cancel)
             try {

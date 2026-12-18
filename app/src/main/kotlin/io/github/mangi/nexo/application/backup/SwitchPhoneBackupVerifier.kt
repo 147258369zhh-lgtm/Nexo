@@ -119,7 +119,7 @@ internal object SwitchPhoneBackupVerifier {
             json.decodeFromString<SwitchPhoneBackupManifest>(manifestFile.readText(Charsets.UTF_8))
         }.getOrElse { throw NexoBackupException("换机备份清单格式无效", it) }
 
-        if (manifest.format != SWITCH_BACKUP_FORMAT || manifest.schemaVersion != SWITCH_BACKUP_SCHEMA_VERSION) {
+        if (manifest.format != SWITCH_BACKUP_FORMAT || manifest.schemaVersion !in 1..SWITCH_BACKUP_SCHEMA_VERSION) {
             throw NexoBackupException("此换机备份格式或版本不受支持；现有数据未更改。")
         }
         NexoBackupMigration.validateSwitchManifest(manifest)
@@ -211,6 +211,27 @@ internal object SwitchPhoneBackupVerifier {
             if (payload.moduleId != module.wireId) {
                 throw NexoBackupException("备份模块标识不匹配：${module.title}")
             }
+            verifyLibraryData(module, payload, manifest.schemaVersion)
+            val prefix = SwitchPhoneModuleLayout.resourceEntryPrefix(module)
+            if (manifest.entries.any { it.path.startsWith(prefix) && it.path.removePrefix(prefix).substringBefore('/') == "browser" }) {
+                throw NexoBackupException("收藏不能通过浏览器原始文件恢复")
+            }
+        }
+    }
+
+    internal fun verifyLibraryData(module: BackupModuleId, payload: SwitchPhoneModulePayload, schemaVersion: Int) {
+        val bookmarksExpected = schemaVersion >= 2 && module == BackupModuleId.APP_SETTINGS
+        if (bookmarksExpected != (payload.browserBookmarks != null) ||
+            payload.resourceRoots.any { SwitchPhoneModuleLayout.normalizeArchiveEntry(it).substringBefore('/') == "browser" }
+        ) {
+            throw NexoBackupException("备份中的收藏清单不完整或归属错误")
+        }
+        payload.browserBookmarks?.validate()
+        val knowledge = payload.tables.filter { it.table.startsWith("kb_", ignoreCase = true) }
+        if (schemaVersion >= 2 && module == BackupModuleId.MEMORY_AND_PERSONA) {
+            SwitchPhoneKnowledge.validate(knowledge)
+        } else if (knowledge.isNotEmpty()) {
+            throw NexoBackupException("知识库备份数据归属错误")
         }
     }
 

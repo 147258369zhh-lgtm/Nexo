@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.model.ModelConfig
+
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import android.app.Application
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
@@ -61,10 +65,10 @@ class RunUserInputTest {
             }
             AgentLocalTools(context, AndroidAgentLogger, rootAvailable = { false }).use { tools ->
                 val task = async(Dispatchers.IO) {
-                    AgentModelClient.complete(AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture",
+                    AgentModelClient.complete(ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture",
                         model = "fixture", systemPrompt = "fixture", supportsTools = true, browserTools = false, terminalTools = false,
                         subagentTools = false, autoCompactionEnabled = false), "Create a report",
-                        AgentModelClient.ToolExecutor { call -> RuntimeInvocationScope.withControllerSuspend(controller) { tools.execute(call) } },
+                        AgentToolProtocol.ToolExecutor { call -> RuntimeInvocationScope.withControllerSuspend(controller) { tools.execute(call) } },
                         provider = provider, runController = controller, runBudget = run.budget,
                         onEvent = recorder::record, onTranscript = { recorder.saveCheckpoint(it, null) })
                 }
@@ -73,7 +77,7 @@ class RunUserInputTest {
                     assertEquals(RunState.WAITING_USER, store.find(run.runId)!!.state)
                     assertTrue(controller.waitingForUser)
                     val registry = RuntimeRunRegistry()
-                    val wire = AgentRuntimeWire.RunRequest("input-loop", "fixture", AgentModelClient.ModelConfig(
+                    val wire = AgentRuntimeWire.RunRequest("input-loop", "fixture", ModelConfig(
                         baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), emptyList())
                     registry.admit(wire) { RuntimeRunRegistry.Run(wire, AgentRuntimeSession(wire.runId, controller)).also { it.prepared(wire) } }
                     assertEquals(AgentRuntimeWire.RunPhase.WaitingForInput, registry.snapshots().single().phase)
@@ -325,8 +329,8 @@ class RunUserInputTest {
     @Test fun degradedResumeKeepsOriginalTaskWhenCurrentChatHasMovedOn() {
         val run = request("old-task-" + UUID.randomUUID())
         val id = "question-" + UUID.randomUUID()
-        val original = AgentModelClient.ConversationMessage("user", "Summarize the March invoices without editing them")
-        val later = AgentModelClient.ConversationMessage("user", "Translate the email")
+        val original = ConversationMessage("user", "Summarize the March invoices without editing them")
+        val later = ConversationMessage("user", "Translate the email")
         val ref = WorkflowRevisionStore(context).save(run.runId.value, "input", JSONObject()
             .put("request_id", id).put("run_id", run.runId.value)
             .put("continuation_messages", AgentConversationCodec.encodeTranscriptForStorage(listOf(original))))
@@ -354,10 +358,10 @@ class RunUserInputTest {
         val canonicalMatch = """{ "content": "summary", "path": "report.txt" }"""
         fun call(id: String, name: String, raw: String) = JSONObject().put("id", id)
             .put("function", JSONObject().put("name", name).put("arguments", raw))
-        fun assistant(id: String, vararg calls: JSONObject) = AgentModelClient.ConversationMessage(
+        fun assistant(id: String, vararg calls: JSONObject) = ConversationMessage(
             "assistant", messageId = id, toolCallsJson = JSONArray(calls.toList()).toString())
         fun result(id: String, content: String = """{"ok":true}""") =
-            AgentModelClient.ConversationMessage("tool", content, toolCallId = id)
+            ConversationMessage("tool", content, toolCallId = id)
         val historyOnly = """{"path":"prior.txt"}"""
         val unverified = """{"path":"pending.txt"}"""
         val noLedger = """{"path":"no-ledger.txt"}"""
@@ -396,7 +400,7 @@ class RunUserInputTest {
         assertTrue(claimed.exact)
         assertEquals("goal-id:3", claimed.workflowGoalRevision)
         fun denial(raw: String, effect: EffectClass = EffectClass.REVERSIBLE_WRITE, name: String = tool) =
-            claimed.settledReplayDenial(AgentModelClient.ToolCall("new-call", name, raw), effect)
+            claimed.settledReplayDenial(AgentToolProtocol.ToolCall("new-call", name, raw), effect)
         assertEquals("RECOVERY_EFFECT_ALREADY_SETTLED", JSONObject(checkNotNull(denial(canonicalMatch)).content).getString("code"))
         assertNull(denial(canonicalMatch, EffectClass.READ))
         assertNull(denial(canonicalMatch, name = "edit_file"))
@@ -412,12 +416,12 @@ class RunUserInputTest {
         ApprovalLearningStore(context).rememberPolicy(RunPolicySnapshot(run.runId.value,
             System.currentTimeMillis(), 0, AgentPermissionMode.SMART_APPROVAL, AgentToolPolicy()))
         val inputId = "question-${UUID.randomUUID()}"
-        fun assistant(round: Int, id: String, tool: String) = AgentModelClient.ConversationMessage(
+        fun assistant(round: Int, id: String, tool: String) = ConversationMessage(
             "assistant", messageId = "assistant-${run.runId.value}-$round",
             toolCallsJson = JSONArray().put(JSONObject().put("id", id).put("function",
                 JSONObject().put("name", tool).put("arguments", "{}"))).toString())
         val messages = listOf(assistant(1, "write", "write_file"),
-            AgentModelClient.ConversationMessage("tool", """{"ok":false,"outcome_unknown":true}""", toolCallId = "write"),
+            ConversationMessage("tool", """{"ok":false,"outcome_unknown":true}""", toolCallId = "write"),
             assistant(2, "ask", RunUserInput.TOOL))
         val ref = WorkflowRevisionStore(context).save(run.runId.value, "input", JSONObject()
             .put("request_id", inputId).put("run_id", run.runId.value)

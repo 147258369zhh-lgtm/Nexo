@@ -6,7 +6,9 @@ import android.content.Context
 import io.github.mangi.nexo.agent.cloud.CloudMediaTaskStore
 import io.github.mangi.nexo.agent.cloud.CloudRequestLedger
 import io.github.mangi.nexo.agent.model.AgentCloudToolCatalog
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentVoiceToolCatalog
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.model.ImageModelBinding
@@ -110,7 +112,7 @@ internal object RuntimeDirectMediaActions {
             runId = runId,
             prompt = runPrompt(payload),
             // RunRequest requires this transport placeholder. No model configuration is resolved or used.
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "", apiKey = "", model = "", systemPrompt = "", supportsTools = false,
                 supportsImageInput = false, browserTools = false, deviceDirectTools = false,
                 autoCompactionEnabled = false, subagentTools = false,
@@ -151,7 +153,7 @@ internal object RuntimeDirectMediaActions {
     fun chatSubjectId(handoff: AgentRuntimeWire.EntryHandoff?): String? =
         subjectOrNull(handoff)?.takeIf { it.kind == ConversationSubject.Kind.CHAT }?.id
 
-    data class Command(val subject: ConversationSubject, val selection: ImageModelBinding?, val call: AgentModelClient.ToolCall,
+    data class Command(val subject: ConversationSubject, val selection: ImageModelBinding?, val call: AgentToolProtocol.ToolCall,
         val operation: String, val requestId: String, val speechProvider: TtsProvider? = null)
 
     fun command(request: AgentRuntimeWire.RunRequest): Command {
@@ -171,7 +173,7 @@ internal object RuntimeDirectMediaActions {
         require(request.toolPolicy.allowedTools == listOf(tool)) { "DIRECT_MEDIA_TOOL_POLICY_INVALID" }
         val speechProvider = if (operation == SPEECH) TtsProvider.valueOf(args.getString("tts_provider")) else null
         val toolArgs = if (operation == SPEECH) JSONObject().put("text", args.getString("text")) else args
-        return Command(subject, selection, AgentModelClient.ToolCall(CALL_ID, tool, toolArgs.toString(), CALL_ROUND),
+        return Command(subject, selection, AgentToolProtocol.ToolCall(CALL_ID, tool, toolArgs.toString(), CALL_ROUND),
             operation, args.getString("request_id"), speechProvider)
     }
 
@@ -249,8 +251,8 @@ internal object RuntimeDirectMediaActions {
     }
 
     /** A direct command uses a single durable fence even if the selected image adapter changes later. */
-    suspend fun dispatchOnce(context: Context, command: Command, dispatch: suspend () -> AgentModelClient.ToolResult):
-        AgentModelClient.ToolResult {
+    suspend fun dispatchOnce(context: Context, command: Command, dispatch: suspend () -> AgentToolProtocol.ToolResult):
+        AgentToolProtocol.ToolResult {
         if (command.operation in queryOperations) return dispatch()
         val fingerprint = CloudRequestLedger.fingerprint(JSONObject().put("subject", command.subject.key)
             .put("arguments", JSONObject(command.call.argumentsJson))
@@ -262,10 +264,10 @@ internal object RuntimeDirectMediaActions {
         }
         val artifacts = AgentArtifactReferenceCodec.decode(stored.optJSONArray("artifacts"))
         stored.remove("artifacts")
-        return AgentModelClient.ToolResult(stored.toString(), artifacts = artifacts)
+        return AgentToolProtocol.ToolResult(stored.toString(), artifacts = artifacts)
     }
 
-    private fun safeReceipt(command: Command, result: AgentModelClient.ToolResult): JSONObject {
+    private fun safeReceipt(command: Command, result: AgentToolProtocol.ToolResult): JSONObject {
         val raw = runCatching { JSONObject(result.content) }.getOrNull()
         val taskId = raw?.opt("task_id")?.let { it as? String }?.takeIf(::validTaskId)
         val pending = raw?.opt("pending") == true
@@ -323,8 +325,8 @@ internal object RuntimeDirectMediaActions {
     suspend fun executeSuspend(
         request: AgentRuntimeWire.RunRequest,
         command: Command,
-        authorize: suspend (AgentModelClient.ToolCall) -> CapabilityAuthorization,
-        dispatch: suspend (Command) -> AgentModelClient.ToolResult,
+        authorize: suspend (AgentToolProtocol.ToolCall) -> CapabilityAuthorization,
+        dispatch: suspend (Command) -> AgentToolProtocol.ToolResult,
         checkActive: () -> Unit,
         event: (AgentEvent) -> Unit,
     ): AgentRuntimeWire.RunResult {
@@ -379,7 +381,7 @@ internal object RuntimeDirectMediaActions {
         runId: String,
         result: AgentRuntimeWire.RunResult,
         artifacts: List<RunArtifactReference>,
-    ): List<AgentModelClient.ConversationMessage> {
+    ): List<ConversationMessage> {
         val summary = displayResult(result).ifBlank { "媒体操作已完成。" }
         val artifactLines = if (artifacts.isEmpty()) "" else {
             "\n产物列表：" + artifacts.joinToString("；") { "${it.name} (${it.mediaType}, artifact_id=${it.id})" }
@@ -390,7 +392,7 @@ internal object RuntimeDirectMediaActions {
             .distinct()
             .take(8)
         return listOf(
-            AgentModelClient.ConversationMessage(
+            ConversationMessage(
                 role = "assistant",
                 content = "$summary$artifactLines",
                 messageId = "assistant-$runId",
@@ -420,8 +422,8 @@ internal object RuntimeDirectMediaActions {
     fun execute(
         request: AgentRuntimeWire.RunRequest,
         command: Command,
-        authorize: (AgentModelClient.ToolCall) -> CapabilityAuthorization,
-        dispatch: (Command) -> AgentModelClient.ToolResult,
+        authorize: (AgentToolProtocol.ToolCall) -> CapabilityAuthorization,
+        dispatch: (Command) -> AgentToolProtocol.ToolResult,
         checkActive: () -> Unit,
         event: (AgentEvent) -> Unit,
     ): AgentRuntimeWire.RunResult {

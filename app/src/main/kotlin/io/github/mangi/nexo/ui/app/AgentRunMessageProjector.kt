@@ -3,7 +3,6 @@ package io.github.mangi.nexo.ui.app
 import android.os.SystemClock
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
-import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
 import io.github.mangi.nexo.agent.runtime.SearchSuggestionsBudget
 import io.github.mangi.nexo.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.nexo.ui.model.AgentChatMessageUi
@@ -17,17 +16,12 @@ import io.github.mangi.nexo.ui.model.TokenUsageUi
 import io.github.mangi.nexo.ui.model.ToolActivityStatusUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
 import io.github.mangi.nexo.data.repository.NexoContentParts
-import io.github.mangi.nexo.data.repository.NexoArtifactMedia
 import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.RuntimeDirectMediaActions
-import io.github.zhh_lgtm.nexo.kernel.api.AudioPart
 import io.github.zhh_lgtm.nexo.kernel.api.ContentPart
-import io.github.zhh_lgtm.nexo.kernel.api.FilePart
-import io.github.zhh_lgtm.nexo.kernel.api.ImagePart
 import io.github.zhh_lgtm.nexo.kernel.api.MarkdownPart
 import io.github.zhh_lgtm.nexo.kernel.api.TextPart
-import io.github.zhh_lgtm.nexo.kernel.api.VideoPart
 
 internal class AgentRunMessageProjector(
     private val nowElapsedRealtime: () -> Long = {
@@ -148,6 +142,7 @@ internal class AgentRunMessageProjector(
             val id = "assistant-$runId-compaction-${event.operationId}"
             messages.filterNot { it.id == id } + SystemNoticeMessageUi(
                 id = id, code = SystemNoticeCode.ContextCompaction, detail = event.displayMessage,
+                compactionSummary = event.summary.takeIf { event.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED && it.isNotBlank() },
                 contextTokens = event.tokensAfter,
                 running = event.phase == AgentEvent.ContextCompaction.PHASE_STARTED,
             )
@@ -894,7 +889,8 @@ internal class AgentRunMessageProjector(
             return messages.indices.lastOrNull { index ->
                 val message = messages[index]
                 index > retryIndex &&
-                    (message is AgentMessageUi || includeNotices && message is SystemNoticeMessageUi) &&
+                    (message is AgentMessageUi || includeNotices && message is SystemNoticeMessageUi &&
+                        message.code != SystemNoticeCode.ContextCompaction) &&
                     isAssistantMessageForRun(message.id, runId)
             } ?: -1
         }
@@ -984,25 +980,4 @@ internal class AgentRunMessageProjector(
 
 }
 
-/** Shared by chat and meeting projections so produced media stays native in both surfaces. */
-internal fun nexoArtifactContentPart(messageId: String, artifactId: String, name: String, mediaType: String? = null, path: String? = null): ContentPart {
-    val artifact = io.github.zhh_lgtm.nexo.kernel.api.ArtifactId(artifactId)
-    val mime = NexoArtifactMedia.mimeType(mediaType, name, path)
-    return when (NexoArtifactMedia.kind(mime, name, path)) {
-        NexoArtifactMedia.Kind.IMAGE -> ImagePart("$messageId:image", artifact, mime)
-        NexoArtifactMedia.Kind.AUDIO -> AudioPart("$messageId:audio", artifact, mime, null)
-        NexoArtifactMedia.Kind.VIDEO -> VideoPart("$messageId:video", artifact, mime, null)
-        else -> FilePart("$messageId:file", artifact, name)
-    }
-}
-
 private const val MAX_TOOL_RESULT_PREVIEW_CHARS = 48
-
-internal fun AgentTokenUsage.toUi(): TokenUsageUi =
-    TokenUsageUi(
-        contextTokens = contextTokens,
-        inputTokens = inputTokens,
-        outputTokens = outputTokens,
-        reasoningTokens = reasoningTokens,
-        cachedTokens = cachedTokens,
-    )

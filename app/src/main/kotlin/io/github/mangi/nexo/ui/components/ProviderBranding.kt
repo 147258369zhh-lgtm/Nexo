@@ -28,6 +28,7 @@ import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
 import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.provider.ProviderSourceRegistry
+import io.github.mangi.nexo.data.provider.ProviderSourceResolver
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import top.yukonga.miuix.kmp.basic.Icon
 
@@ -57,7 +58,7 @@ internal fun providerBrandLogoRes(sourceType: String): Int? {
         "local_runtime",
         -> return R.drawable.brand_logo_local
     }
-    return when (ProviderSourceRegistry.normalize(sourceType)) {
+    return when (ProviderSourceResolver.normalize(sourceType)) {
         ProviderSourceTypes.OPENAI -> R.drawable.provider_logo_openai
         ProviderSourceTypes.XAI -> R.drawable.model_logo_grok
         ProviderSourceTypes.GEMINI -> R.drawable.model_logo_gemini

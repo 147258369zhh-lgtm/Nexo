@@ -11,7 +11,7 @@ import org.junit.Test
 class LocalModelSpeedAndMetricsTest {
     @Test
     fun pureChatLocalPromptIsUltraCompact() {
-        val config = AgentModelClient.ModelConfig(
+        val config = ModelConfig(
             providerId = "nexo-local-model-runtime-gguf",
             providerName = "Gemma Local",
             baseUrl = "local://",

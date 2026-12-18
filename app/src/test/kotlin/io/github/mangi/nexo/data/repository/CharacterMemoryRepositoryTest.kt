@@ -2,7 +2,7 @@ package io.github.mangi.nexo.data.repository
 
 import android.content.Context
 import android.content.ContextWrapper
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.roleplay.CharacterMemoryTools
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -79,7 +79,7 @@ class CharacterMemoryRepositoryTest {
         var enabled = true
         val tools = CharacterMemoryTools(context, "character-a") { enabled }
         enabled = false
-        val result = tools.execute(AgentModelClient.ToolCall("call", CharacterMemoryTools.WRITE, "{}"))
+        val result = tools.execute(AgentToolProtocol.ToolCall("call", CharacterMemoryTools.WRITE, "{}"))
         assertEquals("MEMORY_DISABLED", JSONObject(result.content).getString("code"))
         assertTrue(result.sensitive)
         assertFalse(File(context.filesDir, "roleplay").exists())
@@ -91,7 +91,7 @@ class CharacterMemoryRepositoryTest {
         CharacterMemoryRepository.replaceAll(context, "character-a", "剧情资料说明\n\n# 核心记忆\n主角住在城里")
         val revision = CharacterMemoryRepository.snapshot(context, "character-a").revision
         val result = CharacterMemoryTools(context, "character-a") { true }.execute(
-            AgentModelClient.ToolCall(
+            AgentToolProtocol.ToolCall(
                 "call", CharacterMemoryTools.WRITE,
                 JSONObject().put("revision", revision).put("mode", "append")
                     .put("layer", "project").put("content", "本章目标是寻找古书").toString(),

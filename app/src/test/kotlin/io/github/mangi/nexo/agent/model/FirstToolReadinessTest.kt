@@ -11,6 +11,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FirstToolReadinessTest {
+    @Test fun ordinaryPublicationRefreshesOnlyAtTheNextRoundAndRetainsPriorActivation() {
+        val id = "get_current_context"
+        var review = false
+        val directory = InMemoryCapabilityDirectory(listOf(descriptor(id), descriptor("skills_read")))
+        val catalog = NexoLazyToolCatalog(directory, { true }, { true },
+            initialToolIds = setOf("skills_read"), stageAllowed = { it != id || !review })
+        val emitted = mutableListOf<Set<String>>()
+        val invoked = mutableListOf<String>()
+        val provider = object : AgentProviderClient {
+            override val id = "ordinary-fixture"
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, false, false, false, false)
+            override fun complete(request: ProviderRequest, runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                emitted += names(request.effectiveTools).toSet()
+                val action = when (emitted.size) {
+                    1 -> call("activate", "tool_activate", """{"tool_id":"get_current_context"}""")
+                    2 -> call("reference", "skills_read", """{"skillId":"fixture"}""")
+                    3 -> call("other", "skills_read", """{"skillId":"other"}""")
+                    4 -> call("actual", "get_current_context")
+                    else -> return ProviderResponse(JSONObject().put("role", "assistant").put("content", "完成").put("finish_reason", "stop"))
+                }
+                return ProviderResponse(JSONObject().put("role", "assistant").put("content", "")
+                    .put("finish_reason", "tool_calls").put("tool_calls", JSONArray().put(action)))
+            }
+        }
+        AgentModelClient.complete(config(), "查询任务状态", AgentToolProtocol.ToolExecutor {
+            invoked += it.name
+            review = it.id == "reference"
+            AgentToolProtocol.ToolResult("""{"ok":true}""")
+        }, provider = provider, lazyToolCatalog = catalog)
+        assertEquals(listOf(false, true, false, true, true), emitted.map { id in it })
+        assertEquals(listOf("skills_read", "skills_read", id), invoked)
+    }
+
     @Test fun signedProvidersPublishAuthorizedToolsBeforeTheFirstSignedCall() {
         for (endpoint in listOf(EndpointKind.ANTHROPIC_MESSAGES, EndpointKind.GEMINI_INTERACTIONS)) {
             val descriptors = listOf("get_current_context", "read_file", "write_file", "mcp_fixture_read")
@@ -35,9 +69,9 @@ class FirstToolReadinessTest {
                     return ProviderResponse(response)
                 }
             }
-            val result = AgentModelClient.complete(config().copy(terminalTools = true), "读取当前状态", AgentModelClient.ToolExecutor {
+            val result = AgentModelClient.complete(config().copy(terminalTools = true), "读取当前状态", AgentToolProtocol.ToolExecutor {
                 executed += it.name
-                AgentModelClient.ToolResult("""{"ok":true}""")
+                AgentToolProtocol.ToolResult("""{"ok":true}""")
             }, provider = provider, lazyToolCatalog = catalog, additionalTools = external)
             assertEquals(listOf("get_current_context"), executed)
             assertEquals(2, published.size)
@@ -51,11 +85,11 @@ class FirstToolReadinessTest {
         val catalog = NexoLazyToolCatalog(InMemoryCapabilityDirectory(listOf(descriptor("get_current_context"))),
             toolAllowed = { true }, discoveryAllowed = { true })
         val history = listOf(
-            AgentModelClient.ConversationMessage("assistant", "", toolCallsJson = JSONArray()
+            ConversationMessage("assistant", "", toolCallsJson = JSONArray()
                 .put(call("activate", "tool_activate", """{"tool_id":"get_current_context"}""")).toString()),
-            AgentModelClient.ConversationMessage("tool",
+            ConversationMessage("tool",
                 """{"ok":true,"active":true,"tool_id":"get_current_context"}""", toolCallId = "activate"),
-            AgentModelClient.ConversationMessage("assistant", "工具已准备"),
+            ConversationMessage("assistant", "工具已准备"),
         )
         var rounds = 0
         var executions = 0
@@ -71,9 +105,9 @@ class FirstToolReadinessTest {
                     else JSONObject().put("role", "assistant").put("content", "完成").put("finish_reason", "stop"))
             }
         }
-        AgentModelClient.complete(config(), "再读一次", AgentModelClient.ToolExecutor {
+        AgentModelClient.complete(config(), "再读一次", AgentToolProtocol.ToolExecutor {
             executions++
-            AgentModelClient.ToolResult("""{"ok":true}""")
+            AgentToolProtocol.ToolResult("""{"ok":true}""")
         }, history = history, provider = provider, lazyToolCatalog = catalog)
         assertEquals(1, executions)
     }
@@ -95,7 +129,7 @@ class FirstToolReadinessTest {
     private fun call(id: String, name: String, arguments: String = "{}") = JSONObject()
         .put("id", id).put("type", "function").put("function", JSONObject().put("name", name).put("arguments", arguments))
     private fun names(tools: JSONArray) = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }
-    private fun config() = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
+    private fun config() = ModelConfig(baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
     private fun descriptor(id: String) = ToolDescriptor(id, "fixture", id, id, "fixture://$id",
         effectClass = EffectClass.READ, replayPolicy = ReplayPolicy.AUTOMATIC, timeoutMs = 1000, hostKind = HostKind.NATIVE_ANDROID)
 }

@@ -39,6 +39,77 @@ class MeetingStreamTranscriptTest {
     private suspend fun save(room: String, stream: MeetingStreamActivity) =
         MeetingRepository.recordStreamActivity(context, room, "lead", "Lead", true, null, stream)
 
+    @Test fun incrementalWritesRepairMissedRevisionsAndDoNotReplayADuplicate() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val reducer = MeetingStreamReducer("run")
+        fun next(text: String): MeetingStreamActivity {
+            reducer.accept(AgentEvent.AssistantBlockDelta(1, AssistantBlockKind.TEXT, 0, text.length, text))
+            return reducer.drain().single()
+        }
+        val first = next("原文🚲")
+        save(room, first)
+        val second = next(" 第二段")
+        save(room, second)
+        save(room, second)
+        assertEquals("原文🚲 第二段", snapshot(room).messages.single().content)
+        next(" 未送达")
+        save(room, next(" 已送达"))
+        assertEquals("原文🚲 第二段 未送达 已送达", snapshot(room).messages.single().content)
+        reducer.accept(AgentEvent.AssistantBlockEnd(1, AssistantBlockKind.TEXT, 0, contentChars = 4, replacementContent = "完整正文"))
+        save(room, reducer.drain().single())
+        assertEquals("完整正文", snapshot(room).messages.single().content)
+    }
+
+    @Test fun liveProjectionPagesHistoryAndKeepsTheOriginalAndFinalBody() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val prompt = MeetingRepository.appendMessage(context, room, MeetingAuthorType.USER, null, "User", "原始问题")
+        val large = "原始前缀" + "甲".repeat(6_000) + "最新末尾"
+        repeat(MeetingTimelineWindow.PAGE_SIZE + 2) { save(room, stream(round = it + 1, content = large)) }
+        val current = MeetingTimelineWindow.observe(context, room).first()!!
+        assertEquals(MeetingTimelineWindow.PAGE_SIZE, current.messages.size)
+        assertEquals(prompt, current.latestUser)
+        assertTrue(current.messages.all { it.content.length <= MeetingTimelineWindow.LIVE_PREVIEW + 1 })
+        assertEquals(MeetingTimelineWindow.PAGE_SIZE, current.timelineEvents.count { it.type.startsWith(MeetingStreamActivity.EVENT_PREFIX) })
+        assertTrue(current.messages.last().content.endsWith("最新末尾"))
+        val earlier = MeetingTimelineWindow.observe(context, room, current.messages.first().sortIndex).first()!!
+        assertEquals(prompt, earlier.messages.first())
+        assertEquals(large, snapshot(room).messages.last().content)
+        val runtime = requireNotNull(MeetingRepository.runtimeSnapshot(context, room))
+        assertEquals(earlier.messages.map { it.id }, runtime.messages.map { it.id })
+        assertEquals(prompt, runtime.messages.first())
+        assertTrue(runtime.messages.drop(1).all { it.content.isEmpty() })
+        val final = "最终结论" + "终".repeat(80_000)
+        MeetingRepository.appendMessage(context, room, MeetingAuthorType.HOST, "lead", "Lead", final, streamRunId = "run")
+        assertEquals(final, MeetingTimelineWindow.observe(context, room).first()!!.latestSummary?.content)
+        assertEquals(final, MeetingRepository.runtimeSnapshot(context, room)!!.messages.last().content)
+        assertTrue(MeetingMarkdownExporter.export(snapshot(room)).contains(final))
+    }
+
+    @Test fun largeResultsCountAgainstPageBudgetWithoutCuttingAFinalAnswer() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val paragraph = "答".repeat(190_000)
+        repeat(4) { MeetingRepository.appendMessage(context, room, MeetingAuthorType.AGENT, "lead", "Lead", paragraph + it) }
+        val visible = MeetingTimelineWindow.observe(context, room).first()!!
+        assertEquals(listOf(paragraph + 2, paragraph + 3), visible.messages.map { it.content })
+        assertEquals(4, snapshot(room).messages.size)
+    }
+
+    @Test fun readingTheOldestPageDoesNotPinEveryNewerResult() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val paragraph = "答".repeat(190_000)
+        repeat(8) { MeetingRepository.appendMessage(context, room, MeetingAuthorType.AGENT, "lead", "Lead", paragraph + it) }
+        val prompt = MeetingRepository.appendMessage(context, room, MeetingAuthorType.USER, null, "User", "最新问题")
+        val summary = MeetingRepository.appendMessage(context, room, MeetingAuthorType.HOST, "lead", "Lead", "最新总结")
+        val first = MeetingTimelineWindow.observe(context, room, before = 2).first()!!
+        assertEquals((0..3).toList(), first.messages.map { it.sortIndex })
+        assertTrue(first.conversationTimeline(1).hasNewer)
+        assertEquals(summary, first.latestSummary)
+        assertEquals(prompt, first.latestUser)
+        val next = MeetingTimelineWindow.observe(context, room, before = first.messages.last().sortIndex + 1).first()!!
+        assertEquals((2..5).toList(), next.messages.map { it.sortIndex })
+        assertFalse(MeetingTimelineWindow.observe(context, room).first()!!.conversationTimeline(1).hasNewer)
+    }
+
     @Test fun liveSnapshotsUpdateOneMessageAndOneMetadataRecordWithoutDuplicatingBody() = runBlocking(Dispatchers.IO) {
         val room = room()
         val activity = stream()

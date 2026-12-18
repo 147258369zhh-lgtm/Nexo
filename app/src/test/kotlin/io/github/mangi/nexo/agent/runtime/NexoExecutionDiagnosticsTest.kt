@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.kernel.api.HostId
 import io.github.zhh_lgtm.nexo.kernel.api.RunEventType
@@ -88,7 +88,7 @@ class NexoExecutionDiagnosticsTest {
             recorder.record(AgentEvent.ProviderRequestStarted(1))
             recorder.record(AgentEvent.ToolStarted(1, "tool", "read_file", "PRIVATE_ARGS"))
             recorder.record(AgentEvent.ToolFinished(1, "tool", "read_file", "PRIVATE_RESULT", 0, 0, true))
-            recorder.saveCheckpoint(listOf(AgentModelClient.ConversationMessage("assistant", "PRIVATE_ANSWER")), null)
+            recorder.saveCheckpoint(listOf(ConversationMessage("assistant", "PRIVATE_ANSWER")), null)
             recorder.finish(AgentRuntimeWire.RunResult("diagnostic-run", true, "done"), false)
             val metrics = MetricRun(
                 "diagnostic-run",

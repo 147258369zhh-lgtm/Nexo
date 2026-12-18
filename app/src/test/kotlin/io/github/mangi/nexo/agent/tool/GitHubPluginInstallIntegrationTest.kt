@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.plugin2.Plugin2Scaffold
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.skill.PublicGitHubSkillSource
@@ -145,7 +145,7 @@ class GitHubPluginInstallIntegrationTest {
     }
 
     private suspend fun call(tools: AgentLocalTools, id: String, name: String, args: JSONObject): JSONObject =
-        JSONObject(tools.execute(AgentModelClient.ToolCall(id, name, args.toString())).content)
+        JSONObject(tools.execute(AgentToolProtocol.ToolCall(id, name, args.toString())).content)
 
     private fun localTools(omitFromZip: String? = null): AgentLocalTools {
         val files = project.walkTopDown().filter { it.isFile }

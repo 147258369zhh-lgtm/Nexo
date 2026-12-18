@@ -25,7 +25,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import io.github.mangi.nexo.agent.accessibility.MainThreadCallGate
 import io.github.mangi.nexo.agent.tool.requiredText
 import java.io.File
 import java.util.Locale
@@ -97,7 +96,7 @@ class AgentBrowserSession(
     fun setAllowedUploadRoots(roots: List<File>) = fileTransferBridge.setAllowedUploadRoots(roots)
     fun setUploadUriProvider(provider: ((File) -> Uri?)?) = fileTransferBridge.setUploadUriProvider(provider)
     fun setOnDownloadCompletedListener(listener: ((BrowserDownloadRecord) -> Unit)?) = fileTransferBridge.setOnDownloadCompletedListener(listener)
-    fun setUserDownloadListener(listener: ((BrowserDownloadRecord) -> Unit)?) = fileTransferBridge.setUserDownloadListener(listener)
+    fun observeUserDownloads(listener: (BrowserDownloadRecord) -> Unit): AutoCloseable = fileTransferBridge.observeUserDownloads(listener)
     fun ensureDefaultDownloadDir(context: Context) {
         if (fileTransferBridge.getDownloadRootDir() == null) fileTransferBridge.setDownloadRootDir(File(context.applicationContext.filesDir, "browser-downloads"))
     }
@@ -790,23 +789,8 @@ class AgentBrowserSession(
         return acquired
     }
 
-    private fun <T> callOnMain(timeoutMs: Long = JAVASCRIPT_TIMEOUT_MS, block: () -> T): T {
-        if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val future = CompletableFuture<T>(); val gate = MainThreadCallGate()
-        val action = Runnable {
-            if (gate.tryStart()) {
-                try { future.complete(block()) } catch (failure: Throwable) { future.completeExceptionally(failure) } finally { gate.finish() }
-            }
-        }
-        if (!mainHandler.post(action)) throw BrowserSessionFailure("MAIN_THREAD_UNAVAILABLE", "浏览器主线程不可用")
-        return try { future.get(timeoutMs, TimeUnit.MILLISECONDS) }
-        catch (_: TimeoutException) {
-            if (gate.cancelIfPending()) { mainHandler.removeCallbacks(action); throw BrowserSessionFailure("MAIN_THREAD_TIMEOUT", "浏览器主线程等待超时，本次操作未执行", "timeout") }
-            throw BrowserSessionFailure("MAIN_THREAD_OUTCOME_UNKNOWN", "浏览器操作已开始但未及时返回；请先重新观察页面，勿重复提交", "timeout")
-        } catch (interrupted: InterruptedException) {
-            if (gate.cancelIfPending()) mainHandler.removeCallbacks(action); Thread.currentThread().interrupt(); throw interrupted
-        } catch (error: ExecutionException) { throw error.cause ?: error }
-    }
+    private fun <T> callOnMain(timeoutMs: Long = JAVASCRIPT_TIMEOUT_MS, block: () -> T): T =
+        callOnBrowserMain(mainHandler, timeoutMs, block)
 
     private fun runOnMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block) }
     private fun hostOf(url: String): String = BrowserCookieIsolation.extractHost(url)
@@ -986,7 +970,9 @@ class AgentBrowserSession(
             val pageUrl = tab?.url?.ifBlank { view?.url.orEmpty() } ?: view?.url.orEmpty()
             val host = BrowserCookieIsolation.extractHost(pageUrl)
             if (host.isNotBlank()) {
-                runCatching { onFaviconReceived?.invoke(pageUrl, host, icon) }
+                if (tabManager.attachedContainer != null) {
+                    appContext?.let { BrowserFaviconStore.saveFromWebView(it, pageUrl, host, icon) }
+                }
             }
         }
         override fun onProgressChanged(view: WebView, newProgress: Int) { tabForCallback(view)?.let { it.progress = newProgress.coerceIn(0, 100); publishSnapshotOnMain() } }
@@ -994,7 +980,6 @@ class AgentBrowserSession(
 
     companion object {
         @Volatile var onBeforeWebViewCreated: (() -> Unit)? = null
-        @Volatile var onFaviconReceived: ((url: String, host: String, icon: android.graphics.Bitmap) -> Unit)? = null
         const val MAX_TABS = BrowserTabManager.MAX_TABS
         const val FIRST_TAB_ID = BrowserTabManager.FIRST_TAB_ID
         private const val NAVIGATION_TIMEOUT_MS = 25_000L

@@ -52,7 +52,9 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.prompt.PromptAnalysisReport
 import io.github.mangi.nexo.agent.prompt.PromptBlock
 import io.github.mangi.nexo.agent.prompt.PromptBlockPosition
-import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
+import io.github.mangi.nexo.agent.prompt.PromptComposition
+import io.github.mangi.nexo.agent.prompt.PromptPresetResources
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptIssueLevel
 import io.github.mangi.nexo.agent.prompt.PromptModuleMeta
 import io.github.mangi.nexo.agent.prompt.PromptModulePackCodec
@@ -107,6 +109,16 @@ private val PromptModuleMetaSaver = Saver<MutableState<PromptModuleMeta>, String
     },
 )
 
+private val PresetSaver = Saver<MutableState<PromptPresetResources>, String>(
+    save = { it.value.json().toString() },
+    restore = { mutableStateOf(PromptPresetResources.fromJson(JSONObject(it))) },
+)
+
+private val CompositionSaver = Saver<MutableState<PromptComposition?>, String>(
+    save = { it.value?.json()?.toString().orEmpty() },
+    restore = { mutableStateOf(PromptComposition.fromJson(if (it.isBlank()) null else JSONObject(it))) },
+)
+
 @Composable
 internal fun PromptTemplateEditorScreen(
     template: PromptTemplate,
@@ -126,6 +138,8 @@ internal fun PromptTemplateEditorScreen(
     var rawMode by rememberSaveable(template.id) { mutableStateOf(template.rawMode) }
     var module by rememberSaveable(template.id, saver = PromptModuleMetaSaver) { mutableStateOf(template.module) }
     var blocks by rememberSaveable(template.id, saver = PromptBlocksSaver) { mutableStateOf(baselineBlocks) }
+    var preset by rememberSaveable(template.id, saver = PresetSaver) { mutableStateOf(template.preset) }
+    var composition by rememberSaveable(template.id, saver = CompositionSaver) { mutableStateOf(template.composition) }
     var error by rememberSaveable(template.id) { mutableStateOf<String?>(null) }
     var saving by remember(template.id) { mutableStateOf(false) }
     var showDiscard by rememberSaveable(template.id) { mutableStateOf(false) }
@@ -133,23 +147,26 @@ internal fun PromptTemplateEditorScreen(
     val metadataListState = rememberLazyListState()
     val blocksListState = rememberLazyListState()
     val regexListState = rememberLazyListState()
+    val compositionListState = rememberLazyListState()
     val setBlocks: (List<PromptBlock>) -> Unit = { next -> blocks = next }
 
     val buildDraft: () -> PromptTemplate = {
         val normalized = blocks.mapIndexed { index, block ->
             block.copy(
-                title = block.title.trim().take(PromptInjectionStore.MAX_BLOCK_TITLE_CHARS),
-                content = block.content.trim().take(PromptInjectionStore.MAX_BLOCK_CHARS),
+                title = block.title.trim().take(PromptTemplateStore.MAX_BLOCK_TITLE_CHARS),
+                content = block.content.trim().take(PromptTemplateStore.MAX_BLOCK_CHARS),
                 order = index * 10,
             )
         }
         template.copy(
-            name = name.trim().take(PromptInjectionStore.MAX_TEMPLATE_NAME_CHARS),
-            description = description.trim().take(PromptInjectionStore.MAX_DESCRIPTION_CHARS),
+            name = name.trim().take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS),
+            description = description.trim().take(PromptTemplateStore.MAX_DESCRIPTION_CHARS),
             enabled = enabled,
             rawMode = rawMode,
             blocks = normalized,
             module = module.normalized(),
+            preset = preset,
+            composition = composition?.normalized(normalized),
         )
     }
     val exportModuleLauncher = rememberLauncherForActivityResult(
@@ -173,8 +190,8 @@ internal fun PromptTemplateEditorScreen(
 
     val dirty = name != template.name || description != template.description ||
         enabled != template.enabled || rawMode != template.rawMode ||
-        module != template.module || blocks != baselineBlocks
-    val analysis: PromptAnalysisReport = remember(name, description, enabled, rawMode, module, blocks) {
+        module != template.module || blocks != baselineBlocks || composition != template.composition || preset != template.preset
+    val analysis: PromptAnalysisReport = remember(name, description, enabled, rawMode, module, blocks, composition, preset) {
         store.analyzeTemplate(buildDraft())
     }
     val nameRequired = stringResource(R.string.prompt_injection_name_required)
@@ -217,6 +234,7 @@ internal fun PromptTemplateEditorScreen(
         listState = when (selectedTab) {
             1 -> blocksListState
             2 -> regexListState
+            3 -> compositionListState
             else -> metadataListState
         },
         aboveContent = {
@@ -225,6 +243,7 @@ internal fun PromptTemplateEditorScreen(
                     stringResource(R.string.prompt_injection_template_info),
                     stringResource(R.string.prompt_injection_blocks),
                     "正则 (${module.regexRules.size})",
+                    "积木编排",
                 ),
                 selectedTab = selectedTab,
                 onTabSelected = { selectedTab = it },
@@ -263,7 +282,7 @@ internal fun PromptTemplateEditorScreen(
                                 TextField(
                                     value = name,
                                     onValueChange = {
-                                        name = it.take(PromptInjectionStore.MAX_TEMPLATE_NAME_CHARS)
+                                        name = it.take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS)
                                         error = null
                                     },
                                     label = stringResource(R.string.prompt_injection_name),
@@ -273,7 +292,7 @@ internal fun PromptTemplateEditorScreen(
                                 )
                                 TextField(
                                     value = description,
-                                    onValueChange = { description = it.take(PromptInjectionStore.MAX_DESCRIPTION_CHARS) },
+                                    onValueChange = { description = it.take(PromptTemplateStore.MAX_DESCRIPTION_CHARS) },
                                     label = stringResource(R.string.prompt_injection_description),
                                     useLabelAsPlaceholder = true,
                                     minLines = 2,
@@ -313,6 +332,9 @@ internal fun PromptTemplateEditorScreen(
                     }
                 }
             }
+            item(key = "editor_preset") {
+                PromptPresetResourcesEditor(value = preset, onChange = { preset = it })
+            }
             item(key = "editor_module_meta") {
                 PromptModuleMetaCard(
                     templateId = template.id,
@@ -327,6 +349,28 @@ internal fun PromptTemplateEditorScreen(
                     },
                 )
             }
+        }
+        if (selectedTab == 3) {
+            promptCompositionEditor(
+                draft = buildDraft(),
+                store = store,
+                state = compositionListState,
+                horizontal = pageHorizontal,
+                onComposition = { composition = it },
+                onEnabled = { id, on -> blocks = blocks.map { if (it.id == id) it.copy(enabled = on) else it } },
+                onEdit = { id ->
+                    selectedTab = 1
+                    val index = blocks.indexOfFirst { it.id == id }
+                    if (index >= 0) scope.launch { blocksListState.scrollToItem(index + 1) }
+                },
+                onAdd = { position ->
+                    val newBlock = PromptBlock(title = "", content = "", position = position, order = blocks.size * 10)
+                    blocks = blocks + newBlock
+                    composition = (composition ?: PromptComposition()).normalized(blocks)
+                    selectedTab = 1
+                    scope.launch { blocksListState.scrollToItem(blocks.size) }
+                },
+            )
         }
         if (selectedTab == 2) {
             item(key = "editor_regex_header") {
@@ -565,7 +609,7 @@ private fun PromptBlockEditor(
                     ) {
                         TextField(
                             value = block.title,
-                            onValueChange = { onChange(block.copy(title = it.take(PromptInjectionStore.MAX_BLOCK_TITLE_CHARS))) },
+                            onValueChange = { onChange(block.copy(title = it.take(PromptTemplateStore.MAX_BLOCK_TITLE_CHARS))) },
                             label = stringResource(R.string.prompt_injection_block_title),
                             useLabelAsPlaceholder = true,
                             singleLine = true,
@@ -628,7 +672,7 @@ private fun PromptBlockEditor(
                         if (block.position != PromptBlockPosition.DIALOGUE_PAIR) {
                             TextField(
                                 value = block.content,
-                                onValueChange = { onChange(block.copy(content = it.take(PromptInjectionStore.MAX_BLOCK_CHARS))) },
+                                onValueChange = { onChange(block.copy(content = it.take(PromptTemplateStore.MAX_BLOCK_CHARS))) },
                                 label = stringResource(R.string.prompt_injection_block_content),
                                 useLabelAsPlaceholder = true,
                                 minLines = 4,

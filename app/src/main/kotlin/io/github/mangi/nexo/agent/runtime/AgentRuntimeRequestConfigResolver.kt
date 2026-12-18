@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 
 internal object AgentRuntimeRequestConfigResolver {
@@ -33,7 +33,7 @@ internal object AgentRuntimeRequestConfigResolver {
      */
     fun applyRuntimeConfig(
         request: AgentRuntimeWire.RunRequest,
-        runtimeConfig: AgentModelClient.ModelConfig,
+        runtimeConfig: ModelConfig,
         isNexoProcess: Boolean = true,
     ): AgentRuntimeWire.RunRequest {
         if (!requiresRuntimeConfig(request, isNexoProcess)) return request

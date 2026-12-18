@@ -1,8 +1,10 @@
 package io.github.mangi.nexo.agent.prompt
 
 import io.github.mangi.nexo.agent.capability.CapabilitySearch
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
+import io.github.mangi.nexo.agent.model.ModelRequestProjector
+import io.github.mangi.nexo.agent.model.PromptPlatformSummary
 import io.github.mangi.nexo.agent.model.AgentToolSchema
 import io.github.mangi.nexo.agent.model.ProviderRequest
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
@@ -21,7 +23,7 @@ class AgentSelfAwarenessPromptTest {
     private fun schema(name: String): JSONObject =
         AgentToolSchema.function(name, name, JSONObject().put("type", "object"))
 
-    private fun baseConfig(): AgentModelClient.ModelConfig = AgentModelClient.ModelConfig(
+    private fun baseConfig(): ModelConfig = ModelConfig(
         baseUrl = "https://example.invalid/v1",
         apiKey = "test-key",
         model = "test-model",
@@ -42,7 +44,7 @@ class AgentSelfAwarenessPromptTest {
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             lazyToolDiscovery = true,
-            runtimeSummary = AgentPromptBuilder.PlatformRuntimeSummary(
+            runtimeSummary = PromptPlatformSummary(
                 linuxReady = true,
                 activeDevPortsCount = 2,
                 installedMiniAppsCount = 3,
@@ -53,7 +55,7 @@ class AgentSelfAwarenessPromptTest {
             .put(schema("get_current_context"))
             .put(schema("tool_search"))
             .put(schema("tool_activate"))
-        val projected = AgentPromptBuilder.forRequest(ProviderRequest(config, initial.messages, coreOnlyTools)).messages
+        val projected = ModelRequestProjector.forRequest(ProviderRequest(config, initial.messages, coreOnlyTools)).messages
         val systemText = (0 until projected.length())
             .map(projected::getJSONObject)
             .filter { it.getString("role") == "system" }
@@ -92,7 +94,7 @@ class AgentSelfAwarenessPromptTest {
 
         // 1. ONLY `terminal` active -> Linux / nexo CLI (all 19 namespaces + 18000-18999) block MUST be injected!
         val onlyTerminal = systemText(
-            AgentPromptBuilder.forRequest(
+            ModelRequestProjector.forRequest(
                 ProviderRequest(config, initial.messages, JSONArray().put(schema("terminal"))),
             ).messages,
         )
@@ -105,7 +107,7 @@ class AgentSelfAwarenessPromptTest {
 
         // 2. ONLY `plugin` active -> Browser/Plugin/nexo_control block MUST be injected!
         val onlyPlugin = systemText(
-            AgentPromptBuilder.forRequest(
+            ModelRequestProjector.forRequest(
                 ProviderRequest(config, initial.messages, JSONArray().put(schema("plugin"))),
             ).messages,
         )
@@ -114,7 +116,7 @@ class AgentSelfAwarenessPromptTest {
 
         // 3. ONLY `subagent` active -> Subagent block MUST be injected!
         val onlySubagent = systemText(
-            AgentPromptBuilder.forRequest(
+            ModelRequestProjector.forRequest(
                 ProviderRequest(config, initial.messages, JSONArray().put(schema("subagent"))),
             ).messages,
         )

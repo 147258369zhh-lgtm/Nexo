@@ -101,7 +101,7 @@ class DatabaseRegistryAndConsolidationTest {
 
         val versions = DatabaseRegistry.currentVersions()
         assertEquals(DatabaseRegistry.CORE_DB_VERSION, versions[DatabaseRegistry.CORE_DB_NAME])
-        assertEquals(5, DatabaseRegistry.CORE_DB_VERSION)
+        assertEquals(6, DatabaseRegistry.CORE_DB_VERSION)
         assertEquals(1, versions[DatabaseRegistry.RUN_DB_NAME])
         assertEquals(DatabaseRegistry.AUTOMATION_DB_VERSION, versions[DatabaseRegistry.AUTOMATION_DB_NAME])
         assertEquals(2, versions[DatabaseRegistry.METRICS_DB_NAME])

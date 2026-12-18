@@ -10,6 +10,8 @@ import io.github.mangi.nexo.fork.tasks.AgentTaskRunKind
 import io.github.mangi.nexo.fork.tasks.AgentTaskWorkScheduler
 import io.github.mangi.nexo.fork.tasks.AutomationRepository
 import io.github.mangi.nexo.fork.tasks.AutomationSpec
+import io.github.mangi.nexo.fork.tasks.MeetingTaskHandoff
+import io.github.mangi.nexo.fork.tasks.MeetingTaskSource
 import io.github.mangi.nexo.fork.tasks.WorkflowStep
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactBus
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactHandle
@@ -61,9 +63,11 @@ internal class MeetingOutcomeHandoffService(
         val room = requireNotNull(meetingDao.room(request.roomId)) { "MEETING_NOT_FOUND" }
         val now = clock()
         val steps = parseSteps(request.deterministicStepsJson)
+        val handoff = MeetingTaskHandoff(MeetingTaskSource(room.id, request.sourceMessageIds), room.title, request.summaryMarkdown)
         val spec = AutomationSpec(
             steps = steps,
-            memorySubject = "meeting:${room.id}",
+            memorySubject = handoff.memorySubject,
+            meetingSource = handoff.source,
         )
         val intervalMinutes = request.scheduleIntervalMinutes
         val onceAtMs = request.scheduleOnceAtMs
@@ -81,15 +85,10 @@ internal class MeetingOutcomeHandoffService(
             )
             else -> null
         }
-        val prompt = buildString {
-            append("来自会议室「").append(room.title).append("」的成果交接：\n\n")
-            append(request.summaryMarkdown.trim())
-        }.take(12_000)
-
         val taskId = AutomationRepository(AgentTaskDatabase.get(appContext)).save(
             existing = null,
             title = request.title.trim().take(100),
-            prompt = prompt,
+            prompt = handoff.taskPrompt(),
             spec = spec,
             trigger = null,
             schedule = schedule,

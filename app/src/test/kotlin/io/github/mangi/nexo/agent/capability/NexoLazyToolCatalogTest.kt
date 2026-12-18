@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.capability
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.zhh_lgtm.nexo.application.api.InMemoryCapabilityDirectory
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
@@ -15,6 +15,98 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NexoLazyToolCatalogTest {
+    @Test fun exactLookupNeverSubstitutesAnUnrelatedToolOrExposesPrivateMetadata() {
+        val browser = descriptor("browser_use", EffectClass.GUI_ACTION)
+        val other = descriptor("skills_list", EffectClass.READ).copy(shortDescription = "browser use")
+        var restricted = false
+        var readOnly = true
+        val catalog = NexoLazyToolCatalog(InMemoryCapabilityDirectory(listOf(browser, other, terminal)),
+            toolAllowed = { !restricted || it != "browser_use" }, discoveryAllowed = { true },
+            stageAllowed = { !readOnly || it == "skills_list" })
+        fun search(query: String) = catalog.execute("tool_search", JSONObject().put("query", query))!!
+        fun activate() = catalog.execute("tool_activate", JSONObject().put("tool_id", "browser_use"))!!
+        val found = search("BROWSER_USE open").getJSONArray("tools")
+        assertEquals(1, found.length())
+        assertEquals("browser_use", found.getJSONObject(0).getString("tool_id"))
+        assertEquals("WORKFLOW_READ_ONLY", found.getJSONObject(0).getString("code"))
+        assertFalse(found.getJSONObject(0).getBoolean("available"))
+        assertEquals("WORKFLOW_READ_ONLY", activate().getString("code"))
+        readOnly = false
+        assertTrue(activate().getBoolean("changed"))
+        assertFalse(activate().getBoolean("changed"))
+        assertEquals("next_model_round", activate().getString("available_from"))
+        restricted = true
+        assertTrue(catalog.activeToolIds().isEmpty())
+        val hidden = search("browser_use")
+        assertEquals(0, hidden.getJSONArray("tools").length())
+        assertFalse(hidden.toString().contains(browser.shortDescription))
+        assertEquals("TOOL_NOT_FOUND", search("missing_browser_use").getString("code"))
+        restricted = false
+        assertEquals(setOf("browser_use"), catalog.activeToolIds())
+    }
+
+    @Test fun activationAndPublicationShareLiveModelAndStageWithCapabilityRechecks() {
+        var readOnly = false
+        var permitted = true
+        val catalog = NexoLazyToolCatalog(InMemoryCapabilityDirectory(listOf(readFile, terminal)),
+            toolAllowed = { true }, discoveryAllowed = { true }, stageAllowed = { !readOnly || it == "read_file" },
+            authorize = { if (permitted || it.id == "read_file") CapabilityAuthorization.Allowed
+                else CapabilityAuthorization.Denied("NEEDS_PERMISSION", "fixture") })
+        fun schema(name: String) = io.github.mangi.nexo.agent.model.AgentToolSchema.function(name, name,
+            JSONObject().put("type", "object").put("properties", JSONObject().put("path", JSONObject().put("type", "string"))))
+        val onlyReads = JSONArray().put(schema("read_file"))
+        val both = JSONArray().put(schema("read_file")).put(schema("terminal"))
+        val target = JSONObject().put("tool_id", "terminal")
+        fun activate() = catalog.execute("tool_activate", target)!!
+        catalog.updateModelSchemas(onlyReads, JSONArray())
+        assertEquals("TOOL_NOT_OFFERED", activate().getString("code"))
+        assertEquals(1, catalog.authorizedSchemas(both).length())
+        catalog.updateModelSchemas(both, JSONArray())
+        assertTrue(activate().getBoolean("ok"))
+        repeat(100) {
+            assertEquals("terminal", catalog.execute("tool_search", JSONObject().put("query", "terminal"))!!
+                .getJSONArray("tools").getJSONObject(0).getString("tool_id"))
+            val info = catalog.execute("tool_describe", target)!!
+            assertTrue(info.getBoolean("active"))
+            assertTrue(info.getJSONObject("parameters").getJSONObject("properties").has("path"))
+            assertFalse(activate().getBoolean("changed"))
+        }
+        readOnly = true
+        assertEquals(0, catalog.localSchemas(both, listOf("terminal")).length())
+        assertEquals(1, catalog.authorizedSchemas(both).length())
+        assertEquals("WORKFLOW_READ_ONLY", activate().getString("code"))
+        readOnly = false
+        permitted = false
+        assertEquals("NEEDS_PERMISSION", activate().getString("code"))
+        assertEquals("NEEDS_PERMISSION", catalog.dispatchDenial("terminal")!!.getString("code"))
+        assertTrue(catalog.activeToolIds().isEmpty())
+        permitted = true
+        assertTrue(catalog.dispatchDenial("terminal") == null)
+        assertEquals(1, catalog.localSchemas(both).length())
+        assertEquals(2, catalog.authorizedSchemas(both).length())
+    }
+
+    @Test fun parallelActivationsStayIsolatedAcrossConversations() {
+        val names = listOf("read_file", "write_file", "deliver_file", "nexo_control")
+        val directory = InMemoryCapabilityDirectory(names.map { descriptor(it, EffectClass.READ) })
+        val first = NexoLazyToolCatalog(directory, { true }, { true })
+        val second = NexoLazyToolCatalog(directory, { it != "deliver_file" }, { true })
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            repeat(100) {
+                val calls = names.map { name ->
+                    workers.submit<Boolean> {
+                        first.execute("tool_activate", JSONObject().put("tool_id", name))!!.getBoolean("ok")
+                    }
+                }
+                calls.forEach { assertTrue(it.get(10, java.util.concurrent.TimeUnit.SECONDS)) }
+                assertEquals(names.toSet(), first.activeToolIds())
+                assertTrue(second.activeToolIds().isEmpty())
+            }
+        } finally {
+            workers.shutdownNow()
+        }
+    }
     @Test fun initialButlerSchemaIsUniqueAndDoesNotOverridePolicyOrExpiry() {
         val name = "nexo_control"
         val schema = JSONObject().put("type", "function").put("function",
@@ -76,10 +168,10 @@ class NexoLazyToolCatalogTest {
             authorize = { if (it.id == "move_file") CapabilityAuthorization.Denied("REVOKED", "revoked")
                 else CapabilityAuthorization.Allowed })
         fun pair(id: String, tool: String, args: String, result: String) = listOf(
-            AgentModelClient.ConversationMessage("assistant", "", toolCallsJson = JSONArray().put(JSONObject()
+            ConversationMessage("assistant", "", toolCallsJson = JSONArray().put(JSONObject()
                 .put("id", id).put("type", "function").put("function", JSONObject()
                     .put("name", tool).put("arguments", args))).toString()),
-            AgentModelClient.ConversationMessage("tool", result, toolCallId = id),
+            ConversationMessage("tool", result, toolCallId = id),
         )
         val history = pair("1", "tool_activate", """{"tool_id":"read_file"}""",
             """{"ok":true,"active":true,"tool_id":"read_file"}""") +
@@ -88,7 +180,7 @@ class NexoLazyToolCatalogTest {
             pair("4", "tool_activate", """{"tool_id":"delete_file"}""",
                 """{"ok":true,"active":true,"tool_id":"list_files"}""") +
             pair("5", "move_file", "{}", """{"ok":true}""") +
-            AgentModelClient.ConversationMessage("tool", """{"ok":true}""", toolCallId = "unmatched")
+            ConversationMessage("tool", """{"ok":true}""", toolCallId = "unmatched")
         catalog.restoreUsedTools(history)
         assertEquals(setOf("read_file"), catalog.activeToolIds())
         val described = catalog.execute("tool_describe", JSONObject().put("tool_id", "read_file"))!!

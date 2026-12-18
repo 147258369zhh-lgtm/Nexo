@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -190,7 +190,7 @@ class PendingSkillConflictCapabilityParserTest {
         assistantToolCalls(id to name)
 
     private fun assistantToolCalls(vararg calls: Pair<String, String>) =
-        AgentModelClient.ConversationMessage(
+        ConversationMessage(
             role = "assistant",
             toolCallsJson = JSONArray().also { array ->
                 calls.forEach { (id, name) ->
@@ -210,18 +210,18 @@ class PendingSkillConflictCapabilityParserTest {
         )
 
     private fun toolResult(id: String, content: String) =
-        AgentModelClient.ConversationMessage(
+        ConversationMessage(
             role = "tool",
             toolCallId = id,
             content = content,
         )
 
-    private fun user(content: String) = AgentModelClient.ConversationMessage(
+    private fun user(content: String) = ConversationMessage(
         role = "user",
         content = content,
     )
 
-    private fun assistant(content: String) = AgentModelClient.ConversationMessage(
+    private fun assistant(content: String) = ConversationMessage(
         role = "assistant",
         content = content,
     )

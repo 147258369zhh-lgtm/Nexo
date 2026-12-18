@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -151,7 +151,7 @@ class AgentRunCheckpointStoreTest {
         AgentRuntimeWire.RunRequest(
             runId = runId,
             prompt = "测试",
-            config = AgentModelClient.ModelConfig(
+            config = ModelConfig(
                 baseUrl = "https://example.com/v1",
                 apiKey = "test-key",
                 model = "test-model",

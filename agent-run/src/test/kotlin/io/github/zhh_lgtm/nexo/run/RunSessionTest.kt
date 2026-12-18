@@ -16,6 +16,37 @@ import org.junit.Test
 class RunSessionTest {
     private data class Result(val runId: String, val ok: Boolean)
 
+    @Test fun failedSuspensionStillReleasesAndPublishesExactlyOnce() {
+        val events = mutableListOf<String>()
+        val session = newSession(recordTerminal = { events += "failed" },
+            beforeTerminalPublish = { events += "released" })
+        session.attach({}, { error("dead client") }, {})
+        session.attach({}, { events += "result:${it.ok}" }, {})
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                session.suspendForApproval(Result("run", true), { _, _ -> error("storage") },
+                    { events += "invalid checkpoint" }, { events += "observer" })
+            }
+        }
+        assertEquals("storage", thrown.message)
+        assertFalse(session.isCommitting)
+        assertTrue(session.isTerminal)
+        assertFalse(session.attach({}, {}, {}))
+        assertEquals(Result("run", false), session.terminalResult)
+        assertEquals(listOf("failed", "observer", "released", "result:false"), events)
+    }
+
+    @Test fun throwingCompletionHooksCannotSuppressSubscribers() {
+        val events = mutableListOf<String>()
+        val session = newSession(beforeTerminalPublish = { events += "released"; error("lease") })
+        session.attach({}, { events += "client" }, {})
+        assertThrows(IllegalStateException::class.java) {
+            session.complete(Result("run", true), { error("outbox") }, { error("telemetry") }, { error("observer") })
+        }
+        assertTrue(session.isTerminal)
+        assertEquals(listOf("released", "client"), events)
+    }
+
     @Test
     fun attachmentDuringCommitReplaysHistoryThenReceivesThePersistedOutcome() {
         val deliveries = mutableListOf<String>()
@@ -109,7 +140,7 @@ class RunSessionTest {
     }
 
     @Test
-    fun agentTurnDriverInvokesOnToolsSuspendedBeforeRethrowingApprovalSuspension() = runBlocking {
+    fun agentTurnDriverClosesOnlyOutstandingCallsBeforeRethrowingApprovalSuspension() = runBlocking {
         val approval = PendingApprovalRequest(
             approvalId = "apr-driver-1",
             runId = RunId("run-driver-1"),
@@ -121,7 +152,8 @@ class RunSessionTest {
             expiresAtMs = 60_000L,
         )
         var suspendedReply: AgentTurnDriver.Reply<String, String>? = null
-        var suspendedReceipts: List<String>? = null
+        val suspendedReceipts = mutableListOf<String>()
+        val pending = mutableListOf<String>()
         val host = object : AgentTurnDriver.Host<String, String, String, String> {
             override suspend fun beforeRound(round: Int) = Unit
             override suspend fun consumeSteering() = false
@@ -129,7 +161,7 @@ class RunSessionTest {
             override suspend fun advanceWorkflow() = false
             override suspend fun requestModel(round: Int) =
                 AgentTurnDriver.Reply(round = round, present = true, body = "assistant-with-tools", calls = listOf("call-1", "call-2"))
-            override suspend fun publishAssistant(reply: AgentTurnDriver.Reply<String, String>) = Unit
+            override suspend fun publishAssistant(reply: AgentTurnDriver.Reply<String, String>) { suspendedReply = reply }
             override suspend fun publishTranscript() = Unit
             override suspend fun executeTools(
                 reply: AgentTurnDriver.Reply<String, String>,
@@ -138,14 +170,11 @@ class RunSessionTest {
                 onReceipt("done-tool-1")
                 throw RunSuspendedForApprovalException(approval)
             }
-            override suspend fun onToolsSuspended(
-                reply: AgentTurnDriver.Reply<String, String>,
-                completedReceipts: List<String>,
-            ) {
-                suspendedReply = reply
-                suspendedReceipts = completedReceipts
-            }
-            override suspend fun recordReceipt(receipt: String) = Unit
+            override fun callId(call: String) = call
+            override fun receiptCallId(receipt: String) = receipt.removePrefix("done-tool-").let { "call-$it" }
+            override suspend fun rollbackAssistant(reply: AgentTurnDriver.Reply<String, String>) = error("unexpected rollback")
+            override suspend fun recordPending(call: String) { pending += call }
+            override suspend fun recordReceipt(receipt: String) { suspendedReceipts += receipt }
             override suspend fun attachToolObservations(round: Int, receipts: List<String>) = Unit
             override fun unanswered(receipt: String) = false
             override fun fileCheck(receipt: String): RunTurnContinuation.FileCheck? = null
@@ -162,6 +191,7 @@ class RunSessionTest {
         assertTrue(thrown is RunSuspendedForApprovalException)
         assertEquals("assistant-with-tools", suspendedReply?.body)
         assertEquals(listOf("done-tool-1"), suspendedReceipts)
+        assertEquals(listOf("call-2"), pending)
     }
 
     private fun newSession(

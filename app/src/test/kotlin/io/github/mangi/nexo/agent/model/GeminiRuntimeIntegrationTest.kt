@@ -17,7 +17,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GeminiRuntimeIntegrationTest {
-    private val config = AgentModelClient.ModelConfig(
+    private val config = ModelConfig(
         providerType = ProviderTypes.GEMINI,
         baseUrl = "https://example.invalid/v1beta", apiKey = "fixture", model = "gemini-3.8-flash",
         systemPrompt = "固定约束", reasoningEffort = ReasoningEffort.DEFAULT,
@@ -38,7 +38,7 @@ class GeminiRuntimeIntegrationTest {
         """.trimIndent()
         val projector = AgentRunMessageProjector { 1_000L }
         var messages = emptyList<AgentChatMessageUi>()
-        AgentModelClient.complete(config, "测试", AgentModelClient.ToolExecutor { error("不应执行工具") },
+        AgentModelClient.complete(config, "测试", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
             provider = provider { _, emit ->
                 GeminiInteractionsStream(emit).read(ByteArrayInputStream(stream.toByteArray()), AgentRunController()::throwIfCancelled)
             }, onEvent = { messages = projector.applyEvent("usage-run", it, messages) })
@@ -56,7 +56,7 @@ class GeminiRuntimeIntegrationTest {
     @Test
     fun toolLoopPreservesRawStepsAndPublishesOnlyDurableTranscript() {
         val requests = mutableListOf<JSONArray>()
-        val transcripts = mutableListOf<List<AgentModelClient.ConversationMessage>>()
+        val transcripts = mutableListOf<List<ConversationMessage>>()
         val executed = mutableListOf<String>()
         var round = 0
         val provider = provider { request, _ ->
@@ -70,11 +70,11 @@ class GeminiRuntimeIntegrationTest {
         }
         val result = AgentModelClient.complete(
             // This fixture models exactly the tool turn and its signed follow-up, not context summarization.
-            config.copy(autoCompactionEnabled = false), "继续", AgentModelClient.ToolExecutor {
+            config.copy(autoCompactionEnabled = false), "继续", AgentToolProtocol.ToolExecutor {
                 executed += it.id
-                AgentModelClient.ToolResult("""{"ok":false,"code":"FIXTURE_FAILURE"}""")
+                AgentToolProtocol.ToolResult("""{"ok":false,"code":"FIXTURE_FAILURE"}""")
             },
-            history = listOf(AgentModelClient.ConversationMessage("assistant", "旧回答")),
+            history = listOf(ConversationMessage("assistant", "旧回答")),
             provider = provider, onTranscript = transcripts::add,
         )
         assertEquals(listOf("call-1"), executed)
@@ -116,7 +116,7 @@ class GeminiRuntimeIntegrationTest {
                 val configured = config.copy(model = model, hostedWebSearchEnabled = true,
                     supportsSearchSuggestions = presentation)
                 val expected = model == "gemini-3.8-flash" && presentation
-                AgentModelClient.complete(configured, "查询", AgentModelClient.ToolExecutor { error("不应执行") },
+                AgentModelClient.complete(configured, "查询", AgentToolProtocol.ToolExecutor { error("不应执行") },
                     provider = provider { request, _ ->
                         val names = (0 until request.tools.length()).map {
                             request.tools.getJSONObject(it).getJSONObject("function").getString("name")
@@ -134,7 +134,7 @@ class GeminiRuntimeIntegrationTest {
     @Test
     fun searchSuggestionProviderEventKeepsRoundAndTextBlockIdentity() {
         val events = mutableListOf<AgentEvent>()
-        AgentModelClient.complete(config, "查询", AgentModelClient.ToolExecutor { error("不应执行") },
+        AgentModelClient.complete(config, "查询", AgentToolProtocol.ToolExecutor { error("不应执行") },
             provider = provider { _, emit ->
                 emit(ProviderEvent.SearchSuggestions(7, "<div>搜索建议</div>"))
                 JSONObject().put("content", "完成").put("finish_reason", "stop")

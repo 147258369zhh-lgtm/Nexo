@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
 import android.content.Context
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
@@ -15,7 +16,8 @@ import io.github.mangi.nexo.agent.memory.MemorySearchTool
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
 import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
 import io.github.mangi.nexo.agent.model.AgentHttpClient
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.agent.roleplay.CharacterMemoryTools
 import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
@@ -38,7 +40,6 @@ import io.github.mangi.nexo.agent.tool.PendingSkillConflictCapabilityParser
 import io.github.mangi.nexo.agent.workflow.AgentWorkflowAutoEscalationStore
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
-import io.github.mangi.nexo.agent.workflow.WorkflowStepRecovery
 import io.github.mangi.nexo.agent.workflow.goalRevisionKey
 import io.github.mangi.nexo.application.model.BackgroundLightSubtask
 import io.github.mangi.nexo.application.model.NexoModelCatalog
@@ -74,7 +75,7 @@ internal class PreparedRunEnvironment(
     val approvalStore: ApprovalLearningStore,
     val approvalPolicy: RunPolicySnapshot,
     val approvalSession: RunApprovalSession,
-    val currentModel: AtomicReference<AgentModelClient.ModelConfig>,
+    val currentModel: AtomicReference<ModelConfig>,
     val skillIndexService: SkillIndexService,
     val skillLoader: SkillLoader,
     val skillResourceReader: SkillResourceReader,
@@ -113,7 +114,7 @@ internal class PreparedRunEnvironment(
     val toolSnapshots: RuntimeToolSnapshots,
     val executionSelection: LinuxExecutionSelection,
     val subagentParallelism: Int,
-    val compactionConfig: AgentModelClient.ModelConfig,
+    val compactionConfig: ModelConfig?,
 ) {
     fun memoryToolAvailable(name: String): Boolean = name !in setOf("memory_get", "memory_search", "memory_write") ||
         memoryEnabled && memoryScopes.isNotEmpty() && (name != "memory_write" || trustedMemoryTurn)
@@ -232,13 +233,23 @@ internal object RunEnvironmentPreparer {
                 true
             } ?: false
         } else true
-        val explicitWorkflowResume = WorkflowContinuationCheck.isExplicit(request.prompt)
+        val command = uiPayload?.workflowCommand
         val approvalResume = request.resumeFromApproval || !request.resumedFromRunId.isNullOrBlank()
-        val workflowReviewOnly = recoveredInput?.workflowReviewOnly == true || WorkflowRunPolicy.reviewOnly(request.prompt)
+        val explicitWorkflowResume = command != null || (WorkflowContinuationCheck.isExplicit(request.prompt) &&
+            conversationId != null && WorkflowContinuationCheck.continuationMode(request.prompt,
+                GoalPlanNotepadStore.get(appContext).executionSnapshot(conversationId)) == canonicalRun.mode &&
+            canonicalRun.mode in setOf(RunMode.PLAN, RunMode.GOAL))
+        val workflowReviewOnly = recoveredInput?.workflowReviewOnly == true ||
+            uiPayload?.reviewRequested == true || WorkflowRunPolicy.reviewOnly(request.prompt)
         val workflowPolicy = conversationId?.takeIf { request.operation == AgentRuntimeWire.OP_CHAT || safeInputReplay }
             ?.let { scope ->
                 val store = GoalPlanNotepadStore.get(appContext)
-                if (WorkflowContinuationCheck.requiresLedger(canonicalRun.mode, explicitWorkflowResume, workflowReviewOnly, recoveredInput != null) {
+                if (command != null && !approvalResume && !safeInputReplay &&
+                    (canonicalRun.mode != command.mode || !command.matches(store.executionSnapshot(scope)))) {
+                    throw io.github.mangi.nexo.agent.model.AgentModelFailure("WORKFLOW_VERSION_CHANGED", false,
+                        "任务已经更新，请确认当前版本后再继续。")
+                }
+                if (WorkflowContinuationCheck.requiresLedger(canonicalRun.mode, explicitWorkflowResume, workflowReviewOnly, recoveredInput != null || approvalResume) {
                         store.executionSnapshot(scope)
                     }) {
                     WorkflowContinuationCheck.verify {
@@ -253,13 +264,12 @@ internal object RunEnvironmentPreparer {
                     }
                 }
                 val autoEscalate = canonicalRun.mode == RunMode.CHAT && AgentWorkflowAutoEscalationStore.isEnabled(appContext)
-                // If an auto-escalated checklist already exists in this conversation and the user sends a follow-up,
-                // allow adopting or revising the checklist without requiring a magic prefix phrase.
-                val hasExistingAutoChecklist = autoEscalate && store.executionSnapshot(scope).checklist != null
                 WorkflowRunPolicy(
                     mode = canonicalRun.mode, runId = canonicalRun.runId.value, scope = scope,
                     reviewOnly = workflowReviewOnly,
-                    resumeAllowed = recoveredInput != null || explicitWorkflowResume || approvalResume || hasExistingAutoChecklist,
+                    resumeAllowed = recoveredInput != null || explicitWorkflowResume || approvalResume,
+                    requirePlanReview = workflowReviewOnly || (canonicalRun.mode == RunMode.PLAN &&
+                        !explicitWorkflowResume && !approvalResume && !safeInputReplay),
                     allowAutoEscalation = autoEscalate,
                 ) { store.executionSnapshot(scope) }.also { policy ->
                     if (policy.mode in setOf(RunMode.PLAN, RunMode.GOAL) && safeInputReplay) {
@@ -285,6 +295,10 @@ internal object RunEnvironmentPreparer {
                 }
             }
         runController.workflowPolicy = workflowPolicy
+        if (workflowPolicy != null && workflowPolicy.mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) {
+            io.github.mangi.nexo.agent.workflow.WorkflowCoordinator(appContext, runController, workflowPolicy,
+                request.prompt, request.config.supportsTools).prepare(command, safeInputReplay || approvalResume)
+        }
         val simpleChatMode = canonicalRun.mode == RunMode.SIMPLE
         val workflowModeInstruction = buildWorkflowInstruction(simpleChatMode, uiPayload, meetingId, recoveredInput, safeInputReplay, workflowPolicy)
 
@@ -449,7 +463,7 @@ internal object RunEnvironmentPreparer {
         )
     }
 
-    private fun buildRecentMemoryContext(history: List<AgentModelClient.ConversationMessage>): String? {
+    private fun buildRecentMemoryContext(history: List<ConversationMessage>): String? {
         if (history.isEmpty()) return null
         val recent = history.asReversed()
             .asSequence()
@@ -469,7 +483,7 @@ internal object RunEnvironmentPreparer {
     private suspend fun resolveCompactionConfig(
         appContext: Context,
         request: AgentRuntimeWire.RunRequest,
-    ): AgentModelClient.ModelConfig = withContext(Dispatchers.IO) {
+    ): ModelConfig? = withContext(Dispatchers.IO) {
         val meetingRoomId = request.promptScope.meetingRoomId.takeIf(String::isNotBlank)
         val conversationId = request.promptScope.conversationId.takeIf(String::isNotBlank)
             ?: request.handoff?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
@@ -489,13 +503,9 @@ internal object RunEnvironmentPreparer {
         workflowPolicy: WorkflowRunPolicy?,
     ): String? {
         if (simpleChatMode) return null
-        val decisionRule = "只有缺少会改变结果的用户决定，或不回答就无法安全推进时，才调用 request_user_input。给出2–3个真实选项，允许自己填写；若只能填写，直接给输入框。单独调用该工具，不要和后续动作放在同一批。不要只在聊天里问了就结束，也不要把普通回答用作权限审批。"
-        return when (uiPayload?.workflowMode?.uppercase()) {
-            "PLAN" -> if (recoveredInput != null && !safeInputReplay) "旧记录无法可靠恢复计划，仅读取与说明，不能继续之前的副作用操作。" else """计划模式：plan_manage 与 request_user_input 已直接可用。若任务缺少关键范围或决策（如要审计/修改哪个目录、项目或模块，或是否仅输出方案暂不修改），先单独调用 request_user_input 弹出交互选择框确认。保存清单并标记步骤 running 后，才做实质搜索、阅读、分析或生成；遇到多文件/多模块调研或并行分析步骤时，积极调用 subagent 并发派发子智能体分担；只读步骤（如代码审计、源码排查）请优先使用 list_directory、glob_files、grep_files、read_file、stat_file（不要在只读步骤调用 terminal）。用 plan_manage {"action":"status"} 读取版本；用户明确让你继续已有清单时使用 adopt，保留已完成的步骤。已中断的写入步骤只读核对，不能重做；验证成功用当前回执标 done，无法证明就保持 blocked。新任务用 replace 建立本轮清单（步骤 ID、标题、效果类型、验收方式、依赖）。明确要求只看计划、先别执行、等用户确认时，传 review_only=true 并停止。否则直接按清单做：每次先把一个依赖满足的步骤 progress 标为 running，再执行该步；验证后以实际结果标 done，提交对应工具回执标签 eN。必须用 action="progress"、status="running"/"done"/"blocked"，绝不能把状态当 action。每次变更使用上次返回的 revision；修正失败时先读工具给出的当前版本和状态，不原样重试。纯文本步骤可把可交付文本放在 detail 中。无法继续时标 blocked 并说明原因。不得伪造打勾，不得将写入归类为只读。$decisionRule"""
-            "GOAL" -> if (recoveredInput != null && !safeInputReplay) "旧记录无法可靠恢复目标，仅读取与说明，不能继续之前的副作用操作。" else if (workflowPolicy?.reviewOnly == true) "本轮只供审阅：只读调研并给出建议与验收方案，不许启动、恢复或完成目标。$decisionRule" else """持久目标：先用 goal_manage status；没有目标就归纳用户的意图：写成简洁的交付目标，保留关键约束，不照抄聊天记录；把可验收结果单列为完成条件。不要擅自改写用户已编辑的目标。目标的关联计划先用 plan_manage status。新目标用 replace 创建步骤，提交 goal_manage start_planning 和 start_running 后，每次用 plan_manage progress 先标一个无依赖阻塞的步骤 running，再执行；多线调研、并行分析或独立审查应积极调用 subagent 派发子智能体并收集回执；用本步骤回执标 done。继续已有目标必须先用 plan_manage adopt 接回检查点，不得换掉完成和待核对的步骤。标记 recovery_verification 的步骤只能只读验证，不能重做；证据不足则标 blocked。全部步骤完成后才能进入验收。旧目标不会自动执行；只有本轮明确要求继续才能启动或恢复旧目标，否则说明当前状态，请用户明确继续或另开会话。每轮继续推进同一目标；不要因给出进度回复而收工。无法推进时记录等待用户、预算暂停或失败原因。先进入 verifying，再逐条重新只读验收当前版本后调用 complete；completion.evidence 按完成条件的顺序提交各自相关且互不重复的实际工具回执 ID，只有同一份证据的紧密关联条件可以在建立目标时合并。结果不可信时重新核对，不要把纯自述当成果。纯文本成果可在标明写入效果的运行步骤内存入会话记事本并引用保存回执；验收阶段只读核对。若用户明确继续但旧目标仍显示运行中，先核对上次结果，再 pause 并 resume；不要盲目重放。$decisionRule"""
-            else -> if (workflowPolicy?.allowAutoEscalation == true) {
-                "$decisionRule plan_manage、goal_manage 与 request_user_input 已直接可用。当任务明确需要多步排查、代码审计、多文件修改或严谨流程时，应自主调用 plan_manage(action=\"replace\", ...) 进入计划模式，并先将首个步骤标为 running 再执行；长会话或复杂难任务遇到可拆分的调研、分析、编码与校验子任务时，应积极调用 subagent 并发派发子智能体分担；若需要长程自主迭代并逐条验收交付物，应自主调用 goal_manage(action=\"create\", ...) 开启持久目标模式；若用户要求继续之前自动创建的清单或目标，直接用 plan_manage(action=\"adopt\") 或 goal_manage(action=\"transition\") 续接。简单问答直接回答，无需强行切换。"
-            } else decisionRule.takeIf { uiPayload != null || meetingId != null }
-        }
+        if (recoveredInput != null && !safeInputReplay) return "旧记录无法可靠恢复，仅核对现有结果，不重做之前的操作。"
+        return workflowPolicy?.coordinator?.instruction()
+            ?: "缺少必要的用户决定时单独调用 request_user_input，普通回答不能作为权限审批。"
+                .takeIf { uiPayload != null || meetingId != null }
     }
 }

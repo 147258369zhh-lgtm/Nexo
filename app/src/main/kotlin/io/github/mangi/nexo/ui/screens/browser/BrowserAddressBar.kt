@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally

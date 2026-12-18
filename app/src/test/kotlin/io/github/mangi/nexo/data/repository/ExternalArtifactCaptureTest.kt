@@ -4,7 +4,7 @@ import android.app.Application
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.capability.*
 import io.github.mangi.nexo.agent.mcp.*
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.data.model.*
@@ -31,10 +31,10 @@ class ExternalArtifactCaptureTest {
         RunMode.CHAT, HostId("native-android"), projectId = "project-original")) }
 
     @Test fun duplicateAttachmentKeepsTheOriginalDocumentAndUserEdits() {
-        val call = AgentModelClient.ToolCall("received-file", "mcp_read_resource", "{}")
+        val call = AgentToolProtocol.ToolCall("received-file", "mcp_read_resource", "{}")
         fun capture(text: String) = RuntimeInvocationScope.withController(owner()) {
-            RunArtifactCapture.externalResult(context, call, AgentModelClient.ToolResult("{\"ok\":true}", files = listOf(
-                AgentModelClient.ToolFile("sort.csv", "text/csv", text.toByteArray()))), "conversation", "chat")
+            RunArtifactCapture.externalResult(context, call, AgentToolProtocol.ToolResult("{\"ok\":true}", files = listOf(
+                AgentToolProtocol.ToolFile("sort.csv", "text/csv", text.toByteArray()))), "conversation", "chat")
         }
         val first = capture("a,1")
         val original = first.artifacts.single()
@@ -52,16 +52,16 @@ class ExternalArtifactCaptureTest {
     }
 
     @Test fun concurrentDifferentAttachmentsCannotReplaceEachOther() {
-        val call = AgentModelClient.ToolCall("parallel", "mcp_read_resource", "{}")
+        val call = AgentToolProtocol.ToolCall("parallel", "mcp_read_resource", "{}")
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
         val gate = java.util.concurrent.CyclicBarrier(2)
         try {
-            val attempts = listOf("first", "other").map { text -> pool.submit<Pair<String, AgentModelClient.ToolResult>> {
+            val attempts = listOf("first", "other").map { text -> pool.submit<Pair<String, AgentToolProtocol.ToolResult>> {
                 val owner = owner()
                 gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
                 text to RuntimeInvocationScope.withController(owner) {
-                    RunArtifactCapture.externalResult(context, call, AgentModelClient.ToolResult("{\"ok\":true}",
-                        files = listOf(AgentModelClient.ToolFile("same.csv", "text/csv", text.toByteArray()))), "conversation", "chat")
+                    RunArtifactCapture.externalResult(context, call, AgentToolProtocol.ToolResult("{\"ok\":true}",
+                        files = listOf(AgentToolProtocol.ToolFile("same.csv", "text/csv", text.toByteArray()))), "conversation", "chat")
                 }
             } }.map { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }
             val winner = attempts.single { it.second.artifacts.size == 1 }
@@ -95,7 +95,7 @@ class ExternalArtifactCaptureTest {
             NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), listOf(binding), captureResult = { call, result ->
                 RunArtifactCapture.externalResult(context, call, result, "conversation", "original-chat")
             }).use { host ->
-                val call = AgentModelClient.ToolCall("download-report", "api_report", "{}")
+                val call = AgentToolProtocol.ToolCall("download-report", "api_report", "{}")
                 val result = RuntimeInvocationScope.withControllerSuspend(owner()) { host.execute(call) }
                 val json = JSONObject(result.content)
                 assertTrue(json.toString(), json.getBoolean("ok")); assertTrue(result.files.isEmpty())
@@ -138,7 +138,7 @@ class ExternalArtifactCaptureTest {
             val definition = McpToolDefinition("report", inputSchemaJson = """{"type":"object"}""")
             val setting = McpServerSetting("mcp-files", "Files", "http://127.0.0.1:${server.address.port}/mcp", lastProtocolVersion = McpProtocolMode.LATEST)
             McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_report", setting, definition, null))), available = { true }).use { executor ->
-                val call = AgentModelClient.ToolCall("mcp-download", "mcp_report", "{}")
+                val call = AgentToolProtocol.ToolCall("mcp-download", "mcp_report", "{}")
                 val result = RuntimeInvocationScope.withControllerSuspend(owner()) {
                     RunArtifactCapture.externalResult(context, call, executor.execute(call), "meeting", "meeting-original")
                 }
@@ -150,10 +150,10 @@ class ExternalArtifactCaptureTest {
         } finally { server.stop(0) }
     }
     @Test fun failedResultsNeverRegisterFilesAndNativeVoiceReceiptsKeepTheirRealMetadata() {
-        val call = AgentModelClient.ToolCall("voice-output", "voice_synthesize", "{}")
+        val call = AgentToolProtocol.ToolCall("voice-output", "voice_synthesize", "{}")
         RuntimeInvocationScope.withController(owner()) {
-            val rejected = RunArtifactCapture.externalResult(context, call, AgentModelClient.ToolResult("{\"ok\":false}",
-                files = listOf(AgentModelClient.ToolFile("bad.txt", "text/plain", byteArrayOf(1)))), "conversation", "chat")
+            val rejected = RunArtifactCapture.externalResult(context, call, AgentToolProtocol.ToolResult("{\"ok\":false}",
+                files = listOf(AgentToolProtocol.ToolFile("bad.txt", "text/plain", byteArrayOf(1)))), "conversation", "chat")
             assertTrue(rejected.files.isEmpty()); assertTrue(NexoArtifactLedger(context).list().isEmpty())
             val audio = File(TerminalPrivateStorage.workspace(context.filesDir), "audio/voice.wav").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3, 4)) }
             val raw = JSONObject().put("ok", true).put("path", audio.absolutePath).put("mime_type", "audio/wav").put("bytes", audio.length())

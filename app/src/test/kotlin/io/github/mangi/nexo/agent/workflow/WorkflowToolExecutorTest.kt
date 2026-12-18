@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.workflow
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
@@ -29,7 +29,7 @@ class WorkflowToolExecutorTest {
         HostId("native-android"), sessionId = SessionId(scope))
     private fun gateRequest() = AgentRuntimeWire.RunRequest(
         runId = "workflow-run", prompt = "fixture", images = emptyList(),
-        config = AgentModelClient.ModelConfig(
+        config = ModelConfig(
             baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
         ),
     )
@@ -56,6 +56,48 @@ class WorkflowToolExecutorTest {
         assertTrue(invoke(controller, "goal_manage", transition(id, "start_planning")).getBoolean("ok"))
         assertTrue(invoke(controller, "plan_manage", plan(0)).getBoolean("ok"))
         return id
+    }
+
+    @Test fun autoGoalFromOrdinaryChatStartsThroughApprovalAndVerifiesWithoutManualReceiptIds() = runBlocking {
+        NexoExecutionStore(context).use { ledger ->
+            val controller = AgentRunController()
+            val recorder = NexoExecutionRecorder(ledger, request().copy(mode = RunMode.CHAT, source = RunSource.CHAT))
+            recorder.bindController(controller)
+            recorder.start()
+            val state = GoalPlanNotepadStore.get(context)
+            val policy = WorkflowRunPolicy(RunMode.CHAT, "workflow-run", scope, false,
+                allowAutoEscalation = true) { state.executionSnapshot(scope) }
+            controller.workflowPolicy = policy
+            try {
+                val goal = invoke(controller, "goal_manage", JSONObject().put("action", "create").put("objective", "Inspect")
+                    .put("completion_criteria", JSONArray().put("File readable")))
+                assertEquals("GOAL", goal.getString("mode_escalated"))
+                val id = goal.getJSONObject("goal").getString("goal_id")
+                assertTrue(invoke(controller, "goal_manage", transition(id, "start_planning")).getBoolean("ok"))
+                assertTrue(invoke(controller, "plan_manage", plan(0)).getBoolean("ok"))
+                assertNull(NexoAppControlConfirmation.pending.value)
+                val start = async(Dispatchers.Default) { invoke(controller, "goal_manage", transition(id, "start_running")) }
+                val approval = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                assertEquals("workflow.goal.start_running", approval.capabilityId)
+                assertEquals(GoalState.WAITING_PLAN_APPROVAL, state.executionSnapshot(scope).goal?.state)
+                assertTrue(NexoAppControlConfirmation.approve(approval.id))
+                val started = withTimeout(5_000) { start.await() }
+                assertTrue(started.toString(), started.getBoolean("ok"))
+                assertEquals(GoalState.RUNNING, state.executionSnapshot(scope).goal?.state)
+                val progress = invoke(controller, "plan_manage", JSONObject().put("action","progress").put("step_id","inspect")
+                    .put("status","done").put("detail","File opened"))
+                assertTrue(progress.toString(), progress.getBoolean("ok"))
+                assertTrue(invoke(controller, "goal_manage", transition(id, "start_verification")).getBoolean("ok"))
+                val complete = transition(id, "complete").apply { getJSONObject("completion").remove("evidence") }
+                assertEquals("GOAL_EVIDENCE_REQUIRED", invoke(controller, "goal_manage", complete).getString("code"))
+                policy.observe(io.github.mangi.nexo.agent.runtime.AgentEvent.ToolFinished(1, "checked", "read_file",
+                    "File opened", 0, 0, success = true))
+                val done = invoke(controller, "goal_manage", complete)
+                assertTrue(done.toString(), done.getBoolean("ok"))
+                assertEquals(GoalState.COMPLETED, state.executionSnapshot(scope).goal?.state)
+                recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "done"), false)
+            } finally { controller.cancel() }
+        }
     }
 
     @Test fun completionAppliesFromVerificationWhileStartRequiresVisibleApprovalAndPreservesVersionReferences() = runBlocking {

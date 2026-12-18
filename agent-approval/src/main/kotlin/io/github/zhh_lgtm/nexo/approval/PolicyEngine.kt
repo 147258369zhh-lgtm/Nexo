@@ -60,6 +60,15 @@ object PolicyEngine {
             )
         }
 
+        // Inbound MCP is a stateless external caller. No previous local consent carries over.
+        if (request.origin == PolicyOrigin.MCP_REMOTE) {
+            val decision = evaluateManual(request.copy(runSessionGranted = false))
+            return if (decision is PolicyDecision.AskUser) decision.copy(
+                reasonCode = "MCP_CONFIRM_ONCE", title = "本地 MCP 操作确认",
+                reason = "外部应用请求写入，需在本机确认本次操作。",
+                allowForThisRunOption = false, learnable = false,
+            ) else decision
+        }
         // 3. Clamp A2A inbound so remote peers NEVER inherit FULL_ACCESS
         val effectiveMode = if (request.origin == PolicyOrigin.A2A_REMOTE && mode == AgentPermissionMode.FULL_ACCESS) {
             AgentPermissionMode.SMART_APPROVAL
@@ -175,6 +184,7 @@ object PolicyEngine {
             PolicyOrigin.PLUGIN_DRAFT_CONFIRMED -> "已确认的插件草稿任务"
             PolicyOrigin.PLUGIN_RUNTIME -> "MiniApp 插件运行时"
             PolicyOrigin.AUTOMATION_TASK -> "后台自动化任务"
+            PolicyOrigin.MCP_REMOTE -> "本地 MCP 客户端"
             PolicyOrigin.A2A_REMOTE -> request.a2aPeerId?.takeIf { it.isNotBlank() }?.let { "远端 A2A 对等体（$it）" }
                 ?: "远端 A2A 对等体"
         }

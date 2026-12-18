@@ -377,7 +377,7 @@ class SkillEvolutionTest {
                     }
                 }
             }
-            val config = io.github.mangi.nexo.agent.model.AgentModelClient.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
+            val config = io.github.mangi.nexo.agent.model.ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
             var recipeId = ""
             run {
                 val number = 1

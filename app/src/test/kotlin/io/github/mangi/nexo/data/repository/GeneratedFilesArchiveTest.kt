@@ -15,7 +15,7 @@ import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.NexoExecutionRecorder
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.tool.AgentLocalTools
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.fork.projects.SafProjectTree
 import io.github.zhh_lgtm.nexo.kernel.api.HostId
@@ -257,8 +257,8 @@ class GeneratedFilesArchiveTest {
             NexoExecutionRecorder(store, request).apply { bindController(controller); start() }
             val outputs = RuntimeInvocationScope.withController(controller) {
                 RunArtifactCapture.modelResult(context, request.runId.value, 1, listOf(
-                    AgentModelClient.ToolFile("drawing.png", "image/png", png),
-                    AgentModelClient.ToolFile("drawing.pdf", "application/pdf", pdf),
+                    AgentToolProtocol.ToolFile("drawing.png", "image/png", png),
+                    AgentToolProtocol.ToolFile("drawing.pdf", "application/pdf", pdf),
                 ), "conversation", "drawing-attachments")
             }
             assertEquals(2, outputs.size)
@@ -297,7 +297,7 @@ class GeneratedFilesArchiveTest {
             RuntimeInvocationScope.withControllerSuspend(controller) {
                 AgentLocalTools(context = context, logger = AndroidAgentLogger, terminalToolsEnabled = { true },
                     rootAvailable = { false }, artifactSubjectType = "conversation", artifactSubjectId = "drawing-1").use { tools ->
-                    suspend fun write(id: String, path: String) = JSONObject(tools.execute(AgentModelClient.ToolCall(id, "write_file",
+                    suspend fun write(id: String, path: String) = JSONObject(tools.execute(AgentToolProtocol.ToolCall(id, "write_file",
                         JSONObject().put("path", path).put("content", "本地样本").put("identity", "user").toString())).content)
                     val rejected = write("uri-as-path", tree.toString())
                     assertFalse(rejected.toString(), rejected.getBoolean("ok"))
@@ -352,7 +352,7 @@ class GeneratedFilesArchiveTest {
                     terminalToolsEnabled = { true },
                     rootAvailable = { false },
                 ).use { tools ->
-                    tools.execute(AgentModelClient.ToolCall(
+                    tools.execute(AgentToolProtocol.ToolCall(
                         id = "deliver-call",
                         name = "deliver_file",
                         argumentsJson = """{"path":"terminal-output/report.md"}""",
@@ -383,7 +383,7 @@ class GeneratedFilesArchiveTest {
                 hostId = HostId("native-android"), budget = RunBudget(hardToolCalls = 8))
             NexoExecutionRecorder(store, request).apply { bindController(controller); start() }
             AgentLocalTools(context, AndroidAgentLogger, terminalToolsEnabled = { true }, rootAvailable = { false }).use { tools ->
-                val call = AgentModelClient.ToolCall("large-file", "deliver_file", JSONObject().put("path", path).toString())
+                val call = AgentToolProtocol.ToolCall("large-file", "deliver_file", JSONObject().put("path", path).toString())
                 val result = RuntimeInvocationScope.withControllerSuspend(controller) { JSONObject(tools.execute(call).content) }
                 assertEquals("published", result.getString("publication"))
                 val publicFile = provider.sourceFile(Uri.parse(result.getString("visible_uri")))
@@ -405,7 +405,7 @@ class GeneratedFilesArchiveTest {
         val source = TerminalPrivateStorage.workspace(context.filesDir).resolve(path)
         source.parentFile!!.mkdirs()
         source.writeBytes(bytes)
-        val call = AgentModelClient.ToolCall("deliver-pdf", "deliver_file", JSONObject().put("path", path).toString())
+        val call = AgentToolProtocol.ToolCall("deliver-pdf", "deliver_file", JSONObject().put("path", path).toString())
         val controller = AgentRunController()
         NexoExecutionStore(context).use { store ->
             val request = RunRequest(runId = RunId("deliver-pdf-run"), source = RunSource.CHAT, mode = RunMode.CHAT,
@@ -572,7 +572,7 @@ class GeneratedFilesArchiveTest {
             val result = RuntimeInvocationScope.withControllerSuspend(controller) {
                 AgentLocalTools(context = context, logger = AndroidAgentLogger, terminalToolsEnabled = { true },
                     rootAvailable = { false }, artifactSubjectType = "meeting", artifactSubjectId = "room-1").use { tools ->
-                    tools.execute(AgentModelClient.ToolCall("meeting-call", "deliver_file",
+                    tools.execute(AgentToolProtocol.ToolCall("meeting-call", "deliver_file",
                         JSONObject().put("path", "terminal-output/meeting-report.md").toString())).content
                 }
             }

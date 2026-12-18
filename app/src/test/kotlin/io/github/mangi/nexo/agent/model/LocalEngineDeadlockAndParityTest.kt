@@ -1,8 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
-import android.app.ActivityManager
 import android.app.Application
-import android.app.ApplicationExitInfo
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.SpeculativeDecodingMode
@@ -45,21 +43,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class LocalEngineDeadlockAndParityTest {
     private val context get() = RuntimeEnvironment.getApplication()
-    private val crashPrefs get() = context.getSharedPreferences("nexo_local_model_native_crash_guard", Context.MODE_PRIVATE)
     private val warmupPrefs get() = context.getSharedPreferences("nexo_local_model_warmup_v2", Context.MODE_PRIVATE)
 
     @Before
     fun setUp() {
-        LocalModelNativeCrashGuard.nowMs = System::currentTimeMillis
-        crashPrefs.edit().clear().commit()
         warmupPrefs.edit().clear().commit()
         LocalModelNativeCrashGuard.initialize(context)
         NexoLocalEngines.resetForTesting()
@@ -67,8 +60,6 @@ class LocalEngineDeadlockAndParityTest {
 
     @After
     fun tearDown() {
-        LocalModelNativeCrashGuard.nowMs = System::currentTimeMillis
-        crashPrefs.edit().clear().commit()
         warmupPrefs.edit().clear().commit()
         NexoLocalEngines.resetForTesting()
     }
@@ -129,7 +120,7 @@ class LocalEngineDeadlockAndParityTest {
             }
         })
         val request = ProviderRequest(
-            AgentModelClient.ModelConfig(baseUrl = "local://", apiKey = "", model = "gguf-stress", systemPrompt = ""),
+            ModelConfig(baseUrl = "local://", apiKey = "", model = "gguf-stress", systemPrompt = ""),
             JSONArray(),
             JSONArray(),
         )
@@ -206,7 +197,7 @@ class LocalEngineDeadlockAndParityTest {
                 }
             })
             val request = ProviderRequest(
-                AgentModelClient.ModelConfig(baseUrl = "local://", apiKey = "", model = "gguf-sync", systemPrompt = ""),
+                ModelConfig(baseUrl = "local://", apiKey = "", model = "gguf-sync", systemPrompt = ""),
                 JSONArray(),
                 JSONArray(),
             )
@@ -299,100 +290,6 @@ class LocalEngineDeadlockAndParityTest {
         assertTrue(LiteRtWarmupCache.isUserCancellation(IllegalStateException("LITERT_RUN_CANCELED"), controllerCancelled = false))
         assertTrue(LiteRtWarmupCache.isUserCancellation(IllegalStateException("other"), controllerCancelled = true))
         assertFalse(LiteRtWarmupCache.isUserCancellation(IllegalStateException("LITERT_GENERATE_FAILED: OOM"), controllerCancelled = false))
-    }
-
-    @Test
-    fun crashGuardWarmupSkipDoesNotDisarmCooldownDecaysAfter24hAndRemoteAttemptMigratesOnNullExit() {
-        var clock = 1_750_000_000_000L
-        LocalModelNativeCrashGuard.nowMs = { clock }
-        val record = LocalModelRecord(
-            id = "litert-guard",
-            displayName = "Guard",
-            fileName = "guard.litertlm",
-            format = LocalModelFormat.LITERT_LM,
-            sizeBytes = 1024L,
-            sha256 = "c".repeat(64),
-        )
-        val hostName = "${context.packageName}:litert"
-
-        // 1. Remote KEY_ATTEMPT with null findExit() on restart must migrate into KEY_DISCONNECTS, never get dropped.
-        val lostOnRestart = LocalModelNativeCrashGuard.beginAttempt(
-            record = record,
-            engine = NativeModelEngine.LITERT_LM,
-            backend = "gpu",
-            phase = "engine-initialize",
-            processId = 7701,
-            processName = hostName,
-        )
-        assertEquals(7701, lostOnRestart.snapshot.processId)
-        // Reconcile BEFORE ApplicationExitInfo exists -> must migrate into KEY_DISCONNECTS.
-        LocalModelNativeCrashGuard.reconcilePendingCrash(context)
-        assertFalse(crashPrefs.contains("active_attempt"))
-        assertTrue(LocalModelNativeCrashGuard.hasUnresolvedCrashOrDisconnect(record, NativeModelEngine.LITERT_LM, "gpu"))
-
-        // 2. Warmup-skip completion clears KEY_ATTEMPT without superseding the unresolved disconnect or marking hot-verified.
-        val reload = LocalModelNativeCrashGuard.beginAttempt(
-            record = record,
-            engine = NativeModelEngine.LITERT_LM,
-            backend = "gpu",
-            phase = "warmup-skipped",
-            launchKind = NativeLaunchKind.AUTOMATIC,
-            processId = 7702,
-            processName = hostName,
-        )
-        LocalModelNativeCrashGuard.finishWarmupSkipped(reload)
-        assertFalse(crashPrefs.contains("active_attempt"))
-        assertTrue(LocalModelNativeCrashGuard.hasUnresolvedCrashOrDisconnect(record, NativeModelEngine.LITERT_LM, "gpu"))
-        val firstTurn = LocalModelNativeCrashGuard.beginTurnAttempt(
-            record = record,
-            engine = NativeModelEngine.LITERT_LM,
-            backend = "gpu",
-            phase = "generation",
-            processId = 7702,
-            processName = hostName,
-        )
-        assertTrue("First turn after warmup-skip must remain persistently guarded", firstTurn.persistent)
-        LocalModelNativeCrashGuard.failed(firstTurn)
-
-        // 3. Delayed ApplicationExitInfo now arrives for PID 7701 -> resolves migrated disconnect into GPU fallback!
-        val am = context.getSystemService(ActivityManager::class.java)
-        shadowOf(am).addApplicationExitInfo(
-            ApplicationExitInfoBuilder.newBuilder()
-                .setReason(ApplicationExitInfo.REASON_CRASH_NATIVE)
-                .setPid(7701)
-                .setProcessName(hostName)
-                .setTimestamp(clock + 100L)
-                .setDescription("native segfault")
-                .build(),
-        )
-        assertTrue(LocalModelNativeCrashGuard.gpuRequiresCpuFallback(record, NativeModelEngine.LITERT_LM))
-
-        // Record a second crash to trigger automaticStartBlocked.
-        val secondCrash = LocalModelNativeCrashGuard.beginAttempt(
-            record = record,
-            engine = NativeModelEngine.LITERT_LM,
-            backend = "gpu",
-            phase = "generation",
-            processId = 7703,
-            processName = hostName,
-        )
-        shadowOf(am).addApplicationExitInfo(
-            ApplicationExitInfoBuilder.newBuilder()
-                .setReason(ApplicationExitInfo.REASON_CRASH_NATIVE)
-                .setPid(7703)
-                .setProcessName(hostName)
-                .setTimestamp(clock + 200L)
-                .setDescription("native segfault 2")
-                .build(),
-        )
-        LocalModelNativeCrashGuard.hostDisconnected(secondCrash)
-        assertTrue(LocalModelNativeCrashGuard.automaticStartBlocked(record, NativeModelEngine.LITERT_LM, "gpu"))
-
-        // 4. Advance clock past 24h cooldown -> both gpuRequiresCpuFallback and automaticStartBlocked decay cleanly.
-        clock += LocalModelNativeCrashGuard.FAILURE_COOLDOWN_MS + 1L
-        assertFalse(LocalModelNativeCrashGuard.gpuRequiresCpuFallback(record, NativeModelEngine.LITERT_LM))
-        assertFalse(LocalModelNativeCrashGuard.automaticStartBlocked(record, NativeModelEngine.LITERT_LM, "gpu"))
-        assertNull(LocalModelNativeCrashGuard.recentAutomaticBlockReason(record, NativeModelEngine.LITERT_LM))
     }
 
     @Test

@@ -7,10 +7,17 @@ import io.github.mangi.nexo.agent.accessibility.AccessibilityWaitPhase
 import io.github.mangi.nexo.agent.accessibility.textResource
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AutomaticTitleGenerator
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
+import io.github.mangi.nexo.agent.prompt.PromptTemplate
+import io.github.mangi.nexo.application.prompt.PreparedPromptPreset
+import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.data.repository.DraftPreset
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.runtime.AgentExternalArchivePayload
 import io.github.mangi.nexo.agent.runtime.AgentRunArchiveStore
@@ -65,8 +72,8 @@ internal data class ComposerLaunchRequest(
     val runId: String,
     val prompt: String,
     val images: List<PendingImageUi>,
-    val history: List<AgentModelClient.ConversationMessage>,
-    val userHistoryMessage: AgentModelClient.ConversationMessage?,
+    val history: List<ConversationMessage>,
+    val userHistoryMessage: ConversationMessage?,
     val messages: List<AgentChatMessageUi>,
     val state: AgentChatHomeUiState,
     val reasoningEffort: ReasoningEffort,
@@ -83,8 +90,8 @@ internal data class RunLaunchParams(
     val runId: String,
     val prompt: String,
     val images: List<PendingImageUi>,
-    val history: List<AgentModelClient.ConversationMessage>,
-    val userHistoryMessage: AgentModelClient.ConversationMessage?,
+    val history: List<ConversationMessage>,
+    val userHistoryMessage: ConversationMessage?,
     val messages: List<AgentChatMessageUi>,
     val state: AgentChatHomeUiState,
     val reasoningEffort: ReasoningEffort,
@@ -98,6 +105,7 @@ internal data class RunLaunchParams(
     val previousOptimizedPrompt: String? = null,
     val promptOptimizationFileReferences: List<AgentFileReference> = emptyList(),
     val inheritedOnDeviceOnly: Boolean = false,
+    val workflowCommand: io.github.mangi.nexo.agent.runtime.WorkflowCommand? = null,
     val sourcePluginIds: Set<String> = emptySet(),
     val sourcePluginRequestIds: Set<String> = emptySet(),
 )
@@ -117,6 +125,9 @@ internal interface ComposerDraftGateway {
     fun saveRecalledAttachments(subject: ConversationSubject, attachments: ConversationAttachments): Deferred<Unit>
     fun isTerminalToolsEnabled(): Boolean
     fun bindNewConversationDefault(conversationId: String): Boolean
+    suspend fun preparePreset(preset: DraftPreset, text: String): PreparedPromptPreset
+    fun bindPreset(template: PromptTemplate, conversationId: String): PromptTemplateStore.SubmissionBinding?
+    fun rollbackPreset(binding: PromptTemplateStore.SubmissionBinding): Boolean
     fun unbindPrompt(conversationId: String): Boolean
     suspend fun sendSupplement(
         runId: String,
@@ -210,6 +221,14 @@ internal class AndroidComposerDraftGateway(
     override fun bindNewConversationDefault(conversationId: String): Boolean =
         PromptInjectionStore.bindNewConversationDefault(conversationId)
 
+    override suspend fun preparePreset(preset: DraftPreset, text: String) = PromptPresetAccess.prepare(appContext, preset, text)
+
+    override fun bindPreset(template: PromptTemplate, conversationId: String) =
+        PromptInjectionStore.bindForSubmission(template, conversationId)
+
+    override fun rollbackPreset(binding: PromptTemplateStore.SubmissionBinding) =
+        PromptInjectionStore.rollbackSubmission(binding)
+
     override fun unbindPrompt(conversationId: String): Boolean =
         PromptInjectionStore.unbind(PromptTarget.conversation(conversationId))
 
@@ -266,13 +285,15 @@ internal class AndroidComposerDraftGateway(
 }
 
 internal interface StreamRuntimeGateway {
+    suspend fun reviewRetry(conversationId: String, originalRunId: String, notice: SystemNoticeCode): io.github.mangi.nexo.application.conversation.RetryReview? =
+        io.github.mangi.nexo.application.conversation.RetryReview.UNKNOWN
     suspend fun cancelRun(runId: String)
     suspend fun controlRun(runId: String, command: String): Boolean = false
     fun queryActiveRuns(): AgentRuntimeClient.ActiveRunsQuery = AgentRuntimeClient.ActiveRunsQuery.Unavailable
     fun ackResult(runId: String): Boolean
     suspend fun saveOwnerGoal(conversationId: String, runId: String?, edit: OwnerGoalEdit)
     suspend fun generateAutoTitle(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         prompt: String,
         reply: String,
         onDeviceOnly: Boolean,
@@ -285,6 +306,9 @@ internal class AndroidStreamRuntimeGateway(
     private val appContext: Context,
 ) : StreamRuntimeGateway {
     private val autoTitleGenerator = AutomaticTitleGenerator()
+
+    override suspend fun reviewRetry(conversationId: String, originalRunId: String, notice: SystemNoticeCode) =
+        io.github.mangi.nexo.application.conversation.ManualRetryReview.inspect(appContext, conversationId, originalRunId, notice)
 
     override suspend fun cancelRun(runId: String) {
         AgentRuntimeClient(appContext, AndroidAgentLogger).cancelRun(runId)
@@ -306,13 +330,14 @@ internal class AndroidStreamRuntimeGateway(
     }
 
     override suspend fun generateAutoTitle(
-        config: AgentModelClient.ModelConfig,
+        config: ModelConfig,
         prompt: String,
         reply: String,
         onDeviceOnly: Boolean,
     ): String? {
         val bg = NexoModelCatalog.resolveBackgroundLightConfig(BackgroundLightSubtask.TITLE_GENERATION, config)
-        val titleConfig = if (onDeviceOnly && bg?.isEmbeddedLocalTextModel() != true) config else bg ?: config
+            ?: return null
+        val titleConfig = if (onDeviceOnly && !bg.isEmbeddedLocalTextModel()) config else bg
         return autoTitleGenerator.generate(titleConfig, prompt, reply, onDeviceOnly)
     }
 
@@ -648,7 +673,7 @@ internal object ConversationMessageRevisionBuilder {
         val images = boundary.userMessage.images.mapIndexed { index, dataUrl ->
             PendingImageUi("regenerate-${boundary.userMessage.id}-$index", dataUrl, dataUrl, dataUrl.imageMimeType())
         }
-        val userHistoryMessage = AgentModelClient.buildUserHistoryMessage(
+        val userHistoryMessage = AgentConversationCodec.durableUserMessage(
             text = boundary.userMessage.content,
             images = images.toHistoryImages(),
         ).copy(messageId = boundary.userMessage.id)

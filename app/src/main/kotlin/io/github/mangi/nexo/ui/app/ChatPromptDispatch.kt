@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.UserMessageUi
@@ -20,16 +20,16 @@ internal object ChatPromptDispatch {
         val messages = state.messages.toMutableList().apply {
             this[index] = user.copy(promptOptimizationPendingRunId = null)
         }
-        fun updateHistory(history: List<AgentModelClient.ConversationMessage>) = history.map { message ->
+        fun updateHistory(history: List<ConversationMessage>) = history.map { message ->
             if (message.role == "user" && message.messageId == user.id) replaceText(message, prompt) else message
         }
         return state.copy(messages = messages, history = updateHistory(state.history), journal = updateHistory(state.journal))
     }
 
     private fun replaceText(
-        message: AgentModelClient.ConversationMessage,
+        message: ConversationMessage,
         prompt: String,
-    ): AgentModelClient.ConversationMessage {
+    ): ConversationMessage {
         if (message.contentJson.isEmpty()) return message.copy(content = prompt)
         val json = AgentConversationCodec.toJsonObject(message)
         val firstPart = json.optJSONArray("content")?.optJSONObject(0)
