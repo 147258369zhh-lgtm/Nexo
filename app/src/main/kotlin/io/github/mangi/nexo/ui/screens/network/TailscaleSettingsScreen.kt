@@ -337,9 +337,10 @@ private fun TailscaleHeroStatusCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (snapshot.state != TailscaleConnectionState.CONNECTED && !snapshot.lastError.isNullOrBlank()) {
+                    val lastError = snapshot.lastError
+                    if (snapshot.state != TailscaleConnectionState.CONNECTED && !lastError.isNullOrBlank()) {
                         Text(
-                            text = snapshot.lastError,
+                            text = lastError,
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.error,
                             maxLines = 2,

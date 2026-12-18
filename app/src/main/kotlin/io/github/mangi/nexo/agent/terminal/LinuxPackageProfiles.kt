@@ -3,16 +3,6 @@ package io.github.mangi.nexo.agent.terminal
 import android.content.Context
 import java.io.File
 
-internal enum class PackageProfileInstallStage {
-    WAITING,
-    CHECKING,
-    DOWNLOADING,
-    CHECKSUM,
-    INSTALLING,
-    VERIFYING,
-    COMPLETE,
-}
-
 internal data class PackageProfileInstallProgress(
     val stage: PackageProfileInstallStage,
     val downloadedBytes: Long = 0,

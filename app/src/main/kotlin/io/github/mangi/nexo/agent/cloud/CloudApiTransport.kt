@@ -38,23 +38,6 @@ internal class CloudToolContext(
 
 internal data class CloudBinaryResponse(val bytes: ByteArray, val mimeType: String)
 
-internal data class CloudImageInput(val bytes: ByteArray, val mime: String) {
-    fun dataUri() = "data:$mime;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
-    fun sha256(): String = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
-}
-
-/** Messages intentionally exclude provider response text, URLs, headers and request payloads. */
-internal class CloudApiException(
-    val code: String,
-    val httpStatus: Int? = null,
-    val outcomeUnknown: Boolean = false,
-) : IOException("云服务请求未完成：$code") {
-    fun toJson(): JSONObject = JSONObject().put("ok", false).put("error", code)
-        .put("http_status", httpStatus ?: JSONObject.NULL).put("outcome_unknown", outcomeUnknown)
-        .put("retry_safe", !outcomeUnknown)
-}
-
 /** No automatic retry: a disconnected upload may already be billed by the provider. */
 internal class CloudApiTransport(private val client: OkHttpClient = OkHttpClient()) {
     fun json(

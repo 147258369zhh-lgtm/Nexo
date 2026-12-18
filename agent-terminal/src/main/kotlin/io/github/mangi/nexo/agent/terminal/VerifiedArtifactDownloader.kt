@@ -1,0 +1,148 @@
+package io.github.mangi.nexo.agent.terminal
+
+import io.github.mangi.nexo.core.AndroidAgentLogger
+import io.github.mangi.nexo.core.AgentLogger
+import io.github.mangi.nexo.core.safeLogType
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import io.github.mangi.nexo.agent.model.ModelHttpTransportPolicy
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+class VerifiedArtifactDownloader(
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val logger: AgentLogger = AndroidAgentLogger,
+) {
+    suspend fun download(
+        artifact: VerifiedArtifact,
+        target: File,
+        onVerifying: suspend () -> Unit = {},
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): Boolean = downloadDetailed(artifact, target, onVerifying, onProgress).succeeded
+
+    suspend fun downloadDetailed(
+        artifact: VerifiedArtifact,
+        target: File,
+        onVerifying: suspend () -> Unit = {},
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): VerifiedArtifactDownloadResult {
+        target.parentFile?.mkdirs()
+        if (verify(artifact, target)) return VerifiedArtifactDownloadResult(true)
+        val candidates = (artifact.preferredUrls + artifact.url + artifact.fallbackUrls).distinct()
+        val failures = mutableListOf<String>()
+        for ((attempt, url) in candidates.withIndex()) {
+            target.delete()
+            val error = downloadOnce(artifact, target, url, attempt + 1, onVerifying, onProgress)
+            if (error == null) return VerifiedArtifactDownloadResult(true)
+            val host = runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
+            failures += "$host: $error"
+        }
+        target.delete()
+        val summary = failures.take(4).joinToString("；")
+        return VerifiedArtifactDownloadResult(
+            succeeded = false,
+            failureSummary = if (summary.isNotBlank()) "已尝试 ${candidates.size} 个镜像均失败（$summary）" else null,
+        )
+    }
+
+    private suspend fun downloadOnce(
+        artifact: VerifiedArtifact,
+        target: File,
+        url: String,
+        attempt: Int,
+        onVerifying: suspend () -> Unit,
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): String? {
+        val request = Request.Builder().url(url).get().build()
+        return try {
+            ModelHttpTransportPolicy.googleFrontendClientForLargeResponse(httpClient, url.toString()).newCall(request).execute().use responseUse@ { response ->
+                if (!response.isSuccessful) {
+                    logger.warn(
+                        "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
+                            "outcome=failed httpCode=${response.code}",
+                    )
+                    return@responseUse "HTTP ${response.code}"
+                }
+                val declaredLength = response.body.contentLength()
+                if (declaredLength > artifact.sizeBytes) return@responseUse "体积超出清单(${declaredLength}B)"
+                val digest = MessageDigest.getInstance("SHA-256")
+                var bytesRead = 0L
+                var lastReported = 0L
+                var tooLarge = false
+                target.outputStream().buffered().use { output ->
+                    response.body.byteStream().use { input ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            bytesRead += count.toLong()
+                            if (bytesRead > artifact.sizeBytes) {
+                                tooLarge = true
+                                break
+                            }
+                            digest.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                            if (bytesRead - lastReported >= PROGRESS_INTERVAL_BYTES) {
+                                lastReported = bytesRead
+                                onProgress(bytesRead, artifact.sizeBytes)
+                            }
+                        }
+                    }
+                }
+                if (tooLarge) return@responseUse "响应体超出预期大小"
+                onProgress(bytesRead, artifact.sizeBytes)
+                onVerifying()
+                val actualSha256 = digest.digest().toHexString()
+                val accepted = bytesRead == artifact.sizeBytes && actualSha256 == artifact.sha256
+                logger.info(
+                    "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
+                        "outcome=${if (accepted) "succeeded" else "rejected"} bytes=$bytesRead",
+                )
+                if (accepted) null else "校验失败(期望${artifact.sizeBytes}B, 实际${bytesRead}B)"
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (throwable: Throwable) {
+            logger.warn(
+                "Verified artifact action=download id=${artifact.id} attempt=$attempt outcome=failed " +
+                    "errorType=${throwable.safeLogType()}",
+            )
+            throwable.javaClass.simpleName + (throwable.message?.take(60)?.let { "($it)" }.orEmpty())
+        }
+    }
+
+    fun verify(artifact: VerifiedArtifact, file: File): Boolean {
+        if (!file.isFile || file.length() != artifact.sizeBytes) return false
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().toHexString() == artifact.sha256
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        private const val PROGRESS_INTERVAL_BYTES = 256L * 1024L
+
+        fun defaultHttpClient(): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.MINUTES)
+                .build()
+    }
+}
+
+private fun ByteArray.toHexString(): String =
+    joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }

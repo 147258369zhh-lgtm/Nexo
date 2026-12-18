@@ -28,5 +28,15 @@ data class VerifiedArtifactDownloadResult(
     val failureSummary: String? = null,
 )
 
+enum class PackageProfileInstallStage {
+    WAITING,
+    CHECKING,
+    DOWNLOADING,
+    CHECKSUM,
+    INSTALLING,
+    VERIFYING,
+    COMPLETE,
+}
+
 fun shellQuote(value: String): String =
     "'" + value.replace("'", "'\\''") + "'"

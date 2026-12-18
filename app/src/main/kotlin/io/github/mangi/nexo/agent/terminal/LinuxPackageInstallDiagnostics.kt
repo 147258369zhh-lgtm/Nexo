@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.terminal
 
 private const val UNSUPPORTED_INSTALL_PROTOCOL = "旧版 Linux 安装输出协议不受支持，请更新 Nexo Linux 环境。"
 
-internal fun isLegacyLinuxPackageLine(raw: String): Boolean =
+fun isLegacyLinuxPackageLine(raw: String): Boolean =
     raw.contains("NEXA_", ignoreCase = true) &&
         linuxPackageDiagnosticText(raw, Int.MAX_VALUE).startsWith("NEXA_", ignoreCase = true)
 
@@ -53,7 +53,7 @@ internal class LinuxPackageProgressParser(private val profileId: String, initial
 }
 
 /** Do not display registry credentials or control characters from configurable repositories. */
-internal fun linuxPackageDiagnosticText(value: String, limit: Int = 1200): String = value
+fun linuxPackageDiagnosticText(value: String, limit: Int = 1200): String = value
     .replace(Regex("\\u001B\\[[0-?]*[ -/]*[@-~]"), "")
     .replace(Regex("(https?://)[^\\s/@]+:[^\\s/@]+@"), "$1[redacted]@")
     .replace(Regex("(?i)(token|password|api_key|access_token)=([^\\s&]+)"), "$1=[redacted]")
@@ -73,7 +73,7 @@ internal fun linuxPackageFailureReason(result: InstallerCommandResult): String {
 }
 
 /** Force is passed through the same mirror/recovery transaction instead of a second unobserved command. */
-internal fun linuxPackageInstallScript(
+fun linuxPackageInstallScript(
     distribution: LinuxDistribution,
     packages: List<String>,
     force: Boolean,
