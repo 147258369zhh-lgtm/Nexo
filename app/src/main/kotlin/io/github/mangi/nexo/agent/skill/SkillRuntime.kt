@@ -15,8 +15,6 @@ import java.nio.file.LinkOption
 // One-time migration key for existing user-authored Skill frontmatter.
 private const val LEGACY_DISPLAY_NAME_KEY = "nexa-display-name"
 private const val BUILTIN_SKILL_MANIFEST_ASSET = "builtin_skills/manifest.json"
-internal const val BUILTIN_SKILL_SOURCE = "builtin"
-internal const val USER_SKILL_SOURCE = "user"
 private const val BUILTIN_SOURCE = BUILTIN_SKILL_SOURCE
 private const val USER_SOURCE = USER_SKILL_SOURCE
 private const val INSTALL_STATE_INSTALLED = "installed"

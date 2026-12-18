@@ -45,6 +45,7 @@ internal class McpServerForegroundService : Service() {
                 ))
             },
             audit = audit,
+            serverVersion = io.github.mangi.nexo.BuildConfig.VERSION_NAME,
         )
         McpHttpServer(dispatcher, host::authorized, audit) { scope.launch { stop("本地 MCP 连接已中断") } }
     }

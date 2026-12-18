@@ -355,8 +355,3 @@ internal class A2AHttpClient(
     }
 }
 
-internal val A2A_JSON = Json {
-    ignoreUnknownKeys = true
-    explicitNulls = false
-    encodeDefaults = true
-}

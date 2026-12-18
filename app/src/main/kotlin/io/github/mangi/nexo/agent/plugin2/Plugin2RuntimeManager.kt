@@ -26,11 +26,6 @@ internal data class Plugin2LogEntry(
     val message: String,
 )
 
-internal open class Plugin2InvocationDenied(
-    message: String,
-    val code: String = "PLUGIN2_INVOCATION_DENIED",
-) : IllegalStateException(message)
-
 internal class Plugin2CallUnconfirmed(cause: Exception) :
     java.io.IOException("插件操作未取得确认回执", cause)
 

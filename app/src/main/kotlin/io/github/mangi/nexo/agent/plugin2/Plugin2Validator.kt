@@ -143,7 +143,8 @@ internal object Plugin2Validator {
         if (manifest.contributes.providers.isNotEmpty() && manifest.runtime?.resident != true) {
             warnings += "contributes.providers 建议设置 runtime.resident=true，否则后台服务可能被回收导致模型接口断连"
         }
-        if (manifest.runtime?.resident == true && manifest.runtime.type == Plugin2RuntimeTypes.QUICKJS) {
+        val runtime = manifest.runtime
+        if (runtime?.resident == true && runtime.type == Plugin2RuntimeTypes.QUICKJS) {
             warnings += "QuickJS 沙箱按次隔离运行，runtime.resident=true 仅对 Python/Node 后端生效"
         }
         val rawWatchers = root.optJSONArray("watchers") ?: root.optJSONObject("contributes")?.optJSONArray("watchers")

@@ -18,8 +18,9 @@ internal fun Plugin2DslScreen(entry: Plugin2ScreenEntry, modifier: Modifier = Mo
         object : Plugin2DslHost {
             override suspend fun loadDocument(): JSONObject = withContext(Dispatchers.IO) {
                 val screen = entry.screen
-                if (screen.file != null) {
-                    val file = entry.plugin.resolveInstallFile(screen.file)
+                val screenFile = screen.file
+                if (screenFile != null) {
+                    val file = entry.plugin.resolveInstallFile(screenFile)
                     JSONObject(file.readText(Charsets.UTF_8))
                 } else {
                     manager.invokeHandler(entry.plugin.id, screen.handler!!, JSONObject())

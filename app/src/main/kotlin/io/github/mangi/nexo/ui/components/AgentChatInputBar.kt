@@ -1058,15 +1058,17 @@ private fun Plugin2SlashCommandBarHost(
             val raw = textFieldState.text.toString().trimStart()
             val trailingArgs = raw.substringAfter(' ', "").trim()
             val cmd = entry.command
-            if (cmd.prompt != null) {
-                val combined = if (trailingArgs.isNotEmpty()) "${cmd.prompt}\n$trailingArgs" else cmd.prompt
+            val cmdPrompt = cmd.prompt
+            val cmdHandler = cmd.handler
+            if (cmdPrompt != null) {
+                val combined = if (trailingArgs.isNotEmpty()) "$cmdPrompt\n$trailingArgs" else cmdPrompt
                 textFieldState.edit { replace(0, length, combined) }
                 if (!isEditingMessage) draftEditor.onUserEdit()
-            } else if (cmd.handler != null) {
+            } else if (cmdHandler != null) {
                 settingsScope.launch {
                     runCatching {
                         io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(context)
-                            .invokeHandler(entry.plugin.id, cmd.handler, org.json.JSONObject().put("args", trailingArgs))
+                            .invokeHandler(entry.plugin.id, cmdHandler, org.json.JSONObject().put("args", trailingArgs))
                     }.onSuccess { out ->
                         val msg = out.optString("prompt").ifBlank { out.optString("text", "") }
                         if (msg.isNotBlank()) {

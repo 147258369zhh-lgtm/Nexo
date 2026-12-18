@@ -59,12 +59,14 @@ internal fun Plugin2SettingsSlotRows(
                 },
                 onClick = {
                     val e = item.entry
-                    if (e.page != null) {
-                        onNavigate(AppRoute.Plugin2Page(item.plugin.id, e.page, e.title.resolve()))
-                    } else if (e.handler != null) {
+                    val entryPage = e.page
+                    val entryHandler = e.handler
+                    if (entryPage != null) {
+                        onNavigate(AppRoute.Plugin2Page(item.plugin.id, entryPage, e.title.resolve()))
+                    } else if (entryHandler != null) {
                         if (e.confirm) pendingConfirm = item
                         else scope.launch {
-                            runCatching { Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(item.plugin.id, e.handler, JSONObject()) }
+                            runCatching { Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(item.plugin.id, entryHandler, JSONObject()) }
                                 .onSuccess { Toast.makeText(context, it.optString("text", "已执行"), Toast.LENGTH_SHORT).show() }
                                 .onFailure { Toast.makeText(context, it.message ?: "执行失败", Toast.LENGTH_SHORT).show() }
                         }
@@ -129,12 +131,14 @@ internal fun Plugin2ComposerQuickBar(
                 text = item.entry.title.resolve(),
                 onClick = {
                     val e = item.entry
-                    if (e.page != null) {
-                        onOpenPluginPage(item.plugin.id, e.page, e.title.resolve())
-                    } else if (e.handler != null) {
+                    val entryPage = e.page
+                    val entryHandler = e.handler
+                    if (entryPage != null) {
+                        onOpenPluginPage(item.plugin.id, entryPage, e.title.resolve())
+                    } else if (entryHandler != null) {
                         scope.launch {
                             runCatching {
-                                Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(item.plugin.id, e.handler, JSONObject())
+                                Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(item.plugin.id, entryHandler, JSONObject())
                             }.onSuccess { out ->
                                 val prompt = out.optString("prompt").trim()
                                 if (prompt.isNotEmpty()) onFillPrompt(prompt)
@@ -226,9 +230,11 @@ internal fun Plugin2MessageFooterActions(
                 text = item.entry.title.resolve(),
                 onClick = {
                     val e = item.entry
-                    if (e.page != null) {
-                        onOpenPluginPage(item.plugin.id, e.page, e.title.resolve())
-                    } else if (e.handler != null) {
+                    val entryPage = e.page
+                    val entryHandler = e.handler
+                    if (entryPage != null) {
+                        onOpenPluginPage(item.plugin.id, entryPage, e.title.resolve())
+                    } else if (entryHandler != null) {
                         scope.launch {
                             val payload = JSONObject()
                                 .put("messageId", messageId)
@@ -236,7 +242,7 @@ internal fun Plugin2MessageFooterActions(
                             runCatching {
                                 Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(
                                     pluginId = item.plugin.id,
-                                    handler = e.handler,
+                                    handler = entryHandler,
                                     args = payload,
                                 )
                             }.onSuccess { out ->

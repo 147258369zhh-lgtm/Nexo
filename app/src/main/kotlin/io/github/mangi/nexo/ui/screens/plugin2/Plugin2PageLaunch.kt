@@ -191,12 +191,13 @@ internal fun interceptPluginPageRequest(
     return runCatching {
         val root = File(record.installDir).canonicalFile
         var file = File(root, relativePath).canonicalFile
+        val miniApp = record.manifest.miniApp
         if ((!file.isFile || file == root) &&
-            record.manifest.miniApp?.spaFallback == true &&
+            miniApp?.spaFallback == true &&
             request.isForMainFrame &&
             !relativePath.substringAfterLast('/').contains('.')
         ) {
-            file = File(root, record.manifest.miniApp.entry).canonicalFile
+            file = File(root, miniApp.entry).canonicalFile
         }
         if (file == root || !file.toPath().startsWith(root.toPath())) {
             return Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.RESOURCE_NOT_ALLOWED)

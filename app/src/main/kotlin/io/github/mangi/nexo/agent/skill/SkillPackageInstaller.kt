@@ -962,13 +962,3 @@ class SkillPackageInstaller internal constructor(
         val SHA_256_REGEX = Regex("^[a-f0-9]{64}$")
     }
 }
-
-internal fun interface SkillDirectoryMover {
-    fun move(source: File, target: File)
-}
-
-internal object AtomicSkillDirectoryMover : SkillDirectoryMover {
-    override fun move(source: File, target: File) {
-        moveSkillDirectoryAtomically(source, target)
-    }
-}
