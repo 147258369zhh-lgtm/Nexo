@@ -27,7 +27,7 @@ internal object ConnectorTool {
         val transport = if (saved != null) createSavedConnector(context, saved, savedToken, security) else when (protocol) {
             "rest" -> {
                 val url = required(raw, "endpoint")
-                RestConnectorTransport(url, savedToken, security, extraHeadersProvider = adHocVaultHeaders(url))
+                RestConnectorTransport(url, savedToken, security, baseClient = io.github.mangi.nexo.agent.model.AgentHttpClient.client, extraHeadersProvider = adHocVaultHeaders(url))
             }
             "websocket" -> {
                 val url = required(raw, "endpoint")

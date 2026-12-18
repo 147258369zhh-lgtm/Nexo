@@ -8,30 +8,6 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 
-internal data class DmpProjection(val name: String, val expression: String, val maxChars: Int = 1024)
-
-internal data class DmpQuery(
-    val resource: String,
-    val projection: List<DmpProjection>,
-    val selection: String? = null,
-    val sortOrder: String? = null,
-    val limit: Int = 20,
-    val offset: Int = 0,
-)
-
-internal sealed interface DmpQueryResult {
-    data class Success(
-        val rows: List<Map<String, String?>>,
-        val truncatedFields: Set<String> = emptySet(),
-    ) : DmpQueryResult
-
-    data class Failure(val code: String, val missingColumn: String? = null) : DmpQueryResult
-}
-
-internal fun interface DmpQueryTransport {
-    fun query(query: DmpQuery): DmpQueryResult
-}
-
 /** 只接受领域层构造的查询；数据经带类型标记的十六进制传输，不依赖 CLI 的文本转义。 */
 internal class RootDmpQueryTransport internal constructor(
     private val userId: Int,
@@ -215,8 +191,9 @@ internal class RootDmpQueryTransport internal constructor(
 
     /** 日历时间窗口会展开为联合查询，排序必须引用 SELECT 中的数值别名。 */
     private fun calendarSortColumns(query: DmpQuery): List<SortColumn>? {
-        if (query.resource !in CALENDAR_RESOURCES || query.sortOrder.isNullOrBlank()) return emptyList()
-        val terms = query.sortOrder.split(',')
+        val sortOrder = query.sortOrder
+        if (query.resource !in CALENDAR_RESOURCES || sortOrder.isNullOrBlank()) return emptyList()
+        val terms = sortOrder.split(',')
         if (terms.size > MAX_SORT_COLUMNS) return null
         return terms.map { term ->
             val parsed = NUMERIC_SORT.matchEntire(term.trim()) ?: return null

@@ -209,7 +209,7 @@ internal fun createSavedConnector(
         resolveConnectorVaultHeaders(context, config.endpoint, config.vaultEntryId)
     }
     return ConfiguredConnectorTransport(config, ConnectorConfigStore(context), when (config.protocol) {
-        "rest" -> RestConnectorTransport(config.endpoint, bearerToken, security, extraHeadersProvider = vaultHeaders)
+        "rest" -> RestConnectorTransport(config.endpoint, bearerToken, security, baseClient = io.github.mangi.nexo.agent.model.AgentHttpClient.client, extraHeadersProvider = vaultHeaders)
         "websocket" -> WebSocketConnectorTransport(config.endpoint, security, bearerToken, extraHeadersProvider = vaultHeaders)
         "jsonrpc" -> JsonRpcConnectorTransport(config.endpoint, bearerToken, security, extraHeadersProvider = vaultHeaders)
         "graphql" -> GraphQlConnectorTransport(config.endpoint, bearerToken, security, extraHeadersProvider = vaultHeaders)

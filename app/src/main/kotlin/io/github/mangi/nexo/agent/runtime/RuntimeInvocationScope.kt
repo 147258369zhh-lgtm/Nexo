@@ -6,6 +6,12 @@ import kotlin.coroutines.CoroutineContext
 
 /** Trusted run-scoped invocation boundary backed by [RunInvocationContext] (zero ThreadLocals here). */
 internal object RuntimeInvocationScope {
+    init {
+        io.github.mangi.nexo.agent.web.WebHttpCancellationBridge.registerCancel = { cancel ->
+            controller?.register(cancel)?.let { binding -> AutoCloseable { binding.close() } }
+        }
+    }
+
     data class ToolInvocation(
         val callId: String,
         val toolName: String,
