@@ -780,15 +780,16 @@ private fun RowScope.ListMarker(
     val markerModifier = visibility
         .padding(end = 8.dp)
         .widthIn(min = width)
+    val checked = item.checked
     when {
-        item.checked != null -> {
+        checked != null -> {
             val lineHeight = with(LocalDensity.current) { style.body.lineHeight.toDp() }
             Box(markerModifier.height(lineHeight), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = if (item.checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
-                    tint = if (item.checked) MiuixTheme.colorScheme.primary else style.markerColor,
+                    tint = if (checked) MiuixTheme.colorScheme.primary else style.markerColor,
                 )
             }
         }

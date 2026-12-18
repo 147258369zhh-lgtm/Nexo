@@ -858,6 +858,3 @@ internal data class ShellProcessOwnership(val pid: Long, val token: String, val 
 
 /** 写入托管进程环境块的归属标记；巡检与停止前用它防止 PID 复用误杀。 */
 internal const val NEXO_PROCESS_OWNER_ENV = "NEXO_PROCESS_OWNER"
-
-internal fun shellQuote(value: String): String =
-    "'" + value.replace("'", "'\\''") + "'"

@@ -210,8 +210,9 @@ class RootShellTerminalControllerTest {
         val text = "$marker:begin\nuid=0\nprovider=sh\ncommand=sh\n$marker:end\nhello"
         val parsed = TerminalExecutionProbe.extract(text, marker, "user", TerminalEnvironment.DEBIAN)
         assertEquals("hello", parsed.text)
-        assertEquals("guest", parsed.runtime!!.getString("uid_scope"))
-        assertEquals("user", parsed.runtime.getString("host_identity"))
+        val runtime = parsed.runtime!!
+        assertEquals("guest", runtime.getString("uid_scope"))
+        assertEquals("user", runtime.getString("host_identity"))
     }
 
     @Test

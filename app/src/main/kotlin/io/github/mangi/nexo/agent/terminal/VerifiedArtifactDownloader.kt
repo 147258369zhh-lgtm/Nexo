@@ -13,23 +13,6 @@ import io.github.mangi.nexo.agent.model.ModelHttpTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal data class VerifiedArtifact(
-    val id: String,
-    val version: String,
-    val fileName: String,
-    val url: String,
-    val sha256: String,
-    val sizeBytes: Long,
-    /** 在官方地址前尝试的镜像；镜像只改变传输路径，完整大小和摘要校验仍以制品清单为准。 */
-    val preferredUrls: List<String> = emptyList(),
-    val fallbackUrls: List<String> = emptyList(),
-)
-
-internal data class VerifiedArtifactDownloadResult(
-    val succeeded: Boolean,
-    val failureSummary: String? = null,
-)
-
 internal class VerifiedArtifactDownloader(
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val logger: AgentLogger = AndroidAgentLogger,

@@ -5,12 +5,6 @@ import io.github.mangi.nexo.config.Prefs
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 一条共享文件夹配置：Android 侧目录 [sourcePath] 在 Linux 环境中出现在 /workspace/mounts/[name]。 */
-internal data class SharedFolderMount(
-    val name: String,
-    val sourcePath: String,
-)
-
 /**
  * 共享文件夹配置的持久化与校验。
  *

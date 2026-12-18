@@ -387,8 +387,9 @@ internal class DetachedTaskSupervisor(
             live.supervisor.terminateAndReap(live.process)
         }
         val proof = ownerProof(task)
-        fun groupSignal(signal: String): String = if (task.isolatedGroup != null) {
-            "kill -$signal ${if (task.isolatedGroup) "-" else ""}${task.pid} 2>/dev/null"
+        val isolatedGroup = task.isolatedGroup
+        fun groupSignal(signal: String): String = if (isolatedGroup != null) {
+            "kill -$signal ${if (isolatedGroup) "-" else ""}${task.pid} 2>/dev/null"
         } else {
             "if [ -d /proc ]; then kill -$signal -${task.pid} 2>/dev/null; else kill -$signal ${task.pid} 2>/dev/null; fi"
         }

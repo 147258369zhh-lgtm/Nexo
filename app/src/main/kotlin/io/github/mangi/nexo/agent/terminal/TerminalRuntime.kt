@@ -7,11 +7,6 @@ import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.runtime.AgentExecutionService
 import java.io.File
 
-internal enum class LinuxExecutionBackend(val wireName: String) {
-    CHROOT("chroot"),
-    PROOT("proot"),
-}
-
 /** App 进程的终端运行条件；读取能力不会触发 su 授权。 */
 internal object TerminalRuntime {
     const val ROOT_WORKSPACE_PATH = "/data/local/tmp/nexo"
