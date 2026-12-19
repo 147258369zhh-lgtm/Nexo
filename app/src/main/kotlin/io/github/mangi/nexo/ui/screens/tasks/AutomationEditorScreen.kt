@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.application.tasks.AutomationSetupChecks
+import io.github.mangi.nexo.application.tasks.AutomationSetupValidator
 import io.github.mangi.nexo.application.tasks.AutomationTaskActions
+import io.github.mangi.nexo.application.tasks.AutomationQueries
 import io.github.mangi.nexo.application.tasks.AutomationTaskReads
 import io.github.mangi.nexo.fork.tasks.*
 import io.github.mangi.nexo.ui.components.DetailListRow
@@ -53,7 +55,6 @@ import io.github.zhh_lgtm.nexo.ui.automation.AutomationEditorQuickScheduleState
 import io.github.zhh_lgtm.nexo.ui.automation.AutomationEditorSetupCheckState
 import io.github.zhh_lgtm.nexo.ui.automation.automationEditorBasicsItems
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -130,7 +131,7 @@ internal fun AutomationEditorScreen(
     }
     var definitions by remember { mutableStateOf(emptyList<AgentTaskDefinitionEntity>()) }
     var editorReady by remember(initial?.id) { mutableStateOf(initial == null) }
-    val memoryTargets by produceState(emptyList<AutomationTaskReads.MemoryOption>(), context) {
+    val memoryTargets by produceState(emptyList<AutomationQueries.MemoryOption>(), context) {
         value = try {
             AutomationTaskReads.memoryOptions(context)
         } catch (cancelled: CancellationException) {
@@ -181,27 +182,8 @@ internal fun AutomationEditorScreen(
         applyTriggerDraft(AutomationTriggerEditorDraft.restore(next, event))
     }
 
-    fun configuredEvent(): AutomationTriggerEntity {
-        val eventSource = when (trigger) {
-            AutomationTrigger.BATTERY_ABOVE, AutomationTrigger.BATTERY_BELOW -> batteryThreshold.toString()
-            AutomationTrigger.TASK_SUCCEEDED, AutomationTrigger.TASK_FAILED ->
-                TaskDependencyConfig(dependencySourceIds, dependencyMode).encode()
-            AutomationTrigger.LOCATION_ENTER, AutomationTrigger.LOCATION_EXIT ->
-                LocationAutomationConfig(
-                    locationLatitude.trim().toDoubleOrNull() ?: error("请输入有效纬度"),
-                    locationLongitude.trim().toDoubleOrNull() ?: error("请输入有效经度"),
-                    locationRadius,
-                ).encode()
-            else -> source
-        }
-        AutomationTriggerConfig.validate(trigger, eventSource)
-        if (trigger in setOf(AutomationTrigger.FILE_CREATED, AutomationTrigger.FILE_CHANGED)) {
-            require(source.isNotBlank()) { "请选择监控目录" }
-        }
-        if (trigger == AutomationTrigger.APP_OPENED) {
-            require(AutomationTriggers.hasUsageAccess(context)) { "请先授予使用情况访问权限" }
-        }
-        return AutomationTriggerEntity("", "", trigger.name, eventSource, extension, cooldown)
+    fun configuredEvent(): AutomationTriggerEntity = with(AutomationTriggerEditorDraft) {
+        triggerDraft().configuredEvent { AutomationTriggers.hasUsageAccess(context) }
     }
 
     fun editEvent(next: AutomationTrigger) {
@@ -234,32 +216,23 @@ internal fun AutomationEditorScreen(
                     val rule = schedule.toRule()
                     originalRule = rule
                     timed = true
-                    scheduleKind = schedule.kind
-                    hour = schedule.localHour ?: 8
-                    minute = schedule.localMinute ?: 0
-                    interval = (schedule.intervalMinutes ?: 60).toInt()
-                    monthDay = schedule.monthDay ?: 1
-                    if (schedule.kind == AgentScheduleKind.ONCE) {
-                        val local = rule.startInTimeZone()
-                        date = local.toLocalDate().toString()
-                        hour = local.hour
-                        minute = local.minute
-                    }
-                    weekdays = schedule.weekdaysMask ?: 1
+                    val draft = AutomationScheduleDraft.restore(rule, date)
+                    scheduleKind = draft.scheduleKind
+                    hour = draft.hour
+                    minute = draft.minute
+                    interval = draft.interval
+                    monthDay = draft.monthDay
+                    weekdays = draft.weekdays
+                    dayInterval = draft.dayInterval
+                    dayAnchor = draft.dayAnchor
+                    dateMode = draft.dateMode
+                    dateFilter = draft.dateFilter
+                    markedDates = draft.markedDates
+                    excludedDates = draft.excludedDates
+                    holidayDates = draft.holidayDates
+                    makeupDates = draft.makeupDates
+                    date = draft.date
                     missedPolicy = schedule.missedRunPolicy
-                    val calendar = rule.calendar
-                    dateMode = when {
-                        calendar.explicitDates.isNotEmpty() -> 2
-                        calendar.intervalDays != null -> 1
-                        else -> 0
-                    }
-                    dayInterval = calendar.intervalDays ?: 1
-                    dayAnchor = calendar.anchorDate?.toString() ?: LocalDate.now().toString()
-                    dateFilter = calendar.dayType.ordinal
-                    markedDates = calendar.explicitDates.sorted().joinToString(", ")
-                    excludedDates = calendar.excludedDates.sorted().joinToString(", ")
-                    holidayDates = calendar.holidayDates.sorted().joinToString(", ")
-                    makeupDates = calendar.workdayDates.sorted().joinToString(", ")
                 } else if (initial != null) {
                     timed = false
                 }
@@ -325,36 +298,10 @@ internal fun AutomationEditorScreen(
         return
     }
 
-    fun parseDates(raw: String): Set<LocalDate> = raw.split(Regex("[,，;；\\s]+")).filter(String::isNotBlank)
-        .mapTo(linkedSetOf()) { LocalDate.parse(it) }
-
-    fun scheduleRule(now: Long): AgentScheduleRule {
-        val original = originalRule?.takeUnless { duplicate }
-        if (scheduleKind == AgentScheduleKind.ONCE) {
-            return editedOnceRule(original, LocalDate.parse(date), hour, minute, now)
-        }
-        if (scheduleKind == AgentScheduleKind.WEEKLY) require(weekdays != 0) { "每周任务至少选择一个执行日" }
-        val previous = original?.takeIf { it.kind == scheduleKind }
-        if (previous?.kind == AgentScheduleKind.INTERVAL && previous.intervalMinutes == interval.toLong()) return previous
-        return AgentScheduleRule(
-            scheduleKind,
-            startAt = previous?.startAt ?: now,
-            endAt = previous?.endAt,
-            intervalMinutes = if (scheduleKind == AgentScheduleKind.INTERVAL) interval.toLong()
-                .also { require(it >= 15) { "间隔至少 15 分钟" } } else null,
-            localHour = hour, localMinute = minute, weekdaysMask = weekdays,
-            timeZoneId = original?.timeZoneId ?: ZoneId.systemDefault().id, monthDay = monthDay,
-            calendar = if (scheduleKind == AgentScheduleKind.DAILY) AgentScheduleCalendar(
-                intervalDays = dayInterval.takeIf { dateMode == 1 },
-                anchorDate = if (dateMode == 1) LocalDate.parse(dayAnchor) else null,
-                explicitDates = if (dateMode == 2) parseDates(markedDates).also { require(it.isNotEmpty()) { "至少填写一个执行日" } } else emptySet(),
-                excludedDates = parseDates(excludedDates),
-                dayType = AgentScheduleDayType.entries[dateFilter],
-                workdayDates = if (dateFilter != 0) parseDates(makeupDates) else emptySet(),
-                holidayDates = if (dateFilter != 0) parseDates(holidayDates) else emptySet(),
-            ) else AgentScheduleCalendar(),
-        )
-    }
+    fun scheduleRule(now: Long): AgentScheduleRule = AutomationScheduleDraft(
+        scheduleKind, hour, minute, interval, monthDay, weekdays, dayInterval, dayAnchor,
+        dateMode, dateFilter, markedDates, excludedDates, holidayDates, makeupDates, date,
+    ).rule(originalRule, duplicate, now)
 
     fun save() {
         if (saving) return
@@ -364,26 +311,16 @@ internal fun AutomationEditorScreen(
                 withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
                     val rule = if (timed) scheduleRule(now) else null
-                    val condition = spec.condition.copy(
-                        location = if (locationRule == 0) null else LocationAutomationConfig(
-                            areaLat.trim().toDoubleOrNull() ?: error("请输入区域纬度"),
-                            areaLon.trim().toDoubleOrNull() ?: error("请输入区域经度"),
-                            areaRadius,
-                        ),
-                        outsideLocation = locationRule == 2,
+                    val condition = AutomationTriggerEditorDraft.areaCondition(
+                        spec.condition, locationRule, areaLat, areaLon, areaRadius,
                     )
                     val chosen = AutomationTriggerEditorDraft.mergeForSave(triggerDraft(), selectedEvents, ::configuredEvent)
-                    val events = if (chosen.isEmpty() && rule == null && condition != AutomationCondition()) {
-                        listOf(AutomationTriggerEntity("", "", AutomationTrigger.STATE.name))
-                    } else chosen
+                    val events = AutomationTriggerEditorDraft.eventsForSave(chosen, rule, condition)
                     AutomationTaskActions.save(
                         context, actual, title, prompt, spec.copy(condition = condition),
                         events.firstOrNull(), rule, initial?.runKind ?: AgentTaskRunKind.CHAT,
                         initial?.targetId ?: "default", missedPolicy, events.drop(1),
                     )
-                    if (events.isNotEmpty()) {
-                        AutomationMonitorService.ensureEnabledForEventTriggers(context)
-                    }
                 }
                 onBack()
             } catch (cancelled: CancellationException) {
@@ -414,11 +351,11 @@ internal fun AutomationEditorScreen(
                     if (issues.isEmpty()) "基础配置已检查；实际连接、任务条件和授权以运行时为准。"
                     else issues.joinToString("；") { issue ->
                         when (issue) {
-                            AutomationSetupChecks.Issue.MissingInput -> "请填写任务名称与目标"
-                            is AutomationSetupChecks.Issue.Model -> "请检查 ${issue.target} 的模型与登录配置"
-                            AutomationSetupChecks.Issue.RemoteAgent -> "远端 Agent 不存在或已停用"
-                            AutomationSetupChecks.Issue.Room -> "会议室不可用"
-                            AutomationSetupChecks.Issue.Memory -> "记忆来源不可用，请重新选择"
+                            AutomationSetupValidator.Issue.MissingInput -> "请填写任务名称与目标"
+                            is AutomationSetupValidator.Issue.Model -> "请检查 ${issue.target} 的模型与登录配置"
+                            AutomationSetupValidator.Issue.RemoteAgent -> "远端 Agent 不存在或已停用"
+                            AutomationSetupValidator.Issue.Room -> "会议室不可用"
+                            AutomationSetupValidator.Issue.Memory -> "记忆来源不可用，请重新选择"
                         }
                     }
                 }
@@ -531,17 +468,7 @@ internal fun AutomationEditorScreen(
             preview = {
                 val now = System.currentTimeMillis()
                 val preview = if (timed) runCatching {
-                    val rule = scheduleRule(now)
-                    val times = mutableListOf<Long>()
-                    var cursor = maxOf(now - 1, rule.startAt - 1)
-                    repeat(3) {
-                        val next = TaskScheduleCalculator.nextOccurrence(rule, cursor)
-                        if (next != null) {
-                            times += next
-                            cursor = next
-                        }
-                    }
-                    times
+                    scheduleRule(now).previewOccurrences(now)
                 } else null
                 val whenText = when {
                     !timed && selectedEvents.isNotEmpty() -> selectedEvents.keys.joinToString(" ＋ ") { it.label }

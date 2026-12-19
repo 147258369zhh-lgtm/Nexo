@@ -165,7 +165,7 @@ class OnlineImageGenerationTest {
         val noOAuth = object : RemoteModelFetcher.Credentials {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("Unexpected OAuth")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("Unexpected OAuth")
-            override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String =
+            override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =
                 error("Unexpected OAuth")
         }
         val fetched = RemoteModelFetcher.fetchCatalog(provider, client, noOAuth).getOrThrow().models

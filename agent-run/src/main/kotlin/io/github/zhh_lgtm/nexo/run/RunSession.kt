@@ -114,9 +114,10 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
     }
 
     private fun deliver(event: Event) {
+        // A failed ledger write must never appear as a committed event on reconnect.
+        recordEvent(event)
         observeEvent(event)
         projectForReplay(event)?.let(::appendReplay)
-        recordEvent(event)
         subscribers.forEach { it.eventSink(event) }
     }
 
@@ -173,18 +174,20 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
      * the execution coroutine exits with zero threads held.
      */
     suspend fun suspendForApproval(
-        suspendedResult: Result,
+        createResult: (Transcript, ContextSnapshot?) -> Result,
         recordSuspension: (Transcript, ContextSnapshot?) -> Unit,
         beforePublish: suspend (Result) -> Unit,
         stopObserving: () -> Unit,
     ): Boolean {
-        val snapshot = lock.withLock {
+        // Claim the same transcript/context pair for the durable checkpoint and the reply.
+        val (suspendedResult, transcript, context) = lock.withLock {
             if (state != State.RUNNING) return false
-            require(resultRunId(suspendedResult) == runId)
+            val result = createResult(latestTranscript, latestContext)
+            require(resultRunId(result) == runId)
             setStateLocked(State.COMMITTING)
-            latestTranscript to latestContext
+            Triple(result, latestTranscript, latestContext)
         }
-        val failure = runCatching { recordSuspension(snapshot.first, snapshot.second) }.exceptionOrNull()
+        val failure = runCatching { recordSuspension(transcript, context) }.exceptionOrNull()
         if (failure != null) {
             val failed = failureResult(suspendedResult, failure, stopObserving)
             runCatching { recordTerminal(failed) }.exceptionOrNull()?.let { if (it !== failure) failure.addSuppressed(it) }
@@ -204,10 +207,14 @@ class RunSession<Event : Any, Result : Any, Transcript : Any, ContextSnapshot : 
     ): Boolean {
         val result = lock.withLock {
             if (state != State.RUNNING) return false
-            createResult(latestTranscript, latestContext).also { setStateLocked(State.COMMITTING) }
+            createResult(latestTranscript, latestContext).also {
+                require(resultRunId(it) == runId)
+                setStateLocked(State.COMMITTING)
+            }
         }
         val stopped = runCatching(stop)
-        settle(result, { finish() }, { runCatching { recordTerminal(result) } }, stopped.exceptionOrNull())
+        val published = recordedResult(result) {}
+        settle(published, { finish() }, {}, stopped.exceptionOrNull())
         return true
     }
 

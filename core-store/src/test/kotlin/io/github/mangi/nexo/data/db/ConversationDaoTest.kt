@@ -1,6 +1,10 @@
 package io.github.mangi.nexo.data.db
 
 import androidx.room.withTransaction
+import io.github.mangi.nexo.application.conversation.ConversationQueuedMessages
+import io.github.mangi.nexo.application.conversation.QueuedConversationMessage
+import io.github.mangi.nexo.data.repository.ConversationAttachmentDrafts
+import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
 import io.github.mangi.nexo.data.repository.ConversationBranchGraph
 import io.github.mangi.nexo.data.repository.ConversationSearchRepository
@@ -53,6 +57,30 @@ class ConversationDaoTest {
         ).build()
         dao = db.conversationDao()
         dao.insertConversations(listOf(ConversationEntity("c", "title", false, createdAt = 1, updatedAt = 2)))
+    }
+
+    @Test fun queuedMessagesKeepChunkOrderAndOnlyValidPluginReceipts() = runBlocking {
+        val drafts = ConversationAttachmentDrafts(RuntimeEnvironment.getApplication())
+        try {
+            val requestId = "4e48536a-e433-41e2-baae-dc3976019374"
+            val item = QueuedConversationMessage(
+                "q", "内容".repeat(270_000), ConversationAttachments(selectedSkillIds = listOf("skill")),
+                true, setOf("plugin"), setOf(requestId, "invalid"),
+            )
+            val document = ConversationQueuedMessages.encode(listOf(item), drafts)
+            ConversationQueuedMessages.write(dao, "c", document)
+            val restored = ConversationQueuedMessages.read(dao, "c", drafts)
+            assertEquals(listOf(item.copy(sourcePluginRequestIds = setOf(requestId))), restored)
+            val empty = ConversationQueuedMessages.encode(emptyList(), drafts)
+            assertNull(empty)
+            ConversationQueuedMessages.write(dao, "c", empty)
+            assertTrue(ConversationQueuedMessages.read(dao, "c", drafts).isEmpty())
+            dao.insertTextChunk(AgentTextChunkEntity("conversations", "c", "queued_messages_v1", 1, "[]"))
+            val failure = runCatching { ConversationQueuedMessages.read(dao, "c", drafts) }.exceptionOrNull()
+            assertEquals("Queued message document is incomplete", failure?.message)
+        } finally {
+            drafts.close()
+        }
     }
 
     @After

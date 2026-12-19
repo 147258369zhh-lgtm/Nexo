@@ -2,7 +2,7 @@ package io.github.mangi.nexo.data.repository
 
 import android.content.Context
 import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
-import io.github.mangi.nexo.agent.control.ProviderSettingsControlProvider
+import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.GeminiEndpointMode
 import io.github.mangi.nexo.data.model.GeminiProviderSetting
@@ -26,19 +26,20 @@ internal class ProviderSettingsService(
     suspend fun save(value: ProviderSetting, expected: ProviderSetting? = null): ProviderSetting {
         val draft = if (value.id.isBlank()) value.withId(ProviderRepository.newId()) else value
         val before = ProviderRepository.providerById(draft.id)
-        val privateChange = before != null && (ProviderSettingsControlProvider.privateHash(before) != ProviderSettingsControlProvider.privateHash(draft))
-        val parameters = JSONObject().put("providerId", draft.id).put("value", ProviderSettingsControlProvider.publicModel(draft))
+        val control = NexoAppControlRegistry.providerSettings
+        val privateChange = before != null && (control.privateHash(before) != control.privateHash(draft))
+        val parameters = JSONObject().put("providerId", draft.id).put("value", control.publicModel(draft))
             .put("privateChange", privateChange)
         NexoSettingsControlPlane.get(context).mutateOwnedSettingsFromUi("settings.provider.configure", parameters, "provider_settings") {
             val current = ProviderRepository.providerById(draft.id)
-            if (expected != null) check(current != null && ProviderSettingsControlProvider.fingerprint(current) == ProviderSettingsControlProvider.fingerprint(expected)) {
+            if (expected != null) check(current != null && control.fingerprint(current) == control.fingerprint(expected)) {
                 "提供商配置已变化，请重新打开"
             }
             if (before == null) {
                 check(current == null) { "提供商编号已存在" }
                 ProviderRepository.addProvider(draft)
             } else ProviderRepository.updateProvider(draft)
-            ProviderSettingsControlProvider.snapshot(draft.id, privateChange)
+            control.snapshot(draft.id, privateChange)
         }
         if (before != null && (!RemoteModelCatalog(emptyList(), before, null).matches(draft) ||
                 before.customBody != draft.customBody)) {

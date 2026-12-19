@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import android.content.Context
@@ -47,7 +48,9 @@ class AgentRuntimeResultStoreTest {
                                 request.getString(AgentRuntimeWire.KEY_RESULT_AFTER_RUN_ID).orEmpty())
                         }
                         android.os.Message.obtain(null, AgentRuntimeWire.MSG_DRAIN_RESULTS_RESPONSE).apply {
-                            data = AgentRuntimeWire.completedRunsToBundle(page)
+                            // Simulate a legacy service splitting a non-final page to stay inside Binder's budget.
+                            val first = request.getString(AgentRuntimeWire.KEY_RESULT_AFTER_RUN_ID).isNullOrEmpty()
+                            data = AgentRuntimeWire.completedRunsToBundle(if (first) page.take(3) else page)
                         }
                     }
                     AgentRuntimeWire.MSG_READ_CONTEXT_RESULT -> {
@@ -91,15 +94,95 @@ class AgentRuntimeResultStoreTest {
         }
         assertTrue(query is AgentRuntimeClient.CompletedRunsQuery.Known)
         val recovered = (query as AgentRuntimeClient.CompletedRunsQuery.Known).runs
-        val plan = io.github.mangi.nexo.ui.app.AgentRunRecoveryCoordinator.plan(
-            checkpoints = AgentRunCheckpointStore.list(context), completedRuns = recovered,
+        val plan = AgentRunRecoveryCoordinator.plan(
+            checkpoints = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict), completedRuns = recovered,
             activeStateKnown = true, terminalStateKnown = true,
             activeRunIds = emptySet(), locallyObservedRunIds = emptySet(),
         )
         assertEquals(ids, plan.completed.map { it.result.result.runId })
         assertTrue(plan.interrupted.isEmpty())
         assertEquals(18, AgentRuntimeResultStore.list(context).size)
-        assertEquals(17, AgentRunCheckpointStore.list(context).size)
+        assertEquals(17, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).size)
+    }
+
+    @Test
+    @Config(sdk = [36], application = android.app.Application::class)
+    fun largeOwnerProofChecksEveryCharacterAndLeavesTheRecordPending() = runBlocking {
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).declareComponentUnbindable(
+            android.content.ComponentName(context, "androidx.room.MultiInstanceInvalidationService"))
+        val owner = "entry".repeat(55_000)
+        val saved = completedRun("large-owner", 10L)
+        val item = saved.copy(handoff = saved.handoff.copy(payload = owner))
+        assertTrue(AgentRuntimeResultStore.add(context, item))
+        val page = AgentRuntimeResultStore.pendingPage(context)
+        val bundle = AgentRuntimeWire.completedRunsToBundle(page, context.cacheDir)
+        val header = AgentRuntimeWire.completedRunsFromBundle(bundle).single()
+        val proof = RuntimeResultPaging.ownerQuery(header, context.cacheDir)
+        val recovered = RuntimeResultPaging.readOwner(proof, descriptor = true)
+        assertEquals(owner, recovered)
+        assertNull(AgentRuntimeResultStore.readOwned(context, saved.result.runId, recovered.dropLast(1)))
+        assertEquals(saved.result.content, AgentRuntimeResultStore.readOwned(context, saved.result.runId, recovered)?.result?.content)
+        assertEquals(1, AgentRuntimeResultStore.pendingPage(context).size)
+    }
+
+    @Test fun conflictingSourceCannotOverwriteChunkedResultOrDeleteAnotherReceipt() = runBlocking {
+        val id = "publish-other-source"
+        val first = completedRun(id, 1L)
+        val large = first.copy(result = first.result.copy(content = "a".repeat(400_000)))
+        val other = first.copy(handoff = first.handoff.copy(source = "breeno", payload = "other"))
+        assertTrue(AgentRuntimeResultStore.add(context, large))
+        val receipt = AgentPendingTerminalReceipt.stage(context, other.handoff, other.result)
+        try {
+            assertFalse(AgentRuntimeResultStore.add(context, other))
+            assertEquals(large.result.content, AgentRuntimeResultStore.readOwned(context, id, large.handoff.payload)?.result?.content)
+            assertEquals(receipt, AgentPendingTerminalReceipt.read(context, id))
+            AgentRuntimeResultStore.remove(context, id, first.handoff.source)
+            assertEquals(receipt, AgentPendingTerminalReceipt.read(context, id))
+        } finally {
+            AgentPendingTerminalReceipt.discard(context, id)
+        }
+    }
+
+    @Test fun brokenReceiptDoesNotBlockCommittedDatabaseResultOrAck() = runBlocking {
+        val id = "damaged-receipt"
+        val original = completedRun(id, 1L)
+        val directory = java.io.File(context.noBackupFilesDir, "terminal-receipts")
+        val before = directory.listFiles().orEmpty().toSet()
+        AgentPendingTerminalReceipt.stage(context, original.handoff, original.result)
+        try {
+            val file = (directory.listFiles().orEmpty().toSet() - before).single()
+            file.writeText("{")
+            assertTrue(AgentRuntimeResultStore.add(context, original))
+            assertEquals(original.result.content, AgentRuntimeResultStore.readOwned(context, id, original.handoff.payload)?.result?.content)
+            AgentRuntimeResultStore.remove(context, id, original.handoff.source)
+            assertTrue(AgentRuntimeResultStore.pendingPage(context).isEmpty())
+            assertEquals("{", file.readText())
+        } finally {
+            AgentPendingTerminalReceipt.discard(context, id)
+        }
+    }
+
+    @Test fun externalAckCannotEraseAnotherSourcesCheckpointOrBlockItsResult() = runBlocking {
+        val runId = "reused-ack-id"
+        val dao = io.github.mangi.nexo.storage.NexoRunDatabase.get(context).runtimeRunDao()
+        val original = AgentRuntimeWire.CompletedRun(AgentRuntimeWire.EntryHandoff(runId, "xiaoai", "old"),
+            AgentRuntimeWire.RunResult(runId, true, "old"), 10L)
+        assertTrue(AgentRuntimeResultStore.add(context, original))
+        dao.replaceInFlightRun(io.github.mangi.nexo.data.db.RuntimeInFlightRunEntity(
+            runId = runId, ownerInstanceId = "other", handoffId = "other", handoffSource = "breeno",
+            handoffPayload = "other", dismissEntrySurface = false, createdAt = 20L, updatedAt = 20L,
+        ))
+        assertFalse(dao.acknowledgeRuntimeResult(runId, "breeno", ownsStaged = true))
+        assertEquals("xiaoai", dao.resultSource(runId))
+        AgentRuntimeResultStore.remove(context, runId, "xiaoai")
+        assertNull(dao.resultSource(runId))
+        assertEquals("breeno", dao.inFlightSource(runId))
+        assertFalse(AgentRuntimeResultStore.add(context, original))
+        val other = original.copy(handoff = original.handoff.copy(source = "breeno", payload = "other"))
+        assertTrue(AgentRuntimeResultStore.add(context, other))
+        assertEquals("breeno", dao.resultSource(runId))
+        AgentRuntimeResultStore.remove(context, runId, "breeno")
+        assertFalse(dao.hasInFlightRun(runId))
     }
 
     @Test fun acknowledgementCanOnlyRemoveResultsFromTheCallingSource() = runBlocking {
@@ -149,7 +232,7 @@ class AgentRuntimeResultStoreTest {
         assertEquals(target, AgentRuntimeResultStore.pendingPage(context).single().result.rewriteTargetMessageId)
         assertEquals(target, AgentRuntimeResultStore.readOwned(context, runId, handoff.payload)!!.result.rewriteTargetMessageId)
         assertEquals(target, AgentRunArchiveStore.list(context).single().result.rewriteTargetMessageId)
-        assertEquals(target, AgentRunCheckpointStore.list(context).single().rewriteTargetMessageId)
+        assertEquals(target, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().rewriteTargetMessageId)
     }
 
     @Test
@@ -351,13 +434,13 @@ class AgentRuntimeResultStoreTest {
 
         assertEquals(
             runId,
-            AgentRunCheckpointStore.list(context).single().runId,
+            AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().runId,
         )
 
         AgentRuntimeResultStore.remove(context, runId)
 
         assertTrue(AgentRuntimeResultStore.list(context).none { it.result.runId == runId })
-        assertTrue(AgentRunCheckpointStore.list(context).isEmpty())
+        assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty())
     }
 
     @Test
@@ -376,8 +459,8 @@ class AgentRuntimeResultStoreTest {
 
         assertEquals(9, AgentRuntimeResultStore.list(context).size)
         assertTrue(AgentRuntimeResultStore.list(context).any { it.result.runId == "capacity-0" })
-        assertTrue(AgentRunCheckpointStore.list(context).any { it.runId == "capacity-0" })
-        assertEquals(9, AgentRunCheckpointStore.list(context).size)
+        assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).any { it.runId == "capacity-0" })
+        assertEquals(9, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).size)
     }
 
     @Test
@@ -396,7 +479,7 @@ class AgentRuntimeResultStoreTest {
         )
 
         assertEquals(runId, AgentRuntimeResultStore.list(context).single().result.runId)
-        assertEquals(runId, AgentRunCheckpointStore.list(context).single().runId)
+        assertEquals(runId, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().runId)
     }
 
     private suspend fun createCheckpoint(runId: String) {

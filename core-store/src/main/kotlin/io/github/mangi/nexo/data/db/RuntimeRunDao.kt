@@ -63,8 +63,28 @@ interface RuntimeRunDao : ChunkedTextDao {
         updateContextSnapshotRow(runId, storeText("runtime_inflight_runs", runId, "contextSnapshotJson", snapshot))
     }
 
-    @Query("SELECT EXISTS(SELECT 1 FROM runtime_results WHERE run_id = :runId AND handoff_source = :source)")
-    suspend fun hasRuntimeResultForSource(runId: String, source: String): Boolean
+    @Query("SELECT handoff_source FROM runtime_results WHERE run_id = :runId")
+    suspend fun resultSource(runId: String): String?
+
+    @Query("SELECT handoff_source FROM runtime_inflight_runs WHERE run_id = :runId")
+    suspend fun inFlightSource(runId: String): String?
+
+    /** Check ownership before touching either inline fields or chunked payloads. */
+    @Transaction
+    suspend fun publishRuntimeResult(result: RuntimeResultEntity): Boolean {
+        if (resultSource(result.runId)?.let { it != result.handoffSource } == true) return false
+        upsertRuntimeResult(result)
+        return true
+    }
+
+    /** Recovery can fill a missing row but must never replace a more recent delivery. */
+    @Transaction
+    suspend fun restoreMissingResult(result: RuntimeResultEntity): Boolean {
+        if (resultSource(result.runId) != null) return false
+        if (inFlightSource(result.runId)?.let { it != result.handoffSource } == true) return false
+        upsertRuntimeResult(result)
+        return true
+    }
 
     @Query("SELECT * FROM runtime_results ORDER BY created_at ASC")
     suspend fun runtimeResultRows(): List<RuntimeResultEntity>
@@ -262,9 +282,14 @@ interface RuntimeRunDao : ChunkedTextDao {
     }
 
     @Transaction
-    suspend fun acknowledgeRuntimeResult(runId: String) {
+    suspend fun acknowledgeRuntimeResult(runId: String, source: String?, ownsStaged: Boolean): Boolean {
+        if (source != null) {
+            val stored = resultSource(runId)
+            if (stored != null && stored != source || stored == null && !ownsStaged) return false
+        }
         deleteRuntimeResult(runId)
-        deleteInFlightRun(runId)
+        if (source == null || inFlightSource(runId) == source) deleteInFlightRun(runId)
+        return true
     }
 
     @Transaction

@@ -24,6 +24,8 @@ data class AgentMemoryContext(
     val sourceRevisions: Map<String, String> = emptyMap(),
     val selectedTrace: List<SelectedMemoryTrace> = emptyList(),
     val recordConfirmedUsage: ((String, ConfirmedPromptUsage) -> Unit)? = null,
+    /** Omit the headings of entries already offered to the composed prompt. */
+    val composedHeadingIndex: String? = null,
 ) {
     companion object {
         val DISABLED = AgentMemoryContext(

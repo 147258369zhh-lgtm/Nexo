@@ -117,12 +117,27 @@ class RunMetricsFlowTest {
         assertEquals(AgentMetricStatus.INTERRUPTED, queries.records().first().single().status)
     }
 
+    @Test fun rejectedCheckpointsCannotOverwriteHardwareSamplesOrAddLateRequests() = runBlocking(Dispatchers.IO) {
+        val hardware = LocalRuntimeMetrics(LocalRuntimeBackend.GPU, "gguf", "engine-id", generatedTokens = 12)
+        val request = run.requests.single().copy(localRuntime = hardware)
+        val current = run.copy(status = AgentMetricStatus.RUNNING, revision = 2, completedAt = null, requests = listOf(request))
+        val oldRequest = request.copy(localRuntime = hardware.copy(generatedTokens = 1))
+        val rejected = listOf(oldRequest, oldRequest.copy(requestId = "late"))
+        val storage = LocalModelMetricsPersistence(db.local())
+        assertTrue(dao.saveCheckpoint(current, "owner", "project"))
+        assertFalse(dao.saveCheckpoint(current.copy(revision = 1, requests = rejected), "owner", ""))
+        assertEquals(hardware, storage.samples().first().single().metrics)
+        assertTrue(dao.saveCheckpoint(run.copy(requests = listOf(request)), "owner", ""))
+        assertFalse(dao.saveCheckpoint(current.copy(revision = 4, requests = rejected), "owner", ""))
+        assertEquals(hardware, storage.samples().first().single().metrics)
+        assertEquals(3L, dao.record(run.recordId)?.revision)
+    }
+
     @Test fun hardwareUsesRequestModelWhenEngineIdDiffersAndRecordIdIsScoped() = runBlocking(Dispatchers.IO) {
         val request = run.requests.single().copy(localRuntime = LocalRuntimeMetrics(LocalRuntimeBackend.GPU, "gguf", "engine-id"))
         val scoped = run.copy(recordId = "scoped-run", requests = listOf(request))
         dao.saveCheckpoint(scoped, "owner", "")
         val storage = LocalModelMetricsPersistence(db.local())
-        storage.recordSnapshot(scoped.recordId, request)
         val ids = listOf(scoped.recordId)
         val history = storage.hardwareHistory(ids, "p", "p:m").first()
         assertEquals("engine-id", history.recent.single().metrics.modelId)

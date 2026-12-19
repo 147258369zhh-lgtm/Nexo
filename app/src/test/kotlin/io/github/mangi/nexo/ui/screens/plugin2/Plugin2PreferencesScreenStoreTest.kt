@@ -20,7 +20,8 @@ class Plugin2PreferencesScreenStoreTest {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("nexo_plugin2_prefs", Context.MODE_PRIVATE)
         val secrets = app.getSharedPreferences("nexo_plugin2_secrets", Context.MODE_PRIVATE)
-        val store = Plugin2Store(app)
+        val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val store = Plugin2Store(app, io.github.mangi.nexo.agent.plugin2.Plugin2SecretStore(app) { key })
         val plugin = "fixture.settings"
         val other = "fixture.other"
         val password = Plugin2PreferenceField("password", Plugin2PreferenceKind.PASSWORD, "Password")
@@ -33,6 +34,13 @@ class Plugin2PreferencesScreenStoreTest {
         assertFalse(secrets.contains("$plugin::name"))
         assertEquals("display name", prefs.getString("$plugin::name", null))
         assertNotEquals("example secret", secrets.getString("$plugin::password", null))
+        assertEquals("example secret", store.secrets().get(plugin, "password"))
+
+        val locked = Plugin2Store(app, io.github.mangi.nexo.agent.plugin2.Plugin2SecretStore(app) {
+            throw java.security.KeyStoreException("locked")
+        })
+        locked.writePlugin2Preference(plugin, password, "replacement")
+        locked.writePlugin2Preference(plugin, password, "")
         assertEquals("example secret", store.secrets().get(plugin, "password"))
 
         store.writePlugin2Preference(plugin, password, "")

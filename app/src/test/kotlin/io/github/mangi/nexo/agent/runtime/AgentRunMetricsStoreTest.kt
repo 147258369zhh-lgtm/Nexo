@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeMetrics
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
 import io.github.zhh_lgtm.nexo.metrics.utilityMetricsSnapshot
@@ -54,7 +55,7 @@ class AgentRunMetricsStoreTest {
         assertEquals("old-project", db.dao().record("old")?.projectId)
     }
     private val context: Context = RuntimeEnvironment.getApplication()
-    private lateinit var db: AgentMetricsDatabase
+    private lateinit var db: NexoMetricsDatabase
 
     @Before fun setup() = runBlocking(Dispatchers.IO) {
         // This test verifies on-disk metrics, not Room process-to-process invalidation. Prevent
@@ -63,15 +64,15 @@ class AgentRunMetricsStoreTest {
             android.content.ComponentName(context, "androidx.room.MultiInstanceInvalidationService"),
         )
         AgentRunMetricsStore.flush()
-        AgentMetricsDatabase.closeForTests()
+        NexoMetricsDatabase.closeForTests()
         io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
         context.getSharedPreferences(AgentRunMetricsStore.LEGACY_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
-        db = AgentMetricsDatabase.get(context)
+        db = NexoMetricsDatabase.get(context)
     }
 
     @After fun teardown() {
         AgentRunMetricsStore.flush()
-        AgentMetricsDatabase.closeForTests()
+        NexoMetricsDatabase.closeForTests()
         ProjectDatabase.closeForTests()
     }
 

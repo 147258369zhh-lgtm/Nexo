@@ -46,6 +46,7 @@ class HybridAutomationEngineTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
         DatabaseRegistry.deleteAllForTests(context)
         TaskWakeupLadder.resetForTests()
         AutomationEventIngress.resetForTests()
@@ -199,6 +200,58 @@ class HybridAutomationEngineTest {
         assertEquals(1, enqueuedApprovals.size)
         assertEquals(HardRedLine.UNSOLICITED_SOCIAL_MESSAGE, enqueuedApprovals.single().redLine)
         assertEquals(1, inbox.listPending().size)
+    }
+
+    @Test fun pluginCancellationEscapesTheExecutorInsteadOfProducingAFailedStep() = runBlocking {
+        val stopped = kotlinx.coroutines.CancellationException("stopped")
+        val executor = DeterministicStepExecutor(
+            context,
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
+            protectedPackagesProvider = { emptySet() },
+            pluginInvoker = { _, _, _, _ -> throw stopped },
+        )
+        val read = WorkflowStep("read", WorkflowStepKind.PLUGIN2, "Read", pluginId = "example", cliAction = "status")
+        val failure = runCatching { executor.execute(read, "cancelled-plugin") }.exceptionOrNull()
+        org.junit.Assert.assertSame(stopped, failure)
+    }
+
+    @Test
+    fun previewRejectsChangedCliEffectsAndUnverifiedPluginReadsWithoutEnqueuing() = runBlocking {
+        val registry = NexoCliBridgeRegistryImpl()
+        var checks = 0
+        var invoked = false
+        var enqueued = false
+        registry.register(object : CliBridgeHandler {
+            override val namespace = "sensor"
+            override fun commands() = listOf(CliBridgeCommand(
+                namespace, "read", "Read sensor",
+                if (checks <= 1) EffectClass.READ else EffectClass.NON_IDEMPOTENT_WRITE,
+            ))
+            override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
+                invoked = true
+                return CliBridgeResponse.ok("{}")
+            }
+        })
+        val executor = DeterministicStepExecutor(
+            context, cliRegistry = registry,
+            protectedPackagesProvider = { checks++; emptySet() },
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
+            pendingApprovalEnqueuer = { enqueued = true },
+            pluginInvoker = { _, _, _, _ -> invoked = true; JSONObject() },
+        )
+        val report = AutomationDryRunEngine(
+            context, stateProvider = { AutomationState(true, true, true, 80) },
+            stepExecutor = executor,
+            wakeupProbes = WakeupProbes({ false }, { false }, { false }, { false }),
+        ).dryRun(AutomationSpec(steps = listOf(
+            WorkflowStep("read", WorkflowStepKind.CLI, "Read", cliNamespace = "sensor", cliAction = "read"),
+        )))
+        assertEquals(2, checks)
+        assertEquals(DryRunStepOutcomeKind.FAILED_READ_ONLY, report.steps.single().outcome)
+        val plugin = WorkflowStep("status", WorkflowStepKind.PLUGIN2, "Check", pluginId = "example", cliAction = "status")
+        assertTrue(executor.executeReadOnly(plugin, "dry", "").result is AgentTaskExecutionResult.Failed)
+        assertFalse(invoked)
+        assertFalse(enqueued)
     }
 
     @Test

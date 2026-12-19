@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
 import io.github.mangi.nexo.agent.mcp.McpOAuthAndroidFlow
 import io.github.mangi.nexo.agent.mcp.McpOAuthAndroidPhase
-import io.github.mangi.nexo.agent.mcp.McpOAuthAndroidStatus
+import io.github.mangi.nexo.agent.mcp.McpAuthorizationBrowser
+import io.github.mangi.nexo.agent.mcp.restoredMcpDialogStatus
 import io.github.mangi.nexo.agent.mcp.McpOAuthError
 import io.github.mangi.nexo.agent.mcp.McpOAuthException
 import io.github.mangi.nexo.agent.mcp.NEXO_MCP_OAUTH_REDIRECT_URI
@@ -37,9 +38,7 @@ import io.github.mangi.nexo.ui.components.NexoTextField
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -91,13 +90,6 @@ internal fun McpOAuthSetupDialog(
         else if (existing.serverId != server.id) error = mcpOAuthFailureText(McpOAuthError.ATTEMPT_IN_PROGRESS)
         return false
     }
-    suspend fun ensureEnabledServer(target: McpServerSetting): McpServerSetting = withContext(Dispatchers.IO) {
-        val current = McpServerRepository.serverById(target.id) ?: target
-        if (current.enabled) current else {
-            McpServerRepository.update(current, current.copy(enabled = true))
-            McpServerRepository.serverById(current.id) ?: current.copy(enabled = true)
-        }
-    }
     fun launch(automaticLogin: Boolean, credentialPage: String? = null) {
         if (restoring || launching || ownedStatus?.isActive == true) return
         launching = true
@@ -116,7 +108,7 @@ internal fun McpOAuthSetupDialog(
                 }
                 attemptId = id
                 val app = context.applicationContext
-                val activeServer = ensureEnabledServer(server)
+                val activeServer = McpServerRepository.ensureEnabledServer(server)
                 val url = if (automaticLogin) McpOAuthAndroidFlow.beginAutomatic(app, activeServer, id)
                     else McpOAuthAndroidFlow.begin(app, activeServer, enteredIssuer, enteredId, id, enteredSecret)
                 val current = McpOAuthAndroidFlow.status.value
@@ -229,22 +221,6 @@ private val DCR_FALLBACK_ERRORS = setOf(
     McpOAuthError.REGISTRATION_REJECTED,
     McpOAuthError.METADATA_UNAVAILABLE,
 )
-
-internal suspend fun restoredMcpDialogStatus(
-    serverId: String,
-    savedAttemptId: String?,
-    status: () -> McpOAuthAndroidStatus,
-    restore: suspend () -> Unit,
-): McpOAuthAndroidStatus? {
-    val before = status()
-    restore()
-    val current = status()
-    return current.takeIf {
-        it.isActive || (it.phase == McpOAuthAndroidPhase.CONNECTED &&
-            it.serverId == serverId && (it != before || it.belongsTo(serverId, savedAttemptId))) ||
-            (it.phase == McpOAuthAndroidPhase.FAILED && it != before && (it.serverId == null || it.serverId == serverId))
-    }
-}
 
 internal fun mcpOAuthFailureText(reason: McpOAuthError?): String = when (reason) {
     McpOAuthError.REAUTHORIZATION_REQUIRED -> "授权已失效或令牌已过期，请重新完成浏览器授权"

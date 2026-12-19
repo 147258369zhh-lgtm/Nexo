@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.agent.tool
 
+import io.github.mangi.nexo.agent.skill.SkillRuntime
+
 import io.github.mangi.nexo.data.db.NexoDatabase
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
-import io.github.mangi.nexo.agent.skill.SkillIndexService
 import io.github.mangi.nexo.agent.skill.SkillResourceReader
 import io.github.mangi.nexo.core.AgentLogger
 import java.io.File
@@ -115,7 +116,7 @@ class AgentLocalSkillResourceToolTest {
                     "description: Read bounded reference files in tests.\nallowed-tools: $allowedTools")
             },
         )
-        val indexService = SkillIndexService(context, skillsRoot)
+        val indexService = SkillRuntime.createIndexService(context, skillsRoot)
         indexService.listSkillsForManagement(forceRefresh = true)
         return Fixture(
             skillRoot = skillRoot,

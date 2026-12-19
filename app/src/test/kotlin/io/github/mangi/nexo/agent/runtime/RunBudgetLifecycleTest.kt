@@ -31,6 +31,29 @@ import java.util.concurrent.TimeoutException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class RunBudgetLifecycleTest {
+    @Test fun cancellationBeforeApprovalDispatchCannotStrandTheCallerOrCancelTheParent() {
+        val thread = Executors.newSingleThreadExecutor()
+        val parent = AgentRunController()
+        val stop = AgentRunCancelledException()
+        val scope = io.github.zhh_lgtm.nexo.run.RunResourceScope { stop }
+        scope.close()
+        try {
+            val result = thread.submit<Throwable?> {
+                runCatching {
+                    RunInvocationContext(parent, resourceScope = scope).withSyncScope {
+                        RunBudgetConfirmation.await(parent, io.github.zhh_lgtm.nexo.run.SoftRunBudgetLimit(
+                            io.github.zhh_lgtm.nexo.run.RunBudgetDimension.ROUNDS, 2, 1, 2))
+                    }
+                }.exceptionOrNull()
+            }
+            assertSame(stop, result.get(2, TimeUnit.SECONDS))
+            assertFalse(parent.isCancelled)
+            assertNull(NexoAppControlConfirmation.pending.value)
+        } finally {
+            thread.shutdownNow()
+        }
+    }
+
     @Test fun onlyBudgetIncreaseFactsCanCarryARunBudgetWithoutAGoal() {
         val budget = RunBudget(hardRounds = 4)
         val increase = ExecutionFact("approved-renewal", RunEventType.BUDGET_INCREASED, 0, budgetLimit = budget)
@@ -60,14 +83,14 @@ class RunBudgetLifecycleTest {
                     return store.append(runId, fact)
                 }
             }
-            val api = NexoRunApplicationApi(delegated, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(delegated, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val parentController = AgentRunController(); val childController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
             val legacy = AgentRuntimeWire.RunRequest("race-parent", "fixture", ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""), images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
-                RuntimeRunRegistry.Run(legacy, AgentRuntimeSession(legacy.runId, parentController))
+                RuntimeServiceRun(legacy, AgentRuntimeSession(legacy.runId, parentController))
             }
             parent.start()
             val source = api.openChild(parent.request.runId, "source", "source", RunBudget(hardToolCalls = 10), childController)
@@ -100,14 +123,14 @@ class RunBudgetLifecycleTest {
     @Test fun childGoalRestrictionPropagatesToTheParentAndLiveSiblingsWithoutResettingCounters() {
         Prefs.initLocal(context)
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val parentController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
             val config = ModelConfig(baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "")
             val legacy = AgentRuntimeWire.RunRequest("parent-budget", "fixture", config, images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
-                RuntimeRunRegistry.Run(legacy, AgentRuntimeSession(legacy.runId, parentController, executionRequest = recorder.request))
+                RuntimeServiceRun(legacy, AgentRuntimeSession(legacy.runId, parentController, executionRequest = recorder.request))
             }
             parent.start()
             val childController = AgentRunController(); val siblingController = AgentRunController()
@@ -140,14 +163,14 @@ class RunBudgetLifecycleTest {
 
     @Test fun failedParentBudgetCommitStopsTheFamilyInsteadOfContinuingWithWiderLimits() {
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val parentController = AgentRunController(); val childController = AgentRunController()
             lateinit var parent: NexoExecutionRecorder
             val legacy = AgentRuntimeWire.RunRequest("parent-budget-fail", "fixture", ModelConfig(
                 baseUrl = "https://fixture.invalid", apiKey = "fixture", model = "fixture", systemPrompt = ""), images = emptyList())
             api.admit(legacy) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
-                RuntimeRunRegistry.Run(legacy, AgentRuntimeSession(legacy.runId, parentController))
+                RuntimeServiceRun(legacy, AgentRuntimeSession(legacy.runId, parentController))
             }
             parent.start()
             val child = api.openChild(parent.request.runId, "failing-child", "child", RunBudget(hardToolCalls = 10), childController)
@@ -320,7 +343,7 @@ class RunBudgetLifecycleTest {
                 assertEquals("RUN_BUDGET_EXCEEDED_TOOL_CALLS", assertThrows(AgentModelFailure::class.java) {
                     guard.beforeToolCall()
                 }.code)
-                val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+                val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
                 val child = api.openChild(run.request.runId, "child", "child", RunBudget(hardRounds = 10), AgentRunController())
                 assertEquals(2, child.request.budget.hardRounds)
                 assertEquals(run.request.goalId, child.request.goalId)

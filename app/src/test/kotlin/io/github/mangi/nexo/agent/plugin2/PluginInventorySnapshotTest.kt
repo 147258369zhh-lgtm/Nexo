@@ -36,13 +36,13 @@ class PluginInventorySnapshotTest {
         val dir = File(app.cacheDir, "fixture-dev")
         Plugin2Scaffold.create(dir, id, "Fixture", "style-mod")
         val store = Plugin2Store(app)
-        store.recordPrivilegedApproval(store.installFromDirectory(dir), granted = true)
+        val record = store.recordPrivilegedApproval(store.installFromDirectory(dir), granted = true)
         fun entries() = inventoryEntries(InventoryInputs(plugin2 = Plugin2Store.inventorySnapshot(app)), 1L)
         assertEquals(InventoryStatus.ENABLED, entries().single { it.owner == InventoryOwner.PLUGIN2 }.status)
         store.setSafeMode(true)
         assertEquals(InventoryStatus.BLOCKED, entries().single { it.owner == InventoryOwner.PLUGIN2 }.status)
         store.setSafeMode(false)
-        repeat(3) { store.recordFailure(id, "fixture failure") }
+        repeat(3) { store.recordFailure(record, "fixture failure") }
         val rows = entries()
         assertEquals(1, rows.map { it.key }.distinct().size)
         assertEquals(InventoryStatus.BLOCKED, rows.single { it.owner == InventoryOwner.PLUGIN2 }.status)

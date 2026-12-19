@@ -78,6 +78,18 @@ interface ProviderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertModels(models: List<ProviderModelEntity>)
 
+    // Model row IDs are global. After deleting the old rows of one provider,
+    // a remaining collision belongs to another provider or duplicates an incoming row.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertModels(models: List<ProviderModelEntity>)
+
+    @Transaction
+    suspend fun updateConnection(provider: ProviderEntity, additions: List<ProviderModelEntity>) {
+        require(additions.all { it.providerId == provider.id })
+        require(updateProvider(provider) == 1) { "Provider 不存在" }
+        if (additions.isNotEmpty()) insertModels(additions)
+    }
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertModelsIgnoringConflicts(models: List<ProviderModelEntity>)
 
@@ -108,10 +120,11 @@ interface ProviderDao {
         provider: ProviderEntity,
         models: List<ProviderModelEntity>,
     ) {
+        require(models.all { it.providerId == provider.id })
         upsertProvider(provider)
         deleteModelsForProvider(provider.id)
         if (models.isNotEmpty()) {
-            upsertModels(models)
+            insertModels(models)
         }
     }
 
@@ -120,9 +133,10 @@ interface ProviderDao {
         providerId: String,
         models: List<ProviderModelEntity>,
     ) {
+        require(models.all { it.providerId == providerId })
         deleteModelsForProvider(providerId)
         if (models.isNotEmpty()) {
-            upsertModels(models)
+            insertModels(models)
         }
     }
 
@@ -148,11 +162,12 @@ interface ProviderDao {
     @Transaction
     suspend fun insertProvidersWithModels(providers: List<ProviderWithModelsSeed>) {
         if (providers.isEmpty()) return
+        require(providers.all { seed -> seed.models.all { it.providerId == seed.provider.id } })
         upsertProviders(providers.map { it.provider })
         providers.forEach { seed ->
             deleteModelsForProvider(seed.provider.id)
             if (seed.models.isNotEmpty()) {
-                upsertModels(seed.models)
+                insertModels(seed.models)
             }
         }
     }

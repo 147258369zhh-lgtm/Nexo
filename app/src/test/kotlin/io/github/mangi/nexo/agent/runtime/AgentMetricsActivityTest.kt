@@ -4,6 +4,7 @@ import io.github.zhh_lgtm.nexo.metrics.AgentActivityDay
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricsActivity
 import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
 import io.github.zhh_lgtm.nexo.metrics.MetricRun
+import io.github.zhh_lgtm.nexo.metrics.MetricRequestTimings
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
@@ -54,7 +55,7 @@ class AgentMetricsActivityTest {
     @Test fun requestTimingKeepsRetriesSeparateAndLeavesOldTextLatencyUnknown() {
         fun event(seq: Long, time: Long, kind: String, label: String = "") = AgentMetricTraceEntity("r", seq, time, kind, 1, label, null)
         val trace = listOf(event(0, 0, "request"), event(1, 100, "response", "429"), event(2, 200, "retry"), event(3, 500, "request"), event(4, 700, "response", "200"), event(5, 900, "first_text"), event(6, 1400, "assistant"))
-        val times = AgentRequestTimings.from(trace)
+        val times = MetricRequestTimings.from(trace.map { it.toMetricsView() })
         assertEquals(2, times.size)
         assertEquals(429, times[0].httpCode)
         assertEquals(100L, times[0].responseMs)

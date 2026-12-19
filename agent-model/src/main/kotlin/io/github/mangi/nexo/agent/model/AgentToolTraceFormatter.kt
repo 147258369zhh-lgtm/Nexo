@@ -27,8 +27,8 @@ data class AgentToolTraceEnvironment(
 ) {
     companion object {
         val DEFAULT = AgentToolTraceEnvironment(
-            terminalToolNames = AgentModelTerminalToolCatalog.names,
-            historyToolName = AgentModelConversationToolCatalog.READ_HISTORY,
+            terminalToolNames = AgentTerminalToolCatalog.names,
+            historyToolName = AgentConversationToolCatalog.READ_HISTORY,
             subagentToolName = "subagent",
             subagentProfileToolName = "subagent_profile",
             defaultSubagentType = "subagent",

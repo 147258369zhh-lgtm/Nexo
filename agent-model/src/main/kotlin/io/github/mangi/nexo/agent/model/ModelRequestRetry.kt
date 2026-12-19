@@ -83,7 +83,7 @@ object ModelRequestRetry {
                 return Result(round, response)
             } catch (failure: Exception) {
                 throwIfCancelled()
-                if (callbackFailed || Thread.currentThread().isInterrupted) throw failure
+                if (failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || callbackFailed || Thread.currentThread().isInterrupted) throw failure
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (explicitlyFiltered) throw AgentModelFailure.contentFilter()
                 if (hostedToolStarted || replayedEmpty || businessOutputStarted) throw AgentModelFailure(

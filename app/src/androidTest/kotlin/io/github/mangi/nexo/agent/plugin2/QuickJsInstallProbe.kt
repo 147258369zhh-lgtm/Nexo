@@ -23,7 +23,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.content.FileProvider
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
+import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
+import io.github.mangi.nexo.agent.approval.executionAudit
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.AgentFileReferenceGateway
@@ -224,8 +225,7 @@ class QuickJsInstallProbe : Instrumentation() {
             val draft = requireNotNull(drafts.load(drafts.open(subject)))
             check(draft.text == message && draft.sourcePluginIds == setOf(CHAT_ID))
             val id = draft.sourcePluginRequestIds.single()
-            val audit = ApprovalAuditJournal.forPluginBridge(targetContext)
-            audit.close()
+            val audit = pluginBridgeAudit(targetContext)
             val matching = audit.records().filter { it.optString("request_id") == id }
             check(matching.map { it.optString("type") } == listOf("plugin_chat_requested", "plugin_chat_draft_result"))
             check(matching.first().getString("source_plugin_id") == CHAT_ID)
@@ -352,7 +352,7 @@ class QuickJsInstallProbe : Instrumentation() {
                         delay(120)
                     }
                 }
-                val audit = ApprovalAuditJournal.forPluginBridge(targetContext).records().single { row ->
+                val audit = pluginBridgeAudit(targetContext).records().single { row ->
                     row.optString("type") == "plugin_chat_run" &&
                         row.optJSONArray("request_ids")?.optString(0) == draft.sourcePluginRequestIds.single()
                 }
@@ -491,8 +491,7 @@ class QuickJsInstallProbe : Instrumentation() {
                     if (allowReplacement) check(result.optString("text") == replacement) { "Unexpected result: $result" }
                     else check(result.optString("code") == "LOCAL_CONFIRMATION_DENIED") { "Unexpected denial: $result" }
                 }
-                val journal = ApprovalAuditJournal.get(targetContext)
-                journal.close()
+                val journal = executionAudit(targetContext)
                 val events = journal.records().filter { it.optString("run_id") == runId }
                 val decisions = events.filter { it.optString("type") == "local_user_decision" &&
                     it.optJSONObject("scope")?.optString("tool") == target.qualifiedName }
@@ -525,11 +524,11 @@ class QuickJsInstallProbe : Instrumentation() {
         val tool = "skills_list"
         val canonical = runFixtureTool(subject, draft.text, tool, JSONObject().put("query", "nexo-audit-no-matching-skill"),
             draft.sourcePluginIds, draft.sourcePluginRequestIds)
-        val link = ApprovalAuditJournal.forPluginBridge(targetContext).records().single {
+        val link = pluginBridgeAudit(targetContext).records().single {
             it.optString("type") == "plugin_chat_run" && it.optString("run_id") == canonical
         }
         check(link.getJSONArray("request_ids").getString(0) == draft.sourcePluginRequestIds.single())
-        val tools = ApprovalAuditJournal.get(targetContext).records().filter { it.optString("run_id") == canonical }
+        val tools = executionAudit(targetContext).records().filter { it.optString("run_id") == canonical }
         val execution = tools.single { it.optString("type") == "execution_result" && it.optString("tool") == tool }
         check(execution.optString("outcome") == "returned" && execution.optString("dispatch_state") == "handler_handoff")
         check(execution.getJSONArray("source_plugin_ids").getString(0) == CHAT_ID)
@@ -1196,7 +1195,7 @@ class QuickJsInstallProbe : Instrumentation() {
             uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
-            val journal = ApprovalAuditJournal.forPluginBridge(targetContext)
+            val journal = pluginBridgeAudit(targetContext)
             fun records() = journal.records().filter { it.optString("type") == "plugin_tool_call" &&
                 it.optString("source_plugin_id") == CALLER_ID && it.optString("target_plugin_id") == PROVIDER_ID }
             val oldIds = records().map { it.getString("request_id") }.toSet()

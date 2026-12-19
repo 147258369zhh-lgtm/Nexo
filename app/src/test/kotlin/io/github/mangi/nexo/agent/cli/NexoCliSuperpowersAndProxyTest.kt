@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.cli
 
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
@@ -14,6 +14,10 @@ import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalItem
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyOrigin
 import io.github.zhh_lgtm.nexo.kernel.api.UnifiedCapabilityRegistration
+import io.github.zhh_lgtm.nexo.memory.MemoryGraphEdge
+import io.github.zhh_lgtm.nexo.memory.MemoryGraphNode
+import io.github.zhh_lgtm.nexo.memory.MemoryGraphNodeKind
+import io.github.zhh_lgtm.nexo.memory.MemoryGraphSnapshot
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URI
@@ -99,7 +103,7 @@ class NexoCliSuperpowersAndProxyTest {
         registry.register(
             SpeechCliBridgeHandler(
                 asrRunner = { path, mode, _ -> JSONObject().put("mode", mode).put("audio_path", path).put("text", "你好世界") },
-                ttsRunner = { text, out, voice, _, _ -> JSONObject().put("path", out).put("text", text).put("voice", voice ?: "default") },
+                ttsRunner = { text, out, voice, _, _, _ -> JSONObject().put("path", out).put("text", text).put("voice", voice ?: "default") },
             ),
         )
         registry.register(
@@ -166,7 +170,16 @@ class NexoCliSuperpowersAndProxyTest {
             MemoryCliBridgeHandler(
                 reader = { q, _ -> JSONObject().put("query", q).put("content", "hit") },
                 appender = { input -> JSONObject().put("ok", true).put("topic", input.topic).put("domain", input.domain).put("tags", JSONArray(input.tags)) },
-                graphQuerier = { q, _, _ -> JSONObject().put("query", q).put("node_count", 2).put("edge_count", 1) },
+                loadGraph = {
+                    MemoryGraphSnapshot(
+                        listOf(
+                            MemoryGraphNode("a", "typst", MemoryGraphNodeKind.ENTITY),
+                            MemoryGraphNode("b", "typesetting", MemoryGraphNodeKind.ENTITY),
+                            MemoryGraphNode("c", "unrelated", MemoryGraphNodeKind.ENTITY),
+                        ),
+                        listOf(MemoryGraphEdge("e", "a", "b", "tag")),
+                    )
+                },
             ),
         )
         registry.register(
@@ -183,6 +196,7 @@ class NexoCliSuperpowersAndProxyTest {
         )
 
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
             approvalRecorder = { _, d -> "apr-${d.redLine?.wireValue ?: "std"}" },
@@ -402,6 +416,7 @@ class NexoCliSuperpowersAndProxyTest {
             clockEpochSeconds = { 1_770_000_000L },
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = NexoCliBridgeRegistryImpl(),
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
             openAiProxy = fakeProxy,
@@ -495,6 +510,7 @@ class NexoCliSuperpowersAndProxyTest {
             },
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
         )
@@ -575,6 +591,7 @@ class NexoCliSuperpowersAndProxyTest {
             },
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { mode },
             pendingApprovalPersister = { persisted += it },

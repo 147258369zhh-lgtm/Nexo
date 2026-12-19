@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPermissionPolicyTest {
+    @Test fun protectionFailureDoesNotReturnAnEmptySetAndStopSignalsEscape() = kotlinx.coroutines.runBlocking {
+        val failed = AgentPermissionPolicy.loadProtectedPackages { throw java.io.IOException("unavailable") }
+        org.junit.Assert.assertNull(failed)
+        val stopped = kotlinx.coroutines.CancellationException("cancel")
+        val result = runCatching { AgentPermissionPolicy.loadProtectedPackages { throw stopped } }
+        org.junit.Assert.assertSame(stopped, result.exceptionOrNull())
+    }
+
     @Test
     fun fullAccessAllowsAuthorizedNonRedLineWorkAndStillEnforcesAllFourHardRedLines() {
         // Outside the 4 Hard Red Lines, FULL_ACCESS executes without confirmation dialogs.

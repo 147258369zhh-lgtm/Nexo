@@ -11,7 +11,7 @@ internal const val RECEIPT_RECHECK_OWNER = "receipt-recovery"
 private const val ACTIVE_RUNTIME_OWNER = "active-runtime-recovery"
 
 @Dao
-interface AgentTaskDao : AgentTaskCatalogDao {
+interface AgentTaskDao : AgentTaskDispatchDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertRunIfAbsent(run: AgentTaskRunEntity): Long
 
@@ -29,9 +29,6 @@ interface AgentTaskDao : AgentTaskCatalogDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLease(lease: AgentTaskLeaseEntity)
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertEvent(event: AgentTaskEventEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttention(attention: AgentTaskAttentionEntity)
@@ -463,16 +460,54 @@ interface AgentTaskDao : AgentTaskCatalogDao {
         return true
     }
 
+    @Query("""
+        SELECT id FROM agent_task_runs
+        WHERE state = 'WAITING_AUTH' AND workflow_checkpoint_json LIKE '%"pendingApprovalId"%'
+        ORDER BY updated_at, id
+    """)
+    suspend fun waitingStepIds(): List<String>
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM agent_task_runs
+            WHERE definition_id = :definitionId AND state IN ('LEASED', 'RUNNING'))
+    """)
+    suspend fun hasActiveSibling(definitionId: String): Boolean
+
+    /** The inbox read happens outside this transaction. Compare the whole cursor again before claiming. */
     @Transaction
-    suspend fun resumeWaiting(runId: String, owner: String, localRunId: String, now: Long, leaseExpiresAt: Long): Boolean {
-        val wasAuth = run(runId)?.state == AgentTaskState.WAITING_AUTH
+    suspend fun claimStepDecision(
+        snapshot: AgentTaskRunEntity, definitionAtRead: AgentTaskDefinitionEntity, approvalId: String,
+        owner: String, dispatchId: String, now: Long, leaseExpiresAt: Long, maxConcurrent: Int,
+    ): Boolean {
+        if (snapshot.state != AgentTaskState.WAITING_AUTH || run(snapshot.id) != snapshot ||
+            definition(snapshot.definitionId) != definitionAtRead || lease(snapshot.id) != null ||
+            executingCount() >= maxConcurrent || hasActiveSibling(snapshot.definitionId)) return false
+        return resumeWaiting(snapshot.id, owner, dispatchId, now, leaseExpiresAt, approvalId)
+    }
+
+    @Transaction
+    suspend fun cancelWaitingApproval(runId: String, approvalId: String, now: Long): Boolean {
+        val current = run(runId) ?: return false
+        if (current.state != AgentTaskState.WAITING_AUTH || approvalId.isBlank()) return false
+        val checkpoint = runCatching { WorkflowCheckpoint.parse(current.workflowCheckpointJson) }.getOrNull()
+            ?: return false
+        if (checkpoint.stepStarted || checkpoint.pendingApprovalId != approvalId) return false
+        return cancel(runId, now)
+    }
+
+    @Transaction
+    suspend fun resumeWaiting(
+        runId: String, owner: String, localRunId: String, now: Long, leaseExpiresAt: Long,
+        expectedApprovalId: String? = null,
+    ): Boolean {
+        val current = run(runId) ?: return false
+        if (current.state == AgentTaskState.WAITING_AUTH) {
+            val checkpoint = runCatching { WorkflowCheckpoint.parse(current.workflowCheckpointJson) }.getOrNull()
+                ?: return false
+            if (checkpoint.stepStarted || checkpoint.pendingApprovalId != expectedApprovalId) return false
+        } else if (expectedApprovalId != null) return false
         if (resumeWaitingRow(runId, localRunId, now) == 0) return false
         insertLease(AgentTaskLeaseEntity(runId = runId, owner = owner, expiresAt = leaseExpiresAt, heartbeatAt = now))
-        if (wasAuth) run(runId)?.workflowCheckpointJson?.let { raw ->
-            runCatching { WorkflowCheckpoint.parse(raw) }.getOrNull()?.takeIf { it.stepStarted }?.let { cp ->
-                updateWorkflowCheckpointRow(runId, owner, cp.copy(stepStarted = false).json(), now)
-            }
-        }
         resolveRunAttentionRows(runId, now); appendEvent(runId, "RESUMED", "{}", now)
         return true
     }
@@ -527,7 +562,7 @@ interface AgentTaskDao : AgentTaskCatalogDao {
                     // A run already bound to a remote A2A task can be verified by querying that task,
                     // so a dead process resumes the wait instead of failing the logical run.
                     if (!expired.a2aTaskId.isNullOrBlank() &&
-                        markRemoteWaitingRow(expired.runId, nextPollAt = now, now = now) == 1
+                        markRemoteWaitingRow(expired.runId, nextPollAt = now, now = now, deadline = a2aReviewDeadline(now)) == 1
                     ) {
                         resumedRemote++
                         appendEvent(expired.runId, "A2A_REMOTE_RESUMED_AFTER_LEASE_EXPIRY", "{}", now)
@@ -698,67 +733,6 @@ interface AgentTaskDao : AgentTaskCatalogDao {
         return AgentTaskMaterializationSummary(created, skipped, asked, exhausted)
     }
 
-    suspend fun appendEvent(runId: String, type: String, payloadJson: String, now: Long) {
-        insertEvent(
-            AgentTaskEventEntity(
-                runId = runId,
-                eventType = type,
-                payloadJson = payloadJson,
-                createdAt = now,
-            ),
-        )
-    }
-
-    @Query(
-        "SELECT * FROM agent_task_runs WHERE a2a_agent_id = :agentId AND a2a_task_id = :remoteTaskId " +
-            "ORDER BY created_at DESC, id LIMIT 1",
-    )
-    suspend fun runByRemoteTask(agentId: String, remoteTaskId: String): AgentTaskRunEntity?
-
-    @Query(
-        """
-        UPDATE agent_task_runs
-        SET a2a_agent_id = :agentId, a2a_message_id = :messageId, a2a_message_seq = :messageSeq,
-            updated_at = :now
-        WHERE id = :runId AND state = 'RUNNING'
-          AND a2a_task_id IS NULL AND a2a_message_id IS NULL
-        """,
-    )
-    suspend fun recordA2ADispatchIntentRow(
-        runId: String,
-        agentId: String,
-        messageId: String,
-        messageSeq: Int,
-        now: Long,
-    ): Int
-
-    /**
-     * Records the dispatch intent before the request leaves the device. A later restart can tell
-     * that a message id exists without a remote task, so it reports an unknown outcome instead of
-     * replaying the prompt and risking a duplicate external effect.
-     */
-    @Transaction
-    suspend fun recordA2ADispatchIntent(
-        runId: String,
-        agentId: String,
-        messageId: String,
-        messageSeq: Int,
-        now: Long,
-    ): Boolean {
-        if (recordA2ADispatchIntentRow(runId, agentId, messageId, messageSeq, now) == 0) return false
-        setA2ADeadline(runId, saturatingAdd(now, A2A_REVIEW_TIMEOUT_MILLIS), now)
-        appendEvent(
-            runId,
-            "A2A_DISPATCH_INTENT",
-            "{\"agentId\":${agentId.jsonString()},\"messageId\":${messageId.jsonString()}}",
-            now,
-        )
-        return true
-    }
-
-    @Query("UPDATE agent_task_runs SET a2a_deadline_at = COALESCE(a2a_deadline_at, :deadline), updated_at = :now WHERE id = :runId AND state = 'RUNNING'")
-    suspend fun setA2ADeadline(runId: String, deadline: Long, now: Long): Int
-
     @Query("UPDATE agent_task_runs SET state = 'A2A_REVIEW', error_code = :code, error_message = :message, finished_at = :now, updated_at = :now WHERE id = :runId AND state IN ('RUNNING','WAITING_REMOTE') AND a2a_review_decision IS NULL")
     suspend fun markA2AReviewRow(runId: String, code: String, message: String, now: Long): Int
 
@@ -848,72 +822,8 @@ interface AgentTaskDao : AgentTaskCatalogDao {
         return true
     }
 
-    @Query(
-        """
-        UPDATE agent_task_runs
-        SET a2a_agent_id = :agentId, a2a_message_id = :messageId, a2a_message_seq = :messageSeq,
-            updated_at = :now
-        WHERE id = :runId AND state = 'RUNNING'
-          AND a2a_task_id = :remoteTaskId AND a2a_message_seq = :expectedSeq
-        """,
-    )
-    suspend fun recordA2AContinuationIntentRow(
-        runId: String,
-        agentId: String,
-        remoteTaskId: String,
-        messageId: String,
-        expectedSeq: Int,
-        messageSeq: Int,
-        now: Long,
-    ): Int
-
-    /**
-     * Continuations are submitted to the original remote task with one stable message id per
-     * attempt, so a peer can deduplicate a resume that is retried after a restart.
-     */
-    @Transaction
-    suspend fun recordA2AContinuationIntent(
-        runId: String,
-        agentId: String,
-        remoteTaskId: String,
-        messageId: String,
-        expectedSeq: Int,
-        messageSeq: Int,
-        now: Long,
-    ): Boolean {
-        if (recordA2AContinuationIntentRow(
-                runId = runId,
-                agentId = agentId,
-                remoteTaskId = remoteTaskId,
-                messageId = messageId,
-                expectedSeq = expectedSeq,
-                messageSeq = messageSeq,
-                now = now,
-            ) == 0
-        ) {
-            return false
-        }
-        appendEvent(
-            runId,
-            "A2A_CONTINUATION_INTENT",
-            "{\"messageId\":${messageId.jsonString()},\"seq\":$messageSeq}",
-            now,
-        )
-        return true
-    }
-
-    @Query("UPDATE agent_task_runs SET a2a_agent_id = :agentId, a2a_task_id = :remoteTaskId, a2a_context_id = COALESCE(:contextId, a2a_context_id), updated_at = :now WHERE id = :runId AND (a2a_task_id IS NULL OR a2a_task_id = :remoteTaskId)")
-    suspend fun bindA2ARemoteTaskRow(runId: String, agentId: String, remoteTaskId: String, contextId: String?, now: Long): Int
-
-    @Transaction
-    suspend fun bindA2ARemoteTask(runId: String, agentId: String, remoteTaskId: String, contextId: String?, now: Long): Boolean {
-        if (bindA2ARemoteTaskRow(runId, agentId, remoteTaskId, contextId, now) == 0) return false
-        appendEvent(runId, "A2A_REMOTE_BOUND", "{\"agentId\":${agentId.jsonString()},\"remoteTaskId\":${remoteTaskId.jsonString()}}", now)
-        return true
-    }
-
-    @Query("UPDATE agent_task_runs SET state = 'WAITING_REMOTE', scheduled_for = :nextPollAt, updated_at = :now WHERE id = :runId AND state = 'RUNNING'")
-    suspend fun markRemoteWaitingRow(runId: String, nextPollAt: Long, now: Long): Int
+    @Query("UPDATE agent_task_runs SET state = 'WAITING_REMOTE', scheduled_for = :nextPollAt, a2a_deadline_at = COALESCE(a2a_deadline_at, :deadline), updated_at = :now WHERE id = :runId AND state = 'RUNNING'")
+    suspend fun markRemoteWaitingRow(runId: String, nextPollAt: Long, now: Long, deadline: Long): Int
 
     /** Parks the current attempt for another status check, or closes an overdue wait for review. */
     @Transaction
@@ -929,8 +839,7 @@ interface AgentTaskDao : AgentTaskCatalogDao {
         ) {
             return commitA2AReview(runId, "A2A_WAIT_EXPIRED", "等待 A2A 结果已超时，请核对远端任务", now)
         }
-        if (currentLease.expiresAt <= now || markRemoteWaitingRow(runId, nextPollAt, now) == 0) return false
-        setA2ADeadline(runId, saturatingAdd(now, A2A_REVIEW_TIMEOUT_MILLIS), now)
+        if (currentLease.expiresAt <= now || markRemoteWaitingRow(runId, nextPollAt, now, a2aReviewDeadline(now)) == 0) return false
         deleteLease(runId)
         appendEvent(runId, "A2A_WAITING_REMOTE", "{\"status\":${status.jsonString()}}", now)
         return true
@@ -942,13 +851,6 @@ interface AgentTaskDao : AgentTaskCatalogDao {
             attempt = 1, idempotencyKey = "schedule:${schedule.id}:$scheduledFor", state = AgentTaskState.QUEUED,
             createdAt = now, updatedAt = now,
         )
-
-    private fun saturatingAdd(left: Long, right: Long): Long =
-        if (right > 0 && left > Long.MAX_VALUE - right) Long.MAX_VALUE else left + right
-
-    companion object {
-        private const val A2A_REVIEW_TIMEOUT_MILLIS = 24L * 60L * 60L * 1000L
-    }
 }
 
 private fun String.jsonString(): String = org.json.JSONObject.quote(this)

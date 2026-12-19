@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.ConnectorAuth
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
+import io.github.mangi.nexo.agent.mcp.StdioPresets
 import io.github.mangi.nexo.agent.connector.MailDirectory
 import io.github.mangi.nexo.data.model.McpExecutionTarget
 import java.io.File

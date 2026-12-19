@@ -23,6 +23,8 @@ class VoiceSynthesisCancellationTest {
         val context = RuntimeEnvironment.getApplication()
         SettingsDataStore.init(context)
         SpeechSettingsRepository.save(SpeechSettings(tts = TtsProvider.QWEN))
+        val audio = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir).resolve("audio")
+        val before = audio.listFiles().orEmpty().toSet()
         val controller = AgentRunController()
         val entered = CountDownLatch(1); val released = CountDownLatch(1)
         val result = async(Dispatchers.IO) { runCatching { RuntimeInvocationScope.withControllerSuspend(controller) {
@@ -39,6 +41,7 @@ class VoiceSynthesisCancellationTest {
             assertTrue(released.await(1, TimeUnit.SECONDS))
             val root = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC)!!.resolve("Nexo Voice")
             assertFalse(root.exists())
+            assertEquals(before, audio.listFiles().orEmpty().toSet())
         } finally { controller.cancel(); result.cancelAndJoin() }
     }
 }

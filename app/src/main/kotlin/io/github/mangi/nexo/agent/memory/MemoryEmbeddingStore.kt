@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.content.Context
+import io.github.mangi.nexo.core.AndroidAgentLogger
+import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntime
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntimePhase
 import io.github.mangi.nexo.data.repository.LocalModelFormat
@@ -8,7 +10,6 @@ import io.github.mangi.nexo.data.repository.LocalModelRecord
 import io.github.mangi.nexo.data.repository.LocalModelRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.zhh_lgtm.nexo.memory.MemorySemanticScorer
-import io.github.zhh_lgtm.nexo.memory.MemoryVectorCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,8 +123,10 @@ internal object MemoryEmbeddingIndexer {
                 SqliteEmbeddingSemanticScorer.indexEntryIfAvailable(dao, latest, active)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
-                // Best-effort indexing never fails memory writes or test teardown.
+            } catch (failure: Exception) {
+                AndroidAgentLogger.warnThrottled("memory_index_not_available") {
+                    "Memory indexing unavailable: type=${failure.safeLogType()}"
+                }
             }
         }
     }
@@ -138,26 +141,16 @@ internal class SqliteEmbeddingSemanticScorer(
     private val provider: MemoryEmbeddingProvider,
 ) : MemorySemanticScorer<MemoryEntry> {
     override suspend fun scores(query: String, entries: List<MemoryEntry>): Map<String, Double> {
-        if (entries.isEmpty() || query.isBlank()) return emptyMap()
-        if (!runCatching { provider.isReady() }.getOrDefault(false)) return emptyMap()
-        val queryVec = provider.embed(query.take(1_000)) ?: return emptyMap()
-        if (queryVec.isEmpty()) return emptyMap()
-        val activeModelId = provider.modelId
-
-        val rowsByEntry = entries.map { it.id }.chunked(400).flatMap { chunk ->
-            dao.embeddingsForEntries(chunk)
-        }.associateBy { it.entryId }
-        if (rowsByEntry.isEmpty()) return emptyMap()
-
-        val out = linkedMapOf<String, Double>()
-        for (entry in entries) {
-            val row = rowsByEntry[entry.id] ?: continue
-            if (row.modelId != activeModelId) continue
-            val cosine = MemoryVectorCodec.cosineSimilarity(queryVec, row.vectorBlob)
-            val normalized = ((cosine + 1.0) * 0.5).coerceIn(0.0, 1.0)
-            out[entry.id] = normalized
+        if (entries.isEmpty()) return emptyMap()
+        val vector = MemoryEmbeddingIndex.query(provider, query)
+            ?: return emptyMap()
+        val scores = linkedMapOf<String, Double>()
+        for (chunk in entries.map { it.id }.distinct().chunked(400)) {
+            for (row in dao.embeddingsForEntries(chunk)) {
+                vector.score(row.modelId, row.dimension, row.vectorBlob)?.let { scores[row.entryId] = it }
+            }
         }
-        return out
+        return scores
     }
 
     companion object {
@@ -173,24 +166,12 @@ internal class SqliteEmbeddingSemanticScorer(
             entry: MemoryEntry,
             provider: MemoryEmbeddingProvider? = MemoryEmbeddingRegistry.provider,
         ): Boolean {
-            val active = provider?.takeIf { runCatching { it.isReady() }.getOrDefault(false) } ?: return false
-            if (entry.status != "active" || entry.content.isBlank()) return false
             return try {
-                val vec = active.embed("${entry.topic}\n${entry.content}".take(1_500)) ?: return false
-                if (vec.isEmpty() || !vec.all(Float::isFinite)) return false
-                val modelId = active.modelId
-                if (modelId.isBlank()) return false
-                val encoded = MemoryVectorCodec.encode(vec)
-                dao.upsertEmbedding(
-                    MemoryEmbeddingRow(
-                        entryId = entry.id,
-                        modelId = modelId,
-                        dimension = vec.size,
-                        vectorBlob = encoded,
-                        updatedAt = System.currentTimeMillis(),
-                    ),
-                )
-                true
+                MemoryEmbeddingIndex.index(entry, provider) { modelId, dimension, blob ->
+                    dao.saveEmbeddingIfCurrent(
+                        entry, MemoryEmbeddingRow(entry.id, modelId, dimension, blob, System.currentTimeMillis()),
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

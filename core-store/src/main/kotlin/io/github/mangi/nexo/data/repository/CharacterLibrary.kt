@@ -18,12 +18,14 @@ import io.github.mangi.nexo.data.model.RoleplayBinding
 import io.github.mangi.nexo.data.model.UserPersona
 import io.github.mangi.nexo.data.db.CharacterEntity
 import io.github.mangi.nexo.data.db.CharacterDao
+import io.github.mangi.nexo.data.db.ConversationDao
 import androidx.room.RoomDatabase
 import io.github.mangi.nexo.data.db.UserPersonaEntity
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,6 +47,29 @@ abstract class CharacterLibrary<DB : RoomDatabase>(
 
     protected fun appContext() = checkNotNull(context) { "CharacterRepository is not initialized" }
     private fun dao() = characterDao(databaseFor(appContext()))
+
+    protected suspend fun <T> recentStoryRows(
+        conversations: ConversationDao, characterId: String, project: (String, String) -> T,
+    ): List<T> {
+        val decoded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val result = mutableListOf<T>()
+        var offset = 0
+        while (result.size < 20) {
+            val page = conversations.storyRowsDecoded(50, offset)
+            for (row in page) {
+                val binding = try {
+                    decoded.decodeFromString<RoleplayBinding>(row.roleplayJson)
+                } catch (_: IllegalArgumentException) {
+                    continue
+                }
+                if (binding.characterId == characterId) result += project(row.id, row.title)
+                if (result.size == 20) break
+            }
+            if (page.size < 50) break
+            offset += page.size
+        }
+        return result
+    }
 
     suspend fun list(): List<CharacterProfile> = withContext(Dispatchers.IO) {
         dao().characters().map { it.toProfile() }
@@ -99,6 +124,7 @@ abstract class CharacterLibrary<DB : RoomDatabase>(
     /** 删除角色及其图片、剧情记忆目录；已有对话保留当时的角色快照，不受影响。 */
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         get(id) ?: throw IllegalArgumentException("角色已不存在")
+        characterDirectory(appContext(), id)
         dao().deleteCharacter(id)
         discardMemory(appContext(), id)
         CharacterPreferencesStore.remove(appContext(), id)
@@ -186,27 +212,41 @@ abstract class CharacterLibrary<DB : RoomDatabase>(
     fun avatarBytes(path: String?): ByteArray? {
         if (path == null) return null
         val file = File(path)
-        val root = File(appContext().filesDir, "roleplay").canonicalFile
-        require(file.canonicalPath.startsWith(root.path + File.separator)) { "角色图片路径无效" }
+        val root = roleplayDirectory(appContext()).canonicalFile
+        require(file.canonicalPath.startsWith(root.path + File.separator) &&
+            !Files.isSymbolicLink(file.toPath()) && !Files.isSymbolicLink(checkNotNull(file.parentFile).toPath())) {
+            "角色图片路径无效"
+        }
         return if (file.isFile) file.inputStream().use { it.readRoleplayBytes() } else null
     }
 
     fun writeAvatar(id: String, bytes: ByteArray, uniqueName: Boolean = false): String {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "角色 ID 无效" }
         require(CharacterCardPng.isPng(bytes)) { "角色图片必须是 PNG" }
-        val directory = File(appContext().filesDir, "roleplay/$id")
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建角色目录" }
+        val directory = characterDirectory(appContext(), id)
+        check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) { "无法创建角色目录" }
         val file = File(directory, if (uniqueName) "avatar-${UUID.randomUUID()}.png" else "avatar.png")
+        require(listOf("", ".new", ".bak").none { Files.isSymbolicLink(File(file.path + it).toPath()) }) {
+            "角色图片路径无效"
+        }
         val atomic = AtomicFile(file)
         val output = atomic.startWrite()
         try {
             output.write(bytes)
             atomic.finishWrite(output)
+            atomic.ensureFileCommitted(bytes)
         } catch (failure: Throwable) {
             atomic.failWrite(output)
             throw failure
         }
         return file.absolutePath
+    }
+
+    internal fun discardStagedAvatar(id: String, path: String) {
+        val file = File(path)
+        require(file.parentFile == characterDirectory(appContext(), id))
+        require(file.name.startsWith("avatar-") && file.name.endsWith(".png"))
+        Files.deleteIfExists(file.toPath())
     }
 
     private fun normalizeAvatar(bytes: ByteArray): ByteArray {

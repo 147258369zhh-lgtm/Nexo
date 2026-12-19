@@ -45,6 +45,24 @@ class NexoEffectReviewTest {
             turnId = TurnId("turn-1"), itemId = item, toolName = tool))
     }
 
+    @Test fun ambiguousItemCannotAcknowledgeAnEffectInEitherRun() {
+        val store = NexoExecutionStore.get(context)
+        val same = itemId("same", "tool:1:call")
+        val runs = listOf("effect-a", "effect-b")
+        for (id in runs) {
+            val request = start(store, id)
+            startTool(store, id, "write_file", same)
+            store.append(request.runId, ExecutionFact("tool:finish", RunEventType.TOOL_ITEM_COMPLETED, 5,
+                turnId = TurnId("turn-1"), itemId = same, state = RunState.VERIFYING, toolName = "write_file",
+                success = null, errorCode = "EFFECT_REVIEW_REQUIRED"))
+        }
+        val failure = assertThrows(IllegalStateException::class.java) {
+            store.resolveEffectReview(same, EffectReviewDecision.ACKNOWLEDGED, 7)
+        }
+        assertEquals("EXECUTION_ITEM_AMBIGUOUS", failure.message)
+        runs.forEach { assertEquals(1, store.pendingEffectReviewCount(RunId(it))) }
+    }
+
     @Test fun unknownEffectIsPersistentlyPendingAndCanOnlyBeReviewedOnce() = runBlocking {
         val store = NexoExecutionStore.get(context)
         val runId = "effect-review-run"

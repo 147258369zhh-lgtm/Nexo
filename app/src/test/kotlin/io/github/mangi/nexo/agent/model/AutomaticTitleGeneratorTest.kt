@@ -83,6 +83,14 @@ class AutomaticTitleGeneratorTest {
         assertEquals("Design review", AutomaticTitleGenerator.sanitize("Meeting title: “Design review.”"))
     }
 
+    @Test fun stopSignalIsNotConvertedToAnOptionalTitleFailure() {
+        class Stop : java.io.IOException(), io.github.zhh_lgtm.nexo.run.RunStopSignal
+        val titles = generator { _, _, _ -> throw Stop() }
+        org.junit.Assert.assertThrows(Stop::class.java) {
+            runBlocking { titles.generate(config, "request", "reply") }
+        }
+    }
+
     @Test fun timeoutCancelsTheRegisteredProviderCall() = runBlocking {
         val unblocked = CountDownLatch(1)
         val entered = CountDownLatch(1)

@@ -18,6 +18,11 @@ internal interface A2ATransport : HostTransport {
     )
 }
 
+private fun inboundTasks(context: Context) = PersistentA2AInboundTaskHandler(
+    dao = A2ADatabase.get(context.applicationContext).dao(),
+    executor = AgentRuntimeA2AInboundExecutor(context.applicationContext),
+)
+
 private class SocketA2ATransport(
     private val engine: A2AInboundEngine,
     private val addressProvider: () -> String?,
@@ -67,7 +72,7 @@ internal class LanDirectA2ATransport(
     }
     private val delegate = SocketA2ATransport(
         engine = A2AInboundEngine(
-            context = context,
+            tasks = inboundTasks(context),
             port = snapshot.port,
             bearerTokenProvider = tokenProvider,
             bindAddress = A2ALanBindAddress,
@@ -117,7 +122,7 @@ internal class TailscaleA2ATransport(
     }
     private val delegate = SocketA2ATransport(
         engine = A2AInboundEngine(
-            context = context,
+            tasks = inboundTasks(context),
             port = snapshot.port,
             bearerTokenProvider = tokenProvider,
             bindAddress = A2ABindAddress,
@@ -194,8 +199,6 @@ internal object A2ATransportFactory {
     }
 }
 
-internal const val A2ABindAddress = "127.0.0.1"
-internal const val A2ALanBindAddress = "0.0.0.0"
 private const val TAILSCALE_FORWARD_NAME = "a2a"
 
 private fun autoEndpointForHost(host: String?, port: Int): String? {

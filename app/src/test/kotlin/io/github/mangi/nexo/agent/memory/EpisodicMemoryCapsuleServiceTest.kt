@@ -19,6 +19,7 @@ import io.github.zhh_lgtm.nexo.memory.MemoryDomain
 import io.github.zhh_lgtm.nexo.memory.MemoryTier
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -149,7 +150,7 @@ class EpisodicMemoryCapsuleServiceTest {
         assertTrue("Episodic capsules must stay out of activeResident permanent prompt budget", residentEntries.isEmpty())
 
         // Verify MemoryGraphRepository persisted temporal entity edges and MemoryEmbeddingStore indexed vectors
-        val edges = MemoryGraphRepository(db) { nowMs }.allTemporalEdges()
+        val edges = MemoryGraphRepository(db, db.memoryDao()) { nowMs }.allTemporalEdges()
         assertTrue("Expected temporal graph edges for episodic capsules", edges.isNotEmpty())
         val embeddings = db.memoryDao().embeddingsForEntries(entries.map { it.id })
         assertEquals(2, embeddings.size)
@@ -295,6 +296,24 @@ class EpisodicMemoryCapsuleServiceTest {
     }
 
     @Test
+    fun cancelledSourceStopsBeforeOtherSourcesAndDoesNotRecordSuccess() = runBlocking(Dispatchers.IO) {
+        var nextSourceCalled = false
+        val service = EpisodicMemoryCapsuleService(
+            context = context,
+            sources = listOf(
+                EpisodicSignalSource { _, _ -> throw CancellationException("collection cancelled") },
+                EpisodicSignalSource { _, _ -> nextSourceCalled = true; emptyList() },
+            ),
+            isMemoryEnabled = { true },
+            clock = { nowMs },
+        )
+        val failure = runCatching { service.synthesizeWindow() }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertFalse(nextSourceCalled)
+        assertEquals(0L, EpisodicCapsuleSettingsStore.lastRunAt(context))
+    }
+
+    @Test
     fun disabledToggleSkipsSynthesisWithZeroWrites() = runBlocking(Dispatchers.IO) {
         val db = LearningDatabase.get(context)
         val service = EpisodicMemoryCapsuleService(
@@ -411,7 +430,7 @@ class EpisodicMemoryCapsuleServiceTest {
         assertTrue("Executed proposal must also be synthesized", allSummaries.contains(execProp.title))
 
         // 4. Verify MemorySearchTool exposes queryTimeline via episodic_timeline
-        val searchTool = MemorySearchTool(
+        val searchTool = createMemorySearchTool(
             context = context,
             scopes = listOf(AgentMemoryScope.GLOBAL),
             isEnabled = { true },

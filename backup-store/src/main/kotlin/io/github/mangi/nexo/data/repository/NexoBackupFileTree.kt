@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.data.repository
 
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
+import java.nio.file.StandardCopyOption
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -20,6 +22,20 @@ data class NexoBackupDirectoryManifest(val path: String, val mode: Int? = null)
 
 /** Never resolve or descend through a symlink: Linux rootfs trees contain both cycles and guest-absolute links. */
 object NexoBackupFileTree {
+    fun moveReplacing(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     suspend fun walk(
         dataDir: File,
         roots: List<String>,

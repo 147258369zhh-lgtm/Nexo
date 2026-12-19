@@ -1,4 +1,5 @@
 plugins {
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.android.library)
 }
 
@@ -20,6 +21,11 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.core)
+    implementation(project(":agent-terminal"))
+    implementation(libs.kotlinx.serialization.json)
+    implementation(project(":agent-media"))
+    api(project(":agent-model"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.json)

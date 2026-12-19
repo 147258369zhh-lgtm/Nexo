@@ -59,7 +59,7 @@ class RunUserInputTest {
                     }
                     return if (calls == 1) ProviderResponse(JSONObject().put("role", "assistant").put("content", "")
                         .put("finish_reason", "tool_calls").put("tool_calls", JSONArray().put(JSONObject().put("id", "ask-format")
-                            .put("type", "function").put("function", JSONObject().put("name", RunUserInput.TOOL).put("arguments", arguments.toString())))))
+                            .put("type", "function").put("function", JSONObject().put("name", REQUEST_USER_INPUT_TOOL).put("arguments", arguments.toString())))))
                     else ProviderResponse(JSONObject().put("role", "assistant").put("content", "Report prepared as requested"))
                 }
             }
@@ -76,10 +76,10 @@ class RunUserInputTest {
                     val pending = withTimeout(5000) { RunUserInput.pending.first { it.isNotEmpty() }.single() }
                     assertEquals(RunState.WAITING_USER, store.find(run.runId)!!.state)
                     assertTrue(controller.waitingForUser)
-                    val registry = RuntimeRunRegistry()
+                    val registry = RuntimeRunRegistry<RuntimeServiceRun>()
                     val wire = AgentRuntimeWire.RunRequest("input-loop", "fixture", ModelConfig(
                         baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), emptyList())
-                    registry.admit(wire) { RuntimeRunRegistry.Run(wire, AgentRuntimeSession(wire.runId, controller)).also { it.prepared(wire) } }
+                    registry.admit(wire) { RuntimeServiceRun(wire, AgentRuntimeSession(wire.runId, controller)).also { it.prepared(wire) } }
                     assertEquals(AgentRuntimeWire.RunPhase.WaitingForInput, registry.snapshots().single().phase)
                     assertEquals(1, calls); assertFalse(task.isCompleted)
                     assertFalse(RunUserInput.answer(pending.part.requestId, "Unexpected"))
@@ -168,6 +168,57 @@ class RunUserInputTest {
                 store.append(run.runId, ExecutionFact("terminal", RunEventType.RUN_SUCCEEDED, 2, state = RunState.SUCCEEDED))
             }
             recorder.finish(AgentRuntimeWire.RunResult("input-integrity", false, "", "interrupted"), false)
+        }
+    }
+
+    @Test fun terminalUpdateDuringRecoveryCannotRepublishAnOldQuestion() = runBlocking {
+        val requestId = "input-recovery-${UUID.randomUUID()}"
+        val conversationId = "conversation-recovery-${UUID.randomUUID()}"
+        NexoExecutionStore(context).use { store ->
+            val run = request(requestId)
+            val recorder = NexoExecutionRecorder(store, run)
+            val controller = AgentRunController()
+            controller.bindConversationId(conversationId)
+            recorder.bindController(controller)
+            recorder.start()
+            val body = JSONObject()
+                .put("request_id", requestId)
+                .put("run_id", run.runId.value)
+                .put("conversation_id", conversationId)
+                .put("source", RunSource.CHAT.name)
+                .put("question", "Choose the recovered report format")
+                .put("options", JSONArray(listOf("PDF", "Markdown")))
+                .put("allow_free_text", false)
+            val reference = WorkflowRevisionStore(context).save(run.runId.value, "input", body)
+            controller.recordUserInput(RunInputChange(requestId, RunInputPhase.REQUESTED, reference))
+            recorder.finish(AgentRuntimeWire.RunResult(runId = run.runId.value, ok = false,
+                content = "", error = "interrupted"), cancelled = false)
+
+            lateinit var coordinator: RunInputCoordinator<AgentRunController>
+            var finishDuringRead = false
+            coordinator = RunInputCoordinator(
+                currentController = { null },
+                currentInvocation = { null },
+                ledger = { store },
+                openOutbox = { RecoveredRunInputStore(it) },
+                additionalPending = {
+                    // Ledger rows have been read, but the snapshot has not been published.
+                    if (finishDuringRead) {
+                        finishDuringRead = false
+                        assertTrue(coordinator.finishRecovered(context, requestId, RunInputPhase.DECLINED))
+                    }
+                    emptyList()
+                },
+                attachElicitation = {},
+                committedQuestion = { _, _ -> },
+            )
+            coordinator.restore(context)
+            assertTrue(coordinator.pending.value.any { it.part.requestId == requestId })
+            finishDuringRead = true
+            assertTrue(coordinator.restore(context).none { it.first.part.requestId == requestId })
+            assertFalse(finishDuringRead)
+            assertFalse(coordinator.pending.value.any { it.part.requestId == requestId })
+            assertTrue(RecoveredRunInputStore(context).use { it.consumed(requestId) })
         }
     }
 
@@ -305,6 +356,65 @@ class RunUserInputTest {
         }
     }
 
+    @Test fun invalidAncestryDoesNotStrandAnAnswerInRunning() {
+        val id = UUID.randomUUID().toString()
+        val run = request("owner-$id")
+        val owner = run.runId.value
+        NexoExecutionStore.get(context).create(run, 100L)
+        val question = RunInputRequest(owner, RunSource.CHAT, UserInputPart(id, id, "Ready?", emptyList(), true),
+            recovered = true)
+        val db = io.github.mangi.nexo.storage.NexoRunDatabase.get(context).openHelper.writableDatabase
+        RecoveredRunInputStore(context).use { store ->
+            val prepared = store.prepare(context, question, "yes")
+            val original = db.query("SELECT request_json FROM execution_runs WHERE run_id=?", arrayOf(owner)).use {
+                assertTrue(it.moveToFirst())
+                it.getString(0)
+            }
+            val cyclic = JSONObject(original).put("parent_run_id", owner).toString()
+            db.execSQL("UPDATE execution_runs SET request_json=? WHERE run_id=?", arrayOf(cyclic, owner))
+            assertThrows(IllegalStateException::class.java) { store.claimExecution(context, id, prepared.runId) }
+            assertEquals("yes", store.pendingAnswer(context, id, owner))
+            db.execSQL("UPDATE execution_runs SET request_json=? WHERE run_id=?", arrayOf(original, owner))
+            assertEquals(id, store.claimExecution(context, id, prepared.runId).requestId)
+        }
+    }
+
+    @Test fun malformedReviewOnlyFlagCannotBecomeAnUnrestrictedContinuation() {
+        val id = UUID.randomUUID().toString()
+        val owner = "owner-$id"
+        val ref = WorkflowRevisionStore(context).save(owner, "input", JSONObject()
+            .put("request_id", id).put("run_id", owner).put("workflow_review_only", "broken"))
+        val question = RunInputRequest(owner, RunSource.CHAT, UserInputPart(id, id, "Ready?", emptyList(), true),
+            recovered = true, payloadRef = ref)
+        RecoveredRunInputStore(context).use { store ->
+            assertThrows(IllegalArgumentException::class.java) { store.prepare(context, question, "yes") }
+            assertFalse(store.consumed(id))
+        }
+    }
+
+    @Test fun damagedAnswerOrWrongOwnerCannotBeReadRetriedOrDispatched() {
+        val id = UUID.randomUUID().toString()
+        val owner = "owner-$id"
+        val request = RunInputRequest(owner, RunSource.CHAT, UserInputPart(id, id, "Ready?", emptyList(), true),
+            recovered = true)
+        val db = io.github.mangi.nexo.storage.NexoRunDatabase.get(context).openHelper.writableDatabase
+        RecoveredRunInputStore(context).use { store ->
+            val prepared = store.prepare(context, request, "yes")
+            assertEquals("yes", store.pendingAnswer(context, id, owner))
+            db.execSQL("UPDATE input_outbox SET original_run_id='different' WHERE request_id=?", arrayOf(id))
+            assertNull(store.pendingAnswer(context, id, owner))
+            assertThrows(IllegalStateException::class.java) { store.claimExecution(context, id, prepared.runId) }
+            db.execSQL("UPDATE input_outbox SET original_run_id=?, answer_digest='broken' WHERE request_id=?", arrayOf(owner, id))
+            assertThrows(IllegalStateException::class.java) { store.pendingAnswer(context, id, owner) }
+            assertThrows(IllegalStateException::class.java) { store.retryPending(context, id, owner) }
+            assertThrows(IllegalStateException::class.java) { store.claimExecution(context, id, prepared.runId) }
+            db.query("SELECT state FROM input_outbox WHERE request_id=?", arrayOf(id)).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("claimed", it.getString(0))
+            }
+        }
+    }
+
     @Test fun claimedContinuationReadsLateRestrictionOnlyFromItsOriginalRun() {
         val first = request("local-task-" + UUID.randomUUID())
         fun input(runId: String): RunInputRequest {
@@ -372,11 +482,11 @@ class RunUserInputTest {
                 call("unrecorded", tool, noLedger), call("late", tool, afterQuestion)),
             result("write"), result("pending", """{"ok":true,"status":"pending"}"""),
             result("unrecorded"), result("late"),
-            assistant("assistant-$legacyId-2", call(inputCall, RunUserInput.TOOL, "{}")),
+            assistant("assistant-$legacyId-2", call(inputCall, REQUEST_USER_INPUT_TOOL, "{}")),
         )
         val ref = WorkflowRevisionStore(context).save(run.runId.value, "input", JSONObject()
             .put("request_id", inputId).put("run_id", run.runId.value)
-            .put("tool_call_id", inputCall).put("tool_name", RunUserInput.TOOL)
+            .put("tool_call_id", inputCall).put("tool_name", REQUEST_USER_INPUT_TOOL)
             .put("workflow_goal_revision", "goal-id:3")
             .put("continuation_messages", AgentConversationCodec.encodeTranscriptForStorage(messages)))
         NexoExecutionStore(context).use { store ->
@@ -422,10 +532,10 @@ class RunUserInputTest {
                 JSONObject().put("name", tool).put("arguments", "{}"))).toString())
         val messages = listOf(assistant(1, "write", "write_file"),
             ConversationMessage("tool", """{"ok":false,"outcome_unknown":true}""", toolCallId = "write"),
-            assistant(2, "ask", RunUserInput.TOOL))
+            assistant(2, "ask", REQUEST_USER_INPUT_TOOL))
         val ref = WorkflowRevisionStore(context).save(run.runId.value, "input", JSONObject()
             .put("request_id", inputId).put("run_id", run.runId.value)
-            .put("tool_call_id", "ask").put("tool_name", RunUserInput.TOOL).put("workflow_mode", "CHAT")
+            .put("tool_call_id", "ask").put("tool_name", REQUEST_USER_INPUT_TOOL).put("workflow_mode", "CHAT")
             .put("continuation_messages", AgentConversationCodec.encodeTranscriptForStorage(messages)))
         NexoExecutionStore(context).use { store ->
             val recorder = NexoExecutionRecorder(store, run)

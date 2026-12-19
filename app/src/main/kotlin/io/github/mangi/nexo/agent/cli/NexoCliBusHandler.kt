@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.cli
 
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
+import io.github.mangi.nexo.agent.capability.appSecretCustodian
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.ApiConnectorSnapshot
 import io.github.mangi.nexo.agent.capability.ApiToolExecutor
@@ -58,7 +60,7 @@ internal class BusCliBridgeHandler(
         val readyOnly = request.args["ready_only"].equals("true", ignoreCase = true) ||
             request.args["ready-only"].equals("true", ignoreCase = true)
         val query = (request.args["query"] ?: request.positional.firstOrNull().orEmpty()).trim()
-        return runCatching {
+        return cliResult {
             val all = loadRegistrations()
             val filtered = all
                 .filter { kindFilter == null || it.kind == kindFilter }
@@ -73,8 +75,8 @@ internal class BusCliBridgeHandler(
                 .put("count", filtered.size)
                 .put("registrations", UnifiedCapabilityBusRegistry.listToJson(filtered))
             CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("BUS_LIST_FAILED", err.message ?: "Failed to list capability bus")
+        }.getOrElse {
+            CliBridgeResponse.error("BUS_LIST_FAILED", "Failed to list capability bus")
         }
     }
 
@@ -85,10 +87,10 @@ internal class BusCliBridgeHandler(
             return CliBridgeResponse.error("MISSING_ARGUMENT", "Usage: nexo bus call <registration_id> <tool> [--args <json>]")
         }
         val rawArgs = request.args["args"] ?: request.positional.getOrNull(2) ?: "{}"
-        val argsJson = runCatching { JSONObject(rawArgs) }.getOrElse {
+        val argsJson = cliResult { JSONObject(rawArgs) }.getOrElse {
             return CliBridgeResponse.error("INVALID_ARGS_JSON", "--args must be a valid JSON object")
         }
-        return runCatching {
+        return cliResult {
             val result = callExecutor?.invoke(registrationId, toolName, argsJson, request)
                 ?: dispatchOnHostBus(registrationId, toolName, argsJson, request)
             val ok = result.optBoolean("ok", true)
@@ -101,14 +103,14 @@ internal class BusCliBridgeHandler(
                     payloadJson = result.toString(),
                 )
             }
-        }.getOrElse { err ->
-            CliBridgeResponse.error("BUS_CALL_FAILED", err.message ?: "Capability bus call failed")
+        }.getOrElse {
+            CliBridgeResponse.error("BUS_CALL_FAILED", "Capability bus call failed")
         }
     }
 
     private suspend fun loadRegistrations(): List<UnifiedCapabilityRegistration> =
         registrationsProvider?.invoke()
-            ?: UnifiedCapabilityBusRegistry.registrationsSuspend(requireNotNull(context) { "Bus context unavailable" })
+            ?: io.github.mangi.nexo.agent.capability.appCapabilityBus(requireNotNull(context) { "Bus context unavailable" }).registrationsSuspend()
 
     private suspend fun dispatchOnHostBus(
         registrationId: String,
@@ -133,7 +135,7 @@ internal class BusCliBridgeHandler(
             CapabilityBusKind.MAIL -> {
                 val merged = JSONObject(argsJson.toString())
                 if (!merged.has("account_id")) reg.metadata["preset_id"]?.let { merged.put("account_id", it) }
-                val binding = MailCapabilityBusAdapter.binding(ctx)
+                val binding = MailCapabilityBusAdapter.binding(ctx, appSecretCustodian(ctx), RuntimeInvocationScope::isEgressRecipientCurrent)
                 try {
                     val res = binding.executor.execute(AgentToolProtocol.ToolCall(callId, toolName, merged.toString()))
                     JSONObject(res.content)
@@ -145,7 +147,7 @@ internal class BusCliBridgeHandler(
             CapabilityBusKind.CLOUD_DRIVE -> {
                 val merged = JSONObject(argsJson.toString())
                 if (!merged.has("provider")) reg.metadata["provider"]?.let { merged.put("provider", it) }
-                val binding = CloudDriveCapabilityBusAdapter.binding(ctx)
+                val binding = CloudDriveCapabilityBusAdapter.binding(appSecretCustodian(ctx), RuntimeInvocationScope::isEgressRecipientCurrent)
                 try {
                     val res = binding.executor.execute(AgentToolProtocol.ToolCall(callId, toolName, merged.toString()))
                     JSONObject(res.content)
@@ -203,45 +205,6 @@ internal class BusCliBridgeHandler(
                 )
                 JSONObject().put("ok", true).put("registration_id", reg.registrationId).put("tool", toolName).put("result", out)
             }
-        }
-    }
-}
-
-internal class McpWithCallCliBridgeHandler(
-    private val delegate: CliBridgeHandler,
-    private val mcpCaller: suspend (serverId: String, toolName: String, args: JSONObject) -> JSONObject,
-) : CliBridgeHandler {
-    override val namespace: String = "mcp"
-
-    override fun commands(): List<CliBridgeCommand> = delegate.commands() + CliBridgeCommand(
-        namespace = "mcp",
-        action = "call",
-        summary = "Invoke an enabled tool on a configured MCP server via PolicyEngine",
-        effectClass = EffectClass.EXTERNAL_SIDE_EFFECT,
-        policyRisk = PolicyRisk.EXTERNAL_EGRESS,
-    )
-
-    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
-        if (request.action != "call") return delegate.handle(request)
-        val rawServer = (request.args["server_id"] ?: request.args["server"] ?: request.args["id"] ?: request.positional.getOrNull(0)).orEmpty().trim()
-        val serverId = rawServer.removePrefix("mcp:")
-        val toolName = (request.args["tool"] ?: request.positional.getOrNull(1)).orEmpty().trim()
-        if (serverId.isBlank() || toolName.isBlank()) {
-            return CliBridgeResponse.error("MISSING_ARGUMENT", "Usage: nexo mcp call <server_id> <tool> [--args <json>]")
-        }
-        val rawArgs = request.args["args"] ?: request.positional.getOrNull(2) ?: "{}"
-        val argsJson = runCatching { JSONObject(rawArgs) }.getOrElse {
-            return CliBridgeResponse.error("INVALID_ARGS_JSON", "--args must be a valid JSON object")
-        }
-        return runCatching {
-            val result = mcpCaller(serverId, toolName, argsJson)
-            val payload = JSONObject()
-                .put("server_id", serverId)
-                .put("tool", toolName)
-                .put("result", result)
-            CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("MCP_CALL_FAILED", err.message ?: "MCP tool call failed")
         }
     }
 }

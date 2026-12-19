@@ -330,14 +330,14 @@ class SkillEvolutionTest {
         val dao = LearningDatabase.get(context).skillEvolutionDao(); val recipe = SkillEvolution.parse(raw, source)!!
         dao.save(recipe)
         val body = recipe.body + "\n来源：测试验证。"
-        SkillPublicationJournal.prepare(context, recipe, recipe.body, body)
+        SkillEvolution.journal.prepare(context, recipe, recipe.body, body)
         val result = SkillAuthoringService(SkillRuntime.createIndexService(context), SkillRuntime.createPackageInstaller(context)).manage(
             JSONObject().put("action", "create").put("skillId", recipe.id).put("description", recipe.description).put("bodyMarkdown", body))
         assertTrue(result.toString(), result.getBoolean("ok"))
-        SkillPublicationJournal.recover(context)
+        SkillEvolution.journal.recover(context)
         assertEquals("active", dao.recipe(recipe.id)!!.state); assertEquals(result.getString("revision"), dao.recipe(recipe.id)!!.revision)
         assertEquals(1, dao.versions(recipe.id).size)
-        SkillPublicationJournal.recover(context)
+        SkillEvolution.journal.recover(context)
         assertEquals(1, dao.versions(recipe.id).size)
     }
 

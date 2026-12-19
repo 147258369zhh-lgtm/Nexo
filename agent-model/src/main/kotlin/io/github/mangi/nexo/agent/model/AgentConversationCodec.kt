@@ -2,7 +2,6 @@ package io.github.mangi.nexo.agent.model
 
 import java.io.InputStream
 import io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER
-import java.util.UUID
 import io.github.zhh_lgtm.nexo.approval.OtpPlaceholderVault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
@@ -22,14 +21,6 @@ object AgentConversationCodec {
         val names = message.optJSONArray(HISTORY_ORIGINS) ?: return emptySet()
         return (0 until minOf(names.length(), ORIGIN_NAMES.size))
             .mapNotNullTo(linkedSetOf()) { index -> names.optString(index).takeIf(ORIGIN_NAMES::contains) }
-    }
-
-    fun readPluginRequestIds(json: JSONObject, key: String): Set<String> {
-        val ids = json.optJSONArray(key) ?: return emptySet()
-        return (0 until ids.length()).mapNotNullTo(linkedSetOf()) { index ->
-            val id = ids.opt(index) as? String ?: return@mapNotNullTo null
-            id.takeIf { it.length == 36 && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
-        }
     }
 
     const val PLUGIN_SOURCES = "_nexo_source_plugin_ids"

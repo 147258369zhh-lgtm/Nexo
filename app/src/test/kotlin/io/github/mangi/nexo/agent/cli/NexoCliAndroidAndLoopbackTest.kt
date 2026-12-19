@@ -46,6 +46,7 @@ class NexoCliAndroidAndLoopbackTest {
             ),
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
         )
@@ -106,6 +107,7 @@ class NexoCliAndroidAndLoopbackTest {
             ),
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { mode },
             approvalRecorder = { _, _ -> "apr-android-cli" },
@@ -200,6 +202,7 @@ class NexoCliAndroidAndLoopbackTest {
             ),
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
         )

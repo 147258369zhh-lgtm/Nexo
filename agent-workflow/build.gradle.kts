@@ -15,6 +15,8 @@ android {
 }
 
 dependencies {
+    api(project(":agent-automation"))
+    implementation(project(":agent-voice"))
     api(project(":agent-run"))
     api(project(":agent-model"))
     implementation(libs.androidx.core)

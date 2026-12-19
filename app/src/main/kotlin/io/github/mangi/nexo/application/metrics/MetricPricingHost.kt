@@ -5,7 +5,8 @@ import io.github.mangi.nexo.agent.runtime.AgentDeepSeekPriceSchedule
 import io.github.mangi.nexo.agent.runtime.AgentOfficialPriceCatalog
 import io.github.mangi.nexo.agent.runtime.AgentOfficialPriceRefresh
 import io.github.mangi.nexo.agent.runtime.CustomPriceScheduleStore
-import io.github.mangi.nexo.agent.runtime.UpstreamAccountBillingClient
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
+import io.github.mangi.nexo.agent.runtime.UpstreamPriceSync
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.zhh_lgtm.nexo.metrics.PriceModel
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
@@ -18,12 +19,13 @@ import kotlinx.coroutines.withContext
 internal class MetricPricingHost(private val context: Context) {
     class Directory(
         val models: List<PriceModel>,
-        val sync: (suspend () -> UpstreamAccountBillingClient.PriceSyncSummary)?,
+        val sync: (suspend () -> UpstreamPriceSync.PriceSyncSummary)?,
     )
 
     class Entry(val model: PriceModel?, val price: AgentTokenPrice?, val rule: CustomModelPriceRule?)
 
-    val prices = RunMetricsActions.prices(context)
+    private val priceStore = AgentTokenPriceStore(context.applicationContext)
+    val prices: io.github.zhh_lgtm.nexo.metrics.RunMetricsPrices = priceStore
     val automatic get() = AgentOfficialPriceRefresh.enabled(context)
     val status get() = AgentOfficialPriceRefresh.status(context)
 
@@ -38,7 +40,7 @@ internal class MetricPricingHost(private val context: Context) {
             }
         }
         Directory(models, if (providers.isEmpty()) null else suspend {
-            UpstreamAccountBillingClient.syncPricesForProviders(context, providers)
+            UpstreamPriceSync(priceStore).syncPricesForProviders(context, providers)
         })
     }
 

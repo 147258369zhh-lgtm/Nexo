@@ -36,6 +36,10 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class Plugin2IntegrationAndControlTest {
+    @org.junit.Before fun initializePolicyStorage() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
+
     @Test fun appControlNavigationAndRouteResolvePluginRoutes() {
         val ids = AppControlNavigation.pages.map { it.id }.toSet()
         assertTrue("navigation.plugins" in ids)

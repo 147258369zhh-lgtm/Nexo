@@ -4,8 +4,8 @@ import io.github.mangi.nexo.agent.model.AgentFileReferencePolicy
 import io.github.mangi.nexo.agent.model.AgentInvocationReferences
 import io.github.mangi.nexo.ui.model.AgentChatUiState
 import io.github.mangi.nexo.ui.model.QueuedMessageUi
-import io.github.zhh_lgtm.nexo.ui.chat.ChatMessageQueue
-import io.github.zhh_lgtm.nexo.ui.chat.ChatQueueDraft
+import io.github.zhh_lgtm.nexo.run.ChatMessageQueue
+import io.github.zhh_lgtm.nexo.run.ChatQueueDraft
 
 /** Projects chat queue transitions onto the app's conversation state. */
 internal object AgentMessageQueueReducer {

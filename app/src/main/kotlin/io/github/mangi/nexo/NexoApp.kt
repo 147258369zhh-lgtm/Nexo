@@ -11,7 +11,11 @@ import android.os.Looper
 import io.github.mangi.nexo.appBrowserSessions
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.accessibility.RootAccessibilityRecovery
+import io.github.mangi.nexo.agent.terminal.AppTerminalHost
 import io.github.mangi.nexo.agent.terminal.TerminalRuntime
+import io.github.mangi.nexo.agent.virtualdisplay.AppVirtualDisplayHost
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.nexo.config.HookPreferences
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.StartupFirstFrame
@@ -86,6 +90,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             return
         }
         io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge.initHostContext(this)
+        VirtualDisplayController.bind(AppVirtualDisplayHost)
         if (AppProcessPolicy.isLightweightIsolatedProcess(Application.getProcessName(), packageName)) return
         io.github.mangi.nexo.core.RuntimeThemeHost.install { appearance, content ->
             io.github.mangi.nexo.ui.app.AgentAppTheme(appearance, applyInterfaceScale = false, content = content)
@@ -97,7 +102,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             io.github.mangi.nexo.ui.voice.assistant.ComposeAssistantOverlayViewFactory,
         )
         io.github.mangi.nexo.application.approval.PendingApprovalInboxService.bindRunGatewayProvider { ctx ->
-            io.github.mangi.nexo.agent.runtime.AndroidRunGateway.get(ctx)
+            io.github.mangi.nexo.agent.runtime.runtimeGateway(ctx)
         }
         val fullRuntime = AppProcessPolicy.shouldInitializeFullRuntime(
             Application.getProcessName(),
@@ -136,7 +141,8 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             }
         }
         Prefs.initLocal(this)
-        io.github.mangi.nexo.agent.model.AgentHttpClient.initialize(this)
+        TerminalRuntime.bind(AppTerminalHost)
+        io.github.mangi.nexo.agent.model.AgentHttpClient.initialize(this, io.github.mangi.nexo.R.string.compat_lan_connection_permission)
         if (!fullRuntime) return
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.initialize(this)
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.registerSyncHook { limits ->
@@ -150,22 +156,15 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 navigationTimeoutMs = limits.browserNavTimeoutSeconds.toLong() * 1_000L,
                 maxDownloadBytes = limits.browserDownloadMaxMb.toLong() * 1024L * 1024L,
             )
-            val hardDurationMs = limits.mainHardMinutes.takeIf { it > 0 }?.let { it.toLong() * 60_000L }
             io.github.zhh_lgtm.nexo.run.AgentRunBudgets.configureInteractiveGoal(
-                io.github.zhh_lgtm.nexo.kernel.api.RunBudget(
-                    softRounds = limits.mainSoftRounds.takeIf { it > 0 },
-                    hardRounds = limits.mainHardRounds.takeIf { it > 0 },
-                    softDurationMs = hardDurationMs?.let { (it * 3L) / 4L },
-                    hardDurationMs = hardDurationMs,
-                    softToolCalls = limits.mainSoftTools.takeIf { it > 0 },
-                    hardToolCalls = limits.mainHardTools.takeIf { it > 0 },
-                ),
+                io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.main(limits),
             )
         }
         // Voice/recognition processes are system bridges; native speech is owned by the main
         // overlay, input and playback services. Do not open another catalog/crash journal there.
         RootAccess.initialize(this)
         AppProcessPolicy.requireMainProcess(this)
+        io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon.initialize(this)
         SettingsDataStore.init(this)
         io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.initialize(this)
         AgentRunMetricsStore.init(this)
@@ -202,7 +201,14 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         ProviderRepository.init(this)
         // Bind only the context on the first frame. Reading the local-model catalog is deferred
         // below because it parses JSON and may repair/write index metadata.
-        io.github.mangi.nexo.data.repository.LocalModelRepository.bind(this)
+        io.github.mangi.nexo.agent.model.NexoLocalEngines.bind(
+            this,
+            io.github.mangi.nexo.data.repository.LocalModelRepository,
+            io.github.mangi.nexo.agent.model.LocalModelNativeCrashGuard,
+            { io.github.mangi.nexo.data.repository.LocalModelPerformanceMonitor.capture(it) },
+            LocalSpeechRuntime::releaseForMemory,
+        )
+        io.github.mangi.nexo.agent.voice.LocalSpeechRuntime.bindHost(io.github.mangi.nexo.agent.voice.AppLocalSpeechHost)
         val portableSecretsRestore = applicationScope.launch {
             runStartupStep("Nexo portable backup credential restore failed", errorLevel = true) {
                 NexoFullBackupArchive.restorePortableSecretsAfterStartup(this@NexoApp)
@@ -216,7 +222,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 LocalSpeechRuntime.initialize(this@NexoApp)
             }
             runStartupStep("Nexo terminal runtime initialization unavailable") {
-                TerminalRuntime.initialize(this@NexoApp)
+                AppTerminalHost.initialize(this@NexoApp)
             }
             runStartupStep("Nexo plugin subprocess runner binding unavailable") {
                 io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(this@NexoApp)
@@ -231,11 +237,13 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             runStartupStep("Nexo CLI bridge registration unavailable") {
                 io.github.mangi.nexo.agent.cli.NexoCliBridgeRegistryImpl.shared.apply {
                     register(io.github.mangi.nexo.agent.plugin2.Plugin2CliBridgeHandler(this@NexoApp))
-                    register(io.github.mangi.nexo.agent.skill.SkillCliBridgeHandler(this@NexoApp))
+                    register(io.github.mangi.nexo.agent.skill.SkillCliBridgeHandler(
+                        this@NexoApp, io.github.mangi.nexo.agent.skill.SkillEvolutionEngine,
+                    ))
                     register(
                         io.github.mangi.nexo.agent.cli.NexoCliHostSuperpowers.wrapMcpHandlerWithCall(
                             this@NexoApp,
-                            io.github.mangi.nexo.agent.capability.UnifiedCapabilityBusRegistry.cliBridgeHandler(this@NexoApp),
+                            io.github.mangi.nexo.agent.capability.UnifiedCapabilityBusRegistry.cliBridgeHandler(io.github.mangi.nexo.agent.capability.appCapabilityBus(this@NexoApp)),
                         ),
                     )
                     io.github.mangi.nexo.agent.cli.NexoCliHostSuperpowers.registerAll(this@NexoApp, this)
@@ -254,7 +262,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             // Reattach to existing jobs; never wait for UI idleness to recover a deadline.
             runtimeInitialization.join()
             runStartupStep("Terminal job recovery unavailable") {
-                TerminalRuntime.backgroundJobs(this@NexoApp).resume()
+                AppTerminalHost.backgroundJobs(this@NexoApp).resume()
             }
             runStartupStep("Local catalog reconciliation unavailable") {
                 StartupFirstFrame.optional("Nexo/reconcile local catalog") {
@@ -344,7 +352,9 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             }
             try {
                 // Network cleanup must not monopolize the disk/model maintenance lane.
-                SpeechOssUpload(this@NexoApp).retryPending(this@NexoApp)
+                SpeechOssUpload(this@NexoApp).retryPending {
+                    io.github.mangi.nexo.data.repository.SpeechSettingsRepository.credentials(this@NexoApp)
+                }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 AndroidAgentLogger.warn("Nexo speech cleanup unavailable: type=${error.javaClass.simpleName}")
@@ -447,7 +457,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
     private suspend fun prepareServicePreferences(service: XposedService) {
         servicePreferencesMutex.withLock {
             if (serviceInstance !== service || settingsPreferences.value != null) return@withLock
-            val remotePreferences = Prefs.remotePreferencesForUi(service)
+            val remotePreferences = HookPreferences.remotePreferencesForUi(service)
             if (serviceInstance !== service) return@withLock
             if (remotePreferences != null && !RuntimeConfigRepository.scrubLegacyHookSnapshot(remotePreferences)) {
                 AndroidAgentLogger.warnThrottled("runtime_hook_snapshot_scrub") {
@@ -468,7 +478,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
     override fun onServiceDied(service: XposedService) {
         // 只有当前持有的 service 死亡时才清空并派发 null；
         // 多 framework 场景下死掉的可能是已被替换的旧实例，无需影响 UI。
-        Prefs.clearRemotePreferencesCache(service)
+        HookPreferences.clearRemotePreferencesCache(service)
         val disconnected = synchronized(serviceStateLock) {
             if (serviceInstance !== service) {
                 false

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore
 import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
@@ -69,6 +70,7 @@ internal object LocalModelNativeBenchmark {
                         }
                         val elapsed = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
                         AgentRunMetricsStore.recordUtilityModelUsage(
+                            prices = ::AgentTokenPriceStore,
                             operation = "local_benchmark",
                             providerId = config.providerId,
                             modelId = record.id,

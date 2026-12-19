@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.run.AgentRunProgressPolicy
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.model.GeminiEndpointMode
 import io.github.mangi.nexo.fork.tasks.AutomationSpec
@@ -42,13 +43,13 @@ class QuietAutomationProgressTest {
         val quiet = Run("quiet", true)
         val ordinary = Run("regular", false)
         val other = Run("presented-owner", false)
-        fun displayed(runs: List<Run>, owner: String?) = RunProgressPresentation.visibleRun(runs, owner, Run::id, Run::quiet)
+        fun displayed(runs: List<Run>, owner: String?) = AgentRunProgressPolicy.visibleRun(runs, owner, Run::id, Run::quiet)
         assertEquals(ordinary, displayed(listOf(quiet, ordinary), quiet.id))
         assertEquals(other, displayed(listOf(quiet, ordinary, other), other.id))
         assertNull(displayed(listOf(quiet), quiet.id))
-        assertTrue(RunProgressPresentation.hideAmbientOverlay(quiet = true, needsUserControl = false))
-        assertFalse(RunProgressPresentation.hideAmbientOverlay(quiet = true, needsUserControl = true))
-        assertFalse(RunProgressPresentation.hideAmbientOverlay(quiet = false, needsUserControl = false))
+        assertTrue(AgentRunProgressPolicy.hideAmbientOverlay(quiet = true, needsUserControl = false))
+        assertFalse(AgentRunProgressPolicy.hideAmbientOverlay(quiet = true, needsUserControl = true))
+        assertFalse(AgentRunProgressPolicy.hideAmbientOverlay(quiet = false, needsUserControl = false))
         val generic = RunProgressPresentation.NotificationKey("same text", "", false, null)
         assertNotEquals(generic, generic.copy(promoted = true))
         assertNotEquals(generic, generic.copy(guiAction = RunProgressPresentation.GuiAction(quiet.id, false)))

@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.cli
 
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.runtime.AgentRunController
-import io.github.mangi.nexo.agent.terminal.ShellProcessSupervisor
+import io.github.mangi.nexo.agent.terminal.AppTerminalHost
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactHandle
@@ -28,6 +28,120 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NexoCliBridgeServerTest {
+    @Test fun browserReturnsHostFailureAndRejectsInvalidReceipts() = kotlinx.coroutines.runBlocking {
+        suspend fun inspect(raw: String) = BrowserCliBridgeHandler(executor = { _, _, _ -> raw })
+            .handle(CliBridgeRequest("browser", "inspect"))
+
+        val failed = inspect("""{"ok":false,"code":"USER_CONTROL_ACTIVE","message":"paused","tab_id":"t"}""")
+        assertFalse(failed.ok)
+        assertTrue(failed.exitCode != 0)
+        assertEquals("USER_CONTROL_ACTIVE", failed.errorCode)
+        assertEquals("paused", failed.message)
+        assertEquals("t", JSONObject(failed.payloadJson).getString("tab_id"))
+        for (invalid in listOf("{}", "not JSON", """{"ok":"true"}""", """{"ok":true}{}""")) {
+            val response = inspect(invalid)
+            assertFalse(response.ok)
+            assertEquals("BROWSER_ERROR", response.errorCode)
+        }
+        assertTrue(inspect("""{"ok":true}""").ok)
+    }
+
+    @Test fun clipboardCancellationPropagatesAndEmptyReadsAreSuccessful() {
+        val cancel = kotlinx.coroutines.CancellationException("cancel")
+        val handler = ClipboardCliBridgeHandler(reader = { null }, writer = { throw cancel })
+        val read = kotlinx.coroutines.runBlocking { handler.handle(CliBridgeRequest("clipboard", "get")) }
+        assertTrue(read.ok)
+        assertFalse(JSONObject(read.payloadJson).getBoolean("has_text"))
+        val thrown = org.junit.Assert.assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                handler.handle(CliBridgeRequest("clipboard", "set", positional = listOf("value")))
+            }
+        }
+        org.junit.Assert.assertSame(cancel, thrown)
+    }
+
+    @Test fun failedApprovalStorageCannotReturnAUsableApprovalId() {
+        val dispatched = java.util.concurrent.atomic.AtomicBoolean(false)
+        val registry = NexoCliBridgeRegistryImpl()
+        registry.register(NotifyCliBridgeHandler(notifier = { _, _ -> dispatched.set(true); true }))
+        for (missing in listOf(false, true)) {
+            val server = NexoCliBridgeServer(
+                registry = registry,
+                protectedPackagesProvider = { emptySet() },
+                permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
+                pendingApprovalPersister = if (missing) null else { _ -> throw java.io.IOException("sensitive path") },
+            )
+            server.use {
+                val baseUrl = server.start()
+                val token = server.issueScopedToken(origin = PolicyOrigin.AUTOMATION_TASK, runId = "task-notify")
+                val body = JSONObject().put("namespace", "notify").put("action", "send")
+                    .put("positional", org.json.JSONArray(listOf("Alert")))
+                val reply = postInvoke(baseUrl, token, body)
+                assertEquals(500, reply.status)
+                assertEquals(CliBridgeResponse.EXIT_ERROR, reply.exitHeader)
+                assertEquals("BRIDGE_FAILED", reply.json.getString("error_code"))
+                assertFalse(reply.json.has("approval_id"))
+                assertFalse(reply.json.toString().contains("sensitive path"))
+                assertFalse(dispatched.get())
+            }
+        }
+    }
+
+    @Test fun failedPeerGrantLookupStopsDispatchEvenWithTokenAllowlist() {
+        val dispatched = java.util.concurrent.atomic.AtomicBoolean(false)
+        val registry = NexoCliBridgeRegistryImpl()
+        registry.register(MemoryCliBridgeHandler(reader = { query, _ ->
+            dispatched.set(true)
+            JSONObject().put("content", "hit:$query")
+        }))
+        val server = NexoCliBridgeServer(
+            registry = registry,
+            protectedPackagesProvider = { emptySet() },
+            permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
+            a2aGrantResolver = { _, _ -> throw java.io.IOException("sensitive path") },
+        )
+        server.use {
+            val baseUrl = server.start()
+            val token = server.issueScopedToken(
+                origin = PolicyOrigin.A2A_REMOTE,
+                runId = "a2a-test-run",
+                a2aPeerId = "peer-alpha",
+                a2aPeerAllowedTools = setOf("memory_get"),
+            )
+            val body = JSONObject().put("namespace", "memory").put("action", "search")
+                .put("positional", org.json.JSONArray(listOf("notes")))
+            val reply = postInvoke(baseUrl, token, body)
+            assertEquals(500, reply.status)
+            assertEquals(CliBridgeResponse.EXIT_ERROR, reply.exitHeader)
+            assertEquals("BRIDGE_FAILED", reply.json.getString("error_code"))
+            assertFalse(reply.json.toString().contains("sensitive path"))
+            assertFalse(dispatched.get())
+        }
+    }
+
+    @Test fun unreadableProtectionSettingsDenyEvenFullAccessWithoutDispatch() {
+        val registry = NexoCliBridgeRegistryImpl()
+        val dispatched = java.util.concurrent.atomic.AtomicBoolean()
+        registry.register(NotifyCliBridgeHandler(notifier = { _, _ -> dispatched.set(true); true }))
+        val server = NexoCliBridgeServer(
+            registry = registry,
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
+            protectedPackagesProvider = { throw java.io.IOException("sensitive path") },
+        )
+        try {
+            val response = postInvoke(server.start(), server.defaultToken,
+                JSONObject().put("namespace", "notify").put("action", "send")
+                    .put("positional", org.json.JSONArray(listOf("Build", "Finished"))))
+            assertEquals(403, response.status)
+            assertEquals(CliBridgeResponse.EXIT_POLICY_DENIED, response.exitHeader)
+            assertEquals("PROTECTED_PACKAGES_UNAVAILABLE", response.json.getString("error_code"))
+            assertFalse(response.json.toString().contains("sensitive path"))
+            assertFalse(dispatched.get())
+        } finally {
+            server.close()
+        }
+    }
+
 
     private data class HttpReply(val status: Int, val exitHeader: Int?, val json: JSONObject)
 
@@ -54,6 +168,7 @@ class NexoCliBridgeServerTest {
     fun rejectsMissingAndInvalidBearerTokensWith401() {
         val registry = NexoCliBridgeRegistryImpl()
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
         )
@@ -98,6 +213,7 @@ class NexoCliBridgeServerTest {
             },
         )
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { mode },
             approvalRecorder = { _, _ -> "apr-test-001" },
@@ -171,6 +287,7 @@ class NexoCliBridgeServerTest {
         registry.register(PluginFallbackCliBridgeHandler())
 
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.SMART_APPROVAL },
         )
@@ -238,6 +355,7 @@ class NexoCliBridgeServerTest {
         registry.register(NotifyCliBridgeHandler(notifier = { _, _ -> true }))
         val persistedItems = mutableListOf<PendingApprovalItem>()
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
             pendingApprovalPersister = { item -> persistedItems += item },
@@ -304,7 +422,7 @@ class NexoCliBridgeServerTest {
 
     @Test
     fun shellProcessSupervisorResolvesRealCliCallerContextFromActiveRunController() {
-        val localCtx = ShellProcessSupervisor.resolveCliCallerContext(null)
+        val localCtx = AppTerminalHost.resolveCliCallerContext(null)
         assertEquals(PolicyOrigin.LOCAL_USER, localCtx.origin)
         assertEquals(null, localCtx.runId)
 
@@ -321,7 +439,7 @@ class NexoCliBridgeServerTest {
                 ),
             )
         }
-        val autoCtx = ShellProcessSupervisor.resolveCliCallerContext(autoController)
+        val autoCtx = AppTerminalHost.resolveCliCallerContext(autoController)
         assertEquals(PolicyOrigin.AUTOMATION_TASK, autoCtx.origin)
         assertEquals("auto-run-42", autoCtx.runId)
         assertEquals("conv-auto", autoCtx.sessionKey)
@@ -339,7 +457,7 @@ class NexoCliBridgeServerTest {
                 ),
             )
         }
-        val a2aCtx = ShellProcessSupervisor.resolveCliCallerContext(a2aController)
+        val a2aCtx = AppTerminalHost.resolveCliCallerContext(a2aController)
         assertEquals(PolicyOrigin.A2A_REMOTE, a2aCtx.origin)
         assertEquals("a2a-run-7", a2aCtx.runId)
         assertEquals("peer-remote-7", a2aCtx.a2aPeerId)
@@ -348,7 +466,7 @@ class NexoCliBridgeServerTest {
         val pluginController = AgentRunController().apply {
             recordSourcePlugins(setOf("third.helper"))
         }
-        val pluginCtx = ShellProcessSupervisor.resolveCliCallerContext(pluginController)
+        val pluginCtx = AppTerminalHost.resolveCliCallerContext(pluginController)
         assertEquals(PolicyOrigin.PLUGIN_DRAFT_CONFIRMED, pluginCtx.origin)
     }
 }

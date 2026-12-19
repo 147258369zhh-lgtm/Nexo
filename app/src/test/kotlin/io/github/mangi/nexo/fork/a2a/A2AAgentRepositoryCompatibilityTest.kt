@@ -160,6 +160,32 @@ class A2AAgentRepositoryCompatibilityTest {
         } finally { server.shutdown() }
     }
 
+    @Test fun streamUpdatesAreBoundToBothThePeerAndTheRemoteTask() = runBlocking {
+        val dao = A2ADatabase.get(context).dao()
+        val peer = peer(43897)
+        val another = peer.copy(id = "another", cardUrl = "http://127.0.0.1:43898/card",
+            endpointUrl = "http://127.0.0.1:43898/a2a")
+        dao.upsertAgent(peer)
+        dao.upsertAgent(another)
+        val original = A2ATaskEntity("local-stream", peer.id, "remote-task", "remote-context", "WORKING",
+            null, false, null, null, null, 1, 1)
+        dao.upsertTask(original)
+        A2AHttpClient(a2aPeerPolicyForManualEndpoint(peer.cardUrl)).use { client ->
+            val repo = A2AAgentRepository(context, client, dao)
+            fun event(id: String) = A2AStreamResponse(statusUpdate = A2ATaskStatusUpdateEvent(
+                id, "remote-context", A2ATaskStatus(A2ATaskState.COMPLETED),
+            ))
+            for ((source, id) in listOf(another.id to "remote-task", peer.id to "other-task")) {
+                val failure = runCatching { repo.applyStreamEvent(source, original.localId, event(id)) }.exceptionOrNull()
+                assertTrue(failure is A2AProtocolException)
+                assertEquals(original, dao.task(original.localId))
+                assertTrue(repo.observeEvents(original.localId).first().isEmpty())
+            }
+            repo.applyStreamEvent(peer.id, original.localId, event("remote-task"))
+            assertEquals("COMPLETED", dao.task(original.localId)?.state)
+        }
+    }
+
     @Test fun wrongTaskInStatusOrCancellationCannotReplaceTheOriginalReceipt() = runBlocking {
         val count = AtomicInteger()
         val server = server().apply {

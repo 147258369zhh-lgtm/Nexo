@@ -37,30 +37,30 @@ object ModelToolCatalogBuilder {
         AgentTextSystemToolCatalog.appendTo(tools, includeWirelessTextInput = flags.wirelessAdbAvailable)
         hooks.device(tools, flags.deviceDirectTools, flags.deviceSensitiveReadTools, flags.deviceSensitiveActionTools)
         if (flags.browserTools) {
-            AgentModelWebToolCatalog.appendTo(tools, includeSearch = flags.localWebSearch)
+            AgentWebToolCatalog.appendTo(tools, includeSearch = flags.localWebSearch)
             AgentBrowserToolCatalog.appendTo(tools)
         }
-        AgentModelSkillToolCatalog.appendTo(
+        AgentSkillToolCatalog.appendTo(
             tools,
             githubDiscovery = flags.skillGitHubDiscovery,
             githubInstall = flags.skillGitHubInstall,
             runtimePreparation = flags.terminalTools,
         )
-        if (flags.memoryTools) AgentModelMemoryToolCatalog.appendTo(tools, writable = flags.memoryWritable)
-        AgentModelVoiceToolCatalog.appendTo(tools)
+        if (flags.memoryTools) AgentMemoryToolCatalog.appendTo(tools, writable = flags.memoryWritable)
+        AgentVoiceToolCatalog.appendTo(tools)
         if (flags.cloudTools) AgentCloudToolCatalog.appendTo(tools)
-        AgentModelLearningToolCatalog.appendTo(tools)
-        AgentModelScheduleToolCatalog.appendTo(tools)
+        AgentLearningToolCatalog.appendTo(tools)
+        AgentScheduleToolCatalog.appendTo(tools)
         AgentWorkflowToolCatalog.appendTo(tools)
-        AgentModelNexoAppControlToolCatalog.appendTo(tools)
+        NexoAppControlToolCatalog.appendTo(tools)
         hooks.plugin(tools)
         hooks.connector(tools)
         hooks.automation(tools)
         if (flags.terminalTools) {
-            AgentModelFileVisionToolCatalog.appendTo(tools)
-            AgentModelTerminalToolCatalog.appendTo(tools)
+            AgentFileVisionToolCatalog.appendTo(tools)
+            AgentTerminalToolCatalog.appendTo(tools)
             hooks.file(tools)
-            AgentModelProjectToolCatalog.appendTo(tools)
+            AgentProjectToolCatalog.appendTo(tools)
         }
     })
 }

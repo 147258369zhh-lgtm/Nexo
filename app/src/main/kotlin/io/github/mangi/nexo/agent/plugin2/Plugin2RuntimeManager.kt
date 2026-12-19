@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
+import io.github.zhh_lgtm.nexo.run.RunStopSignal
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.terminal.DefaultUbuntuSubprocessRunner
 import io.github.zhh_lgtm.nexo.kernel.api.PluginInvocationPath
@@ -14,39 +14,13 @@ import io.github.zhh_lgtm.nexo.kernel.api.UbuntuSubprocessRunner
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-
-internal data class Plugin2LogEntry(
-    val timestamp: Long,
-    val level: String,
-    val message: String,
-)
-
-internal class Plugin2CallUnconfirmed(cause: Exception) :
-    java.io.IOException("插件操作未取得确认回执", cause)
-
-internal fun requirePlugin2InvocationRecord(
-    current: Plugin2Record?,
-    expected: Plugin2Record?,
-    safeMode: Boolean,
-): Plugin2Record {
-    if (safeMode) throw Plugin2InvocationDenied("安全模式已开启，已暂停执行所有第三方插件", "PLUGIN2_SAFE_MODE")
-    val record = current ?: throw Plugin2InvocationDenied("插件未安装", "PLUGIN2_NOT_INSTALLED")
-    if (!record.enabled) throw Plugin2InvocationDenied("插件已禁用：${record.id}", "PLUGIN2_DISABLED")
-    record.trippedReason?.let { throw Plugin2InvocationDenied("插件已熔断：$it", "PLUGIN2_CIRCUIT_OPEN") }
-    if (!record.approved || !record.isOperational(safeMode)) {
-        throw Plugin2InvocationDenied("插件尚未获得执行批准", "PLUGIN2_APPROVAL_REQUIRED")
-    }
-    if (expected != null && (record.id != expected.id || record.installDir != expected.installDir ||
-            record.version != expected.version || record.installedAt != expected.installedAt || record.updatedAt != expected.updatedAt)) {
-        throw Plugin2InvocationDenied("插件安装或批准已变化，请重新发起调用", "PLUGIN2_INSTALLATION_CHANGED")
-    }
-    return record
-}
 
 /**
  * Dual-engine isolated runtime manager for Plugin 2.0:
@@ -61,7 +35,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
     val storageEngine = MiniAppStorageEngine(File(store.rootDir, "data"))
     val permissionStore = MiniAppPermissionStore(appContext)
     private val quickJsClient = Plugin2QuickJsClient(appContext)
-    private val logsByPlugin = ConcurrentHashMap<String, ArrayDeque<Plugin2LogEntry>>()
+    private val runtimeLog = Plugin2RuntimeLog()
     private val uiResultsByPlugin = ConcurrentHashMap<String, JSONObject>()
 
     @Volatile
@@ -71,8 +45,20 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
 
     @Volatile
     private var residentLauncherProvider: () -> ResidentDaemonLauncher = {
-        UbuntuResidentDaemonLauncher(appContext, appendLog = ::appendLog)
+        defaultResidentLauncher()
     }
+
+    private fun defaultResidentLauncher() = UbuntuResidentDaemonLauncher(
+        appContext,
+        cliEnv = { pluginId ->
+            io.github.mangi.nexo.agent.cli.NexoCliBridgeServer.envForCurrentProcess(
+                context = appContext,
+                origin = io.github.zhh_lgtm.nexo.kernel.api.PolicyOrigin.PLUGIN_RUNTIME,
+                runId = "plugin2:$pluginId",
+            )
+        },
+        appendLog = ::appendLog,
+    )
 
     private val quickJsBackend = QuickJsPluginBackend(
         quickJsClient = quickJsClient,
@@ -138,7 +124,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
         },
     )
 
-    val invocationBus: Plugin2InvocationBus by lazy { Plugin2InvocationBus(this) }
+    val invocationBus: Plugin2InvocationBus by lazy { Plugin2InvocationBus(AppPluginInvocationHost(this)) }
     val eventDispatcher: Plugin2EventDispatcher get() = invocationBus.eventDispatcher
     val watcherEngine: Plugin2WatcherEngine by lazy {
         Plugin2WatcherEngine(
@@ -169,7 +155,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
     }
 
     fun bindResidentDaemonLauncher(provider: (() -> ResidentDaemonLauncher)?) {
-        residentLauncherProvider = provider ?: { UbuntuResidentDaemonLauncher(appContext, appendLog = ::appendLog) }
+        residentLauncherProvider = provider ?: { defaultResidentLauncher() }
     }
 
     fun residentStatus(pluginId: String): ResidentStatus = residentDaemonPool.statusFor(pluginId)
@@ -180,22 +166,12 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
 
     suspend fun onTrimMemory(level: Int) = residentDaemonPool.onTrimMemory(level)
 
-    fun logsFor(pluginId: String): List<Plugin2LogEntry> {
-        val q = logsByPlugin[pluginId] ?: return emptyList()
-        return synchronized(q) { q.toList() }
-    }
+    fun logsFor(pluginId: String) = runtimeLog.logsFor(pluginId)
 
-    fun clearLogs(pluginId: String) {
-        logsByPlugin[pluginId]?.let { synchronized(it) { it.clear() } }
-    }
+    fun clearLogs(pluginId: String) = runtimeLog.clearLogs(pluginId)
 
-    fun appendLog(pluginId: String, level: String, message: String) {
-        val q = logsByPlugin.getOrPut(pluginId) { ArrayDeque(MAX_LOGS_PER_PLUGIN) }
-        synchronized(q) {
-            if (q.size >= MAX_LOGS_PER_PLUGIN) q.removeFirst()
-            q.addLast(Plugin2LogEntry(System.currentTimeMillis(), level, message.take(800)))
-        }
-    }
+    fun appendLog(pluginId: String, level: String, message: String) =
+        runtimeLog.appendLog(pluginId, level, message)
 
     fun stopWorker(pluginId: String) {
         quickJsBackend.stopPlugin(pluginId)
@@ -218,16 +194,19 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
     fun consumeUiResult(pluginId: String): JSONObject? = uiResultsByPlugin.remove(pluginId)
 
     fun stopAllWorkers() {
+        capabilityBroker.invalidateSessions()
         quickJsBackend.stopAll()
         ubuntuBackend.stopAll()
     }
 
     suspend fun uninstallApp(pluginId: String) {
-        stopWorker(pluginId)
-        watcherEngine.clearSnapshots(pluginId)
-        storageEngine.deleteAppData(pluginId)
-        permissionStore.clearForApp(pluginId)
-        store.uninstall(pluginId)
+        store.uninstall(pluginId) {
+            stopWorker(pluginId)
+            watcherEngine.clearSnapshots(pluginId)
+            storageEngine.deleteAppData(pluginId)
+            permissionStore.clearForApp(pluginId)
+            clearLogs(pluginId)
+        }
     }
 
     fun verifyPreparedProject(project: GitHubPluginProject, sample: JSONObject?): String {
@@ -319,19 +298,28 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
             val res = backend.invoke(invocation) { method, params ->
                 invokeHostBridge(record.id, method, params, expectedRecord = record)
             }
-            requireCurrentInvocation(pluginId, record)
-            store.recordSuccess(pluginId)
+            currentCoroutineContext().ensureActive()
+            RuntimeInvocationScope.controller?.throwIfStopped()
+            if (RuntimeInvocationScope.controller?.isOnDeviceOnly == true) throw Plugin2InvocationDenied("PLUGIN2_ON_DEVICE_ONLY")
+            store.recordSuccess(record)
             res
         } catch (t: Throwable) {
-            if (t is CancellationException || t is AgentRunCancelledException || t is Plugin2InvocationDenied ||
+            if (t is CancellationException || t is RunStopSignal || t is Plugin2InvocationDenied ||
                 t is RunSuspendedForApprovalException ||
                 RuntimeInvocationScope.controller?.isOnDeviceOnly == true || !isCurrentInvocation(record)
             ) {
                 throw t
             }
             val msg = t.message ?: t.javaClass.simpleName
-            appendLog(pluginId, "ERROR", "[$handler] $msg")
-            store.recordFailure(pluginId, msg)
+            currentCoroutineContext().ensureActive()
+            RuntimeInvocationScope.controller?.throwIfStopped()
+            try {
+                store.recordFailure(record, msg)
+                appendLog(pluginId, "ERROR", "[$handler] $msg")
+            } catch (_: Plugin2InvocationDenied) {
+                // A concurrent uninstall or revocation must not mask the original failure.
+                throw t
+            }
             throw t
         }
     }
@@ -350,30 +338,6 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
         }
         return runtime
     }
-
-    private fun isBrokerMethod(method: String): Boolean =
-        method.startsWith("storage.") ||
-            method.startsWith("db.") ||
-            method == "files.readBase64" ||
-            method == "files.writeBase64" ||
-            method == "network.getResource" ||
-            method == "network.fetch" ||
-            method.startsWith("models.") ||
-            method.startsWith("speech.") ||
-            method == "bus.call" ||
-            method.startsWith("tools.") ||
-            method.startsWith("permissions.") ||
-            method.startsWith("workspace.") ||
-            method.startsWith("artifact.") ||
-            method == "location.get" ||
-            method == "maps.open" ||
-            method.startsWith("media.") ||
-            method.startsWith("screen.") ||
-            method.startsWith("clipboard.") ||
-            method.startsWith("notifications.") ||
-            method == "share.send" ||
-            method == "app.info" ||
-            MiniAppPolicyAdapter.isForbiddenHostMethod(method)
 
     private fun isCurrentInvocation(record: Plugin2Record): Boolean = runCatching {
         requireCurrentInvocation(record.id, record)
@@ -397,7 +361,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
         onStreamChunk: ((String) -> Unit)? = null,
     ): JSONObject {
         val record = requireCurrentInvocation(pluginId, expectedRecord)
-        if (isBrokerMethod(method)) {
+        if (MiniAppMethodPolicy.isBrokerMethod(method)) {
             val brokerResult = capabilityBroker.dispatch(
                 pluginId = pluginId,
                 method = method,
@@ -413,7 +377,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
             requireCurrentInvocation(pluginId, record)
             return JSONObject().put("ok", true).put("result", brokerResult)
         }
-        if (method in PLUGIN2_PRIVATE_FILE_METHODS) {
+        if (MiniAppMethodPolicy.isPrivateFileMethod(method)) {
             capabilityBroker.authorizeHostFileAction(pluginId, MiniAppPermissions.FILES_PRIVATE, method, record, params)
         }
         val response = when (method) {
@@ -456,12 +420,16 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
                 JSONObject().put("ok", true).put("result", deleted)
             }
             "secrets.get" -> {
-                val v = store.secrets().get(pluginId, params.getString("key"))
-                JSONObject().put("ok", true).put("result", v)
+                val value = store.secrets().getOrNull(pluginId, params.getString("key"))
+                if (value == null) JSONObject().put("ok", false).put("error", "PLUGIN2_SECRET_UNAVAILABLE")
+                else JSONObject().put("ok", true).put("result", value)
             }
             "secrets.set" -> {
-                store.secrets().set(pluginId, params.getString("key"), params.optString("value", ""))
-                JSONObject().put("ok", true).put("result", true)
+                val value = params.opt("value") as? String
+                if (value == null) JSONObject().put("ok", false).put("error", "PLUGIN2_SECRET_VALUE_REQUIRED")
+                else if (!store.secrets().set(pluginId, params.getString("key"), value)) {
+                    JSONObject().put("ok", false).put("error", "PLUGIN2_SECRET_UNAVAILABLE")
+                } else JSONObject().put("ok", true).put("result", true)
             }
             "preferences.get" -> {
                 val all = store.preferences().getAll(pluginId, record.manifest)
@@ -504,56 +472,16 @@ internal class Plugin2RuntimeManager private constructor(context: Context) {
         return response
     }
 
-    suspend fun dispatchObserveHook(event: String, payload: JSONObject) {
-        require(event != Plugin2HookEvents.AGENT_TOOL_BEFORE && event != Plugin2HookEvents.AGENT_TOOL_AFTER)
-        eventDispatcher.dispatchEvent(event, payload)
-    }
+    suspend fun dispatchObserveHook(event: String, payload: JSONObject) =
+        eventDispatcher.dispatchObserveHook(event, payload)
 
-    suspend fun dispatchToolAfter(target: Plugin2ToolEntry, result: JSONObject) {
-        val payload = JSONObject().put("tool", target.qualifiedName).put("result", result)
-        eventDispatcher.dispatchEvent(Plugin2HookEvents.AGENT_TOOL_AFTER, payload, recipientPluginId = target.plugin.id)
-    }
+    suspend fun dispatchToolAfter(target: Plugin2ToolEntry, result: JSONObject) =
+        eventDispatcher.dispatchToolAfter(target, result)
 
-    suspend fun dispatchToolBefore(target: Plugin2ToolEntry, arguments: JSONObject): JSONObject {
-        val event = Plugin2HookEvents.AGENT_TOOL_BEFORE
-        val initialPayload = JSONObject().put("tool", target.qualifiedName).put("arguments", arguments)
-        if (RuntimeInvocationScope.controller?.isOnDeviceOnly == true || store.isSafeMode()) return initialPayload
-        val record = target.plugin
-        val hooks = record.manifest.contributes.hooks.filter { it.event == event && it.mode == "transform" }
-        if (hooks.isEmpty()) return initialPayload
-        val current = JSONObject(initialPayload.toString())
-        hooks.forEach { hook ->
-            if (RuntimeInvocationScope.controller?.isOnDeviceOnly == true) return initialPayload
-            try {
-                val out = invokeHandler(record.id, hook.handler, current, expectedRecord = record)
-                if (RuntimeInvocationScope.controller?.isOnDeviceOnly == true) return initialPayload
-                if (out.optBoolean("cancel", false)) {
-                    current.put("_cancelled", true)
-                    current.put("_reason", out.optString("reason", "被插件 ${record.id} 拦截"))
-                    return current
-                }
-                out.optJSONObject("patch")?.let { patch ->
-                    val keys = patch.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        current.put(k, patch.get(k))
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (cancelled: AgentRunCancelledException) {
-                throw cancelled
-            } catch (suspended: RunSuspendedForApprovalException) {
-                throw suspended
-            } catch (failure: Throwable) {
-                appendLog(record.id, "ERROR", "transform hook $event failed: ${failure.message}")
-            }
-        }
-        return if (RuntimeInvocationScope.controller?.isOnDeviceOnly == true) initialPayload else current
-    }
+    suspend fun dispatchToolBefore(target: Plugin2ToolEntry, arguments: JSONObject): JSONObject =
+        eventDispatcher.dispatchToolBefore(target, arguments)
 
     companion object {
-        private const val MAX_LOGS_PER_PLUGIN = 200
         @Volatile
         private var instance: Plugin2RuntimeManager? = null
 

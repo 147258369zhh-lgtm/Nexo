@@ -1,14 +1,15 @@
 package io.github.mangi.nexo.agent.cli
 
 import android.content.Context
-import io.github.mangi.nexo.agent.approval.ActionScope
+import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.PendingApprovalNotifier
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.fork.a2a.A2AAccessRuntimeGuard
+import io.github.mangi.nexo.fork.a2a.A2ADatabase
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.PolicyEngine
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeCommand
@@ -24,25 +25,10 @@ import io.github.zhh_lgtm.nexo.kernel.api.PolicyDecision
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyOrigin
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRequest
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRisk
-import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -71,17 +57,14 @@ internal class NexoCliBridgeServer(
     private val a2aGrantResolver: (suspend (runId: String, toolName: String) -> Boolean)? = null,
     private val openAiProxy: NexoCliOpenAiProxy? = null,
     private val openAiProxyEnabled: Boolean = true,
-    private val learnedPreferenceResolver: ((ActionScope) -> Boolean)? = null,
+    private val learnedPreferenceResolver: ((ApprovalActionScope) -> Boolean)? = null,
 ) : AutoCloseable {
 
-    private val running = AtomicBoolean(false)
-    private val startLock = Any()
+    private val listener = CliLoopbackServer(::handleClient)
     private val random = SecureRandom()
     private val tokenBindings = ConcurrentHashMap<String, CliTokenBinding>()
     private val privateDataTaintedTokens = ConcurrentHashMap.newKeySet<String>()
     private val privateDataTaintedRuns = ConcurrentHashMap.newKeySet<String>()
-    @Volatile private var serverSocket: ServerSocket? = null
-    @Volatile private var serverScope: CoroutineScope? = null
     @Volatile private var appContext: Context? = null
     private val defaultOpenAiProxy: NexoCliOpenAiProxy by lazy {
         NexoCliOpenAiProxy.default { appContext }
@@ -91,31 +74,15 @@ internal class NexoCliBridgeServer(
         tokenBindings[token] = CliTokenBinding(token = token, origin = PolicyOrigin.LOCAL_USER)
     }
 
-    val isRunning: Boolean
-        get() = running.get() && serverSocket?.isClosed == false
-
-    val port: Int
-        get() = serverSocket?.localPort ?: -1
-
-    val baseUrl: String?
-        get() = port.takeIf { it > 0 }?.let { "http://127.0.0.1:$it" }
+    val isRunning: Boolean get() = listener.isRunning
+    val port: Int get() = listener.port
+    val baseUrl: String? get() = listener.baseUrl
 
     internal fun attachContext(context: Context) {
         appContext = context.applicationContext ?: context
     }
 
-    fun start(): String {
-        synchronized(startLock) {
-            baseUrl?.takeIf { isRunning }?.let { return it }
-            val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            serverSocket = socket
-            serverScope = scope
-            running.set(true)
-            scope.launch { acceptLoop(socket, scope) }
-            return "http://127.0.0.1:${socket.localPort}"
-        }
-    }
+    fun start(): String = listener.start()
 
     fun issueScopedToken(
         origin: PolicyOrigin,
@@ -182,107 +149,36 @@ internal class NexoCliBridgeServer(
         }
     }
 
-    override fun close() {
-        synchronized(startLock) {
-            running.set(false)
-            runCatching { serverSocket?.close() }
-            serverSocket = null
-            runCatching { serverScope?.cancel() }
-            serverScope = null
-        }
-    }
+    override fun close() = listener.close()
 
-    private fun acceptLoop(socket: ServerSocket, scope: CoroutineScope) {
-        while (running.get() && !socket.isClosed) {
-            val client = try {
-                socket.accept()
-            } catch (_: IOException) {
-                break
-            }
-            scope.launch {
-                try {
-                    handleClient(client)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Throwable) {
-                    runCatching { client.close() }
-                }
-            }
-        }
-    }
-
-    private suspend fun handleClient(client: Socket) {
-        client.use { socket ->
-            socket.soTimeout = SOCKET_TIMEOUT_MS
-            val input = BufferedInputStream(socket.getInputStream())
-            val parsed = parseHttpRequest(input) ?: run {
-                writeJsonResponse(socket, 400, CliBridgeResponse.EXIT_ERROR, errorJson("BAD_REQUEST", "Malformed HTTP request", CliBridgeResponse.EXIT_ERROR))
-                return
-            }
-            val authToken = extractBearerToken(parsed.headers["authorization"])
-            val binding = verifyTokenConstantTime(authToken)
-            if (binding == null) {
-                writeJsonResponse(
-                    socket,
-                    401,
-                    CliBridgeResponse.EXIT_UNAUTHORIZED,
-                    errorJson("UNAUTHORIZED", "Missing or invalid NEXO_CLI_TOKEN", CliBridgeResponse.EXIT_UNAUTHORIZED),
-                )
-                return
-            }
-
-            when {
-                parsed.method == "GET" && parsed.path == "/v1/commands" -> {
-                    val commands = JSONArray().apply {
-                        registry.listCommands().forEach { cmd ->
-                            put(
-                                JSONObject()
-                                    .put("namespace", cmd.namespace)
-                                    .put("action", cmd.action)
-                                    .put("summary", cmd.summary)
-                                    .put("effect_class", cmd.effectClass.name),
-                            )
-                        }
-                    }
-                    val body = JSONObject().put("ok", true).put("exit_code", 0).put("commands", commands).toString()
-                    writeJsonResponse(socket, 200, CliBridgeResponse.EXIT_OK, body)
-                }
-
-                parsed.method == "POST" && parsed.path == "/v1/invoke" -> {
-                    handleInvoke(socket, binding, parsed.headers, parsed.body)
-                }
-
-                openAiProxyEnabled && parsed.method == "GET" && parsed.path == "/v1/models" -> {
-                    handleOpenAiEndpoint(socket, binding, parsed.headers, "models", "")
-                }
-
-                openAiProxyEnabled && parsed.method == "POST" && parsed.path == "/v1/chat/completions" -> {
-                    handleOpenAiEndpoint(socket, binding, parsed.headers, "chat", parsed.body)
-                }
-
-                openAiProxyEnabled && parsed.method == "POST" && parsed.path == "/v1/embeddings" -> {
-                    handleOpenAiEndpoint(socket, binding, parsed.headers, "embeddings", parsed.body)
-                }
-
-                else -> {
-                    writeJsonResponse(
-                        socket,
-                        404,
-                        CliBridgeResponse.EXIT_NOT_FOUND,
-                        errorJson("NOT_FOUND", "Unknown endpoint ${parsed.method} ${parsed.path}", CliBridgeResponse.EXIT_NOT_FOUND),
-                    )
-                }
-            }
+    private suspend fun handleClient(parsed: CliHttpRequestReader.Request): OpenAiProxyReply {
+        val binding = verifyTokenConstantTime(extractBearerToken(parsed.headers["authorization"]))
+            ?: return CliProtocol.error(
+                401, "UNAUTHORIZED", "Missing or invalid NEXO_CLI_TOKEN", CliBridgeResponse.EXIT_UNAUTHORIZED,
+            )
+        return when {
+            parsed.method == "GET" && parsed.path == "/v1/commands" -> CliProtocol.commands(registry)
+            parsed.method == "POST" && parsed.path == "/v1/invoke" -> CliProtocol.invoke(
+                parsed.body, parsed.headers, binding.origin, binding.runId, binding.sessionKey,
+            ) { request, timeout -> handleInvoke(binding, request, timeout) }
+            openAiProxyEnabled && parsed.method == "GET" && parsed.path == "/v1/models" ->
+                handleOpenAiEndpoint(binding, parsed.headers, "models", "")
+            openAiProxyEnabled && parsed.method == "POST" && parsed.path == "/v1/chat/completions" ->
+                handleOpenAiEndpoint(binding, parsed.headers, "chat", parsed.body)
+            openAiProxyEnabled && parsed.method == "POST" && parsed.path == "/v1/embeddings" ->
+                handleOpenAiEndpoint(binding, parsed.headers, "embeddings", parsed.body)
+            else -> CliProtocol.error(
+                404, "NOT_FOUND", "Unknown endpoint ${parsed.method} ${parsed.path}", CliBridgeResponse.EXIT_NOT_FOUND,
+            )
         }
     }
 
     private suspend fun handleOpenAiEndpoint(
-        socket: Socket,
         binding: CliTokenBinding,
         headers: Map<String, String>,
         kind: String,
         rawBody: String,
-    ) {
+    ): OpenAiProxyReply {
         val (namespace, action, summary) = when (kind) {
             "models" -> Triple("llm", "models", "List available Nexo models via localhost OpenAI proxy")
             "embeddings" -> Triple("embed", "text", "Compute embeddings via localhost OpenAI proxy")
@@ -303,7 +199,12 @@ internal class NexoCliBridgeServer(
             policyRisk = PolicyRisk.READ_ONLY,
         )
         val activeMode = permissionModeProvider()
-        val protectedPackages = protectedPackagesProvider()
+        val protectedPackages = AgentPermissionPolicy.loadProtectedPackages(protectedPackagesProvider)
+        if (protectedPackages == null) {
+            val denied = AgentPermissionPolicy.protectedPackagesUnavailable
+            return NexoCliOpenAiProxy.openAiError(403, "policy_denied", denied.reasonCode,
+                denied.message, exitCode = CliBridgeResponse.EXIT_POLICY_DENIED)
+        }
         val policyRequest = buildPolicyRequest(binding, syntheticReq, cmdMeta, protectedPackages)
         val rawDecision = PolicyEngine.evaluate(policyRequest, activeMode)
         val effectiveRunId = resolveEffectiveRunId(binding, syntheticReq)
@@ -318,90 +219,35 @@ internal class NexoCliBridgeServer(
         } else {
             rawDecision
         }
-        when (effectiveDecision) {
+        return when (effectiveDecision) {
             is PolicyDecision.Allow -> {
                 val timeoutMs = resolveCommandTimeoutMs(
                     namespace = namespace,
                     action = action,
                     requestedTimeoutSec = headers["x-nexo-timeout-sec"]?.toIntOrNull(),
                 )
-                socket.soTimeout = timeoutMs
-                val proxy = openAiProxy ?: defaultOpenAiProxy
-                val reply = try {
-                    withTimeout(timeoutMs.toLong()) {
-                        when (kind) {
-                            "models" -> proxy.handleModels()
-                            "embeddings" -> proxy.handleEmbeddings(rawBody)
-                            else -> proxy.handleChatCompletions(rawBody)
-                        }
-                    }
-                } catch (_: TimeoutCancellationException) {
-                    NexoCliOpenAiProxy.openAiError(
-                        504,
-                        "timeout_error",
-                        "request_timeout",
-                        "OpenAI proxy request timed out after ${timeoutMs / 1000}s",
-                    )
-                }
-                writeHttpResponse(socket, reply.statusCode, reply.exitCode, reply.contentType, reply.body)
+                CliProtocol.proxy(openAiProxy ?: defaultOpenAiProxy, kind, rawBody, timeoutMs)
             }
 
             is PolicyDecision.AskUser -> {
                 val approvalId = recordPendingApproval(binding, syntheticReq, cmdMeta, policyRequest, effectiveDecision, argsDigest)
-                val reply = NexoCliOpenAiProxy.openAiError(202, "approval_required", "WAITING_FOR_APPROVAL", "${effectiveDecision.reason} (approval_id=$approvalId)", exitCode = CliBridgeResponse.EXIT_APPROVAL_REQUIRED)
-                writeHttpResponse(socket, reply.statusCode, reply.exitCode, reply.contentType, reply.body)
+                NexoCliOpenAiProxy.openAiError(202, "approval_required", "WAITING_FOR_APPROVAL", "${effectiveDecision.reason} (approval_id=$approvalId)", exitCode = CliBridgeResponse.EXIT_APPROVAL_REQUIRED)
             }
             is PolicyDecision.Deny -> {
-                val reply = NexoCliOpenAiProxy.openAiError(403, "policy_denied", effectiveDecision.reasonCode.ifBlank { "POLICY_DENIED" }, effectiveDecision.message, exitCode = CliBridgeResponse.EXIT_POLICY_DENIED)
-                writeHttpResponse(socket, reply.statusCode, reply.exitCode, reply.contentType, reply.body)
+                NexoCliOpenAiProxy.openAiError(403, "policy_denied", effectiveDecision.reasonCode.ifBlank { "POLICY_DENIED" }, effectiveDecision.message, exitCode = CliBridgeResponse.EXIT_POLICY_DENIED)
             }
         }
     }
 
     private suspend fun handleInvoke(
-        socket: Socket,
         binding: CliTokenBinding,
-        headers: Map<String, String>,
-        rawBody: String,
-    ) {
-        val json = runCatching { JSONObject(rawBody) }.getOrNull() ?: run {
-            writeJsonResponse(socket, 400, CliBridgeResponse.EXIT_ERROR, errorJson("INVALID_JSON", "Request body must be valid JSON", CliBridgeResponse.EXIT_ERROR))
-            return
-        }
-        val namespace = json.optString("namespace").trim().lowercase()
-        val action = json.optString("action").trim().lowercase()
-        val request = runCatching {
-            CliBridgeRequest(
-                namespace = namespace,
-                action = action,
-                args = json.optJSONObject("args")?.toStringMap().orEmpty(),
-                positional = json.optJSONArray("positional")?.toStringList().orEmpty(),
-                origin = binding.origin,
-                runId = binding.runId,
-                sessionKey = binding.sessionKey,
-                jsonOutput = json.optBoolean("json_output", true),
-            )
-        }.getOrElse { failure ->
-            writeJsonResponse(
-                socket,
-                400,
-                CliBridgeResponse.EXIT_ERROR,
-                errorJson("INVALID_REQUEST", failure.message ?: "Invalid CLI bridge request", CliBridgeResponse.EXIT_ERROR),
-            )
-            return
-        }
-
-        val handler = registry.resolve(request.namespace)
-        if (handler == null) {
-            writeJsonResponse(
-                socket,
-                404,
-                CliBridgeResponse.EXIT_NOT_FOUND,
-                errorJson("NAMESPACE_NOT_FOUND", "No CLI bridge handler registered for '${request.namespace}'", CliBridgeResponse.EXIT_NOT_FOUND),
-            )
-            return
-        }
-
+        request: CliBridgeRequest,
+        timeoutMs: Int,
+    ): OpenAiProxyReply {
+        val handler = registry.resolve(request.namespace) ?: return CliProtocol.error(
+            404, "NAMESPACE_NOT_FOUND", "No CLI bridge handler registered for '${request.namespace}'",
+            CliBridgeResponse.EXIT_NOT_FOUND,
+        )
         val commandMeta = handler.commands().firstOrNull { it.action == request.action }
             ?: CliBridgeCommand(
                 namespace = request.namespace,
@@ -413,7 +259,11 @@ internal class NexoCliBridgeServer(
             )
 
         val activeMode = permissionModeProvider()
-        val protectedPackages = protectedPackagesProvider()
+        val protectedPackages = AgentPermissionPolicy.loadProtectedPackages(protectedPackagesProvider)
+        if (protectedPackages == null) {
+            val denied = AgentPermissionPolicy.protectedPackagesUnavailable
+            return CliProtocol.error(403, denied.reasonCode, denied.message, CliBridgeResponse.EXIT_POLICY_DENIED)
+        }
         val policyRequest = buildPolicyRequest(binding, request, commandMeta, protectedPackages)
         val rawDecision = PolicyEngine.evaluate(policyRequest, activeMode)
         val effectiveRunId = resolveEffectiveRunId(binding, request)
@@ -429,64 +279,20 @@ internal class NexoCliBridgeServer(
             rawDecision
         }
 
-        when (decision) {
+        return when (decision) {
             is PolicyDecision.Allow -> {
-                val requestedTimeoutSec = json.optInt("timeout_sec", -1).takeIf { it > 0 }
-                    ?: request.args["timeout"]?.toIntOrNull()?.takeIf { it > 0 }
-                    ?: headers["x-nexo-timeout-sec"]?.toIntOrNull()?.takeIf { it > 0 }
-                val effectiveTimeoutMs = resolveCommandTimeoutMs(request.namespace, request.action, requestedTimeoutSec)
-                socket.soTimeout = effectiveTimeoutMs
-                val response = try {
-                    withTimeout(effectiveTimeoutMs.toLong()) {
-                        handler.handle(request)
-                    }
-                } catch (cancelled: TimeoutCancellationException) {
-                    CliBridgeResponse.error(
-                        "COMMAND_TIMEOUT",
-                        "CLI command '${request.fullCommandName}' timed out after ${effectiveTimeoutMs / 1000}s",
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (err: Throwable) {
-                    CliBridgeResponse.error("HANDLER_FAILED", err.message ?: err.javaClass.simpleName)
-                }
+                val response = CliProtocol.execute(handler, request, timeoutMs)
                 if (response.ok && isPrivateReadCommand(request, commandMeta)) {
                     privateDataTaintedTokens.add(binding.token)
                     binding.runId?.takeIf(String::isNotBlank)?.let(privateDataTaintedRuns::add)
                 }
-                val httpStatus = when {
-                    response.ok -> 200
-                    response.errorCode == "COMMAND_TIMEOUT" -> 504
-                    response.exitCode == CliBridgeResponse.EXIT_APPROVAL_REQUIRED -> 202
-                    response.exitCode == CliBridgeResponse.EXIT_POLICY_DENIED -> 403
-                    response.exitCode == CliBridgeResponse.EXIT_NOT_FOUND -> 404
-                    else -> 400
-                }
-                val envelope = JSONObject()
-                    .put("ok", response.ok)
-                    .put("exit_code", response.exitCode)
-                    .put("data", parseJsonValue(response.payloadJson))
-                response.errorCode?.let { envelope.put("error_code", it) }
-                if (response.message.isNotBlank()) envelope.put("message", response.message)
-                response.approvalId?.let { envelope.put("approval_id", it) }
-                writeJsonResponse(socket, httpStatus, response.exitCode, envelope.toString())
+                CliProtocol.result(response)
             }
-
             is PolicyDecision.AskUser -> {
-                val approvalId = recordPendingApproval(binding, request, commandMeta, policyRequest, decision, argsDigest)
-                val payload = JSONObject().put("ok", false).put("status", "waiting_for_approval")
-                    .put("exit_code", CliBridgeResponse.EXIT_APPROVAL_REQUIRED).put("error_code", "WAITING_FOR_APPROVAL")
-                    .put("approval_id", approvalId).put("reason_code", decision.reasonCode)
-                    .put("red_line", decision.redLine?.wireValue ?: JSONObject.NULL)
-                    .put("title", decision.title).put("message", decision.reason)
-                writeJsonResponse(socket, 202, CliBridgeResponse.EXIT_APPROVAL_REQUIRED, payload.toString())
+                val id = recordPendingApproval(binding, request, commandMeta, policyRequest, decision, argsDigest)
+                CliProtocol.approval(decision, id)
             }
-            is PolicyDecision.Deny -> {
-                val payload = JSONObject().put("ok", false).put("exit_code", CliBridgeResponse.EXIT_POLICY_DENIED)
-                    .put("code", "POLICY_DENIED").put("error_code", decision.reasonCode.ifBlank { "POLICY_DENIED" })
-                    .put("message", decision.message)
-                writeJsonResponse(socket, 403, CliBridgeResponse.EXIT_POLICY_DENIED, payload.toString())
-            }
+            is PolicyDecision.Deny -> CliProtocol.denied(decision)
         }
     }
 
@@ -515,9 +321,9 @@ internal class NexoCliBridgeServer(
         policyRequest: PolicyRequest,
         decision: PolicyDecision.AskUser,
         argsDigest: String,
-    ): ActionScope? {
+    ): ApprovalActionScope? {
         if (decision.redLine != null) return null
-        return ActionScope(
+        return ApprovalActionScope(
             tool = policyRequest.actionName,
             hostIdentity = "nexo-cli",
             schemaDigest = "${request.namespace}:${request.action}:${command.effectClass.name}",
@@ -534,7 +340,7 @@ internal class NexoCliBridgeServer(
         effectiveRunId: String,
         actionName: String,
         argsDigest: String,
-        actionScope: ActionScope?,
+        actionScope: ApprovalActionScope?,
         decision: PolicyDecision.AskUser,
     ): Boolean {
         if (decision.redLine == null && RunSessionApprovalGrants.isGrantedForRun(effectiveRunId, actionName, actionScope?.key)) {
@@ -550,7 +356,7 @@ internal class NexoCliBridgeServer(
         ) {
             val learned = learnedPreferenceResolver?.invoke(actionScope)
                 ?: appContext?.let { ctx ->
-                    runCatching { ApprovalLearningStore(ctx).matching(actionScope)?.isCandidate == true }.getOrDefault(false)
+                    cliResult { ApprovalLearningStore(ctx).matching(actionScope)?.isCandidate == true }.getOrDefault(false)
                 }
                 ?: false
             if (learned) return true
@@ -597,10 +403,11 @@ internal class NexoCliBridgeServer(
             persister(item)
             return approvalId
         }
-        val ctx = appContext ?: return approvalId
-        runCatching {
-            PendingApprovalInboxRepository(ctx).enqueue(item)
-            PendingApprovalNotifier.notifyPending(ctx, item)
+        val ctx = checkNotNull(appContext) { "CLI approval inbox unavailable" }
+        PendingApprovalInboxRepository(ctx).enqueue(item)
+        // A notification failure cannot invalidate an already persisted approval.
+        cliResult { PendingApprovalNotifier.notifyPending(ctx, item) }.onFailure {
+            io.github.mangi.nexo.core.AndroidAgentLogger.warn("CLI approval notification failed: ${it.javaClass.simpleName}")
         }
         return approvalId
     }
@@ -632,7 +439,7 @@ internal class NexoCliBridgeServer(
         if (runId.isNullOrBlank()) return null
         a2aGrantResolver?.let { return it(runId, toolName) }
         val ctx = appContext ?: return null
-        return runCatching { A2AAccessRuntimeGuard.resolveGrant(ctx, runId, toolName).allowed }.getOrNull()
+        return A2AAccessRuntimeGuard.resolveGrant(ctx, A2ADatabase.get(ctx).dao(), runId, toolName).allowed
     }
 
     private suspend fun buildPolicyRequest(
@@ -725,197 +532,15 @@ internal class NexoCliBridgeServer(
         return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private data class ParsedHttpRequest(
-        val method: String,
-        val path: String,
-        val headers: Map<String, String>,
-        val body: String,
-    )
-
-    private fun parseHttpRequest(input: BufferedInputStream): ParsedHttpRequest? {
-        val headerBytes = ByteArrayOutputStream()
-        var matched = 0
-        while (headerBytes.size() < MAX_HEADER_BYTES) {
-            val b = input.read()
-            if (b < 0) return null
-            headerBytes.write(b)
-            matched = when {
-                (matched == 0 || matched == 2) && b == '\r'.code -> matched + 1
-                (matched == 1 || matched == 3) && b == '\n'.code -> matched + 1
-                else -> if (b == '\r'.code) 1 else 0
-            }
-            if (matched == 4) break
-        }
-        if (matched != 4) return null
-        val headerLines = headerBytes.toString(Charsets.UTF_8.name()).split("\r\n")
-        val requestLine = headerLines.firstOrNull()?.split(' ') ?: return null
-        if (requestLine.size < 2) return null
-        val method = requestLine[0].uppercase()
-        val path = requestLine[1].substringBefore('?')
-        val headers = linkedMapOf<String, String>()
-        headerLines.drop(1).forEach { line ->
-            val colon = line.indexOf(':')
-            if (colon > 0) {
-                headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
-            }
-        }
-        val isChunked = headers["transfer-encoding"]
-            ?.split(',')
-            ?.any { it.trim().equals("chunked", ignoreCase = true) } == true
-        val bodyText = if (isChunked) {
-            val decoded = readChunkedBody(input, MAX_BODY_BYTES) ?: return null
-            String(decoded, Charsets.UTF_8)
-        } else {
-            val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, MAX_BODY_BYTES) ?: 0
-            val bodyBytes = ByteArray(contentLength)
-            var readTotal = 0
-            while (readTotal < contentLength) {
-                val n = input.read(bodyBytes, readTotal, contentLength - readTotal)
-                if (n < 0) break
-                readTotal += n
-            }
-            String(bodyBytes, 0, readTotal, Charsets.UTF_8)
-        }
-        return ParsedHttpRequest(method, path, headers, bodyText)
-    }
-
-    private fun readChunkedBody(input: BufferedInputStream, maxBytes: Int): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        while (true) {
-            val sizeLine = readAsciiLine(input) ?: return null
-            val sizeHex = sizeLine.substringBefore(';').trim()
-            if (sizeHex.isEmpty()) return null
-            val chunkSize = sizeHex.toIntOrNull(16) ?: return null
-            if (chunkSize < 0 || out.size() + chunkSize > maxBytes) return null
-            if (chunkSize == 0) {
-                // Consume optional trailer headers until the terminating blank line.
-                while (true) {
-                    val trailer = readAsciiLine(input) ?: break
-                    if (trailer.isEmpty()) break
-                }
-                break
-            }
-            var remaining = chunkSize
-            while (remaining > 0) {
-                val n = input.read(buf, 0, minOf(buf.size, remaining))
-                if (n < 0) return null
-                out.write(buf, 0, n)
-                remaining -= n
-            }
-            // Consume CRLF (or LF) terminating the chunk payload.
-            val crOrLf = input.read()
-            if (crOrLf == '\r'.code) {
-                if (input.read() != '\n'.code) return null
-            } else if (crOrLf != '\n'.code) {
-                return null
-            }
-        }
-        return out.toByteArray()
-    }
-
-    private fun readAsciiLine(input: BufferedInputStream, maxLen: Int = 2048): String? {
-        val line = ByteArrayOutputStream()
-        while (line.size() < maxLen) {
-            val b = input.read()
-            if (b < 0) return if (line.size() == 0) null else line.toString(Charsets.US_ASCII.name())
-            if (b == '\n'.code) {
-                val raw = line.toByteArray()
-                val end = if (raw.isNotEmpty() && raw.last() == '\r'.code.toByte()) raw.size - 1 else raw.size
-                return String(raw, 0, end, Charsets.US_ASCII)
-            }
-            line.write(b)
-        }
-        return null
-    }
-
     private fun extractBearerToken(header: String?): String? {
         if (header.isNullOrBlank()) return null
         if (!header.startsWith("Bearer ", ignoreCase = true)) return null
         return header.substring(7).trim().takeIf(String::isNotEmpty)
     }
 
-    private fun writeJsonResponse(socket: Socket, statusCode: Int, exitCode: Int, jsonBody: String) {
-        writeHttpResponse(socket, statusCode, exitCode, "application/json; charset=utf-8", jsonBody)
-    }
-
-    private fun writeHttpResponse(
-        socket: Socket,
-        statusCode: Int,
-        exitCode: Int,
-        contentType: String,
-        body: String,
-    ) {
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (statusCode) {
-            200 -> "OK"
-            202 -> "Accepted"
-            400 -> "Bad Request"
-            401 -> "Unauthorized"
-            403 -> "Forbidden"
-            404 -> "Not Found"
-            500 -> "Internal Server Error"
-            502 -> "Bad Gateway"
-            504 -> "Gateway Timeout"
-            else -> "Error"
-        }
-        val header = buildString {
-            append("HTTP/1.1 ").append(statusCode).append(' ').append(reason).append("\r\n")
-            append("Content-Type: ").append(contentType).append("\r\n")
-            append("Content-Length: ").append(bytes.size).append("\r\n")
-            append("X-Nexo-Exit-Code: ").append(exitCode).append("\r\n")
-            append("Connection: close\r\n\r\n")
-        }
-        val out = socket.getOutputStream()
-        out.write(header.toByteArray(Charsets.US_ASCII))
-        out.write(bytes)
-        out.flush()
-    }
-
-    private fun errorJson(code: String, message: String, exitCode: Int): String =
-        JSONObject()
-            .put("ok", false)
-            .put("exit_code", exitCode)
-            .put("error_code", code)
-            .put("message", message)
-            .toString()
-
-    private fun parseJsonValue(raw: String): Any {
-        val trimmed = raw.trim()
-        return runCatching {
-            when {
-                trimmed.startsWith("{") -> JSONObject(trimmed)
-                trimmed.startsWith("[") -> JSONArray(trimmed)
-                else -> JSONObject().put("raw", trimmed)
-            }
-        }.getOrElse { JSONObject().put("raw", trimmed) }
-    }
-
-    private fun JSONObject.toStringMap(): Map<String, String> = buildMap {
-        val it = keys()
-        while (it.hasNext()) {
-            val k = it.next()
-            put(k, optString(k))
-        }
-    }
-
-    private fun JSONArray.toStringList(): List<String> = buildList {
-        for (i in 0 until length()) {
-            add(optString(i))
-        }
-    }
-
     companion object {
         internal const val DEFAULT_DEV_HOST: String = "127.0.0.1"
         internal const val DEFAULT_DEV_PORT_RANGE: String = "18000-18999"
-        private const val SOCKET_TIMEOUT_MS: Int = 15_000
-        internal const val DEFAULT_FAST_TIMEOUT_MS: Int = 30_000
-        internal const val DEFAULT_IO_TIMEOUT_MS: Int = 180_000
-        internal const val DEFAULT_AI_TIMEOUT_MS: Int = 300_000
-        internal const val MIN_TIMEOUT_SEC: Int = 1
-        internal const val MAX_TIMEOUT_SEC: Int = 600
-        private const val MAX_HEADER_BYTES: Int = 16 * 1024
-        private const val MAX_BODY_BYTES: Int = 2 * 1024 * 1024
         private val SOCIAL_SEND_BUS_TOOLS = setOf(
             "mail_send", "send_mail", "send_email", "send_message", "send_sms",
             "send_wechat", "send_qq", "send_telegram", "send_discord", "send_slack",
@@ -928,16 +553,7 @@ internal class NexoCliBridgeServer(
             namespace: String,
             action: String,
             requestedTimeoutSec: Int? = null,
-        ): Int {
-            if (requestedTimeoutSec != null && requestedTimeoutSec > 0) {
-                return requestedTimeoutSec.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC) * 1_000
-            }
-            return when (namespace.trim().lowercase()) {
-                "llm", "speech", "vision" -> DEFAULT_AI_TIMEOUT_MS
-                "embed", "bus", "mcp", "browser", "plugin", "web", "mail", "drive", "automation" -> DEFAULT_IO_TIMEOUT_MS
-                else -> DEFAULT_FAST_TIMEOUT_MS
-            }
-        }
+        ): Int = CliProtocol.resolveCommandTimeoutMs(namespace, action, requestedTimeoutSec)
 
         internal fun requiredA2aToolNames(namespace: String, action: String): Set<String> {
             val ns = namespace.trim().lowercase()

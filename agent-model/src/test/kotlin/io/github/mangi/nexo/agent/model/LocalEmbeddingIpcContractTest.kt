@@ -15,6 +15,19 @@ class LocalEmbeddingIpcContractTest {
         inputText = text,
     )
 
+    @Test fun unreadableOrAmbiguousJournalCannotBeReplacedDuringRecovery() {
+        val disk = MemoryPersistence()
+        EmbeddingRequestLedger(persistence = disk).admit(request())
+        val original = requireNotNull(disk.value)
+        val row = original.removeSurrounding("[", "]")
+        for (bad in listOf("", "[", "[] trailing", "[$row,null]", "[$row,$row]",
+            original.replace("RUNNING", "FUTURE"), original.replace(request().digest(), "broken"))) {
+            disk.value = bad
+            assertTrue(runCatching { EmbeddingRequestLedger(persistence = disk) }.isFailure)
+            assertEquals(bad, disk.value)
+        }
+    }
+
     @Test fun requestIdRejectsReplayButAllowsANewInvocation() {
         val ledger = EmbeddingRequestLedger()
         val first = request()

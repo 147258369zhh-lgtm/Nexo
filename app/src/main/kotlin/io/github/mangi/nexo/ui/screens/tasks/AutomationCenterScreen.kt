@@ -59,48 +59,16 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal enum class AutomationTriggerGroup(val label: String) {
-    MANUAL("手动"),
-    SCHEDULE("时间"),
-    CONNECTION("连接"),
-    DEVICE("设备"),
-    LOCATION("位置"),
-    FILE("文件"),
-    TASK_CHAIN("任务链"),
-}
-
-internal fun automationTriggerGroup(type: AutomationTrigger): AutomationTriggerGroup = when (type) {
-    AutomationTrigger.MANUAL -> AutomationTriggerGroup.MANUAL
-    AutomationTrigger.CHARGING,
-    AutomationTrigger.CHARGING_STOPPED,
-    AutomationTrigger.NETWORK,
-    AutomationTrigger.NETWORK_CONNECTED,
-    AutomationTrigger.NETWORK_DISCONNECTED,
-    AutomationTrigger.WIFI_CONNECTED,
-    AutomationTrigger.WIFI_DISCONNECTED,
-    AutomationTrigger.MOBILE_CONNECTED,
-    AutomationTrigger.MOBILE_DISCONNECTED,
-    AutomationTrigger.BLUETOOTH_CONNECTED,
-    AutomationTrigger.BLUETOOTH_DISCONNECTED,
-    AutomationTrigger.HEADSET_CONNECTED,
-    AutomationTrigger.HEADSET_DISCONNECTED,
-    AutomationTrigger.AIRPLANE_MODE_ON,
-    AutomationTrigger.AIRPLANE_MODE_OFF,
-    -> AutomationTriggerGroup.CONNECTION
-    AutomationTrigger.UNLOCKED,
-    AutomationTrigger.SCREEN_ON,
-    AutomationTrigger.SCREEN_OFF,
-    AutomationTrigger.BATTERY_ABOVE,
-    AutomationTrigger.BATTERY_BELOW,
-    AutomationTrigger.APP_START,
-    AutomationTrigger.APP_OPENED,
-    AutomationTrigger.BOOT,
-    AutomationTrigger.STATE, AutomationTrigger.NOTIFICATION_RECEIVED, AutomationTrigger.HOOK_EVENT,
-    -> AutomationTriggerGroup.DEVICE
-    AutomationTrigger.LOCATION_ENTER, AutomationTrigger.LOCATION_EXIT -> AutomationTriggerGroup.LOCATION
-    AutomationTrigger.FILE_CREATED, AutomationTrigger.FILE_CHANGED -> AutomationTriggerGroup.FILE
-    AutomationTrigger.TASK_SUCCEEDED, AutomationTrigger.TASK_FAILED, AutomationTrigger.MEMORY_UPDATED -> AutomationTriggerGroup.TASK_CHAIN
-}
+internal val AutomationTriggerGroup.label: String
+    get() = when (this) {
+        AutomationTriggerGroup.MANUAL -> "手动"
+        AutomationTriggerGroup.SCHEDULE -> "时间"
+        AutomationTriggerGroup.CONNECTION -> "连接"
+        AutomationTriggerGroup.DEVICE -> "设备"
+        AutomationTriggerGroup.LOCATION -> "位置"
+        AutomationTriggerGroup.FILE -> "文件"
+        AutomationTriggerGroup.TASK_CHAIN -> "任务链"
+    }
 
 private fun automationTriggerIcon(type: AutomationTrigger?): ImageVector = when (type) {
     AutomationTrigger.CHARGING, AutomationTrigger.CHARGING_STOPPED -> Icons.Rounded.BatteryChargingFull

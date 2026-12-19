@@ -12,8 +12,6 @@ import org.json.JSONObject
 import java.io.File
 
 internal object Plugin2AgentTool {
-    val READ_ONLY_ACTIONS = setOf("list", "validate", "logs", "permissions", "inspect", "audit")
-
     suspend fun executeResult(
         context: Context,
         args: JSONObject,

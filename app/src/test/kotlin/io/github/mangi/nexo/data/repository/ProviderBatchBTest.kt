@@ -28,7 +28,7 @@ class ProviderBatchBTest {
             baseUrl = "https://relay.example.com/v1",
             apiKey = "sk-test",
         )
-        val parsed = RemoteModelFetcher.parseOpenAiModels(
+        val parsed = RemoteModelCatalogParser.parseOpenAiModels(
             """
             {
               "data": [

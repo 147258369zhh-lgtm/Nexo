@@ -19,6 +19,7 @@ class CanvasRoutingPolicyTest {
             backendAvailable = true,
             requested = RequestedDisplay.AUTO,
             targetPackage = "com.sankuai.meituan",
+            ownPackage = BuildConfig.APPLICATION_ID,
             foregroundPackageOnMainDisplay = "com.tencent.mm",
         )
         assertEquals(CanvasTarget.VIRTUAL_DISPLAY, target)
@@ -31,6 +32,7 @@ class CanvasRoutingPolicyTest {
             backendAvailable = true,
             requested = RequestedDisplay.AUTO,
             targetPackage = "com.xingin.xhs",
+            ownPackage = BuildConfig.APPLICATION_ID,
             foregroundPackageOnMainDisplay = "com.xingin.xhs",
         )
         assertEquals(CanvasTarget.MAIN_DISPLAY, target)
@@ -49,6 +51,7 @@ class CanvasRoutingPolicyTest {
                 backendAvailable = true,
                 requested = RequestedDisplay.VIRTUAL,
                 targetPackage = pkg,
+                ownPackage = BuildConfig.APPLICATION_ID,
                 foregroundPackageOnMainDisplay = "com.tencent.mm",
             )
             assertEquals(pkg, CanvasTarget.MAIN_DISPLAY, target)
@@ -64,6 +67,7 @@ class CanvasRoutingPolicyTest {
                 backendAvailable = true,
                 requested = RequestedDisplay.MAIN,
                 targetPackage = "com.jingdong.app.mall",
+                ownPackage = BuildConfig.APPLICATION_ID,
                 foregroundPackageOnMainDisplay = "io.github.zhh_lgtm.nexo",
             ),
         )
@@ -74,6 +78,7 @@ class CanvasRoutingPolicyTest {
                 backendAvailable = true,
                 requested = RequestedDisplay.AUTO,
                 targetPackage = "com.jingdong.app.mall",
+                ownPackage = BuildConfig.APPLICATION_ID,
                 foregroundPackageOnMainDisplay = "io.github.zhh_lgtm.nexo",
             ),
         )
@@ -84,6 +89,7 @@ class CanvasRoutingPolicyTest {
                 backendAvailable = false,
                 requested = RequestedDisplay.VIRTUAL,
                 targetPackage = "com.jingdong.app.mall",
+                ownPackage = BuildConfig.APPLICATION_ID,
                 foregroundPackageOnMainDisplay = "io.github.zhh_lgtm.nexo",
             ),
         )

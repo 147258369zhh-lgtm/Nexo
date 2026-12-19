@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
@@ -91,8 +92,8 @@ class AgentHistoryRetentionTest {
         AgentRuntimeResultStore.add(context, completed)
         AgentRunArchiveStore.add(context, AgentRunArchiveStore.ArchivedRun(completed.handoff, emptyList(), result, 1L))
         DatabaseRegistry.closeAllForTests(context)
-        assertEquals(transcript, AgentRunCheckpointStore.list(context).single().transcript)
-        assertEquals(snapshot, AgentRunCheckpointStore.list(context).single().contextSnapshot)
+        assertEquals(transcript, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().transcript)
+        assertEquals(snapshot, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().contextSnapshot)
         assertEquals(result, AgentRuntimeResultStore.list(context).single().result)
         assertEquals("large-run", AgentRuntimeResultStore.pendingPage(context).single().result.contextSnapshotRef)
         assertTrue(AgentRuntimeResultStore.pendingPage(context).single().result.transcript.isEmpty())
@@ -100,7 +101,7 @@ class AgentHistoryRetentionTest {
         assertEquals(result, AgentRuntimeResultStore.readOwned(context, request.runId, "c")?.result)
         assertEquals(result, AgentRunArchiveStore.list(context).single().result)
         AgentRuntimeResultStore.remove(context, request.runId)
-        assertTrue(AgentRunCheckpointStore.list(context).isEmpty())
+        assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty())
         assertEquals(result, AgentRunArchiveStore.list(context).single().result)
         AgentRunArchiveStore.remove(context, request.runId)
         NexoRunDatabase.get(context).openHelper.readableDatabase.query("SELECT COUNT(*) FROM agent_text_chunks").use {

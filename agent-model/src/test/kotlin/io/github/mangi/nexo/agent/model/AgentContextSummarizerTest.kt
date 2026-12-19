@@ -13,6 +13,7 @@ class AgentContextSummarizerTest {
     private val history = listOf(ConversationMessage("user", "task", sourcePluginIds = setOf("origin-id")))
     private val finishes = mutableListOf<Boolean>()
     private var attempts = 0
+    private var finishFailure: Exception? = null
 
     private fun summarizer(reply: ((ProviderEvent) -> Unit) -> ProviderResponse) =
         AgentContextSummarizer(budget, 8192, 8192, false, "", {}) {
@@ -30,9 +31,32 @@ class AgentContextSummarizerTest {
                     assertFalse(messages.toString().contains("origin-id"))
                     return reply(onEvent)
                 }
-                override fun finish(success: Boolean) { finishes += success }
+                override fun finish(success: Boolean) {
+                    finishes += success
+                    finishFailure?.let { throw it }
+                }
             }
         }
+
+    @Test fun failedSettlementCannotRetryTheRequestOrSettleItTwice() {
+        finishFailure = IOException("metrics unavailable")
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                summarizer {
+                    ProviderResponse(JSONObject().put("content", "Completed.").put("finish_reason", "stop"))
+                }.summarize(history)
+            }
+        }
+        assertEquals(1, attempts)
+        assertEquals(listOf(true), finishes)
+    }
+
+    @Test fun transportStopIsNeverRetriedAsAnIoFailure() {
+        class Stop : IOException(), io.github.zhh_lgtm.nexo.run.RunStopSignal
+        assertThrows(Stop::class.java) { runBlocking { summarizer { throw Stop() }.summarize(history) } }
+        assertEquals(1, attempts)
+        assertEquals(listOf(false), finishes)
+    }
 
     @Test fun transientReadFailureRetriesOnceAndTrimsUnfinishedTail() = runBlocking {
         val text = "一段完整的摘要。".repeat(50)

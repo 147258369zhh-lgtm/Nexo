@@ -2,7 +2,6 @@ package io.github.mangi.nexo.agent.model
 
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling
-import io.github.mangi.nexo.agent.model.runtime.LocalEngineStopCoordinator
 import io.github.mangi.nexo.agent.model.runtime.LocalTextModelSelectionCoordinator
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import io.github.mangi.nexo.agent.voice.localSpeechKind
@@ -14,7 +13,6 @@ import io.github.mangi.nexo.data.repository.*
 import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import io.github.mangi.nexo.agent.voice.LocalSpeechKind
 
 /** Existing UI and startup entry points share the native owners and the same generation slot. */
@@ -37,19 +35,6 @@ internal class LocalModelApplicationService(
         SpeechSettingsRepository.saveAfterWarmup(settings, revision)
     },
 ) {
-    private val localEngineStopCoordinator = LocalEngineStopCoordinator(
-        activeHostPid = { kind, recordId -> NexoLocalEngines.activeHostPid(kind, recordId) },
-        stopEngine = { kind, recordId ->
-            LocalInferenceScheduling.stopModel(recordId).use {
-                withContext(Dispatchers.IO) {
-                    withTimeout(5_000) {
-                        NexoLocalEngines.arbiter.stop(kind, recordId)
-                    }
-                }
-            }
-        },
-        reapHost = { pid -> LocalHostProcessReaper.reap(pid) },
-    )
     private val textSelectionCoordinator = LocalTextModelSelectionCoordinator(
         registerText = registerTextAction,
         loadText = { record, automatic, beforeLoad ->
@@ -149,11 +134,10 @@ internal class LocalModelApplicationService(
     }
 
     private suspend fun stopIsolatedEngine(kind: LocalEngineKind, recordId: String) {
-        localEngineStopCoordinator.stop(kind, recordId)
+        LocalModelResourceOwner.stop(kind, recordId)
     }
 
     suspend fun delete(context: Context, record: LocalModelRecord) {
-        if ("embedding" in record.outputModalities) stop(record)
         suspend fun removeRecord() {
             val speech = SpeechSettingsRepository.settings()
             if (speech.localTtsModelId == record.id || speech.localAsrModelId == record.id) {
@@ -167,7 +151,7 @@ internal class LocalModelApplicationService(
             LocalModelRepository.delete(context, record.id)
         }
         if ("embedding" in record.outputModalities) LocalInferenceScheduling.stopModel(record.id).use {
-            LocalEmbeddingRuntime.stop(record.id)
+            stop(record)
             removeRecord()
         }
         else if (localSpeechKind(record) != null) LocalSpeechRuntime.whileStopped(record.id) { removeRecord() }

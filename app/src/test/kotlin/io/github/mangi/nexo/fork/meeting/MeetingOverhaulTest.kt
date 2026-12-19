@@ -402,6 +402,11 @@ class MeetingOverhaulTest {
     private class FakeRuntime(
         private val responder: (AgentRuntimeWire.RunRequest) -> String,
     ) : MeetingParticipantRuntime {
+        val cancellations = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        override suspend fun cancel(context: android.content.Context, runId: String) {
+            cancellations.add(runId)
+        }
+
         override suspend fun configuration(
             participant: MeetingParticipantEntity,
             candidateRoutingEnabled: Boolean,

@@ -267,7 +267,7 @@ class Plugin2MapsAndLocationTest {
         )
 
         // 1. requiredCapabilityFor("network.fetch") == MiniAppPermissions.NETWORK_FETCH
-        assertEquals(MiniAppPermissions.NETWORK_FETCH, broker.requiredCapabilityFor("network.fetch"))
+        assertEquals(MiniAppPermissions.NETWORK_FETCH, MiniAppMethodPolicy.requiredCapabilityFor("network.fetch"))
         val checkBefore = broker.dispatch(
             rec.id,
             "permissions.check",
@@ -286,7 +286,8 @@ class Plugin2MapsAndLocationTest {
         // 2. Binary base64 & bounded 3-hop redirect re-validation
         val rawPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0xFF.toByte(), 0x00, 0xAB.toByte())
         var hops = 0
-        val fetched = Plugin2PageNetworkProxy.executeNetworkFetch(
+        val fetched = Plugin2NetworkTransport.executeNetworkFetch(
+            checkCurrent = {},
             record = rec,
             permissions = perms,
             initialUrl = "https://webrd01.is.autonavi.com/tile/1",
@@ -309,9 +310,29 @@ class Plugin2MapsAndLocationTest {
         assertEquals("https://cdn.allowed.example/tile.png", fetched.getString("finalUrl"))
         assertArrayEquals(rawPng, Base64.decode(fetched.getString("bodyBase64"), Base64.NO_WRAP))
 
+        var active = true
+        var attempts = 0
+        val revoked = runCatching {
+            Plugin2NetworkTransport.executeNetworkFetch(
+                record = rec, permissions = perms,
+                initialUrl = "https://webrd01.is.autonavi.com/tile/1",
+                initialMethod = "GET", initialHeaders = emptyMap(), initialBody = null,
+                checkCurrent = { if (!active) throw Plugin2InvocationDenied("revoked", "PLUGIN2_GRANT_CHANGED") },
+                transportOverride = { url, _, _, _, _ ->
+                    attempts++
+                    active = false
+                    WebHttpResponse(url, url, 302, "text/plain", ByteArray(0), false,
+                        mapOf("Location" to "https://cdn.allowed.example/tile.png"))
+                },
+            )
+        }.exceptionOrNull()
+        assertEquals("PLUGIN2_GRANT_CHANGED", (revoked as? Plugin2InvocationDenied)?.code)
+        assertEquals(1, attempts)
+
         // Redirect to undeclared / SSRF target is rejected on hop 1
         val ssrfRedirectErr = runCatching {
-            Plugin2PageNetworkProxy.executeNetworkFetch(
+            Plugin2NetworkTransport.executeNetworkFetch(
+                checkCurrent = {},
                 record = rec,
                 permissions = perms,
                 initialUrl = "https://webrd01.is.autonavi.com/tile/1",
@@ -327,7 +348,8 @@ class Plugin2MapsAndLocationTest {
 
         // > 3 redirects fail with PLUGIN2_NETWORK_REDIRECT_LIMIT
         val loopLimitErr = runCatching {
-            Plugin2PageNetworkProxy.executeNetworkFetch(
+            Plugin2NetworkTransport.executeNetworkFetch(
+                checkCurrent = {},
                 record = rec,
                 permissions = perms,
                 initialUrl = "https://cdn.allowed.example/hop0",
@@ -518,13 +540,7 @@ class Plugin2MapsAndLocationTest {
         )
         assertEquals("ubuntu_sample_passed", passedProof)
 
-        // 4. Process group launcher & termination script + Forge prompt guidance
-        val ownerFile = File(temp.root, "daemon.owner")
-        val launcher = ProcessNdjsonDaemonSession.buildProcessGroupLauncher("echo hi", ownerFile, "tok123")
-        assertTrue(launcher.contains("setsid -w") && launcher.contains("exec sh -c"))
-        val killer = ProcessNdjsonDaemonSession.buildTerminationScript(4321L, true, setOf(4321L), "tok123")
-        assertTrue(killer.contains("kill -TERM -4321") && killer.contains("kill -KILL -4321") && killer.contains("kill_tree"))
-
+        // 4. Forge prompt guidance
         val forgePrompt = Plugin2ForgePromptBuilder.buildPrompt("做一个附近餐厅地图", Plugin2ForgePromptBuilder.MODE_MINI_APP)
         assertTrue(forgePrompt.contains("/__nexo/nexo-map.js"))
         assertTrue(forgePrompt.contains("nexo.location.get"))

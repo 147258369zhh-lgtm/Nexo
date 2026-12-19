@@ -57,6 +57,64 @@ class AttentionGovernanceAndWatchersTest {
     }
 
     @Test
+    fun pendingLongKeyDeduplicatesWithoutCooldownAndDigestPersistsIntact() = runBlocking {
+        val now = epoch(2026, 12, 6, 10, 0)
+        val engine = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
+        val repo = ProactiveProposalRepository(
+            context, clock = { now }, governance = engine, headsUpNotifier = { _, _, _, _ -> },
+        )
+        val payload = JSONObject().put("body", "简报".repeat(2_500)).put("sensitiveData", true).toString()
+        val draft = ProactiveProposalDraft(
+            dedupKey = "k".repeat(181),
+            category = ProactiveProposalCategory.DIGEST,
+            urgency = ProactiveProposalUrgency.NORMAL,
+            title = "digest",
+            shortSummary = "test",
+            actionType = ProactiveProposalRepository.ACTION_OPEN_DIGEST,
+            actionPayloadJson = payload,
+            cooldownMs = 0,
+        )
+        val first = requireNotNull(repo.submit(draft).proposal)
+        assertEquals(payload, repo.getById(first.id)?.actionPayloadJson)
+        assertEquals("db_dedup_cooldown", repo.submit(draft).reason)
+        assertEquals("invalid_action_payload", repo.submit(draft.copy(actionPayloadJson = payload.take(4_096))).reason)
+        assertEquals(1, repo.listActive().size)
+    }
+
+    @Test
+    fun disabledDigestDoesNotReadSourcesAndCancellationStopsLaterSources() = runBlocking {
+        val reads = mutableListOf<String>()
+        val source = object : ProactiveContextDataSource {
+            override suspend fun upcomingMeetings(nowMs: Long, horizonMs: Long): List<UpcomingMeetingItem> {
+                reads += "meetings"
+                throw kotlinx.coroutines.CancellationException("cancel")
+            }
+
+            override suspend fun upcomingTravels(nowMs: Long, horizonMs: Long): List<UpcomingTravelItem> {
+                reads += "travel"
+                return emptyList()
+            }
+
+            override suspend fun upcomingBills(nowMs: Long, lookbackMs: Long): List<UpcomingBillItem> {
+                reads += "bills"
+                return emptyList()
+            }
+
+            override suspend fun activeTaskCount(): Int = 0
+        }
+        val repo = ProactiveProposalRepository(context)
+        repo.governanceEngine().setEnabled(false)
+        val watcher = ProactiveContextWatcher(repo, source)
+        assertNull(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, bypassCooldown = true))
+        assertTrue(reads.isEmpty())
+        repo.governanceEngine().setEnabled(true)
+        val failure = runCatching { watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING) }.exceptionOrNull()
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        assertEquals(listOf("meetings"), reads)
+        assertTrue(repo.listRecent().isEmpty())
+    }
+
+    @Test
     fun governanceHonorsQuietHoursDndHourlyAndDailyCaps() {
         var now = epoch(2026, 12, 5, 23, 30)
         var dnd = false

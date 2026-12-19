@@ -6,11 +6,10 @@ import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
 import androidx.room.withTransaction
-import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.ConversationMessage
+import io.github.mangi.nexo.agent.model.ConversationHistoryStore
+import io.github.mangi.nexo.data.db.loadBranchPrefix
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
 import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
-import io.github.mangi.nexo.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.nexo.data.db.ConversationEntity
 import io.github.mangi.nexo.data.db.ConversationMetadata
 import io.github.mangi.nexo.data.db.ConversationDao
@@ -32,7 +31,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -117,7 +115,7 @@ internal object AgentConversationStore {
                     for ((id, state) in current) {
                         if (state.isConversationLoaded && state.queuedMessages != previous[id]?.queuedMessages) {
                             phase = "encode_queued_messages"
-                            queuedWrites[id] = ConversationQueuedMessages.encode(state.queuedMessages, attachmentDrafts)
+                            queuedWrites[id] = ConversationQueuedMessages.encode(state.queuedMessages.map { it.toStoredMessage() }, attachmentDrafts)
                         }
                     }
                     val database = NexoDatabase.get(appContext)
@@ -162,22 +160,10 @@ internal object AgentConversationStore {
                                 phase = "write_queued_messages"
                                 ConversationQueuedMessages.write(dao, id, queuedWrites[id])
                             }
-                            val historyChanged = old == null || state.history != old.history
-                            val journalChanged = old == null || state.journal != old.journal
-                            if (historyChanged || journalChanged) {
-                                val missing = (!historyChanged || !journalChanged) && dao.contextCheckpointRow(id) == null
-                                phase = "encode_history"
-                                val history = if (missing || historyChanged) {
-                                    AgentConversationCodec.encodeConversationCheckpoint(state.history)
-                                } else null
-                                phase = "encode_journal"
-                                val journal = if (missing || journalChanged) {
-                                    if (history != null && state.history == state.journal) history
-                                    else AgentConversationCodec.encodeTranscriptForStorage(state.journal)
-                                } else null
-                                phase = "write_checkpoint"
-                                dao.updateContextCheckpoint(id, history, journal)
-                            }
+                            ConversationHistoryStore.writeChanges(
+                                dao, id, state.history, state.journal, old?.history, old?.journal,
+                                onPhase = { phase = it },
+                            )
                             if (old == null || old.messages != state.messages || old.messageStartIndex != state.messageStartIndex) {
                                 dao.replaceMessageSuffix(
                                     id, state.messageStartIndex, state.messages, old?.messageStartIndex, old?.messages.orEmpty(),
@@ -292,7 +278,7 @@ internal object AgentConversationStore {
             val page = loadMessagePage(dao, conversationId, Int.MAX_VALUE)
             val checkpoint = dao.contextCheckpointRow(conversationId)
             val (loadedHistory, journal) = traceStartup("Nexo/conversation execution history") {
-                loadExecutionHistory(dao, conversationId, checkpoint)
+                ConversationHistoryStore.load(dao, conversationId, checkpoint, MESSAGE_LOAD_PAGE_SIZE)
             }
             val state = AgentChatUiState(
                 roleplay = conversation.roleplayJson.takeIf(String::isNotBlank)?.let { json.decodeFromString<RoleplayBinding>(it) },
@@ -303,7 +289,7 @@ internal object AgentConversationStore {
                 journal = journal.ifEmpty { loadedHistory },
                 messages = page.messages,
                 history = loadedHistory,
-                queuedMessages = ConversationQueuedMessages.read(dao, conversationId, ConversationAttachmentDrafts.get(context)),
+                queuedMessages = ConversationQueuedMessages.read(dao, conversationId, ConversationAttachmentDrafts.get(context)).map { it.toQueuedMessageUi() },
                 appliedRuntimeRunIds = conversation.appliedRuntimeRunIdsJson.toStringList(),
                 input = "", isStreaming = false,
                 thinkingEnabled = conversation.reasoningEffortValue.enablesReasoning,
@@ -394,32 +380,11 @@ internal object AgentConversationStore {
             val dao = db.conversationDao()
             val messages = mutableListOf<AgentChatMessageUi>()
             val positions = mutableMapOf<String, Int>()
-            var count = 0
-            var after = Int.MIN_VALUE.toLong() - 1
-            val target = dao.branchPoint(id, messageId) ?: error("BRANCH_SOURCE_MESSAGE_MISSING")
-            check(target.type == TYPE_USER || target.type == TYPE_ASSISTANT) { "BRANCH_INVALID_POINT" }
-            check(dao.messagePrefixCount(id, target.sortIndex) <= 32_000) { "BRANCH_HISTORY_TOO_LARGE" }
-            if (target.type == TYPE_ASSISTANT) {
-                check(!dao.hasReplyContinuation(id, target.sortIndex, dao.nextUserMessageIndex(id, target.sortIndex))) {
-                    "BRANCH_INTERMEDIATE_REPLY"
-                }
-            }
-            var characters = 0L
-            while (true) {
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val rows = dao.messagePrefixRowsPage(id, after, target.sortIndex, MESSAGE_LOAD_PAGE_SIZE).map { dao.restoreMessage(it) }
-                rows.forEach { row ->
-                    characters += row.content.length.toLong() + row.imagesJson.length + row.argumentsSummary.orEmpty().length +
-                        row.resultSummary.orEmpty().length + row.toolsJson.length
-                }
-                count += rows.size
-                check(count <= 32_000 && characters <= 16L * 1024 * 1024) { "BRANCH_HISTORY_TOO_LARGE" }
-                rows.forEach { row -> row.toMessageOrNull()?.let { messages += it; positions[it.id] = row.sortIndex } }
-                if (rows.size < MESSAGE_LOAD_PAGE_SIZE) break
-                after = rows.last().sortIndex.toLong()
+            val node = dao.loadBranchPrefix(id, messageId, MESSAGE_LOAD_PAGE_SIZE) { row ->
+                row.toMessageOrNull()?.let { messages += it; positions[it.id] = row.sortIndex }
             }
             check(messages.lastOrNull()?.id == messageId) { "BRANCH_SOURCE_MESSAGE_MISSING" }
-            BranchSource(messages, positions, dao.branch(id), verifiedPrefix = true)
+            BranchSource(messages, positions, node, verifiedPrefix = true)
         }
     }
 
@@ -475,36 +440,6 @@ internal object AgentConversationStore {
             }
         }
     }
-
-    private suspend fun loadExecutionHistory(
-        dao: ConversationDao, id: String, checkpoint: ConversationContextCheckpointEntity?,
-    ): Pair<List<ConversationMessage>, List<ConversationMessage>> {
-        val journal = decodeCheckpoint(dao, id, "journal", checkpoint?.journalJson)
-        val history = if (checkpoint != null && checkpoint.historyJson == checkpoint.journalJson &&
-            !checkpoint.historyJson.startsWith(io.github.mangi.nexo.data.db.ChunkedTextDao.REFERENCE_PREFIX)
-        ) journal else decodeCheckpoint(dao, id, "history", checkpoint?.historyJson)
-        val restored = history.ifEmpty { loadLegacyHistory(dao, id) }
-        return io.github.mangi.nexo.agent.model.ChatHistoryPrivacy.restoreFromJournal(restored, journal) to journal
-    }
-
-    private fun decodeCheckpoint(dao: ConversationDao, conversationId: String, field: String, stored: String?): List<ConversationMessage> {
-        if (stored.isNullOrBlank()) return emptyList()
-        return dao.openTextStream("conversation_context_checkpoints", conversationId, field, stored).use { stream ->
-            AgentConversationCodec.decodeTranscript(stream)
-        }
-    }
-
-    private suspend fun loadLegacyHistory(dao: ConversationDao, conversationId: String): List<ConversationMessage> =
-        buildList {
-            var offset = 0
-            while (true) {
-                val page = dao.legacyMessageRowsPage(conversationId, MESSAGE_LOAD_PAGE_SIZE, offset)
-                    .map { dao.restoreMessage(it) }
-                addAll(page.toLegacyHistory())
-                if (page.size < MESSAGE_LOAD_PAGE_SIZE) break
-                offset += page.size
-            }
-        }
 
     private val ConversationMetadata.reasoningEffortValue: ReasoningEffort
         get() = ReasoningEffort.fromWireValue(reasoningEffort) ?: ReasoningEffort.DEFAULT
@@ -690,27 +625,6 @@ internal object AgentConversationStore {
                 }
             }
         }.getOrDefault(emptyList())
-
-    private fun List<ConversationMessageEntity>.toLegacyHistory(): List<ConversationMessage> =
-        mapNotNull { message ->
-            when (message.type) {
-                TYPE_USER -> ConversationMessage(
-                    role = "user",
-                    messageId = message.id,
-                    content = message.content,
-                )
-                TYPE_ASSISTANT -> message.content
-                    .takeIf { it.isNotBlank() }
-                    ?.let { content ->
-                        ConversationMessage(
-                            role = "assistant",
-                            messageId = message.id,
-                            content = content,
-                        )
-                    }
-                else -> null
-            }
-        }
 
     private const val TYPE_USER = "user"
     private const val TYPE_ASSISTANT = "assistant"

@@ -12,8 +12,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class AgentModelInvocationReferencesTest {
     @Test fun currentNexoReferencesRoundTripAndLegacyNexaReferencesRemainPlainText() {
-        val current = AgentModelInvocationReferences.token("MCP", "server id", "Local server")
-        val parsed = AgentModelInvocationReferences.parse(current).single()
+        val current = AgentInvocationReferences.token("MCP", "server id", "Local server")
+        val parsed = AgentInvocationReferences.parse(current).single()
         assertEquals("MCP", parsed.kind)
         assertEquals("server id", parsed.id)
         assertEquals("Local server", parsed.label)
@@ -22,7 +22,7 @@ class AgentModelInvocationReferencesTest {
             "@MCP[Local server](nexa-mcp:server%20id)",
             "@MCP[Local server](NEXA-mcp:server%20id)",
             "@Skill[Local skill](nExA-SkIlL:skill%20id)",
-        )) assertTrue(legacy, AgentModelInvocationReferences.parse(legacy).isEmpty())
-        assertEquals("Local server", AgentModelInvocationReferences.parse("@MCP[Local server]").single().label)
+        )) assertTrue(legacy, AgentInvocationReferences.parse(legacy).isEmpty())
+        assertEquals("Local server", AgentInvocationReferences.parse("@MCP[Local server]").single().label)
     }
 }

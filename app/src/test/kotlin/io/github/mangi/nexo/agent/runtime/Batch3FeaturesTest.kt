@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
@@ -83,7 +84,7 @@ class Batch3FeaturesTest {
             omittedTraceSteps = 0L,
         )
         AgentRunMetricsStore.save(context, snapshot)
-        val rollups = AgentMetricsDatabase.get(context).dao().rollupsFlow().first()
+        val rollups = NexoMetricsDatabase.get(context).dao().rollupsFlow().first()
         assertEquals(1, rollups.size)
         val row = rollups.single()
         assertEquals(1L, row.runCount)

@@ -24,6 +24,8 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 }
 
 dependencies {
+    implementation(project(":core-runtime"))
+    implementation(project(":agent-run"))
     api(project(":kernel-api"))
     implementation(libs.conscrypt.android)
     implementation(libs.kotlinx.coroutines.core)

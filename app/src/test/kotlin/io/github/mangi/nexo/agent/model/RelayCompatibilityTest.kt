@@ -24,7 +24,7 @@ class RelayCompatibilityTest {
 
     private fun complete(
         request: ProviderRequest = this.request,
-        wait: (AgentRunController, Long) -> Unit = { _, _ -> },
+        wait: (ModelRunControl, Long) -> Unit = { _, _ -> },
         controller: AgentRunController = AgentRunController(),
         action: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): ModelRequestRetry.Result {
@@ -104,7 +104,7 @@ class RelayCompatibilityTest {
 
     @Test fun outputRefusalsAndUnrelatedConfigurationsAreNotReplayed() {
         var calls = 0
-        val noWait: (AgentRunController, Long) -> Unit = { _, _ -> fail("unexpected retry") }
+        val noWait: (ModelRunControl, Long) -> Unit = { _, _ -> fail("unexpected retry") }
         assertEquals(AssistantStopReason.CONTENT_FILTER, complete(wait = noWait) { _, _ ->
             calls++; response(reason = "refusal")
         }.response.stopReason)

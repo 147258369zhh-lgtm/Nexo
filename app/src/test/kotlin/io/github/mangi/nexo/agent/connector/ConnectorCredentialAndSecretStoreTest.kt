@@ -74,4 +74,68 @@ class ConnectorCredentialAndSecretStoreTest {
         assertEquals("rest", loaded.single().protocol)
         assertEquals("https://api.example.com", loaded.single().endpoint)
     }
+
+    @Test fun unknownProtocolsRemainInStorageAndKeepTheirIdsAndCredentialsReserved() {
+        val app = RuntimeEnvironment.getApplication()
+        val secrets = A2ASecretStore(app) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        val prefs = app.getSharedPreferences("nexo_connector_configs", 0)
+        val store = ConnectorConfigStore(app, secrets)
+        val retired = org.json.JSONObject().put("id", "甲").put("protocol", "retired")
+            .put("futureParameters", org.json.JSONObject().put("value", 42))
+        check(prefs.edit().putString("connections", org.json.JSONArray().put(retired).toString()).commit())
+        val draft = SavedConnectorConfig("乙", "Active", "rest", "https://example.com")
+        assertThrows(IllegalArgumentException::class.java) { store.save(draft.copy(id = "甲"), "unrelated") }
+        val active = store.save(draft)
+        secrets.save("connector__", "legacy")
+        assertThrows(IllegalStateException::class.java) { store.tokenOrThrow(active) }
+        store.updateToken(active.id, "mine")
+        store.remove("甲")
+        assertEquals("mine", store.tokenOrThrow(store.load().single()))
+        store.remove(active.id)
+        assertTrue(store.load().isEmpty())
+        val remaining = org.json.JSONArray(checkNotNull(prefs.getString("connections", null)))
+        assertEquals(1, remaining.length())
+        assertEquals("甲", remaining.getJSONObject(0).getString("id"))
+        assertEquals(42, remaining.getJSONObject(0).getJSONObject("futureParameters").getInt("value"))
+        assertEquals("legacy", secrets.load("connector__"))
+    }
+
+    @Test fun malformedSwitchOrRevisionCannotEnableOrOverwriteAStoredConnector() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = ConnectorConfigStore(app)
+        val prefs = app.getSharedPreferences("nexo_connector_configs", 0)
+        val original = store.save(SavedConnectorConfig("good", "Good", "rest", "https://example.com", enabled = false))
+        val raw = checkNotNull(prefs.getString("connections", null))
+        for ((key, invalid) in listOf("enabled" to "true", "enabled" to org.json.JSONObject.NULL,
+            "credentialRevision" to 0.1, "configurationRevision" to "1", "vaultEntryId" to false)) {
+            val array = org.json.JSONArray(raw)
+            array.getJSONObject(0).put(key, invalid)
+            check(prefs.edit().putString("connections", array.toString()).commit())
+            assertTrue(runCatching { store.load() }.isFailure)
+            assertTrue(runCatching { store.save(original) }.isFailure)
+            assertEquals(array.toString(), prefs.getString("connections", null))
+        }
+    }
+
+    @Test fun aRevisionOverflowCannotChangeOrRemoveTheCurrentSecret() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = ConnectorConfigStore(app, A2ASecretStore(app) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") })
+        val original = store.save(SavedConnectorConfig("old", "Old", "rest", "https://example.com"), "original")
+        val prefs = app.getSharedPreferences("nexo_connector_configs", 0)
+        val records = org.json.JSONArray(checkNotNull(prefs.getString("connections", null)))
+        records.getJSONObject(0).put("credentialRevision", Long.MAX_VALUE)
+        check(prefs.edit().putString("connections", records.toString()).commit())
+        assertThrows(ArithmeticException::class.java) { store.updateToken(original.id, "new") }
+        assertEquals("original", store.tokenOrThrow(store.load().single()))
+        assertEquals(records.toString(), prefs.getString("connections", null))
+    }
+
+    @Test fun anOldEditCannotRecreateARemovedConnectorOrRestoreItsSecret() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = ConnectorConfigStore(app, A2ASecretStore(app) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") })
+        val first = store.save(SavedConnectorConfig("stale", "Stale", "rest", "https://example.com"), "old")
+        store.remove(first.id)
+        assertThrows(IllegalArgumentException::class.java) { store.save(first, "stale") }
+        assertTrue(store.load().isEmpty())
+    }
 }

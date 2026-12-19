@@ -20,6 +20,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-runtime"))
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

@@ -72,7 +72,7 @@ class McpFirstUseTest {
         val server = McpServerSetting("recovery-fixture", "Recovery", "http://127.0.0.1:${http.address.port}/mcp",
             protocolMode = McpProtocolMode.LATEST, tools = listOf(definition), enabledToolNames = setOf(definition.name))
         val call = AgentToolProtocol.ToolCall("form-call", "mcp_fixture_label", "{}")
-        val invocation = RuntimeInvocationScope.ToolInvocation(call.id, call.name, "fixture", "fixture", "[]")
+        val invocation = ToolInvocation(call.id, call.name, "fixture", "fixture", "[]")
         fun controller(runId: String) = AgentRunController().apply {
             bindExecutionIdentity(RunRequest(runId = RunId(runId), source = RunSource.CHAT, mode = RunMode.CHAT,
                 hostId = HostId("native-android"), budget = RunBudget(hardDurationMs = 30_000)))
@@ -84,7 +84,7 @@ class McpFirstUseTest {
             val original = controller("original-run")
             RuntimeInvocationScope.withController(original) {
                 RuntimeInvocationScope.withToolInvocation(invocation) {
-                    val recovery = McpRecoveryContext(context, tool, call)
+                    val recovery = mcpRuntime.requestRecovery(context, tool, call)
                     McpHttpClient(saved, null, elicitation = { throw IOException("interrupted") }, recovery = recovery).use { client ->
                         assertThrows(IOException::class.java) { client.callTool(definition, JSONObject()) }
                     }
@@ -99,7 +99,7 @@ class McpFirstUseTest {
             val answer = JSONObject("""{"status":"answered","answers":[{"id":"label","text":"fixture label"}]}""")
             fun resume(owner: AgentRunController) = RuntimeInvocationScope.withController(owner) {
                 RuntimeInvocationScope.withToolInvocation(invocation) {
-                    McpContinuationRecovery.resume(context, continuationId, "original-run", call.id, "form", 0, answer)
+                    mcpRuntime.recovery.resume(context, continuationId, "original-run", call.id, "form", 0, answer)
                 }
             }
             val sensitive = controller("sensitive-recovery")
@@ -108,7 +108,7 @@ class McpFirstUseTest {
             ))
             sensitive.dataBoundary.recordTranscript(AgentConversationCodec.decodeTranscript(history))
             val blocked = assertThrows(IllegalStateException::class.java) {
-                McpContinuationRecovery.recoveryCall(context, continuationId, "original-run", call.id, sensitive.dataBoundary)
+                mcpRuntime.recovery.recoveryCall(context, continuationId, "original-run", call.id, sensitive.dataBoundary)
             }
             assertEquals(RunDataBoundary.Reason.SENSITIVE_EGRESS.code, blocked.message)
             assertEquals(blocked.message, assertThrows(IllegalStateException::class.java) { resume(sensitive) }.message)
@@ -116,7 +116,7 @@ class McpFirstUseTest {
             assertFalse(store.read(continuationId).has("recovery_claim"))
 
             val ordinary = controller("ordinary-recovery")
-            assertEquals(call, McpContinuationRecovery.recoveryCall(context, continuationId, "original-run", call.id, ordinary.dataBoundary))
+            assertEquals(call, mcpRuntime.recovery.recoveryCall(context, continuationId, "original-run", call.id, ordinary.dataBoundary))
             val completed = JSONObject(runCatching { resume(ordinary) }.getOrElse {
                 throw AssertionError("Requests=${requests.get()}, state=${store.read(continuationId)}", it)
             }.content)
@@ -165,7 +165,7 @@ class McpFirstUseTest {
             for (mode in listOf(McpProtocolMode.LEGACY, McpProtocolMode.LATEST)) {
                 val setting = McpServerSetting("mode", "Mode", "http://127.0.0.1:${server.address.port}/mcp", protocolMode = mode,
                     lastProtocolVersion = if (mode == McpProtocolMode.LEGACY) McpProtocolMode.LATEST else McpProtocolMode.LEGACY)
-                McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_mode", setting, definition, null))), available = { true }).use { executor ->
+                mcpRuntime.executor(McpRunDirectory(listOf(McpRunTool("mcp_mode", setting, definition, null))), available = { true }).use { executor ->
                     val result = executor.execute(AgentToolProtocol.ToolCall("mode", "mcp_mode", "{}"))
                     assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
                 }
@@ -222,7 +222,7 @@ class McpFirstUseTest {
         val definition = McpToolDefinition("create_task", inputSchemaJson = """{"type":"object"}""")
         val setting = McpServerSetting("cancel", "Cancel", "http://127.0.0.1:${server.address.port}/mcp",
             lastProtocolVersion = McpProtocolMode.LATEST)
-        val executor = McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_cancel", setting, definition, null))), available = { true })
+        val executor = mcpRuntime.executor(McpRunDirectory(listOf(McpRunTool("mcp_cancel", setting, definition, null))), available = { true })
         try {
             val outcome = worker.submit<Throwable?> { runBlocking { runCatching {
                 RuntimeInvocationScope.withControllerSuspend(controller) {

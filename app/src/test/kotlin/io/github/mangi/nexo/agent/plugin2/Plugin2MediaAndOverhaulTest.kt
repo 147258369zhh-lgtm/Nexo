@@ -192,7 +192,7 @@ class Plugin2MediaAndOverhaulTest {
             )
             assertEquals("截图识别完成", visionOut.getString("text"))
             assertEquals(1, capturedVisionRequest?.images?.size)
-            assertEquals(MiniAppVisionModelHelper.MAX_OUTPUT_TOKENS, capturedVisionRequest?.maxTokens)
+            assertEquals(MiniAppModelImages.MAX_OUTPUT_TOKENS, capturedVisionRequest?.maxTokens)
 
             // 5. workspace.readBinary reads bounded binary under /workspace and returns base64 + dataUrl
             perms.setGrant(rec.id, MiniAppPermissions.WORKSPACE_TOOLS, true)

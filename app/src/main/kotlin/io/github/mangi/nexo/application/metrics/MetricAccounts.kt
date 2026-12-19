@@ -2,7 +2,7 @@ package io.github.mangi.nexo.application.metrics
 
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository
-import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository.toAccountQuotaSnapshot
+import io.github.mangi.nexo.agent.runtime.AccountQuotaProjection.toAccountQuotaSnapshot
 import io.github.mangi.nexo.agent.runtime.UpstreamAccountBillingClient
 import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.usesMagpieGateway

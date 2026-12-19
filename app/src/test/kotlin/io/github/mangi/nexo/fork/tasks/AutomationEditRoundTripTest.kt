@@ -2,8 +2,6 @@ package io.github.mangi.nexo.fork.tasks
 
 import androidx.work.WorkManager
 import io.github.mangi.nexo.storage.DatabaseRegistry
-import io.github.mangi.nexo.ui.screens.tasks.editedOnceRule
-import io.github.mangi.nexo.ui.screens.tasks.startInTimeZone
 import io.github.mangi.nexo.ui.screens.tasks.toEditorDraft
 import io.github.mangi.nexo.ui.screens.tasks.withEditorDraft
 import java.time.LocalDate
@@ -44,6 +42,19 @@ class AutomationEditRoundTripTest {
         TaskWakeupLadder.resetForTests()
         AutomationEventIngress.resetForTests()
         AgentTaskDatabase.closeForTests()
+    }
+
+    @Test fun missingConfirmationOrBackgroundWritesCannotDeleteSavedTask() = runBlocking {
+        val id = repository.save(null, "protected", "prompt", AutomationSpec(), null, null)
+        val request = JSONObject().put("action", "delete").put("id", id)
+        val unconfirmed = runCatching { AgentAutomationTools.execute(context, request, writesAllowed = true) }
+        assertTrue(unconfirmed.exceptionOrNull() is IllegalArgumentException)
+        assertEquals("protected", dao.definition(id)?.title)
+        val background = runCatching {
+            AgentAutomationTools.execute(context, request.put("confirmed", true), writesAllowed = false)
+        }
+        assertTrue(background.exceptionOrNull() is IllegalArgumentException)
+        assertEquals("protected", dao.definition(id)?.title)
     }
 
     private suspend fun read(id: String) = JSONObject(

@@ -47,6 +47,9 @@ interface WorkflowToolReadOnlyPolicy {
 }
 
 interface WorkflowPolicyCoordinator {
+    fun instruction(): String
+    suspend fun onGoalCreated(): JSONObject
+    val finalNote: String? get() = null
     fun steer(text: String)
     suspend fun afterReply(reply: String): String?
     fun recordObservation(observation: WorkflowToolObservation, result: JSONObject?)

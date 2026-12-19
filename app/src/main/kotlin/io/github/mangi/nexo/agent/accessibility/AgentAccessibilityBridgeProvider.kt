@@ -138,7 +138,7 @@ open class AgentAccessibilityBridgeProvider : ContentProvider() {
                 "clickNode" -> {
                     val snap = service.findCachedSnapshot(req.optString("snapshotId"))
                     val res = if (snap == null) {
-                        AgentAccessibilityService.NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
+                        NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
                     } else {
                         service.clickNode(snap, req.getInt("index"), expectedLease = null, verifyLeaseInProcess = false)
                     }
@@ -147,7 +147,7 @@ open class AgentAccessibilityBridgeProvider : ContentProvider() {
                 "longClickNode" -> {
                     val snap = service.findCachedSnapshot(req.optString("snapshotId"))
                     val res = if (snap == null) {
-                        AgentAccessibilityService.NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
+                        NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
                     } else {
                         service.longClickNode(
                             snap,
@@ -167,7 +167,7 @@ open class AgentAccessibilityBridgeProvider : ContentProvider() {
                     val idx = req.getInt("index")
                     val snap = service.findCachedSnapshot(req.optString("snapshotId"))
                     val res = if (snap == null) {
-                        AgentAccessibilityService.ScrollActionResult.failure(direction, "STALE_OBSERVATION", "屏幕观察已过期，请重新观察", targetIndex = idx)
+                        ScrollActionResult.failure(direction, "STALE_OBSERVATION", "屏幕观察已过期，请重新观察", targetIndex = idx)
                     } else {
                         service.scrollNode(snap, idx, direction, amount, expectedLease = null, verifyLeaseInProcess = false)
                     }
@@ -199,7 +199,7 @@ open class AgentAccessibilityBridgeProvider : ContentProvider() {
                     val idx = if (req.has("index") && !req.isNull("index")) req.optInt("index") else null
                     val snap = if (idx != null && snapId != null) service.findCachedSnapshot(snapId) else null
                     val res = if (idx != null && snap == null) {
-                        AgentAccessibilityService.NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
+                        NodeActionResult.failure("STALE_OBSERVATION", "屏幕观察已过期，请重新观察")
                     } else {
                         service.setTextNode(
                             snapshot = snap,

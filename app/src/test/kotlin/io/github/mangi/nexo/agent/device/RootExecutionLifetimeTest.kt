@@ -126,6 +126,8 @@ class RootExecutionLifetimeTest {
         private val stopped = CountDownLatch(1)
         private val stdout = PipedInputStream()
         private val replies = PipedOutputStream(stdout)
+        private val stderr = PipedInputStream()
+        private val errorReplies = PipedOutputStream(stderr)
         var writes = 0
             private set
         private val input = object : OutputStream() {
@@ -136,20 +138,28 @@ class RootExecutionLifetimeTest {
                 if (++writes == 1) {
                     val frame = bytes.decodeToString(offset, offset + length)
                     val marker = Regex("__NEXO_STATUS_[a-f0-9]{32}").find(frame)!!.value
-                    replies.write("$marker:0:/fixture\n".toByteArray())
+                    // The non-interactive shell signals completion on both status pipes.
+                    check(frame.contains(" >&8; ") && frame.contains(" >&9\n"))
+                    replies.write("\n$marker:0:/fixture\n".toByteArray())
                     replies.flush()
+                    errorReplies.write("\n$marker:0:\n".toByteArray())
+                    errorReplies.flush()
                 } else revoke()
             }
         }
 
         override fun isAlive() = stopped.count != 0L
-        override fun destroy() { replies.close(); stopped.countDown() }
+        override fun destroy() {
+            replies.close()
+            errorReplies.close()
+            stopped.countDown()
+        }
         override fun destroyForcibly(): Process = apply { destroy() }
         override fun waitFor(): Int { stopped.await(); return 1 }
         override fun waitFor(timeout: Long, unit: TimeUnit) = stopped.await(timeout, unit)
         override fun exitValue(): Int = if (isAlive) throw IllegalThreadStateException() else 1
         override fun getInputStream() = stdout
-        override fun getErrorStream() = ByteArrayInputStream(byteArrayOf())
+        override fun getErrorStream() = stderr
         override fun getOutputStream() = input
     }
 

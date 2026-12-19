@@ -123,12 +123,12 @@ class SkillEvolutionInstalledSkillTest {
         )
         val captured = checkNotNull(dao.experience("gh-recover-1"))
         val digest = JSONObject(captured.digest)
-        assertEquals(skillId, digest.getString(SkillEvolutionInstalledBridge.DIGEST_TARGET_KEY))
+        assertEquals(skillId, digest.getString(SkillEvolution.installed.DIGEST_TARGET_KEY))
         assertEquals(SkillEvolutionTriggerKind.RECOVERED_AFTER_ERROR.wireValue, digest.getString("evolution_trigger"))
 
-        val catalog = SkillEvolutionInstalledBridge.installedCatalogEntries(context, setOf(skillId), emptySet(), "global")
+        val catalog = SkillEvolution.installed.installedCatalogEntries(context, setOf(skillId), emptySet(), "global")
         assertEquals(1, catalog.size)
-        assertEquals(SkillEvolutionInstalledBridge.INSTALLED_USER_STATE, catalog.single().state)
+        assertEquals(SkillEvolution.installed.INSTALLED_USER_STATE, catalog.single().state)
 
         val reviewJson = JSONObject()
             .put("reusable", true)
@@ -198,7 +198,7 @@ class SkillEvolutionInstalledSkillTest {
             createdAt = 100L,
         )
         dao.insert(smoothSource)
-        val catalog = SkillEvolutionInstalledBridge.installedCatalogEntries(context, setOf(skillId), emptySet(), "global")
+        val catalog = SkillEvolution.installed.installedCatalogEntries(context, setOf(skillId), emptySet(), "global")
         val reviewJson = JSONObject()
             .put("reusable", true)
             .put("action", "patch")

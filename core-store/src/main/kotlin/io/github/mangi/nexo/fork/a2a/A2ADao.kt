@@ -379,6 +379,26 @@ interface A2ADao {
         return true
     }
 
+    /** Late cancellation of a completed turn must not consume the next continuation or a waiting approval. */
+    @Query(
+        "UPDATE a2a_inbound_tasks SET state = 'CANCELED', statusMessage = 'Canceled', updatedAt = :updatedAt " +
+            "WHERE taskId = :taskId AND state IN ('SUBMITTED','WORKING') " +
+            "AND continuationCount = :turn AND continuationMessageId IS :messageId",
+    )
+    suspend fun cancelInboundTurn(taskId: String, turn: Int, messageId: String?, updatedAt: Long): Int
+
+    /** Publish the response only if this turn still owns the working row. */
+    @Transaction
+    suspend fun completeInboundTurn(artifact: A2AInboundArtifactEntity, answer: String): Boolean {
+        val changed = transitionInboundTask(
+            artifact.taskId, "WORKING", "COMPLETED", null, answer, artifact.receivedAt,
+        )
+        if (changed == 0) return false
+        upsertInboundArtifact(artifact)
+        saveInboundApprovalSummary(artifact.taskId, null, null, 0, artifact.receivedAt)
+        return true
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertInboundArtifact(artifact: A2AInboundArtifactEntity)
 

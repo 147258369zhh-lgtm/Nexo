@@ -48,7 +48,7 @@ class AgentBranchSetupGateTest {
         val request = AgentRuntimeWire.RunRequest(runId = "blocked-run", prompt = "Execute task", images = emptyList(),
             handoff = AgentRuntimeWire.EntryHandoff("blocked-run", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "child"),
             config = ModelConfig(baseUrl = "https://unused.invalid/v1", apiKey = "", model = "unused", systemPrompt = ""))
-        val session = AgentRuntimeSession(request.runId)
+        val session = AgentRuntimeSession(request.runId, AgentRunController())
         val outcome = runBlocking { executor.execute(session, request) }
         assertFalse(outcome.result.ok)
         assertEquals(context.getString(io.github.mangi.nexo.R.string.branch_setup_required), outcome.result.error)

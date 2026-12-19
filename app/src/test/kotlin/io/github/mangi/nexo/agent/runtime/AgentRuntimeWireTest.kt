@@ -153,7 +153,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun runtimeServiceIntentUsesInstalledApplicationId() {
-        val component = requireNotNull(AgentRuntimeWire.serviceIntent().component)
+        val component = requireNotNull(AgentRuntimeWire.serviceIntent(BuildConfig.APPLICATION_ID).component)
 
         assertEquals(BuildConfig.APPLICATION_ID, component.packageName)
         assertEquals(
@@ -431,7 +431,7 @@ class AgentRuntimeWireTest {
 
     @Test
     fun replyRewriteDoesNotAcceptSteering() {
-        val session = AgentRuntimeSession("rewrite-1", operation = AgentRuntimeWire.OP_REWRITE_REPLY)
+        val session = AgentRuntimeSession("rewrite-1", AgentRunController(), operation = AgentRuntimeWire.OP_REWRITE_REPLY)
         assertFalse(session.steer("额外请求"))
         assertNull(session.steer("额外请求") { AgentEvent.UserSupplementReceived(1, "额外请求") })
     }
@@ -951,7 +951,7 @@ class AgentRuntimeWireTest {
     @Test
     fun supplementCorrelationSurvivesRuntimeAdmissionAndWireProjection() {
         val received = mutableListOf<AgentEvent>()
-        val session = AgentRuntimeSession("chat-supplement", eventSink = received::add)
+        val session = AgentRuntimeSession("chat-supplement", AgentRunController(), eventSink = received::add)
         val event = AgentEvent.UserSupplementReceived(1, "补充细节", "queue-chat")
         assertEquals(event, session.steer(event.text) { event })
         assertEquals(event.text, session.controller.pollSteeringMessage()?.text)

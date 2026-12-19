@@ -5,7 +5,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import io.github.mangi.nexo.fork.meeting.MeetingJobBridge
-import io.github.mangi.nexo.fork.meeting.MeetingJobRecovery
 import io.github.mangi.nexo.fork.meeting.MeetingParticipantDraft
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRoomStatus
@@ -147,6 +146,11 @@ class JobKernelRoomAndMeetingRecoveryTest {
         assertTrue(kernel.enqueueJob(taskJobId, JobDomain.SCHEDULED_TASK, "def-crash", idempotencyKey = taskJobId))
         assertTrue(kernel.startLeasedJob(taskJobId, leaseDurationMs = 5_000L))
 
+        // The same process cannot dispatch an active job twice or clear another owner's fence.
+        assertFalse(kernel.startLeasedJob(taskJobId))
+        assertFalse(NexoJobKernel(kernel.store, "owner-b").markSucceeded(taskJobId))
+        assertNull(kernel.store.acquireLease(meetingJobId, "owner-b", now + 5_000L, 5_000L))
+
         // Competing owner cannot steal or CAS-transition a leased job.
         assertNull(kernel.store.acquireLease(taskJobId, "owner-b", now + 1_000L, 5_000L))
         assertFalse(
@@ -164,7 +168,9 @@ class JobKernelRoomAndMeetingRecoveryTest {
         assertTrue(kernel.store.renewLease(taskJobId, "owner-a", now, 10_000L))
 
         now = 16_000L // meetingJob expired at 15_000L; taskJob valid until 23_000L.
-        val recoveredRooms = MeetingJobRecovery.recoverInterruptedRuns(context, jobKernel = kernel)
+        assertFalse(kernel.markSucceeded(meetingJobId))
+        assertFalse(kernel.markWaiting(meetingJobId))
+        val recoveredRooms = MeetingRepository.recoverInterruptedRuns(context, jobKernel = kernel)
         assertEquals(1, recoveredRooms)
         assertEquals(JobState.INTERRUPTED, kernel.store.get(meetingJobId)?.state)
         assertNull(kernel.store.getLease(meetingJobId))
@@ -322,8 +328,8 @@ class JobKernelRoomAndMeetingRecoveryTest {
 
     private fun locateAutomationV1Schema(): File {
         val candidates = listOf(
-            File("schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/1.json"),
-            File("app/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/1.json"),
+            File("../data-database/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/1.json"),
+            File("data-database/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/1.json"),
         )
         return candidates.firstOrNull { it.isFile }
             ?: error("Could not locate NexoAutomationDatabase/1.json schema from ${File("").absolutePath}")

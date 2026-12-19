@@ -15,6 +15,22 @@ class ModelRequestPublication(
     fun beginRound(value: Int) { round.set(value) }
     fun wasPublished(name: String): Boolean = name in names.get()
 
+    inline fun publish(
+        projected: ProviderRequest,
+        noinline onEvent: (ProviderEvent) -> Unit,
+        confirmUsage: (ProviderRequest) -> Unit,
+        send: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
+    ): ProviderResponse {
+        val recordPublished = recorder(projected)
+        val response = send(projected) { event ->
+            onEvent(event)
+            if (event == ProviderEvent.RequestStarted) recordPublished()
+        }
+        recordPublished()
+        confirmUsage(projected)
+        return response
+    }
+
     /** A single logical provider request may report the start more than once during retry. */
     fun recorder(request: ProviderRequest): () -> Unit {
         if (!request.purpose.allowsTools) return {}

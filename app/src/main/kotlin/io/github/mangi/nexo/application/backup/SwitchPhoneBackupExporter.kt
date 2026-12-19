@@ -25,13 +25,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.BackupModuleId
 import io.github.zhh_lgtm.nexo.kernel.api.NexoProduct
 import java.io.File
 import java.io.OutputStream
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
-import java.security.MessageDigest
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -53,7 +46,7 @@ import kotlinx.serialization.encodeToString
  * - Zero plaintext temp secret files on disk; secret byte buffers are zeroed in `finally`.
  */
 internal object SwitchPhoneBackupExporter {
-    private const val MAX_ENTRIES = SwitchPhoneBackupVerifier.MAX_ENTRIES
+    private val writer = SwitchPhoneArchiveWriter(SwitchPhoneModuleLayout)
     private const val MAX_ARCHIVE_BYTES = SwitchPhoneBackupVerifier.MAX_ARCHIVE_BYTES
     private const val MAX_MANIFEST_BYTES = SwitchPhoneBackupVerifier.MAX_MANIFEST_BYTES
     private const val MAX_SECRETS_BYTES = SwitchPhoneBackupVerifier.MAX_SECRETS_BYTES
@@ -135,8 +128,8 @@ internal object SwitchPhoneBackupExporter {
                 for (module in orderedModules) {
                     currentCoroutineContext().ensureActive()
                     val payload = captured.payloads.getValue(module)
-                    val payloadEntry = writeBytesEntry(
-                        zip, SwitchPhoneModuleLayout.modulePayloadEntry(module), module,
+                    val payloadEntry = writer.writeBytesEntry(
+                        zip, SwitchPhoneModuleLayout.archive.modulePayloadEntry(module), module,
                         json.encodeToString(payload).toByteArray(Charsets.UTF_8), secret != null,
                     )
                     entries += payloadEntry
@@ -147,9 +140,9 @@ internal object SwitchPhoneBackupExporter {
                         payload.miniAppDatabases.sumOf { db -> db.tables.sumOf { it.rows.size.toLong() } }
                     reportProgress()
                     phase = "private_data"; onPhase(phase)
-                    val resourceFilesCount = writeModuleResources(
+                    val resourceFilesCount = writer.writeModuleResources(
                         zip, appContext.filesDir, module, includeNotepad, secret != null, entries,
-                        { entries.size }, { writtenBytes },
+                        { writtenBytes },
                         { delta -> writtenBytes += delta; reportProgress() },
                         { writtenFiles++; reportProgress() },
                     )
@@ -165,7 +158,7 @@ internal object SwitchPhoneBackupExporter {
                     val secretBytes = json.encodeToString(portableSecrets).toByteArray(Charsets.UTF_8)
                     try {
                         if (secretBytes.size > MAX_SECRETS_BYTES) throw NexoBackupException("迁移凭据条目超过大小限制")
-                        val secretEntry = writeBytesEntry(
+                        val secretEntry = writer.writeBytesEntry(
                             zip, SWITCH_SECRETS_ENTRY, BackupModuleId.MODELS_AND_CREDENTIALS, secretBytes, true, "secrets",
                         )
                         entries += secretEntry; writtenFiles++; writtenBytes += secretEntry.size
@@ -183,7 +176,7 @@ internal object SwitchPhoneBackupExporter {
                     bytes = members.sumOf { it.size },
                     entryCount = members.size,
                     hasSecrets = perModuleSecretFlags[module] == true,
-                    sha256 = SwitchPhoneModuleLayout.moduleSha256(members),
+                    sha256 = SwitchPhoneModuleLayout.archive.moduleSha256(members),
                 )
             }
             val manifest = SwitchPhoneBackupManifest(
@@ -208,6 +201,10 @@ internal object SwitchPhoneBackupExporter {
                 memoryBytes = captured.memoryBytes,
                 characterCount = captured.characterCount,
             )
+                currentCoroutineContext().ensureActive()
+                if (manifest.entries.size >= SwitchPhoneBackupVerifier.MAX_ENTRIES) {
+                    throw NexoBackupException("备份条目超过上限，请清理后重试")
+                }
                 NexoBackupMigration.validateSwitchManifest(manifest)
                 val manifestBytes = json.encodeToString(manifest).toByteArray(Charsets.UTF_8)
                 if (manifestBytes.size > MAX_MANIFEST_BYTES) {
@@ -223,6 +220,7 @@ internal object SwitchPhoneBackupExporter {
                 zip.flush()
             }
 
+            currentCoroutineContext().ensureActive()
             if (sink is NexoBackupEncryptedOutputStream) sink.finish()
             output.flush()
             phase = "export_complete"
@@ -328,7 +326,7 @@ internal object SwitchPhoneBackupExporter {
                 SwitchPhoneModuleLayout.captureAppSettings()
             } else null
             val approvalEvidence = if (module == BackupModuleId.APP_SETTINGS) {
-                runCatching { ApprovalLearningStore(context).exportEvidence() }.getOrNull()
+                ApprovalLearningStore(context).exportEvidence()
             } else null
             val miniAppDbs = if (module == BackupModuleId.NEXO_PLUGINS) {
                 LogicalSqlSnapshot.dumpMiniAppDatabases(File(filesDir, "plugin2/data"))
@@ -344,14 +342,17 @@ internal object SwitchPhoneBackupExporter {
                 miniAppDatabases = miniAppDbs,
                 resourceRoots = SwitchPhoneModuleLayout.resourceRoots(filesDir, module, includeNotepad),
                 browserBookmarks = if (module == BackupModuleId.APP_SETTINGS) SwitchPhoneBookmarks.capture(filesDir) else null,
-            ).also { SwitchPhoneBackupVerifier.verifyLibraryData(module, it, SWITCH_BACKUP_SCHEMA_VERSION) }
+            ).also { SwitchPhoneModuleLayout.payloadVerifier.verifyLibraryData(module, it, SWITCH_BACKUP_SCHEMA_VERSION) }
         }
 
         val modelsTables = coreTablesByModule[BackupModuleId.MODELS_AND_CREDENTIALS].orEmpty()
         val convTables = coreTablesByModule[BackupModuleId.CONVERSATIONS_AND_BRANCHES].orEmpty()
-        val memoryDir = File(filesDir, "memory")
-        val memoryFileBytes = if (BackupModuleId.MEMORY_AND_PERSONA in orderedModules && memoryDir.isDirectory) {
-            memoryDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val memoryFileBytes = if (BackupModuleId.MEMORY_AND_PERSONA in orderedModules) {
+            var bytes = 0L
+            NexoBackupFileTree.walk(filesDir, listOf("memory"), emptySet()) { _, attrs ->
+                if (attrs.isRegularFile) bytes += attrs.size()
+            }
+            bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         } else 0
 
         return CapturedModules(
@@ -362,153 +363,6 @@ internal object SwitchPhoneBackupExporter {
             messageCount = convTables.firstOrNull { it.table == "conversation_messages" }?.rows?.size ?: 0,
             memoryBytes = memoryFileBytes,
             characterCount = convTables.firstOrNull { it.table == "roleplay_characters" }?.rows?.size ?: 0,
-        )
-    }
-
-    private suspend fun writeModuleResources(
-        zip: ZipOutputStream,
-        filesDir: File,
-        module: BackupModuleId,
-        includeNotepad: Boolean,
-        encrypted: Boolean,
-        entries: MutableList<SwitchPhoneEntryManifest>,
-        currentEntryCount: () -> Int,
-        currentTotalBytes: () -> Long,
-        onBytes: (Int) -> Unit,
-        onFile: () -> Unit,
-    ): Int {
-        val basePath = filesDir.toPath().toAbsolutePath().normalize()
-        val workspaceRel = SwitchPhoneModuleLayout.workspaceRelativePath(filesDir)
-        val roots = SwitchPhoneModuleLayout.resourceRoots(filesDir, module, includeNotepad)
-        val prefix = SwitchPhoneModuleLayout.resourceEntryPrefix(module)
-        var exportedFiles = 0
-
-        for (rootRel in roots) {
-            val target = File(filesDir, rootRel)
-            val targetPath = target.toPath()
-            if (!Files.exists(targetPath, NOFOLLOW_LINKS)) continue
-            val rootAttrs = Files.readAttributes(targetPath, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-            if (rootAttrs.isSymbolicLink) continue
-
-            suspend fun emitRegularFile(filePath: Path, attrs: BasicFileAttributes) {
-                currentCoroutineContext().ensureActive()
-                if (currentEntryCount() >= MAX_ENTRIES - 4) {
-                    throw NexoBackupException("备份条目超过上限，请清理后重试")
-                }
-                val relToFiles = basePath.relativize(filePath).toString().replace(File.separatorChar, '/')
-                if (SwitchPhoneModuleLayout.isExcludedResourceRelativePath(module, relToFiles)) return
-                val logicalRel = if (module == BackupModuleId.WORKSPACE_FILES &&
-                    (relToFiles == workspaceRel || relToFiles.startsWith("$workspaceRel/"))
-                ) {
-                    "workspace" + relToFiles.removePrefix(workspaceRel)
-                } else {
-                    relToFiles
-                }
-                val archivePath = SwitchPhoneModuleLayout.normalizeArchiveEntry(prefix + logicalRel)
-                if (SwitchPhoneModuleLayout.isForbiddenArchivePath(archivePath)) return
-                if (attrs.size() > MAX_ARCHIVE_BYTES - currentTotalBytes()) {
-                    throw NexoBackupException("备份内容超过 8 GiB 限制，请清理后重试")
-                }
-                entries += writeFileEntry(
-                    zip = zip,
-                    archivePath = archivePath,
-                    module = module,
-                    file = filePath.toFile(),
-                    encrypted = encrypted,
-                    maxBytes = attrs.size(),
-                    onBytes = onBytes,
-                )
-                exportedFiles++
-                onFile()
-            }
-
-            if (rootAttrs.isRegularFile) {
-                emitRegularFile(targetPath, rootAttrs)
-            } else if (rootAttrs.isDirectory) {
-                val collected = mutableListOf<Pair<Path, BasicFileAttributes>>()
-                Files.walkFileTree(targetPath, object : SimpleFileVisitor<Path>() {
-                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (attrs.isSymbolicLink) return FileVisitResult.SKIP_SUBTREE
-                        val rel = basePath.relativize(dir).toString().replace(File.separatorChar, '/')
-                        if (rel.isNotEmpty() && SwitchPhoneModuleLayout.isExcludedResourceRelativePath(module, rel)) {
-                            return FileVisitResult.SKIP_SUBTREE
-                        }
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (!attrs.isRegularFile || attrs.isSymbolicLink) return FileVisitResult.CONTINUE
-                        collected += file to attrs
-                        return FileVisitResult.CONTINUE
-                    }
-                })
-                collected.sortedBy { it.first.toString() }.forEach { (filePath, attrs) ->
-                    emitRegularFile(filePath, attrs)
-                }
-            }
-        }
-        return exportedFiles
-    }
-
-    private fun writeBytesEntry(
-        zip: ZipOutputStream,
-        path: String,
-        module: BackupModuleId,
-        bytes: ByteArray,
-        encrypted: Boolean,
-        moduleIdOverride: String? = null,
-    ): SwitchPhoneEntryManifest {
-        val normalized = SwitchPhoneModuleLayout.normalizeArchiveEntry(path)
-        if (SwitchPhoneModuleLayout.isForbiddenArchivePath(normalized)) {
-            throw NexoBackupException("禁止归档的条目路径：$normalized")
-        }
-        zip.putNextEntry(ZipEntry(normalized))
-        zip.write(bytes)
-        zip.closeEntry()
-        return SwitchPhoneEntryManifest(
-            path = normalized,
-            moduleId = moduleIdOverride ?: module.wireId,
-            size = bytes.size.toLong(),
-            sha256 = SwitchPhoneModuleLayout.sha256Hex(bytes),
-            category = SwitchPhoneModuleLayout.migrationCategoryFor(module, normalized, encrypted).name,
-        )
-    }
-
-    private suspend fun writeFileEntry(
-        zip: ZipOutputStream,
-        archivePath: String,
-        module: BackupModuleId,
-        file: File,
-        encrypted: Boolean,
-        maxBytes: Long,
-        onBytes: (Int) -> Unit,
-    ): SwitchPhoneEntryManifest {
-        zip.putNextEntry(ZipEntry(archivePath).apply { time = file.lastModified() })
-        val digest = MessageDigest.getInstance("SHA-256")
-        var size = 0L
-        Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).buffered().use { input ->
-            val buffer = ByteArray(32 * 1024)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (count > maxBytes - size) {
-                    throw NexoBackupException("备份期间文件大小发生变化，请稍后重试")
-                }
-                zip.write(buffer, 0, count)
-                digest.update(buffer, 0, count)
-                size += count
-                onBytes(count)
-            }
-        }
-        zip.closeEntry()
-        return SwitchPhoneEntryManifest(
-            path = archivePath,
-            moduleId = module.wireId,
-            size = size,
-            sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) },
-            category = SwitchPhoneModuleLayout.migrationCategoryFor(module, archivePath, encrypted).name,
-            mode = NexoBackupFileTree.mode(file.toPath()),
         )
     }
 

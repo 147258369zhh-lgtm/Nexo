@@ -13,7 +13,6 @@ import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
 import io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
-import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
@@ -21,77 +20,12 @@ import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.zhh_lgtm.nexo.kernel.api.RunBudget
 import io.github.mangi.nexo.data.model.ProviderTypes
-import io.github.mangi.nexo.data.model.ReasoningEffort
-import io.github.mangi.nexo.data.provider.BuiltinProviders
-import io.github.mangi.nexo.data.provider.ProviderSourceResolver
-import kotlinx.serialization.json.Json
 import io.github.mangi.nexo.agent.terminal.TerminalExecutionContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentModelClient {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = false
-    }
     private val traceFormatter = AgentTraceFormatter()
-
-    fun loadConfig(): ModelConfig {
-        val runtimeJson = Prefs.getString(Prefs.Keys.AGENT_RUNTIME_CONFIG_JSON)
-        if (runtimeJson.isNotBlank()) {
-            runCatching {
-                json.decodeFromString<ModelConfig>(runtimeJson)
-            }.getOrNull()?.let { runtime ->
-                val thinkingAllowed = Prefs.isEnabled(Prefs.Keys.AGENT_THINKING_ENABLED)
-                val effort = if (thinkingAllowed) {
-                    runtime.effectiveReasoningEffort
-                } else {
-                    ReasoningEffort.OFF
-                }
-                return runtime.forHookSnapshot().copy(
-                    terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
-                    browserTools = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS),
-                    deviceDirectTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
-                    deviceSensitiveReadTools =
-                        Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
-                    deviceSensitiveActionTools =
-                        Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
-                    thinkingEnabled = effort.enablesReasoning,
-                    reasoningEffort = effort,
-                    autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
-                    subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
-                )
-            }
-        }
-        return ModelConfig(
-            providerId = "builtin-openai",
-            providerName = "OpenAI",
-            providerType = ProviderTypes.OPENAI_COMPATIBLE,
-            providerSourceType = ProviderSourceResolver.resolve(
-                providerId = "builtin-openai",
-                baseUrl = "https://api.openai.com/v1",
-                providerType = ProviderTypes.OPENAI_COMPATIBLE,
-            ),
-            baseUrl = "https://api.openai.com/v1",
-            apiKey = "",
-            model = "gpt-5.5",
-            modelDisplayName = "GPT-5.5",
-            systemPrompt = BuiltinProviders.DEFAULT_SYSTEM_PROMPT,
-            autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
-            subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
-            terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
-            browserTools = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS),
-            deviceDirectTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
-            deviceSensitiveReadTools =
-                Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
-            deviceSensitiveActionTools =
-                Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
-            thinkingEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_THINKING_ENABLED),
-            reasoningEffort = ReasoningEffort.fromLegacy(
-                Prefs.isEnabled(Prefs.Keys.AGENT_THINKING_ENABLED)
-            ),
-        )
-    }
 
     fun complete(
         config: ModelConfig,
@@ -407,7 +341,7 @@ internal object AgentModelClient {
             val projected = ModelRequestProjector.forRequest(
                 request,
                 promptInjection,
-                io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current().compactionThresholdPercent,
+                io.github.mangi.nexo.data.repository.RuntimeLimitsProvider.current().compactionThresholdPercent,
             )
             if (!compactOnly) runCatching {
                 io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore.record(
@@ -437,32 +371,25 @@ internal object AgentModelClient {
             }
         }
         val auditedProvider = object : SuspendingAgentProviderClient, AgentProviderClient by provider {
+            // This path already delegates to a metered provider. Keep the audit and reserve only once.
+            override suspend fun completeSummary(
+                request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse = completeSuspend(request, runController, onEvent)
+
             override fun complete(
                 request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit,
             ): ProviderResponse {
-                val projected = projectAndAudit(request)
-                val recordPublished = requestPublication.recorder(projected)
-                val response = provider.complete(projected, runController) { event ->
-                    onEvent(event)
-                    if (event == ProviderEvent.RequestStarted) recordPublished()
+                return requestPublication.publish(projectAndAudit(request), onEvent, ::recordConfirmedUsage) { projected, emit ->
+                    provider.complete(projected, runController, emit)
                 }
-                recordPublished()
-                recordConfirmedUsage(projected)
-                return response
             }
 
             override suspend fun completeSuspend(
                 request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit,
             ): ProviderResponse {
-                val projected = projectAndAudit(request)
-                val recordPublished = requestPublication.recorder(projected)
-                val response = provider.completeSuspend(projected, runController) { event ->
-                    onEvent(event)
-                    if (event == ProviderEvent.RequestStarted) recordPublished()
+                return requestPublication.publish(projectAndAudit(request), onEvent, ::recordConfirmedUsage) { projected, emit ->
+                    provider.completeSuspend(projected, runController, emit)
                 }
-                recordPublished()
-                recordConfirmedUsage(projected)
-                return response
             }
         }
         if (config.hostedWebSearchEnabled && extensions.tools(webSchema).length() == 0) config = config.copy(hostedWebSearchEnabled = false)
@@ -623,7 +550,7 @@ internal object AgentModelClient {
                 textOnlyFallback -> ProviderRequestPurpose.FALLBACK
                 else -> ProviderRequestPurpose.CHAT
             },
-            roleplayContext = roleplayContext,
+            projectRoleMessages = roleplayContext?.let { it::projectMessages },
             initialSupplementIndex = initialSupplementIndex,
             initialRound = initialRound,
             toolsForRound = { publication.forRound(capabilitiesProvider()) },

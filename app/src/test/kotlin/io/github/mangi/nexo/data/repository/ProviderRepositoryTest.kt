@@ -159,6 +159,7 @@ class ProviderRepositoryTest {
         assertEquals(account.models.single().id, repaired.selectedModelId)
         assertEquals(account.models.single().id, SettingsDataStore.selectedModelIdForProvider(account.id))
         assertEquals(account.id, RuntimeConfigRepository.runtimeConfigFor(account.models.single().id)?.providerId)
+        assertNull(RuntimeConfigRepository.runtimeConfigForSelection(account.models.single().id))
         assertEquals(account.models.single().id,
             NexoDatabase.get(context).conversationDao().conversationEntities().single().modelId)
 

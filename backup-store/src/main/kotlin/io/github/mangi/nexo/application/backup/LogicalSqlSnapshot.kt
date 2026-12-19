@@ -5,10 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.mangi.nexo.data.repository.NexoBackupException
+import io.github.mangi.nexo.data.repository.NexoBackupFileTree
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.Base64
 
 /**
@@ -26,6 +24,38 @@ object LogicalSqlSnapshot {
         """(?:^\s*(?:ATTACH|DETACH|PRAGMA)\b|\bLOAD_EXTENSION\s*\(|\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:TRIGGER|VIRTUAL\s+TABLE)\b)""",
         RegexOption.IGNORE_CASE,
     )
+
+    internal fun validate(snapshots: List<LogicalTableSnapshot>, apps: List<MiniAppLogicalDatabase>) {
+        fun checkTables(tables: List<LogicalTableSnapshot>) {
+            val seen = hashSetOf<Pair<String, String>>()
+            for (table in tables) {
+                if (!seen.add(table.database to table.table) ||
+                    table.columns.distinct().size != table.columns.size ||
+                    table.columns.isEmpty() && table.rows.isNotEmpty()
+                ) throw NexoBackupException("备份数据表重复或列名无效")
+                for (row in table.rows) {
+                    if (row.size != table.columns.size) throw NexoBackupException("备份逻辑表列数不匹配")
+                    for (cell in row) {
+                        val valid = when (cell.type) {
+                            Cursor.FIELD_TYPE_NULL -> true
+                            Cursor.FIELD_TYPE_INTEGER -> cell.longValue != null
+                            Cursor.FIELD_TYPE_FLOAT -> cell.doubleValue != null
+                            Cursor.FIELD_TYPE_STRING -> cell.stringValue != null
+                            Cursor.FIELD_TYPE_BLOB -> cell.blobBase64 != null
+                            else -> false
+                        }
+                        if (!valid) throw NexoBackupException("备份逻辑表字段无效")
+                    }
+                }
+            }
+        }
+        checkTables(snapshots)
+        val ids = hashSetOf<String>()
+        for (app in apps) {
+            if (!ids.add(app.safePluginDir)) throw NexoBackupException("备份包含重复的插件数据库")
+            checkTables(app.tables)
+        }
+    }
 
     fun dumpTables(
         db: SupportSQLiteDatabase,
@@ -125,7 +155,7 @@ object LogicalSqlSnapshot {
                 }
                 deleteSidecars(tempDb)
                 deleteSidecars(targetDb)
-                moveReplacing(tempDb, targetDb)
+                NexoBackupFileTree.moveReplacing(tempDb, targetDb)
             } finally {
                 tempDb.delete()
                 deleteSidecars(tempDb)
@@ -175,7 +205,7 @@ object LogicalSqlSnapshot {
         val mappedIndices = snapshot.columns.mapIndexedNotNull { idx, col ->
             if (col in targetCols) idx to col else null
         }
-        if (mappedIndices.isEmpty()) return
+        if (mappedIndices.isEmpty()) throw NexoBackupException("备份数据表缺少可恢复的列")
         val colsSql = mappedIndices.joinToString(",") { "\"${escapeIdent(it.second)}\"" }
         val placeholders = mappedIndices.joinToString(",") { "?" }
         val sql = "INSERT OR REPLACE INTO \"${escapeIdent(snapshot.table)}\" ($colsSql) VALUES ($placeholders)"
@@ -200,7 +230,7 @@ object LogicalSqlSnapshot {
         val mappedIndices = snapshot.columns.mapIndexedNotNull { idx, col ->
             if (col in targetCols) idx to col else null
         }
-        if (mappedIndices.isEmpty()) return
+        if (mappedIndices.isEmpty()) throw NexoBackupException("备份数据表缺少可恢复的列")
         val colsSql = mappedIndices.joinToString(",") { "\"${escapeIdent(it.second)}\"" }
         val placeholders = mappedIndices.joinToString(",") { "?" }
         val sql = "INSERT OR REPLACE INTO \"${escapeIdent(snapshot.table)}\" ($colsSql) VALUES ($placeholders)"
@@ -215,12 +245,12 @@ object LogicalSqlSnapshot {
                     val cell = row[colIdx]
                     when (cell.type) {
                         Cursor.FIELD_TYPE_NULL -> stmt.bindNull(bindIdx + 1)
-                        Cursor.FIELD_TYPE_INTEGER -> stmt.bindLong(bindIdx + 1, cell.longValue ?: 0L)
-                        Cursor.FIELD_TYPE_FLOAT -> stmt.bindDouble(bindIdx + 1, cell.doubleValue ?: 0.0)
-                        Cursor.FIELD_TYPE_STRING -> stmt.bindString(bindIdx + 1, cell.stringValue.orEmpty())
+                        Cursor.FIELD_TYPE_INTEGER -> stmt.bindLong(bindIdx + 1, requireNotNull(cell.longValue))
+                        Cursor.FIELD_TYPE_FLOAT -> stmt.bindDouble(bindIdx + 1, requireNotNull(cell.doubleValue))
+                        Cursor.FIELD_TYPE_STRING -> stmt.bindString(bindIdx + 1, requireNotNull(cell.stringValue))
                         Cursor.FIELD_TYPE_BLOB -> stmt.bindBlob(
                             bindIdx + 1,
-                            Base64.getDecoder().decode(cell.blobBase64.orEmpty()),
+                            Base64.getDecoder().decode(requireNotNull(cell.blobBase64)),
                         )
                         else -> throw NexoBackupException("不支持的逻辑列类型：${cell.type}")
                     }
@@ -257,10 +287,10 @@ object LogicalSqlSnapshot {
     private fun bindCell(stmt: androidx.sqlite.db.SupportSQLiteStatement, index: Int, cell: LogicalCell) {
         when (cell.type) {
             Cursor.FIELD_TYPE_NULL -> stmt.bindNull(index)
-            Cursor.FIELD_TYPE_INTEGER -> stmt.bindLong(index, cell.longValue ?: 0L)
-            Cursor.FIELD_TYPE_FLOAT -> stmt.bindDouble(index, cell.doubleValue ?: 0.0)
-            Cursor.FIELD_TYPE_STRING -> stmt.bindString(index, cell.stringValue.orEmpty())
-            Cursor.FIELD_TYPE_BLOB -> stmt.bindBlob(index, Base64.getDecoder().decode(cell.blobBase64.orEmpty()))
+            Cursor.FIELD_TYPE_INTEGER -> stmt.bindLong(index, requireNotNull(cell.longValue))
+            Cursor.FIELD_TYPE_FLOAT -> stmt.bindDouble(index, requireNotNull(cell.doubleValue))
+            Cursor.FIELD_TYPE_STRING -> stmt.bindString(index, requireNotNull(cell.stringValue))
+            Cursor.FIELD_TYPE_BLOB -> stmt.bindBlob(index, Base64.getDecoder().decode(requireNotNull(cell.blobBase64)))
             else -> throw NexoBackupException("不支持的逻辑列类型：${cell.type}")
         }
     }
@@ -469,19 +499,6 @@ object LogicalSqlSnapshot {
     private fun deleteSidecars(base: File) {
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File("${base.path}$suffix").delete()
-        }
-    }
-
-    private fun moveReplacing(source: File, target: File) {
-        try {
-            Files.move(
-                source.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 }

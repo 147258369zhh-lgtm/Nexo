@@ -106,6 +106,21 @@ class WorkspaceFileStoreTest {
     }
 
     @Test
+    fun changedShareSourceDoesNotLeaveAPartialCacheFile() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = WorkspaceFileStore(context) { root ->
+            object : FileToolBackend by LocalFileToolBackend(RuntimeFileTransferLimits, root) {
+                override fun stat(path: String) = FileToolStat(path, "changed-share.bin", FileToolKind.FILE, 2, "revision")
+                override fun readBytes(path: String, offset: Long, limit: Int) =
+                    if (offset == 0L) byteArrayOf(1) else byteArrayOf()
+            }
+        }
+        val failure = runCatching { store.prepareShare("changed-share.bin") }.exceptionOrNull()
+        assertEquals("WORKSPACE_FILE_CHANGED", failure?.message)
+        assertTrue(File(context.cacheDir, "workspace-share").list().orEmpty().none { it.endsWith("-changed-share.bin") })
+    }
+
+    @Test
     fun freshWorkspaceCanBeListedWithoutRuntimeInitialization() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val store = WorkspaceFileStore(context)

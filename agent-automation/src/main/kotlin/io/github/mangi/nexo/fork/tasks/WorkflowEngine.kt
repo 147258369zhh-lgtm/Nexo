@@ -18,6 +18,7 @@ class WorkflowEngine(
     private val acknowledge: suspend (AgentTaskExecutionResult) -> Unit = { },
     private val deterministicExecutor: (suspend (WorkflowStep, String, String, JSONObject) -> DeterministicStepOutcome)? = null,
     private val triggerPayload: JSONObject = JSONObject(),
+    private val localPayloadMatches: Set<String> = emptySet(),
 ) {
     suspend fun run(
         spec: AutomationSpec,
@@ -56,6 +57,7 @@ class WorkflowEngine(
                             condition = step.conditions,
                             state = state(),
                             triggerPayload = triggerPayload,
+                            localPayloadMatches = localPayloadMatches,
                             nowEpochMs = clock(),
                         )
                         journal(
@@ -96,6 +98,7 @@ class WorkflowEngine(
                                 condition = step.conditions,
                                 state = state(),
                                 triggerPayload = triggerPayload,
+                                localPayloadMatches = localPayloadMatches,
                                 nowEpochMs = clock(),
                             )
                             if (!gate.matched) {
@@ -114,6 +117,7 @@ class WorkflowEngine(
                                     variables = variables.toMap(),
                                     waitUntil = null,
                                     stepStarted = false,
+                                    pendingApprovalId = null,
                                     definitionFingerprint = checkpoint.definitionFingerprint,
                                 )
                                 persistCheckpoint(checkpoint)
@@ -384,6 +388,7 @@ class WorkflowEngine(
                 condition = step.conditions,
                 state = state(),
                 triggerPayload = triggerPayload,
+                localPayloadMatches = localPayloadMatches,
                 nowEpochMs = clock(),
             )
             if (stop.matched) {

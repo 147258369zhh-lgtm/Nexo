@@ -150,7 +150,7 @@ interface MeetingDao {
     @Query("SELECT * FROM meeting_events WHERE room_id = :roomId AND type LIKE 'workflow_checkpoint:%' ORDER BY id")
     suspend fun workflowCheckpoints(roomId: String): List<MeetingEventEntity>
 
-    @Query("SELECT * FROM meeting_events WHERE type LIKE 'pending_turn:%' ORDER BY id")
+    @Query("SELECT * FROM meeting_events WHERE type GLOB 'pending_turn:*' ORDER BY id")
     suspend fun pendingTurnEvents(): List<MeetingEventEntity>
 
     @Query("DELETE FROM meeting_events WHERE room_id = :roomId AND type = :type")
@@ -190,29 +190,65 @@ interface MeetingDao {
     @Query("SELECT * FROM meeting_tasks WHERE room_id = :roomId ORDER BY created_at ASC")
     suspend fun tasks(roomId: String): List<MeetingTaskEntity>
 
+    @Query("SELECT author_profile FROM meeting_messages WHERE room_id = :roomId AND author_profile IS NOT NULL " +
+        "UNION SELECT participant_profile FROM meeting_tasks WHERE room_id = :roomId")
+    suspend fun profilesWithHistory(roomId: String): List<String>
+
+    @Query("SELECT * FROM meeting_tasks WHERE id = :id AND room_id = :roomId")
+    suspend fun taskInRoom(roomId: String, id: String): MeetingTaskEntity?
+
     @Query("SELECT COALESCE(MAX(sort_index), -1) FROM meeting_messages WHERE room_id = :roomId")
     suspend fun maxMessageSortIndex(roomId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRoom(room: MeetingRoomEntity)
+    suspend fun insertRoomRow(room: MeetingRoomEntity): Long
+
+    suspend fun insertRoom(room: MeetingRoomEntity) {
+        check(insertRoomRow(room) != -1L) { "Meeting write failed (insertRoom)" }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertParticipants(participants: List<MeetingParticipantEntity>)
+    suspend fun insertParticipantRows(participants: List<MeetingParticipantEntity>): List<Long>
+
+    suspend fun insertParticipants(participants: List<MeetingParticipantEntity>) {
+        val ids = insertParticipantRows(participants)
+        check(ids.size == participants.size && ids.none { it == -1L }) { "Meeting participant write failed" }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMessage(message: MeetingMessageEntity)
+    suspend fun insertMessageRow(message: MeetingMessageEntity): Long
+
+    suspend fun insertMessage(message: MeetingMessageEntity) {
+        check(insertMessageRow(message) != -1L) { "Meeting write failed (insertMessage)" }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertTask(task: MeetingTaskEntity)
+    suspend fun insertTaskRow(task: MeetingTaskEntity): Long
+
+    suspend fun insertTask(task: MeetingTaskEntity) {
+        check(insertTaskRow(task) != -1L) { "Meeting write failed (insertTask)" }
+    }
 
     @Insert
-    suspend fun insertEvent(event: MeetingEventEntity)
+    suspend fun insertEventRow(event: MeetingEventEntity): Long
+
+    suspend fun insertEvent(event: MeetingEventEntity) {
+        check(insertEventRow(event) != -1L) { "Meeting write failed (insertEvent)" }
+    }
 
     @Update
-    suspend fun updateEvent(event: MeetingEventEntity)
+    suspend fun updateEventRow(event: MeetingEventEntity): Int
+
+    suspend fun updateEvent(event: MeetingEventEntity) {
+        check(updateEventRow(event) == 1) { "Meeting write failed (updateEvent)" }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertParticipantContext(context: MeetingParticipantContextEntity)
+    suspend fun upsertParticipantContextRow(context: MeetingParticipantContextEntity): Long
+
+    suspend fun upsertParticipantContext(context: MeetingParticipantContextEntity) {
+        check(upsertParticipantContextRow(context) != -1L) { "Meeting write failed (upsertParticipantContext)" }
+    }
 
     @Query(
         "SELECT * FROM meeting_participant_contexts WHERE room_id = :roomId AND profile_name = :profileName",
@@ -220,13 +256,17 @@ interface MeetingDao {
     suspend fun participantContext(roomId: String, profileName: String): MeetingParticipantContextEntity?
 
     @Update
-    suspend fun updateRoom(room: MeetingRoomEntity)
+    suspend fun updateRoomRow(room: MeetingRoomEntity): Int
+
+    suspend fun updateRoom(room: MeetingRoomEntity) {
+        check(updateRoomRow(room) == 1) { "Meeting write failed (updateRoom)" }
+    }
 
     @Query("UPDATE meeting_rooms SET status = :status, updated_at = :now WHERE id = :roomId")
     suspend fun updateRoomStatus(roomId: String, status: String, now: Long): Int
 
     @Update
-    suspend fun updateTask(task: MeetingTaskEntity)
+    suspend fun updateTask(task: MeetingTaskEntity): Int
 
     @Query("DELETE FROM meeting_rooms WHERE id = :roomId")
     suspend fun deleteRoom(roomId: String)

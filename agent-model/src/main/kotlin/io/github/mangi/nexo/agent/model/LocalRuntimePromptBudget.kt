@@ -157,7 +157,9 @@ object LocalRuntimePromptBudget {
     }
 
     fun failure(engine: String, recordId: String, failure: Throwable): Throwable {
-        if (failure is AgentModelFailure) return failure
+        if (failure is AgentModelFailure || failure is io.github.zhh_lgtm.nexo.run.RunStopSignal ||
+            failure is kotlinx.coroutines.CancellationException || failure is InterruptedException
+        ) return failure
         val message = failure.message.orEmpty()
         val lower = message.lowercase()
         diagnostics(

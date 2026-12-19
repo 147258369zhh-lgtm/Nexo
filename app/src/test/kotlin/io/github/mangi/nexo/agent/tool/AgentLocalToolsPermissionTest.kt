@@ -513,6 +513,47 @@ class AgentLocalToolsPermissionTest {
     }
 
     @Test
+    fun inspectionAfterRecoveryUsesTheNewLeaseAndForgetsTheOldFrame(): Unit = runBlocking {
+        val control = GuiControlCoordinator().openRun("test-run", AgentRunController())
+        val original = VirtualDisplaySnapshot(
+            active = true, displayId = 4, sessionId = "inspection", ownerRunId = control.runId,
+            ownershipGeneration = 1L, lifecycle = VirtualDisplayLifecycle.ACTIVE, lastFrameAtElapsedMs = 1L,
+        )
+        val leaseField = AgentLocalTools::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
+        val displayField = AgentLocalTools::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
+        val snapshotsField = VirtualDisplaySessionController::class.java.getDeclaredField("mutableSnapshots")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val snapshots = snapshotsField.get(VirtualDisplayController.primaryForTest) as MutableStateFlow<VirtualDisplaySnapshot>
+        val previous = snapshots.value
+        try {
+            tools(guiControl = control, virtualDisplayEnabled = { true },
+                screenObservationProvider = { observation("frame", false) },
+            ).use { executor ->
+                for (nextId in listOf(4, 8)) {
+                    snapshots.value = original
+                    leaseField.set(executor, original.lease)
+                    displayField.setInt(executor, original.displayId)
+                    executor.execute(AgentToolProtocol.ToolCall("observe", "observe_screen", "{}"))
+                    assertEquals("frame", executor.guiObservation().elements?.id)
+                    snapshots.value = original.copy(displayId = nextId, ownershipGeneration = 2L)
+                    val first = executor.guiObservation()
+                    assertEquals(nextId, first.displayId)
+                    assertEquals(null, first.elements)
+                    assertEquals(null, first.coordinates)
+                    assertEquals(snapshots.value.lease, leaseField.get(executor))
+                }
+                snapshots.value = original.copy(ownerRunId = "other")
+                org.junit.Assert.assertThrows(AgentLocalTools.DisplayRoutingException::class.java) {
+                    executor.guiObservation()
+                }
+            }
+        } finally {
+            snapshots.value = previous
+        }
+    }
+
+    @Test
     fun currentScreenOcrRequiresOriginalVirtualDisplayLeaseAndLivePolicy(): Unit = runBlocking {
         val coordinator = GuiControlCoordinator()
         val control = coordinator.openRun("test-run", AgentRunController())

@@ -38,7 +38,7 @@ object PromptSystemAssembler {
         add(PromptSource.LONG_TERM, memory.supportingContent)
         add(PromptSource.PROJECT, memory.scopedContent)
         if (includeLearning) add(PromptSource.RECENT, memory.learnedContent)
-        add(PromptSource.LONG_TERM, memory.headingIndex)
+        add(PromptSource.LONG_TERM, memory.composedHeadingIndex ?: memory.headingIndex)
     }
 
     fun buildSystemMessages(
@@ -147,7 +147,7 @@ object PromptSystemAssembler {
             PromptMessageFactory.system(
                 boundary + (if (roleplayContext != null) {
                     "按后续人物设定交流，执行现实任务时也保持角色的身份和语气；现实操作通过当前可用工具执行。" +
-                        "${AgentModelConversationToolCatalog.READ_HISTORY} 返回不可变的原始执行历史；用户修订后的正文以当前上下文中的修订投影为准，不能用原档案撤销正文修订。" +
+                        "${AgentConversationToolCatalog.READ_HISTORY} 返回不可变的原始执行历史；用户修订后的正文以当前上下文中的修订投影为准，不能用原档案撤销正文修订。" +
                         "区分虚构剧情和用户要求的现实任务，不把剧情中的动作当成已授权的现实操作，不把工具真实结果改写成虚构事实；"
                 } else {
                     ""

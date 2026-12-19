@@ -78,12 +78,14 @@ object AgentImageCodec {
         AgentModelImageEncoder.toolVision(file.readBytesLimited(), source)
     }.getOrNull()
 
+    /** [onInlineBytes] accounts decoded input before attachment resizing or re-encoding. */
     fun fromReference(
         context: Context?,
         value: String,
         source: String,
         preserveOriginal: Boolean = false,
         maxBytes: Int = configuredAgentImageByteLimit(),
+        onInlineBytes: (Int) -> Unit = {},
     ): AgentToolProtocol.ModelImage? {
         val trimmed = value.trim()
         if (trimmed.isBlank()) return null
@@ -104,8 +106,13 @@ object AgentImageCodec {
             if (markerIndex < 0) return null
             val encoded = trimmed.substring(markerIndex + "base64,".length)
             if (encoded.isBlank() || encoded.length > maxBytes * 2) return null
-            val raw = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull() ?: return null
+            val raw = try {
+                Base64.decode(encoded, Base64.DEFAULT)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
             if (raw.isEmpty() || raw.size > maxBytes) return null
+            onInlineBytes(raw.size)
             val mimeHint = trimmed.substring("data:".length).substringBefore(";")
             return if (preserveOriginal) fromBytes(raw, source, mimeHint, maxBytes).copy(preserveOriginal = true)
             else AgentModelImageEncoder.attachment(raw, source, mimeHint, maxInputBytes = maxBytes)
@@ -133,11 +140,15 @@ object AgentImageCodec {
             }
         }
 
-        return runCatching {
-            if (!trimmed.looksLikeBase64(maxBytes)) return@runCatching null
-            val decoded = Base64.decode(trimmed, Base64.DEFAULT)
-            if (decoded.hasSupportedImageMagic()) fromBytes(decoded, source, maxBytes = maxBytes).copy(preserveOriginal = preserveOriginal) else null
-        }.getOrNull()
+        if (!trimmed.looksLikeBase64(maxBytes)) return null
+        val decoded = try {
+            Base64.decode(trimmed, Base64.DEFAULT)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (decoded.size > maxBytes || !decoded.hasSupportedImageMagic()) return null
+        onInlineBytes(decoded.size)
+        return fromBytes(decoded, source, maxBytes = maxBytes).copy(preserveOriginal = preserveOriginal)
     }
 
     /**

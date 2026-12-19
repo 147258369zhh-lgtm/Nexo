@@ -20,6 +20,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebHttpTransportTest {
+    @Test fun cancelledResourceOnlyScopeDoesNotDispatchHttp() {
+        val scope = io.github.zhh_lgtm.nexo.run.RunResourceScope { IllegalStateException("scope closed") }
+        val dispatched = java.util.concurrent.atomic.AtomicBoolean()
+        val client = OkHttpClient.Builder().addInterceptor {
+            dispatched.set(true)
+            throw java.io.IOException("unexpected dispatch")
+        }.build()
+        WebHttpTransport(client).use { transport ->
+            io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope.withResources(scope) {
+                scope.close()
+                val failure = assertThrows(IllegalStateException::class.java) { transport.get("https://example.test") }
+                assertEquals("scope closed", failure.message)
+                assertFalse(dispatched.get())
+            }
+        }
+    }
+
     @Test fun redirectsResolveRelativeUrlsWithoutSharingCookies() {
         WebFixtureServer { path ->
             if (path == "/start") WebFixtureResponse(302, headers = mapOf("Location" to "/article", "Set-Cookie" to "secret=hidden"))

@@ -16,6 +16,53 @@ import org.junit.Test
 class RunSessionTest {
     private data class Result(val runId: String, val ok: Boolean)
 
+    @Test fun uncommittedEventDoesNotLeakIntoReconnectReplay() {
+        val session = newSession(recordEvent = { if (it == "uncommitted") error("storage") })
+        session.emit("ok")
+        assertThrows(IllegalStateException::class.java) { session.emit("uncommitted") }
+        val replay = mutableListOf<String>()
+        assertTrue(session.attach({ replay.add(it) }, {}, {}))
+        assertEquals(listOf("ok"), replay)
+    }
+
+    @Test fun cancellationRejectsAWrongOwnerAndMapsWriteFailureBeforePublication() {
+        var writes = 0
+        val session = newSession(recordTerminal = { writes++; error("storage") })
+        val delivered = mutableListOf<Result>()
+        session.attach({}, { delivered += it }, {})
+        assertThrows(IllegalArgumentException::class.java) {
+            session.cancel({ _, _ -> Result("other", true) }, {}, {})
+        }
+        assertFalse(session.isCommitting)
+        assertTrue(session.cancel({ _, _ -> Result("run", true) }, {}, {}))
+        assertEquals(1, writes)
+        assertEquals(Result("run", false), delivered.single())
+        assertEquals(delivered.single(), session.terminalResult)
+    }
+
+    @Test fun suspensionClaimsTheLastCommittedTranscriptAndContextOnce() = runBlocking {
+        val session = newSession()
+        session.updateTranscript(listOf("latest"))
+        session.updateContext("context")
+        val result = Result("run", true)
+        var persisted = false
+        assertTrue(session.suspendForApproval(
+            createResult = { transcript, context ->
+                assertEquals(listOf("latest"), transcript)
+                assertEquals("context", context)
+                result
+            },
+            recordSuspension = { transcript, context ->
+                session.updateTranscript(listOf("late"))
+                assertEquals(session.transcript, transcript)
+                assertEquals(session.contextSnapshot, context)
+                persisted = true
+            },
+            beforePublish = { assertTrue(persisted); assertTrue(it === result) },
+            stopObserving = {},
+        ))
+    }
+
     @Test fun failedSuspensionStillReleasesAndPublishesExactlyOnce() {
         val events = mutableListOf<String>()
         val session = newSession(recordTerminal = { events += "failed" },
@@ -24,7 +71,7 @@ class RunSessionTest {
         session.attach({}, { events += "result:${it.ok}" }, {})
         val thrown = assertThrows(IllegalStateException::class.java) {
             runBlocking {
-                session.suspendForApproval(Result("run", true), { _, _ -> error("storage") },
+                session.suspendForApproval({ _, _ -> Result("run", true) }, { _, _ -> error("storage") },
                     { events += "invalid checkpoint" }, { events += "observer" })
             }
         }
@@ -195,6 +242,7 @@ class RunSessionTest {
     }
 
     private fun newSession(
+        recordEvent: (String) -> Unit = {},
         recordCheckpoint: (List<String>, String?) -> Unit = { _, _ -> },
         recordTerminal: (Result) -> Unit = {},
         beforeTerminalPublish: (Result) -> Unit = {},
@@ -208,7 +256,7 @@ class RunSessionTest {
         isLiveOnly = { it == "live only" },
         admitEvent = { true },
         observeEvent = {},
-        recordEvent = {},
+        recordEvent = recordEvent,
         recordCheckpoint = recordCheckpoint,
         recordTerminal = recordTerminal,
         terminalRecordFailure = { result, _ -> result.copy(ok = false) },

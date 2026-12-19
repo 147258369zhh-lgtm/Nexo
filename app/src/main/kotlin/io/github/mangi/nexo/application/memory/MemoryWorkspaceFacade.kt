@@ -133,7 +133,7 @@ internal class MemoryWorkspaceFacade(
         val now = System.currentTimeMillis()
         val dao = database.memoryDao()
         val activeEntries = dao.entries().filter {
-            it.status == "active" && (it.expiresAt == null || it.expiresAt > now)
+            it.status == "active" && it.expiresAt?.let { expiry -> expiry > now } != false
         }
         val indexedCount = if (ready && modelId != null && activeEntries.isNotEmpty()) {
             activeEntries.map { it.id }.chunked(400).flatMap { chunk ->

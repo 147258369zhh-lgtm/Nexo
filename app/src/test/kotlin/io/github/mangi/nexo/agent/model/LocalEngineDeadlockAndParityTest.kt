@@ -54,6 +54,13 @@ class LocalEngineDeadlockAndParityTest {
     @Before
     fun setUp() {
         warmupPrefs.edit().clear().commit()
+        NexoLocalEngines.bind(
+            context,
+            io.github.mangi.nexo.data.repository.LocalModelRepository,
+            LocalModelNativeCrashGuard,
+            { error("Unexpected text model probe") },
+            { error("Unexpected voice eviction") },
+        )
         LocalModelNativeCrashGuard.initialize(context)
         NexoLocalEngines.resetForTesting()
     }

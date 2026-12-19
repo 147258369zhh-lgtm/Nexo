@@ -9,11 +9,11 @@ import org.junit.Test
 class AgentModelFileResultFormatterTest {
     @Test fun verifiesDecimalSubtotalsWithoutRoundingOrAcceptingIncompleteReceipts() {
         val json = JSONObject("""{"ok":true,"tool":"read_file","mode":"csv_summary","rows":4,"by_group":{"a":"0.10000000000000000001","b":"-0.1"},"total":"0.00000000000000000001"}""")
-        assertEquals(true, AgentModelFileResultFormatter.balancedCsvSummary(json))
+        assertEquals(true, AgentFileResultFormatter.balancedCsvSummary(json))
         for ((field, bad) in listOf("ok" to false, "tool" to "stat_file", "rows" to 1, "mode" to "text", "total" to "0", "total" to "1e999999999")) {
-            assertFalse(AgentModelFileResultFormatter.balancedCsvSummary(JSONObject(json.toString()).put(field, bad)))
+            assertFalse(AgentFileResultFormatter.balancedCsvSummary(JSONObject(json.toString()).put(field, bad)))
         }
-        assertFalse(AgentModelFileResultFormatter.balancedCsvSummary(json.put("by_group", JSONObject())))
+        assertFalse(AgentFileResultFormatter.balancedCsvSummary(json.put("by_group", JSONObject())))
     }
     @Test fun csvSummaryRecordsVerifiedOperationWithoutExposingGroupNamesOrAmounts() {
         val summary = summarize("read_file",
@@ -74,7 +74,7 @@ class AgentModelFileResultFormatterTest {
         results.forEach { (tool, raw) ->
             val json = JSONObject(raw)
             privateFields.keys().forEach { key -> json.put(key, privateFields.get(key)) }
-            val summary = AgentModelFileResultFormatter.summarize(tool, json)!!
+            val summary = AgentFileResultFormatter.summarize(tool, json)!!
             assertFalse(summary, summary.contains("marker"))
         }
     }
@@ -91,6 +91,6 @@ class AgentModelFileResultFormatterTest {
     }
 
     private fun summarize(toolName: String, raw: String): String? =
-        AgentModelFileResultFormatter.summarize(toolName, JSONObject(raw))
+        AgentFileResultFormatter.summarize(toolName, JSONObject(raw))
 }
 

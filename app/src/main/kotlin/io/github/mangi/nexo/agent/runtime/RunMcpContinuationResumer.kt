@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
-import io.github.mangi.nexo.agent.mcp.McpContinuationRecovery
+import io.github.mangi.nexo.agent.mcp.mcpRuntime
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.ModelConfig
@@ -35,7 +35,7 @@ internal object RunMcpContinuationResumer {
         }
         val continuationId = requireNotNull(recovery.mcpContinuationId)
         val origin = recovery.mcpOriginRunId ?: recovery.originalRunId
-        val originalCall = McpContinuationRecovery.recoveryCall(
+        val originalCall = mcpRuntime.recovery.recoveryCall(
             appContext,
             continuationId,
             origin,
@@ -52,7 +52,7 @@ internal object RunMcpContinuationResumer {
         onEvent(AgentEvent.ToolStarted(1, originalCall.id, originalCall.name, "从已保存的MCP请求状态续传"))
         val actual = RuntimeInvocationScope.withControllerSuspend(runController) {
             RuntimeInvocationScope.withToolInvocationSuspend(
-                RuntimeInvocationScope.ToolInvocation(
+                ToolInvocation(
                     originalCall.id,
                     originalCall.name,
                     config.providerId,
@@ -61,7 +61,7 @@ internal object RunMcpContinuationResumer {
                 ),
             ) {
                 val resumed = withContext(Dispatchers.IO) {
-                    McpContinuationRecovery.resume(
+                    mcpRuntime.recovery.resume(
                         appContext,
                         continuationId,
                         origin,
@@ -99,7 +99,7 @@ internal object RunMcpContinuationResumer {
                 AgentConversationCodec.userMessage("MCP续传返回的真实工具观察图片", actual.images),
             )
         }
-        env.recoveredInput = recovery.copy(messages = continued, mcpContinuationId = null)
+        env.recoveredInput = recovery.afterMcpContinuation(continued)
         onEvent(
             AgentEvent.ToolFinished(
                 1,

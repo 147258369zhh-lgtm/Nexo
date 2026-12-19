@@ -18,7 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
-import io.github.mangi.nexo.agent.approval.ApprovalPreference
+import io.github.zhh_lgtm.nexo.approval.ApprovalPreferenceRecord
 import io.github.mangi.nexo.agent.overlay.toolDisplayName
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
@@ -104,10 +104,10 @@ internal fun ApprovalLearningPanel() {
     val revision by ApprovalLearningStore.changes.collectAsStateWithLifecycle()
     var enabled by remember { mutableStateOf(true) }
     var days by remember { mutableIntStateOf(7) }
-    var preferences by remember { mutableStateOf(emptyList<ApprovalPreference>()) }
+    var preferences by remember { mutableStateOf(emptyList<ApprovalPreferenceRecord>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var expandedAll by rememberSaveable { mutableStateOf(false) }
-    var pendingRevokeTarget by remember { mutableStateOf<ApprovalPreference?>(null) }
+    var pendingRevokeTarget by remember { mutableStateOf<ApprovalPreferenceRecord?>(null) }
 
     val validityLabels = remember { APPROVAL_VALIDITY_DAY_OPTIONS.map { "${it} 天" } }
 

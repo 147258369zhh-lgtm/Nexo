@@ -140,7 +140,7 @@ class RunDataBoundary {
     ): Reason? {
         val captured = snapshot()
         if (Origin.SENSITIVE_RESULT in captured &&
-            !isLocalOtpPlaceholderFill(toolName, arguments) &&
+            !isLocalOtpPlaceholderFill(toolName, arguments, host) &&
             canSendData(toolName, arguments, effect, host)
         ) {
             return Reason.SENSITIVE_EGRESS
@@ -152,7 +152,8 @@ class RunDataBoundary {
         return null
     }
 
-    fun isLocalOtpPlaceholderFill(toolName: String, arguments: JSONObject): Boolean {
+    fun isLocalOtpPlaceholderFill(toolName: String, arguments: JSONObject, host: HostKind): Boolean {
+        if (host != HostKind.NATIVE_ANDROID || arguments.optBoolean("submit", false)) return false
         val normalized = toolName.trim().lowercase()
         val text = when {
             normalized in LOCAL_TEXT_INPUT_TOOLS -> arguments.optString("text").trim()
@@ -160,7 +161,7 @@ class RunDataBoundary {
                 arguments.optString("text").trim()
             else -> return false
         }
-        return text.isNotEmpty() && OtpPlaceholderVault.Default.containsPlaceholder(text)
+        return OtpPlaceholderVault.isSinglePlaceholder(text)
     }
 
     private fun canSendData(toolName: String, arguments: JSONObject, effect: EffectClass, host: HostKind): Boolean {

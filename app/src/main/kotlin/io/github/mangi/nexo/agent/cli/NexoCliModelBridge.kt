@@ -1,14 +1,14 @@
 package io.github.mangi.nexo.agent.cli
 
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
 import android.content.Context
 import io.github.mangi.nexo.agent.cloud.CloudDocumentTools
 import io.github.mangi.nexo.agent.cloud.CloudToolContext
 import io.github.mangi.nexo.agent.memory.LocalEmbeddingMemoryProvider
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingRegistry
-import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.BudgetedAgentProvider
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntime
+import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.ProviderClientFactory
 import io.github.mangi.nexo.agent.model.ProviderEvent
 import io.github.mangi.nexo.agent.model.ProviderRequest
@@ -27,11 +27,6 @@ import io.github.mangi.nexo.data.repository.LocalModelFormat
 import io.github.mangi.nexo.data.repository.LocalModelRecord
 import io.github.mangi.nexo.data.repository.LocalModelRepository
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
-import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeCommand
-import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeHandler
-import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRequest
-import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeResponse
-import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
@@ -88,43 +83,23 @@ internal object NexoCliWorkspacePathResolver {
     }
 }
 
-internal data class CliLlmCompletionRequest(
-    val messages: JSONArray,
-    val modelId: String? = null,
-    val localOnly: Boolean = false,
-    val maxTokens: Int? = null,
-    val requireVision: Boolean = false,
-    val temperature: Double? = null,
-    val topP: Double? = null,
-    val tools: JSONArray? = null,
-    val toolChoice: Any? = null,
-)
+internal fun NexoCliOpenAiProxy.Companion.default(contextProvider: () -> Context?): NexoCliOpenAiProxy = NexoCliOpenAiProxy(
+    backend = object : OpenAiProxyBackend {
+        override suspend fun listModels(): List<CliModelDescriptor> {
+            val ctx = contextProvider() ?: error("Host context unavailable")
+            return NexoCliModelBridge.listModels(ctx, localOnly = false)
+        }
 
-internal data class CliLlmCompletionResult(
-    val model: String,
-    val providerId: String,
-    val isLocal: Boolean,
-    val content: String,
-    val reasoningContent: String = "",
-    val finishReason: String = "stop",
-    val promptTokens: Int = 0,
-    val completionTokens: Int = 0,
-    val toolCalls: JSONArray? = null,
-)
+        override suspend fun completeChat(request: CliLlmCompletionRequest): CliLlmCompletionResult {
+            val ctx = contextProvider() ?: error("Host context unavailable")
+            return NexoCliModelBridge.complete(ctx, request)
+        }
 
-internal data class CliEmbeddingResult(
-    val model: String,
-    val vector: FloatArray,
-    val isLocal: Boolean,
-)
-
-internal data class CliModelDescriptor(
-    val id: String,
-    val displayName: String,
-    val providerId: String,
-    val isLocal: Boolean,
-    val supportsVision: Boolean = false,
-    val isEmbedding: Boolean = false,
+        override suspend fun embed(text: String, modelId: String?, localOnly: Boolean): CliEmbeddingResult {
+            val ctx = contextProvider() ?: error("Host context unavailable")
+            return NexoCliModelBridge.embed(ctx, text, localOnly = localOnly, modelId = modelId)
+        }
+    },
 )
 
 internal object NexoCliModelBridge {
@@ -132,7 +107,7 @@ internal object NexoCliModelBridge {
         withContext(Dispatchers.IO) {
             val out = mutableListOf<CliModelDescriptor>()
             val seen = mutableSetOf<String>()
-            runCatching { LocalModelRepository.init(context.applicationContext) }
+            cliResult { LocalModelRepository.init(context.applicationContext) }
             LocalModelRepository.models.value.forEach { rec ->
                 if (!isLocalArtifactPresent(context, rec)) return@forEach
                 val isEmbed = "embedding" in rec.outputModalities
@@ -151,7 +126,7 @@ internal object NexoCliModelBridge {
                 }
             }
             if (!localOnly) {
-                val snap = runCatching { NexoModelCatalog.ensureLoadedSnapshot() }.getOrNull()
+                val snap = cliResult { NexoModelCatalog.ensureLoadedSnapshot() }.getOrNull()
                 snap?.providers.orEmpty().forEach { provider ->
                     if (!provider.isEnabled) return@forEach
                     val ready = snap?.credentialReady?.get(provider.id) ?: false
@@ -201,6 +176,7 @@ internal object NexoCliModelBridge {
                 if (event is ProviderEvent.Usage) usage = event.usage
             }
             io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore.recordUtilityModelUsage(
+                prices = ::AgentTokenPriceStore,
                 operation = "cli_llm",
                 providerId = config.providerId,
                 modelId = config.model,
@@ -263,7 +239,7 @@ internal object NexoCliModelBridge {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Embedding text must not be empty" }
         val registryProvider = MemoryEmbeddingRegistry.provider
-        if (modelId.isNullOrBlank() && registryProvider != null && runCatching { registryProvider.isReady() }.getOrDefault(false)) {
+        if (modelId.isNullOrBlank() && registryProvider != null && cliResult { registryProvider.isReady() }.getOrDefault(false)) {
             registryProvider.embed(trimmed)?.takeIf { it.isNotEmpty() }?.let { vec ->
                 return@withContext CliEmbeddingResult(
                     model = registryProvider.modelId,
@@ -272,7 +248,7 @@ internal object NexoCliModelBridge {
                 )
             }
         }
-        runCatching { LocalModelRepository.init(context.applicationContext) }
+        cliResult { LocalModelRepository.init(context.applicationContext) }
         val localRecord = resolveLocalEmbeddingRecord(context, modelId)
         if (localRecord != null) {
             val res = LocalEmbeddingRuntime.embed(context.applicationContext, localRecord, trimmed)
@@ -313,7 +289,7 @@ internal object NexoCliModelBridge {
             .put("texts", JSONArray().put(trimmed))
             .put("request_id", "cli-emb-${UUID.randomUUID().toString().take(12)}")
         if (!modelId.isNullOrBlank()) args.put("model", modelId)
-        val result = CloudDocumentTools.execute(cloudCtx, args)
+        val result = CloudDocumentTools.executeConfigured(cloudCtx, args, cloudConfig)
         if (!result.optBoolean("ok", false)) {
             error(result.optString("error").ifBlank { "云端向量化调用失败" })
         }
@@ -327,7 +303,7 @@ internal object NexoCliModelBridge {
         localOnly: Boolean,
         requireVision: Boolean,
     ): ModelConfig? {
-        runCatching { LocalModelRepository.init(context.applicationContext) }
+        cliResult { LocalModelRepository.init(context.applicationContext) }
         val normalized = requestedModel?.trim()?.takeIf(String::isNotEmpty)
         val forceLocal = localOnly || normalized.equals("local", ignoreCase = true) ||
             normalized.equals("nexo-local", ignoreCase = true)
@@ -345,7 +321,7 @@ internal object NexoCliModelBridge {
         val primary = NexoModelCatalog.currentPrimaryRuntimeConfig()
         if (primary != null && (!requireVision || primary.supportsImageInput)) return primary
         if (requireVision) {
-            val snap = runCatching { NexoModelCatalog.ensureLoadedSnapshot() }.getOrNull()
+            val snap = cliResult { NexoModelCatalog.ensureLoadedSnapshot() }.getOrNull()
             snap?.providers.orEmpty().forEach { provider ->
                 if (!provider.isEnabled || snap?.credentialReady?.get(provider.id) != true) return@forEach
                 val visionModel = provider.models.firstOrNull { it.isEnabled && Model.IMAGE_MODALITY in it.inputModalities }
@@ -423,142 +399,5 @@ internal object NexoCliModelBridge {
             }
         }
         else -> ""
-    }
-}
-
-internal class LlmCliBridgeHandler(
-    private val context: Context? = null,
-    private val completer: (suspend (CliLlmCompletionRequest) -> CliLlmCompletionResult)? = null,
-    private val modelLister: (suspend (localOnly: Boolean) -> List<CliModelDescriptor>)? = null,
-) : CliBridgeHandler {
-    override val namespace: String = "llm"
-
-    override fun commands(): List<CliBridgeCommand> = listOf(
-        CliBridgeCommand("llm", "complete", "Complete a prompt using Nexo's configured cloud or local LLM router", EffectClass.READ),
-        CliBridgeCommand("llm", "models", "List available Nexo cloud and local models without exposing credentials", EffectClass.READ),
-    )
-
-    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse = when (request.action) {
-        "complete" -> handleComplete(request)
-        "models" -> handleModels(request)
-        else -> CliBridgeResponse.error("UNKNOWN_ACTION", "Unsupported llm action: ${request.action}", CliBridgeResponse.EXIT_NOT_FOUND)
-    }
-
-    private suspend fun handleComplete(request: CliBridgeRequest): CliBridgeResponse {
-        val directPrompt = (request.args["prompt"] ?: request.positional.joinToString(" ")).trim()
-        val stdinText = request.args["stdin"]?.trim().orEmpty()
-        val prompt = when {
-            directPrompt.isNotEmpty() && stdinText.isNotEmpty() -> "$directPrompt\n\n$stdinText"
-            directPrompt.isNotEmpty() -> directPrompt
-            else -> stdinText
-        }
-        if (prompt.isBlank()) {
-            return CliBridgeResponse.error(
-                "MISSING_PROMPT",
-                "Usage: nexo llm complete [--local] [--model <id>] [--system <text>] [--max-tokens <n>] <prompt>",
-            )
-        }
-        val localOnly = request.args["local"].equals("true", ignoreCase = true)
-        val modelId = request.args["model"]?.trim()?.takeIf(String::isNotEmpty)
-        val systemPrompt = request.args["system"]?.trim()?.takeIf(String::isNotEmpty)
-        val maxTokens = (request.args["max-tokens"] ?: request.args["max_tokens"])?.toIntOrNull()?.coerceIn(1, 32_768)
-        val messages = JSONArray().apply {
-            systemPrompt?.let { put(JSONObject().put("role", "system").put("content", it)) }
-            put(AgentConversationCodec.userTextMessage(prompt))
-        }
-        val req = CliLlmCompletionRequest(messages, modelId, localOnly, maxTokens)
-        return runCatching {
-            val result = completer?.invoke(req) ?: NexoCliModelBridge.complete(
-                requireNotNull(context) { "LLM context unavailable" },
-                req,
-            )
-            val payload = JSONObject()
-                .put("model", result.model)
-                .put("provider_id", result.providerId)
-                .put("local", result.isLocal)
-                .put("content", result.content)
-                .put("finish_reason", result.finishReason)
-                .put("usage", JSONObject().put("prompt_tokens", result.promptTokens).put("completion_tokens", result.completionTokens))
-            if (result.reasoningContent.isNotBlank()) payload.put("reasoning_content", result.reasoningContent)
-            CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("LLM_FAILED", err.message ?: "LLM completion failed")
-        }
-    }
-
-    private suspend fun handleModels(request: CliBridgeRequest): CliBridgeResponse {
-        val localOnly = request.args["local"].equals("true", ignoreCase = true)
-        return runCatching {
-            val models = modelLister?.invoke(localOnly)
-                ?: NexoCliModelBridge.listModels(requireNotNull(context) { "LLM context unavailable" }, localOnly)
-            val arr = JSONArray().apply {
-                models.forEach { m ->
-                    put(
-                        JSONObject()
-                            .put("id", m.id)
-                            .put("display_name", m.displayName)
-                            .put("provider_id", m.providerId)
-                            .put("local", m.isLocal)
-                            .put("supports_vision", m.supportsVision)
-                            .put("embedding", m.isEmbedding),
-                    )
-                }
-            }
-            CliBridgeResponse.ok(JSONObject().put("count", arr.length()).put("models", arr).toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("LLM_MODELS_FAILED", err.message ?: "Failed to list models")
-        }
-    }
-}
-
-internal class EmbedCliBridgeHandler(
-    private val context: Context? = null,
-    private val embedder: (suspend (text: String, localOnly: Boolean, modelId: String?) -> CliEmbeddingResult)? = null,
-) : CliBridgeHandler {
-    override val namespace: String = "embed"
-
-    override fun commands(): List<CliBridgeCommand> = listOf(
-        CliBridgeCommand("embed", "text", "Compute text embedding via Nexo local/cloud embedding runtime", EffectClass.READ),
-        CliBridgeCommand("embed", "compute", "Compute text embedding via Nexo local/cloud embedding runtime", EffectClass.READ),
-    )
-
-    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
-        if (request.action !in setOf("text", "compute")) {
-            return CliBridgeResponse.error("UNKNOWN_ACTION", "Unsupported embed action: ${request.action}", CliBridgeResponse.EXIT_NOT_FOUND)
-        }
-        val filePath = request.args["file"]?.trim()?.takeIf(String::isNotEmpty)
-        val inputText = if (filePath != null) {
-            val ctx = context ?: return CliBridgeResponse.error("EMBED_CONTEXT_UNAVAILABLE", "Context unavailable for --file")
-            val file = NexoCliWorkspacePathResolver.resolveExistingWorkspaceFile(ctx, filePath)
-                ?: return CliBridgeResponse.error("FILE_NOT_FOUND", "Workspace file not found: $filePath", CliBridgeResponse.EXIT_NOT_FOUND)
-            if (file.length() > MAX_EMBED_FILE_BYTES) {
-                return CliBridgeResponse.error("FILE_TOO_LARGE", "Embedding input file exceeds 128 KiB")
-            }
-            file.readText(Charsets.UTF_8).take(16_000)
-        } else {
-            (request.args["text"] ?: request.positional.joinToString(" ").ifBlank { request.args["stdin"].orEmpty() }).trim()
-        }
-        if (inputText.isBlank()) {
-            return CliBridgeResponse.error("MISSING_TEXT", "Usage: nexo embed [--local] [--file <path>] <text>")
-        }
-        val localOnly = request.args["local"].equals("true", ignoreCase = true)
-        val modelId = request.args["model"]?.trim()?.takeIf(String::isNotEmpty)
-        return runCatching {
-            val result = embedder?.invoke(inputText, localOnly, modelId)
-                ?: NexoCliModelBridge.embed(requireNotNull(context) { "Embed context unavailable" }, inputText, localOnly, modelId)
-            val vecJson = JSONArray().apply { result.vector.forEach { put(it.toDouble()) } }
-            val payload = JSONObject()
-                .put("model", result.model)
-                .put("local", result.isLocal)
-                .put("dimensions", result.vector.size)
-                .put("vector", vecJson)
-            CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("EMBED_FAILED", err.message ?: "Embedding computation failed")
-        }
-    }
-
-    private companion object {
-        const val MAX_EMBED_FILE_BYTES = 128 * 1024L
     }
 }

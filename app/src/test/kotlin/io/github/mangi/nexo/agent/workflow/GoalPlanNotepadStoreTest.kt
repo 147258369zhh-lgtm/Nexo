@@ -205,14 +205,14 @@ class GoalPlanNotepadStoreTest {
     private fun step(id: String, effect: String) = JSONObject().put("id", id).put("title", id)
         .put("effect", effect).put("verification", "Check result").put("reversible", true)
 
-    private fun checklist(store: GoalPlanNotepadStore, owner: WorkflowRunPolicy, action: String, args: JSONObject.() -> Unit = {}): JSONObject {
+    private fun checklist(store: GoalPlanNotepadStore, owner: WorkflowRunPolicyEngine, action: String, args: JSONObject.() -> Unit = {}): JSONObject {
         val state = store.executionSnapshot(owner.scope)
         val document = if (owner.mode == RunMode.GOAL) state.plan else state.checklist
         return store.checklistManage(owner.scope, JSONObject().put("action", action).put("expected_revision", document?.revision ?: 0L)
             .apply(args), owner)
     }
 
-    private fun progress(store: GoalPlanNotepadStore, owner: WorkflowRunPolicy, step: String, status: String,
+    private fun progress(store: GoalPlanNotepadStore, owner: WorkflowRunPolicyEngine, step: String, status: String,
         detail: String = "", receipt: String? = null): JSONObject = checklist(store, owner, "progress") {
         put("step_id", step); put("status", status); put("detail", detail); put("evidence_call_id", receipt)
     }
@@ -362,7 +362,7 @@ class GoalPlanNotepadStoreTest {
         val owner = WorkflowRunPolicy(RunMode.GOAL, "old-run", scope, false, true) { store.executionSnapshot(scope) }
         fun step(id: String, effect: String) = JSONObject().put("id", id).put("title", id)
             .put("effect", effect).put("verification", "Check on disk").put("reversible", true)
-        fun plan(policy: WorkflowRunPolicy, action: String, change: JSONObject.() -> Unit = {}): JSONObject {
+        fun plan(policy: WorkflowRunPolicyEngine, action: String, change: JSONObject.() -> Unit = {}): JSONObject {
             val revision = store.executionSnapshot(scope).plan?.revision ?: 0L
             return store.checklistManage(scope, JSONObject().put("action", action).put("expected_revision", revision)
                 .apply(change), policy)

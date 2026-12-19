@@ -1,14 +1,13 @@
 package io.github.mangi.nexo.application.approval
 
 import android.content.Context
-import io.github.mangi.nexo.agent.approval.ActionScope
+import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.PendingApprovalNotifier
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.fork.tasks.AgentTaskBackgroundExecutor
-import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
 import io.github.mangi.nexo.fork.tasks.ProactiveExecutionResult
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.zhh_lgtm.nexo.kernel.api.ApprovalGrantScope
@@ -90,10 +89,10 @@ internal object PendingApprovalInboxService {
         _sheetOpen.value = false
     }
 
-    fun learningScopeFor(item: PendingApprovalItem): ActionScope? {
+    fun learningScopeFor(item: PendingApprovalItem): ApprovalActionScope? {
         if (item.redLine != null || !item.learnable) return null
         item.learningScopeJson?.let { raw ->
-            ActionScope.fromJson(raw)?.let { return it }
+            ApprovalActionScope.fromJson(raw)?.let { return it }
         }
         val scopeKey = item.scopeKey?.takeIf(String::isNotBlank) ?: return null
         val effect = when (item.risk) {
@@ -102,7 +101,7 @@ internal object PendingApprovalInboxService {
             PolicyRisk.EXTERNAL_EGRESS -> EffectClass.EXTERNAL_SIDE_EFFECT
             PolicyRisk.HIGH_RISK_IRREVERSIBLE -> EffectClass.HIGH_RISK
         }
-        return ActionScope(
+        return ApprovalActionScope(
             tool = item.toolName,
             hostIdentity = "native-android",
             schemaDigest = scopeKey,
@@ -127,7 +126,7 @@ internal object PendingApprovalInboxService {
         context: Context,
         approvalId: String,
         scope: ApprovalGrantScope = ApprovalGrantScope.ONCE,
-        learningScope: ActionScope? = null,
+        learningScope: ApprovalActionScope? = null,
     ): InboxActionResult = resolveAndDispatch(
         context = context,
         approvalId = approvalId,
@@ -141,7 +140,7 @@ internal object PendingApprovalInboxService {
         context: Context,
         approvalId: String,
         reason: String? = null,
-        learningScope: ActionScope? = null,
+        learningScope: ApprovalActionScope? = null,
     ): InboxActionResult = resolveAndDispatch(
         context = context,
         approvalId = approvalId,
@@ -157,7 +156,7 @@ internal object PendingApprovalInboxService {
         approved: Boolean,
         scope: ApprovalGrantScope,
         reason: String?,
-        learningScope: ActionScope?,
+        learningScope: ApprovalActionScope?,
     ): InboxActionResult {
         val appContext = context.applicationContext ?: context
         val repo = PendingApprovalInboxRepository(appContext, clockProvider)
@@ -203,11 +202,16 @@ internal object PendingApprovalInboxService {
                         requestId = item.approvalId,
                         callId = item.toolCallId,
                         redLine = item.redLine,
+                        onApprovalPreferenceFailure = { failure ->
+                            io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                                "Approval preference unavailable: " + failure.javaClass.simpleName,
+                            )
+                        },
                     )
                 }
 
-                // Honor FOR_THIS_RUN (or one-shot resume) grant for the resumed execution.
-                if (approved) {
+                fun grantForOriginalRun() {
+                    if (!approved) return
                     if (effectiveScope == ApprovalGrantScope.FOR_THIS_RUN && item.redLine == null) {
                         RunSessionApprovalGrants.grantForRun(item.runId, item.toolName, item.scopeKey)
                     } else {
@@ -245,9 +249,9 @@ internal object PendingApprovalInboxService {
                         if (hook != null) {
                             hook(appContext, proposalId)
                         } else {
-                            ProactiveProposalRepository.resumeApprovedProposal(appContext, proposalId)
+                            ProactiveProposalRepository.resumeApprovedProposal(appContext, proposalId, item.approvalId, clockProvider)
                         }
-                    }.getOrNull()
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     val msg = when (execResult) {
                         is ProactiveExecutionResult.Executed -> "已批准并执行：${execResult.message}"
                         is ProactiveExecutionResult.NotFound -> "已批准，但原建议已失效"
@@ -262,23 +266,21 @@ internal object PendingApprovalInboxService {
                         gatewayResult = null,
                     )
                 }
-                if (item.origin == PolicyOrigin.AUTOMATION_TASK) {
-                    val customResumer = automationTaskResumer
-                    val resumed = if (customResumer != null) {
-                        runCatching { customResumer(appContext, item.runId, approved, item.approvalId, reason) }
-                            .getOrDefault(false)
-                    } else if (approved) {
-                        runCatching {
-                            AgentTaskBackgroundExecutor.resumeWaiting(
-                                context = appContext,
-                                runId = item.runId,
-                                continuationInput = "approved:${item.approvalId}",
-                            )
-                        }.getOrDefault(false)
-                    } else {
-                        runCatching {
-                            AgentTaskDatabase.get(appContext).agentTaskDao().cancel(item.runId, now)
-                        }.getOrDefault(false)
+                if (item.origin == PolicyOrigin.AUTOMATION_TASK && !item.approvalId.startsWith("cli-apr-")) {
+                    val resumed = try {
+                        val customResumer = automationTaskResumer
+                        if (customResumer != null) {
+                            customResumer(appContext, item.runId, approved, item.approvalId, reason)
+                        } else {
+                            AgentTaskBackgroundExecutor.deliverDecision(appContext, item, now)
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                            "Task approval dispatch failed: " + error.javaClass.simpleName,
+                        )
+                        false
                     }
                     return InboxActionResult(
                         accepted = true,
@@ -292,14 +294,34 @@ internal object PendingApprovalInboxService {
                         gatewayResult = null,
                     )
                 }
-                val gatewayResult = runCatching {
-                    gatewayProvider?.invoke(appContext)?.command(NexoRunMapper.canonicalRunId(item.runId), command)
-                }.getOrNull()
-
+                val owner = NexoRunMapper.canonicalRunId(item.runId)
+                val gatewayResult = try {
+                    val gateway = gatewayProvider?.invoke(appContext)
+                    // CLI retries the original request inline and has no suspended service run.
+                    if (item.approvalId.startsWith("cli-apr-")) {
+                        grantForOriginalRun()
+                        null
+                    } else if (gateway == null) {
+                        RunCommandResult(false, owner, reasonCode = "RESUME_UNAVAILABLE")
+                    } else {
+                        gateway.command(owner, command).also { result ->
+                            if (result.accepted && result.runId == owner && result.reasonCode != "APPROVED_RESUMED") {
+                                grantForOriginalRun()
+                            }
+                        }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    io.github.mangi.nexo.core.AndroidAgentLogger.warn("Approval dispatch failed: " + failure.javaClass.simpleName)
+                    RunCommandResult(false, owner, reasonCode = "RESUME_UNAVAILABLE")
+                }
+                val accepted = gatewayResult == null || (gatewayResult.accepted && gatewayResult.runId == owner)
                 InboxActionResult(
-                    accepted = true,
-                    code = if (approved) "APPROVED" else "REJECTED",
-                    message = if (approved) "已批准并触发任务恢复" else "已拒绝该操作",
+                    accepted = accepted,
+                    code = if (!accepted) "RESUME_UNAVAILABLE" else if (approved) "APPROVED" else "REJECTED",
+                    message = if (!accepted) gatewayResult?.message.orEmpty()
+                        else if (approved) "已批准并触发任务恢复" else "已拒绝该操作",
                     item = item,
                     gatewayResult = gatewayResult,
                 )

@@ -59,6 +59,9 @@ class AgentAppStateConversationLoadingTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         shadowOf(RuntimeEnvironment.getApplication()).declareActionUnbindable(AgentRuntimeWire.ACTION_BIND)
+        // Android does not deliver a disconnect callback for the caller's own unbind.
+        // Robolectric would otherwise synthesize one with a null name after this rejected bind.
+        shadowOf(RuntimeEnvironment.getApplication()).setUnbindServiceCallsOnServiceDisconnected(false)
         // This fixture exercises local stores, not Binder. Robolectric's default bind succeeds
         // with a null ComponentName, which Room's optional metrics invalidation client rejects.
         shadowOf(RuntimeEnvironment.getApplication()).declareComponentUnbindable(

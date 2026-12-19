@@ -72,7 +72,6 @@ class NexoFullBackupArchiveTest {
 
     @Before
     fun setUp() {
-        RestoreSecretsKeystoreWrapper.testKeyProvider = { testStagingKey }
         DatabaseRegistry.deleteAllForTests(context)
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         listOf(
@@ -90,7 +89,6 @@ class NexoFullBackupArchiveTest {
 
     @After
     fun tearDown() {
-        RestoreSecretsKeystoreWrapper.testKeyProvider = null
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         resetPortableSecretFixtures()
         DatabaseRegistry.deleteAllForTests(context)
@@ -278,7 +276,7 @@ class NexoFullBackupArchiveTest {
         assertEquals(1, dao.setApiKeyCiphertext(id, ""))
         assertTrue(
             NexoFullBackupArchive.import(
-                context, ByteArrayInputStream(archive.toByteArray()), password, providerKeyCipher = targetCipher,
+                context, ByteArrayInputStream(archive.toByteArray()), password, providerKeyCipher = targetCipher, secretsWrapper = RestoreSecretsKeystoreWrapper { testStagingKey },
             ).restartRequired,
         )
         val stagedEnc = NexoRestoreLock.stagedSecretsFile(context)
@@ -288,7 +286,7 @@ class NexoFullBackupArchiveTest {
 
         DatabaseRegistry.closeAllForTests(context)
         assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
-        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, providerKeyCipher = targetCipher)
+        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretsWrapper = RestoreSecretsKeystoreWrapper { testStagingKey }, providerKeyCipher = targetCipher)
         val restored = requireNotNull(NexoDatabase.get(context).providerDao().providerById(id)).provider
         assertEquals(key, targetCipher.decrypt(id, restored.apiKeyCiphertext))
         assertTrue(runCatching { sourceCipher.decrypt(id, restored.apiKeyCiphertext) }.isFailure)

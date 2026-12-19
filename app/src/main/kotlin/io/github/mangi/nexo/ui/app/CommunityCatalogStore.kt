@@ -9,7 +9,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.mangi.nexo.data.provider.CommunityCatalog
 import io.github.mangi.nexo.data.provider.CommunityCatalogProvider
-import io.github.mangi.nexo.data.provider.CommunityCatalogSource
 import io.github.mangi.nexo.data.repository.CommunityCatalogRepository
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import java.io.IOException
@@ -30,7 +29,6 @@ internal class CommunityCatalogStore(
     context: Context,
     private val scope: CoroutineScope,
 ) {
-    private val catalogRefreshIntervalMillis = 24 * 60 * 60 * 1000L
     private val retryCooldownMillis = 60 * 60 * 1000L
     private val applicationContext = context.applicationContext
     private var loadJob: Job? = null
@@ -125,13 +123,6 @@ internal class CommunityCatalogStore(
         if (previous != null && now >= previous && now - previous < retryCooldownMillis) return
         lastAutomaticRefreshAttemptAt = now
         refresh()
-    }
-
-    private fun CommunityCatalog.shouldAutoRefresh(now: Long): Boolean = when (source) {
-        CommunityCatalogSource.SNAPSHOT -> true
-        CommunityCatalogSource.CACHE,
-        CommunityCatalogSource.ONLINE ->
-            fetchedAt == null || fetchedAt > now || now - fetchedAt >= catalogRefreshIntervalMillis
     }
 
     private fun Throwable.catalogErrorMessage(): String {

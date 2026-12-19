@@ -8,8 +8,8 @@ import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.nexo.agent.device.DeviceRootShellTransport
 import io.github.mangi.nexo.agent.device.RootShellDeviceController
 import io.github.mangi.nexo.agent.device.ShellTextResult
-import io.github.mangi.nexo.agent.runtime.DeviceExecutionChannel
-import io.github.mangi.nexo.agent.runtime.DeviceExecutionTrace
+import io.github.zhh_lgtm.nexo.run.DeviceExecutionChannel
+import io.github.zhh_lgtm.nexo.run.DeviceExecutionTrace
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.core.AgentLogger
 import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedOpResult

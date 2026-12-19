@@ -111,4 +111,47 @@ class CharacterMemoryRepositoryTest {
             override fun getFilesDir(): File = files
         }
     }
+
+    @Test fun suppliedBindingCannotWhitelistAnInvalidId() {
+        val unsafe = "../outside"
+        val backup = CharacterBackupData(assets = listOf(CharacterBackupAsset(unsafe, memoryMd = "unsafe")))
+        assertThrows(IllegalArgumentException::class.java) {
+            CharacterBackupTransfer.validate(backup, setOf(unsafe))
+        }
+    }
+
+    @Test fun linkedCharacterRootCannotRedirectReadsOrDiscard() {
+        val context = context()
+        val outside = temporaryFolder.newFolder()
+        AgentMemoryStore(outside).replaceAll("private")
+        val directory = File(context.filesDir, "roleplay").apply { mkdirs() }
+        val link = File(directory, "linked").toPath()
+        try {
+            java.nio.file.Files.createSymbolicLink(link, outside.toPath())
+        } catch (unavailable: Exception) {
+            org.junit.Assume.assumeNoException(unavailable)
+        }
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterMemoryRepository.snapshot(context, "linked")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterMemoryRepository.discard(context, "linked")
+            }
+            assertTrue(CharacterMemoryRepository.listCharacterIds(context).isEmpty())
+            assertEquals("private", AgentMemoryStore(outside).snapshot().content)
+        } finally {
+            java.nio.file.Files.deleteIfExists(link)
+        }
+    }
+
+    @Test fun failedBackupCleanupOnlyRemovesItsOwnStagedAvatars() {
+        val context = context()
+        CharacterRepository.initialize(context)
+        val outside = temporaryFolder.newFile("avatar-keep.png").also { it.writeText("keep") }
+        val failure = IllegalStateException("restore failed")
+        CharacterBackupTransfer.discardAssets(mapOf("valid" to outside.absolutePath), failure)
+        assertEquals("keep", outside.readText())
+        assertTrue(failure.suppressed.single() is IllegalArgumentException)
+    }
 }

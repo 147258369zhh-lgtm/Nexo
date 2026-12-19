@@ -102,7 +102,7 @@ class ConnectorTransportLifecycleTest {
             assertFalse("Legacy retired nexo.db must not exist", app.getDatabasePath("nexo.db").exists())
             assertTrue("nexo_core.db must exist", app.getDatabasePath(DatabaseRegistry.CORE_DB_NAME).isFile)
 
-            val transport = SqliteConnectorTransport(app, ConnectorSecurityManager())
+            val transport = SqliteConnectorTransport(app.applicationContext.getDatabasePath(DatabaseRegistry.CORE_DB_NAME), ConnectorSecurityManager())
             assertTrue(transport.probe().available)
             val result = transport.invoke(
                 ConnectorInvocation(

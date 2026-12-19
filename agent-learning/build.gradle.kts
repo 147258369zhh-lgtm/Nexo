@@ -1,4 +1,5 @@
 plugins {
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.android.library)
 }
 
@@ -20,6 +21,10 @@ android {
 }
 
 dependencies {
+    api(project(":kernel-api"))
+    implementation(libs.room.ktx)
+    implementation(project(":agent-model"))
+    api("org.jetbrains.kotlinx:kotlinx-serialization-core:${libs.versions.kotlinx.serialization.get()}")
     api(project(":agent-memory"))
     api(libs.room.runtime)
     implementation(libs.kotlinx.coroutines.core)

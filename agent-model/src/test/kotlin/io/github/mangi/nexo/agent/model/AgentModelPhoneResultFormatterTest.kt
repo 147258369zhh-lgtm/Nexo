@@ -90,6 +90,6 @@ class AgentModelPhoneResultFormatterTest {
     }
 
     private fun summarize(toolName: String, json: String): String? =
-        AgentModelPhoneResultFormatter.summarize(toolName, JSONObject(json))
+        AgentPhoneResultFormatter.summarize(toolName, JSONObject(json))
 }
 

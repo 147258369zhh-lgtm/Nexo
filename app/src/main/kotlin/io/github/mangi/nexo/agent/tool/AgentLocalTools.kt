@@ -55,11 +55,6 @@ import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class ToolPreconditionException(
-    val code: String,
-    message: String,
-) : IllegalArgumentException(message)
-
 internal class AgentLocalTools(
     private val context: Context,
     private val logger: AgentLogger,
@@ -151,9 +146,16 @@ internal class AgentLocalTools(
     private var activeDisplayLease: VirtualDisplayLease? = null
         set(value) {
             field = value
-            if (value != null) { ownedDisplayLeases[value.sessionId] = value; VirtualDisplayController.snapshotFor(value)?.let { io.github.mangi.nexo.agent.artifact.ArtifactBusEndpointBridges.projectActiveVirtualDisplay(snapshot = it) } }
+            if (value != null) {
+                ownedDisplayLeases[value.sessionId] = value
+                VirtualDisplayController.snapshotFor(value)?.let {
+                    io.github.mangi.nexo.agent.artifact.projectActiveVirtualDisplay(
+                        io.github.mangi.nexo.agent.artifact.NexoArtifactBus.shared, it,
+                    )
+                }
+            }
         }
-    private class DisplayRoutingException : IllegalStateException("虚拟屏已断开；本次未操作主屏，请重新打开目标应用并观察")
+    internal class DisplayRoutingException : IllegalStateException("虚拟屏已断开；本次未操作主屏，请重新打开目标应用并观察")
     private class DisplayOwnedByAnotherRunException : IllegalStateException(
         "虚拟屏正由另一个运行使用；本次未操作屏幕，请等待该运行结束或由用户释放。",
     )
@@ -179,6 +181,15 @@ internal class AgentLocalTools(
     val terminalExecutionContext: TerminalExecutionContext get() = terminal.terminalExecutionContext
 
     private val publishedObservation = AtomicReference(PublishedObservation())
+    internal fun guiObservation(): GuiTargetInspector.Observation {
+        val display = currentActiveDisplayId()
+        val frame = publishedObservation.get()
+        if (frame.disconnectCount != accessibilityDisconnectCount() || !isObservationDisplayCurrent(frame)) {
+            return GuiTargetInspector.Observation(display)
+        }
+        return frame.forInspection(display, activeDisplayLease)
+    }
+
     private val deviceInteractionTools = AgentDeviceInteractionHandler(object : AgentDeviceInteractionHandler.Host {
         override val context: Context get() = this@AgentLocalTools.context
         override val deviceController: RootShellDeviceController get() = this@AgentLocalTools.deviceController
@@ -431,7 +442,7 @@ internal class AgentLocalTools(
         beforeUpload = { beforeToolExecution(toolCall.name) },
         isClosed = closed::get,
         isDisplayCurrent = { token ->
-            token is PublishedObservation && isScreenOcrDisplayCurrent(token)
+            token is PublishedObservation && isObservationDisplayCurrent(token)
         },
         executeCloudDocumentOcr = { call, request, image ->
             AgentCloudTools.execute(
@@ -452,7 +463,7 @@ internal class AgentLocalTools(
             publishedObservation.compareAndSet(published, PublishedObservation())
             return errorResult("NO_OBSERVATION", "手机操作权已变化，请重新观察屏幕后再识别")
         }
-        if (!isScreenOcrDisplayCurrent(published)) {
+        if (!isObservationDisplayCurrent(published)) {
             publishedObservation.compareAndSet(published, PublishedObservation())
             return errorResult("NO_OBSERVATION", "屏幕观察已因用户接管或显示变化失效，请重新观察")
         }
@@ -481,7 +492,7 @@ internal class AgentLocalTools(
         }
     }
 
-    private fun isScreenOcrDisplayCurrent(published: PublishedObservation): Boolean {
+    private fun isObservationDisplayCurrent(published: PublishedObservation): Boolean {
         val lease = published.displayLease
         return AgentScreenObservationPolicy.isPublishedObservationOnCurrentDisplay(
             publishedLease = lease,
@@ -649,7 +660,7 @@ internal class AgentLocalTools(
                     textResult(create())
                 }
                 "automation_manage" -> textResult(io.github.mangi.nexo.fork.tasks.AgentAutomationTools.execute(context, args, automationWritesAllowed()))
-                "nexo_control" -> textResult(io.github.mangi.nexo.agent.control.NexoAppControlTool.execute(context, args))
+                "nexo_control" -> textResult(io.github.mangi.nexo.agent.control.NexoAppControlRegistry.tool.execute(context, args))
                 "plugin" -> io.github.mangi.nexo.agent.plugin2.Plugin2AgentTool.executeResult(context, args, preparedGitHubPlugins)
                 "connector_call" -> textResult(io.github.mangi.nexo.agent.connector.ConnectorTool.execute(context, args).toString())
                 "schedule_list" -> textResult(scheduleTools.list())
@@ -765,6 +776,7 @@ internal class AgentLocalTools(
             )
         },
         runId = browserRunId,
+        otpRunIdProvider = { OtpRunKeyNormalizer.current(browserRunId) },
         checkCancellation = { if (closed.get()) throw AgentRunCancelledException() },
         localPreviewResolver = { requestedPath ->
             WorkspaceLocalPreviewResolver.resolve(
@@ -822,21 +834,11 @@ internal class AgentLocalTools(
         return null
     }
 
-    private fun addDisplaySessions(result: JSONObject): JSONObject = result.apply {
-        activeDisplayLease?.takeIf(VirtualDisplayController::validate)?.let { put("session_id", it.sessionId) }
-        put("display_sessions", org.json.JSONArray().apply {
-            VirtualDisplayController.snapshotsForRun(browserRunId).forEach { snapshot ->
-                put(JSONObject().put("session_id", snapshot.sessionId).put("display_id", snapshot.displayId)
-                    .put("app_name", snapshot.appName).put("package_name", snapshot.packageName)
-                    .put("lifecycle", snapshot.lifecycle.name.lowercase()))
-            }
-        })
-    }
+    private fun addDisplaySessions(result: JSONObject): JSONObject =
+        addDisplaySessions(result, browserRunId, activeDisplayLease)
 
     private fun reacquireActiveDisplayLease(): VirtualDisplayLease? {
         if (!virtualDisplayEnabled()) return activeDisplayLease
-        val vd = currentDisplaySnapshot()
-        if (!vd.active) return activeDisplayLease
         val lease = activeDisplayLease
         if (lease != null && VirtualDisplayController.validate(lease)) {
             val selected = VirtualDisplayController.currentLease(browserRunId)
@@ -852,8 +854,9 @@ internal class AgentLocalTools(
         // Renew only a lease this Run already held for a session that was replaced; never claim a
         // display this Run never used, and never follow an owner transfer.
         if (lease == null || lease.ownerRunId != browserRunId) return lease
-        if (vd.ownerRunId.isBlank() || vd.ownerRunId != browserRunId) return lease
-        val renewed = VirtualDisplayController.claimLease(browserRunId) ?: return lease
+        val renewed = VirtualDisplayController.currentLease(browserRunId)
+            ?.takeIf { it.ownerRunId == browserRunId && VirtualDisplayController.validate(it) } ?: return lease
+        if (renewed != lease) publishedObservation.set(PublishedObservation())
         activeDisplayLease = renewed
         activeDisplayId = renewed.displayId
         deviceController.updateDisplayLease(renewed)
@@ -1196,23 +1199,6 @@ internal class AgentLocalTools(
 
     private fun textResult(content: String): AgentToolProtocol.ToolResult =
         AgentToolProtocol.ToolResult(content)
-
-    private data class PublishedObservation(
-        val elements: RootShellDeviceController.ElementObservation? = null,
-        val coordinateSpace: RootShellDeviceController.CoordinateSpace? = null,
-        val generation: Long? = null,
-        val screenshot: AgentToolProtocol.ModelImage? = null,
-        val observedAtElapsedRealtime: Long = 0L,
-        val disconnectCount: Int = -1,
-        val displayLease: VirtualDisplayLease? = null,
-        val manualInputGeneration: Long = -1,
-        val displayWidth: Int? = null,
-        val displayHeight: Int? = null,
-    )
-
-    /** 手势经过状态胶囊时让它暂时穿透并淡出；在虚拟屏内操作时不干扰物理屏胶囊。 */
-    private companion object {
-    }
 }
 
 private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
@@ -1220,5 +1206,3 @@ private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     includeUiTree = true,
     maxNodes = 30,
 )
-
-/** 归一化坐标上界：0–999，与主流 GUI 模型的输出习惯一致。 */

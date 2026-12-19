@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.subagent
 
+import io.github.mangi.nexo.agent.approval.executionAudit
 import io.github.mangi.nexo.agent.model.ModelConfig
 
 import io.github.mangi.nexo.agent.model.ConversationMessage
@@ -7,13 +8,12 @@ import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.beforeChildToolCall
 
 import android.app.Application
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.model.*
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.agent.skill.SkillContext
-import io.github.mangi.nexo.agent.control.NexoAppControlTool
+import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
@@ -206,13 +206,13 @@ class SubagentDurableExecutionTest {
         io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
         io.github.mangi.nexo.agent.permission.AgentPermissionPolicy.setMode(io.github.zhh_lgtm.nexo.approval.AgentPermissionMode.MANUAL_APPROVAL)
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val parentController = AgentRunController()
             val legacy = AgentRuntimeWire.RunRequest("shared-requests", "fixture", config, images = emptyList())
             lateinit var parent: NexoExecutionRecorder
             api.admit(legacy, resolveContext = { NexoRunContext(goalId = GoalId("shared-goal"), goalBudget = RunBudget(hardRounds = 3)) }) { recorder ->
                 parent = recorder; recorder.bindController(parentController)
-                RuntimeRunRegistry.Run(legacy, AgentRuntimeSession(legacy.runId, parentController, executionRequest = recorder.request))
+                RuntimeServiceRun(legacy, AgentRuntimeSession(legacy.runId, parentController, executionRequest = recorder.request))
             }
             parent.start()
             val request = ProviderRequest(config, JSONArray().put(JSONObject().put("role", "user").put("content", "fixture")), JSONArray())
@@ -260,20 +260,23 @@ class SubagentDurableExecutionTest {
     @Test fun actualChildToolApprovalBelongsOnlyToTheChildRun() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         Prefs.initLocal(context)
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
         NexoExecutionStore(context).use { store ->
             val parent = RunRequest(RunId("approval-parent"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))
             val parentController = AgentRunController()
             val parentRecorder = NexoExecutionRecorder(store, parent)
             parentRecorder.bindController(parentController)
             parentRecorder.start()
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val executor = SubagentExecutor(
                 conversationKey = "child-approval", parentController = parentController,
                 configProvider = { _, _, _, _, _ -> ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY) },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 baseToolExecutor = AgentToolProtocol.ToolExecutor {
-                    AgentToolProtocol.ToolResult(NexoAppControlTool.execute(context, JSONObject()
-                        .put("action", "execute").put("id", "settings.memory.clear")))
+                    val reply = NexoAppControlRegistry.tool.execute(context, JSONObject()
+                        .put("action", "execute").put("id", "settings.memory.clear"))
+                    assertEquals(reply, "USER_CANCELLED", JSONObject(reply).optString("code"))
+                    AgentToolProtocol.ToolResult(reply)
                 },
                 skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
                 mcpTools = JSONArray(), executionContext = null, onProgress = {},
@@ -288,7 +291,17 @@ class SubagentDurableExecutionTest {
                 }
             }
             try {
-                val approval = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                val approval = withTimeout(5_000) {
+                    val pending = async { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                    try {
+                        kotlinx.coroutines.selects.select<io.github.mangi.nexo.agent.control.NexoAppControlConfirmationRequest> {
+                            pending.onAwait { it }
+                            execution.onAwait { error("Child completed before approval: " + it.content) }
+                        }
+                    } finally {
+                        pending.cancel()
+                    }
+                }
                 val child = store.recent().single { it.request.parentRunId == parent.runId }
                 assertEquals(RunState.WAITING_AUTH, child.state)
                 assertEquals(RunState.RUNNING, store.find(parent.runId)?.state)
@@ -319,8 +332,12 @@ class SubagentDurableExecutionTest {
                 sessionId=SessionId("session"),budget=RunBudget(hardRounds=8,hardToolCalls=5,hardDurationMs=60_000))
             val parentRecorder=NexoExecutionRecorder(store,parent)
             parentRecorder.start()
-            val api=NexoRunApplicationApi(store,RuntimeRunRegistry()) {}
-            val audit = AgentToolExecutionAudit(ApprovalLearningStore(context))
+            val api=NexoRunApplicationApi(store,RuntimeRunRegistry<RuntimeServiceRun>()) {}
+            val audit = AgentToolExecutionAudit(
+                ApprovalLearningStore(context),
+                RuntimeInvocationScope::withDeviceExecutionTrace,
+                RuntimeInvocationScope::withDeviceExecutionTraceSuspend,
+            )
             val parentController = AgentRunController().apply { recordSourcePlugins(setOf("fixture.plugin")) }
             var executed=0
             val executor=SubagentExecutor(
@@ -364,8 +381,8 @@ class SubagentDurableExecutionTest {
             assertFalse(cp.payload.contains("PRIVATE_CONFIG_KEY"))
             assertTrue(store.timeline(parent.runId).none { it.fact.toolName=="read_file" })
             assertEquals(RunState.RUNNING,store.find(parent.runId)?.state)
-            ApprovalAuditJournal.closeForRestore()
-            val receipts = ApprovalAuditJournal.get(context).records().filter { it.optString("type") == "execution_result" }
+            io.github.mangi.nexo.storage.NexoRunDatabase.closeForTests()
+            val receipts = executionAudit(context).records().filter { it.optString("type") == "execution_result" }
             assertEquals(listOf("not_dispatched", "returned"), receipts.map { it.getString("outcome") })
             assertTrue(receipts.all { it.getString("run_id") == child.request.runId.value })
             assertTrue(receipts.all { it.getJSONArray("source_plugin_ids").getString(0) == "fixture.plugin" })
@@ -378,7 +395,7 @@ class SubagentDurableExecutionTest {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             val parent=RunRequest(RunId("parent-cancel"),RunSource.CHAT,RunMode.CHAT,HostId("native-android"),budget=RunBudget(hardRounds=2))
             val recorder=NexoExecutionRecorder(store,parent);recorder.start()
-            val api=NexoRunApplicationApi(store,RuntimeRunRegistry()) { error("must not cancel parent") }
+            val api=NexoRunApplicationApi(store,RuntimeRunRegistry<RuntimeServiceRun>()) { error("must not cancel parent") }
             val controller=AgentRunController()
             val child=api.openChild(parent.runId,"operation","child-session",RunBudget(hardRounds=9),controller)
             assertEquals(2,child.request.budget.hardRounds)
@@ -397,7 +414,7 @@ class SubagentDurableExecutionTest {
             val budget=RunBudget(hardRounds=8,hardToolCalls=1,hardDurationMs=60_000)
             val parent=RunRequest(RunId("aggregate-parent"),RunSource.CHAT,RunMode.CHAT,HostId("native-android"),budget=budget)
             NexoExecutionRecorder(store,parent).start()
-            val api=NexoRunApplicationApi(store,RuntimeRunRegistry()) {}
+            val api=NexoRunApplicationApi(store,RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val controller=AgentRunController()
             val guard=AgentRunBudgetGuard(budget)
             guard.beforeToolCall() // Parent already spent its allowance dispatching this child.

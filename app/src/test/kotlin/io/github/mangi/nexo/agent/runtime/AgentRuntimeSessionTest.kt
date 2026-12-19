@@ -14,7 +14,7 @@ import org.junit.Test
 
 class AgentRuntimeSessionTest {
     @Test fun cancellationCompletesOpenCallsWithoutExecutingThem() {
-        val session = AgentRuntimeSession("open-calls")
+        val session = AgentRuntimeSession("open-calls", AgentRunController())
         val openCalls = listOf(
             ConversationMessage(
                 role = "assistant",
@@ -46,7 +46,7 @@ class AgentRuntimeSessionTest {
     @Test fun terminalWriteFailureNeverPublishesOrPersistsAnUnverifiedSuccess() {
         val delivered=mutableListOf<AgentRuntimeWire.RunResult>()
         val stored=mutableListOf<AgentRuntimeWire.RunResult>()
-        val session=AgentRuntimeSession("commit-failed",resultSink=delivered::add,
+        val session=AgentRuntimeSession("commit-failed", AgentRunController(),resultSink=delivered::add,
             terminalRecorder={throw IllegalStateException("fixture disk failure")})
         assertTrue(session.complete(AgentRuntimeWire.RunResult("commit-failed",true,"existing file created"),stored::add))
         assertFalse(delivered.single().ok)
@@ -58,7 +58,7 @@ class AgentRuntimeSessionTest {
 
     @Test fun directCancellationRecordsExactlyOneTerminalBeforePublishing() {
         val order = mutableListOf<String>()
-        val session = AgentRuntimeSession("cancel-ledger",
+        val session = AgentRuntimeSession("cancel-ledger", AgentRunController(),
             terminalRecorder = { order += "ledger" },
             resultSink = { order += "published" },
         )
@@ -71,7 +71,7 @@ class AgentRuntimeSessionTest {
     @Test
     fun searchSuggestionsSurviveActiveReplayButStopAtCancellationAndBudget() {
         val delivered = mutableListOf<AgentEvent>()
-        val session = AgentRuntimeSession("search", eventSink = delivered::add)
+        val session = AgentRuntimeSession("search", AgentRunController(), eventSink = delivered::add)
         val event = AgentEvent.SearchSuggestions(1, 0, "<div>搜索建议</div>")
         assertTrue(session.emit(event))
         assertFalse(session.emit(event))
@@ -90,7 +90,7 @@ class AgentRuntimeSessionTest {
 
     @Test
     fun compactionDoesNotAcceptPendingTaskInstructions() {
-        val session = AgentRuntimeSession("compact", operation = AgentRuntimeWire.OP_COMPACT)
+        val session = AgentRuntimeSession("compact", AgentRunController(), operation = AgentRuntimeWire.OP_COMPACT)
         assertFalse(session.steer("继续执行设备操作"))
         assertEquals(null, session.steer("继续执行设备操作") { error("不应登记补充事件") })
         assertFalse(session.controller.hasPendingSteering)
@@ -99,7 +99,7 @@ class AgentRuntimeSessionTest {
     @Test
     fun cancellationDeliversCommittedContextAndRejectsLaterUpdates() {
         val delivered = mutableListOf<AgentRuntimeWire.RunResult>()
-        val session = AgentRuntimeSession("run", resultSink = delivered::add)
+        val session = AgentRuntimeSession("run", AgentRunController(), resultSink = delivered::add)
         val snapshot = io.github.mangi.nexo.agent.model.AgentContextSnapshot(operationId = "run", messages = emptyList())
         session.updateContext(snapshot)
         assertTrue(session.cancel("已停止"))
@@ -115,7 +115,7 @@ class AgentRuntimeSessionTest {
         val replayBoundaryReached = CountDownLatch(1)
         val releaseReplayBoundary = CountDownLatch(1)
         val producerStarted = CountDownLatch(1)
-        val session = AgentRuntimeSession(runId = "run-boundary")
+        val session = AgentRuntimeSession(runId = "run-boundary", controller = AgentRunController())
         session.emit(AgentEvent.RoundStarted(round = 1, messageCount = 1))
         val attached = AtomicBoolean(false)
         val attachThread = Thread {
@@ -158,7 +158,7 @@ class AgentRuntimeSessionTest {
     @Test
     fun emptyReplayStillAcknowledgesBeforeLaterEvents() {
         val deliveries = mutableListOf<String>()
-        val session = AgentRuntimeSession(runId = "run-empty")
+        val session = AgentRuntimeSession(runId = "run-empty", controller = AgentRunController())
 
         assertTrue(
             session.attach(
@@ -175,7 +175,7 @@ class AgentRuntimeSessionTest {
     @Test
     fun terminalSessionRejectsAttachWithoutAcknowledgingReplay() {
         val deliveries = mutableListOf<String>()
-        val session = AgentRuntimeSession(runId = "run-terminal")
+        val session = AgentRuntimeSession(runId = "run-terminal", controller = AgentRunController())
         session.complete(
             AgentRuntimeWire.RunResult(runId = "run-terminal", ok = true, content = "完成")
         )
@@ -198,6 +198,7 @@ class AgentRuntimeSessionTest {
         val replacementResults = mutableListOf<AgentRuntimeWire.RunResult>()
         val session = AgentRuntimeSession(
             runId = "run-attach",
+            controller = AgentRunController(),
             eventSink = firstEvents::add,
             resultSink = firstResults::add,
         )
@@ -251,6 +252,7 @@ class AgentRuntimeSessionTest {
             val results = Collections.synchronizedList(mutableListOf<AgentRuntimeWire.RunResult>())
             val session = AgentRuntimeSession(
                 runId = "run-$iteration",
+                controller = AgentRunController(),
                 resultSink = results::add,
             )
             val start = CountDownLatch(1)
@@ -296,6 +298,7 @@ class AgentRuntimeSessionTest {
         val results = mutableListOf<AgentRuntimeWire.RunResult>()
         val session = AgentRuntimeSession(
             runId = "run-1",
+            controller = AgentRunController(),
             eventSink = events::add,
             resultSink = results::add,
         )
@@ -326,6 +329,7 @@ class AgentRuntimeSessionTest {
         lateinit var session: AgentRuntimeSession
         session = AgentRuntimeSession(
             runId = "run-1",
+            controller = AgentRunController(),
             resultSink = { result ->
                 observedCancelled += session.controller.isCancelled
                 results += result
@@ -343,7 +347,7 @@ class AgentRuntimeSessionTest {
         val persistenceStarted = CountDownLatch(1)
         val allowPersistence = CountDownLatch(1)
         val results = Collections.synchronizedList(mutableListOf<AgentRuntimeWire.RunResult>())
-        val session = AgentRuntimeSession(runId = "run-1", resultSink = results::add)
+        val session = AgentRuntimeSession(runId = "run-1", controller = AgentRunController(), resultSink = results::add)
         val completionReturned = AtomicBoolean(false)
         val worker = Thread {
             completionReturned.set(
@@ -378,7 +382,7 @@ class AgentRuntimeSessionTest {
     @Test
     fun commitCallbackFailureCannotLeaveSessionWithoutTerminalResult() {
         val results = mutableListOf<AgentRuntimeWire.RunResult>()
-        val session = AgentRuntimeSession(runId = "run-1", resultSink = results::add)
+        val session = AgentRuntimeSession(runId = "run-1", controller = AgentRunController(), resultSink = results::add)
 
         assertThrows(IllegalStateException::class.java) {
             session.complete(

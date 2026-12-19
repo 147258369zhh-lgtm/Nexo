@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.AgentModelFailure
-import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
+import io.github.mangi.nexo.agent.workflow.WorkflowIntent
 import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.*
 import org.junit.Assert.*
@@ -16,7 +16,7 @@ class WorkflowContinuationCheckTest {
     @Test fun onlyExplicitExecutionOfASavedWorkflowNeedsReconciliation() {
         fun needs(prompt: String, mode: RunMode, recovered: Boolean = false, state: WorkflowSnapshot = old) =
             WorkflowContinuationCheck.requiresLedger(mode, WorkflowContinuationCheck.isExplicit(prompt),
-                WorkflowRunPolicy.reviewOnly(prompt), recovered) { state }
+                WorkflowIntent.reviewOnly(prompt), recovered) { state }
         assertTrue(needs("请继续上次的目标", RunMode.GOAL))
         assertTrue(needs("Resume the checklist", RunMode.PLAN))
         assertFalse(needs("继续", RunMode.CHAT))

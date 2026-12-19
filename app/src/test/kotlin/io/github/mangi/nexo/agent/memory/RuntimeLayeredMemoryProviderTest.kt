@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeRunExecutor
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeSession
+import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.agent.runtime.GuiControlCoordinator
@@ -103,7 +104,7 @@ class RuntimeLayeredMemoryProviderTest {
                     handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
                         AgentUiHandoffPayload(chatId).toJson()),
                 )
-                val outcome = runBlocking(Dispatchers.IO) { runtime.execute(AgentRuntimeSession(runId), request) }
+                val outcome = runBlocking(Dispatchers.IO) { runtime.execute(AgentRuntimeSession(runId, AgentRunController()), request) }
                 assertTrue("$runId: ${outcome.result.error}", outcome.result.ok)
             }
 

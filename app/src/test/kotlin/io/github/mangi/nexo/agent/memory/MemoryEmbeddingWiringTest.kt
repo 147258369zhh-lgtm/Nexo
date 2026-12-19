@@ -53,6 +53,26 @@ class MemoryEmbeddingWiringTest {
     }
 
     @Test
+    fun embeddingFinishedAfterForgetCannotRecreateDeletedVector() = runBlocking(Dispatchers.IO) {
+        val dao = LearningDatabase.get(context).memoryDao()
+        val entry = MemoryEntry(
+            id = "late", scope = "global", layer = "long_term", topic = "项目", content = "离线记忆",
+            evidence = "离线记忆", source = "fixture", fingerprint = "late", status = "active",
+            createdAt = now, updatedAt = now,
+        )
+        dao.insert(entry)
+        val provider = object : MemoryEmbeddingProvider {
+            override val modelId = "test"
+            override suspend fun embed(text: String): FloatArray {
+                dao.update(entry.copy(status = "forgotten", topic = "", content = "", updatedAt = now + 1))
+                return floatArrayOf(1f, 2f)
+            }
+        }
+        assertFalse(SqliteEmbeddingSemanticScorer.indexEntryIfAvailable(dao, entry, provider))
+        assertTrue(dao.embeddingsForEntries(listOf(entry.id)).isEmpty())
+    }
+
+    @Test
     fun installDefaultBridgeDegradesGracefullyWhenNoLocalEmbeddingModelIsConfigured() = runBlocking {
         val bridge = MemoryEmbeddingRegistry.installDefault(context, overwrite = true)
         assertTrue(bridge is LocalEmbeddingMemoryProvider)

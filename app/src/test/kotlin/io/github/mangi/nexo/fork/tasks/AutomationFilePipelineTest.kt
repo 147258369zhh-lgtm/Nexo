@@ -67,6 +67,21 @@ class AutomationFilePipelineTest {
         context.contentResolver.openOutputStream(uri)!!.use { it.write(byteArrayOf(9, 8, 7)) }
         val resumed = AutomationInputFiles.import(context, run.id, payload)
         assertEquals(imported.getString("importedPath"), resumed.getString("importedPath"))
-        assertArrayEquals(bytes, File(resumed.getString("importedPath")).readBytes())
+        val copy = File(resumed.getString("importedPath"))
+        assertArrayEquals(bytes, copy.readBytes())
+        copy.writeBytes(bytes.reversedArray())
+        assertThrows(IllegalArgumentException::class.java) { AutomationInputFiles.import(context, run.id, payload) }
+        assertArrayEquals(bytes.reversedArray(), copy.readBytes())
+        copy.writeBytes(bytes)
+        val state = File(copy.parentFile, ".nexo-input-state.json")
+        val metadata = JSONObject(state.readText())
+        metadata.remove("taskRunId")
+        metadata.remove("sha256")
+        state.writeText(metadata.toString())
+        assertEquals(copy.path, AutomationInputFiles.import(context, run.id, payload).getString("importedPath"))
+        state.writeBytes(ByteArray(1024 * 1024 + 1))
+        assertThrows(IllegalArgumentException::class.java) { AutomationInputFiles.import(context, run.id, payload) }
+        assertEquals(1024L * 1024L + 1, state.length())
+        assertArrayEquals(bytes, copy.readBytes())
     }
 }

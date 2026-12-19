@@ -32,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.core.AuxiliaryHookSubsystemId
+import io.github.mangi.nexo.hook.AuxiliaryHookBreakerUiItem
+import io.github.mangi.nexo.hook.HookModuleBarState
+import io.github.mangi.nexo.hook.HookModuleUiItem
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTile

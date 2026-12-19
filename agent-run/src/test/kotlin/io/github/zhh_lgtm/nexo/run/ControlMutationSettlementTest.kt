@@ -95,6 +95,20 @@ class ControlMutationSettlementTest {
         assertFalse(host.trace.any { it.startsWith("pending") })
     }
 
+    @Test fun secondSnapshotFailureStillSettlesPendingRecordAndKeepsOriginalCause() {
+        val host = Host()
+        val primary = IllegalStateException("save")
+        val secondary = IllegalArgumentException("read")
+        host.onEffect = { throw primary }
+        host.onSnapshot = { if ("effect" in host.trace) throw secondary }
+        val thrown = assertThrows(IllegalStateException::class.java) { runBlocking { host.execute() } }
+        assertSame(primary, thrown)
+        assertSame(secondary, thrown.suppressed.single())
+        assertEquals(ControlMutationSettlement.Phase.UNCERTAIN, host.records.single().phase)
+        assertNull(host.records.single().observed)
+        assertSame(primary, host.records.single().failure)
+    }
+
     private data class Result(var auditId: String? = null, var changed: Boolean? = null, var after: String? = null)
 
     private class Host {

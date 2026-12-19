@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import android.app.Application
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
 import io.github.mangi.nexo.agent.mcp.McpOAuthCredentialStore
@@ -128,8 +129,8 @@ class ConnectorRefreshAndGrantStabilityTest {
 
         val drive115 = CloudDrive115(http = fakeHttp, now = { currentNow.get() })
         val binding = CloudDriveCapabilityBusAdapter.binding(
-            context = context,
             custodian = custodian,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
             drive115 = drive115,
             drive123 = CloudDrive123(http = fakeHttp, now = { currentNow.get() }),
             now = { currentNow.get() },
@@ -272,6 +273,49 @@ class ConnectorRefreshAndGrantStabilityTest {
     }
 
     @Test
+    fun changedRecipientBlocksAlreadyBoundMailAndCloudTools() = runBlocking {
+        val preset = checkNotNull(MailDirectory.find("qq_mail"))
+        MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "fixture")
+        custodian.writeSecret(
+            UnifiedSecretCustodian.cloudAlias(CloudDriveProvider.DRIVE_123),
+            JSONObject().put("token", "fixture").put("expires", baseNow.plusSeconds(3600).toEpochMilli()).toString(),
+        )
+        val mail = MailCapabilityBusAdapter.binding(
+            context, custodian, RuntimeInvocationScope::isEgressRecipientCurrent,
+            inboxChecker = { error("must not check mail") },
+            mailSender = { _, _, _ -> error("must not send mail") },
+        )
+        val cloud = CloudDriveCapabilityBusAdapter.binding(
+            custodian, RuntimeInvocationScope::isEgressRecipientCurrent,
+            drive123 = CloudDrive123(
+                http = OkHttpClient.Builder().addInterceptor { error("must not contact drive") }.build(),
+                now = { baseNow },
+            ),
+            now = { baseNow },
+        )
+        try {
+            var checks = 0
+            RuntimeInvocationScope.withEgressRecipientCheckSuspend({ checks++; false }) {
+                val account = JSONObject().put("account_id", "qq_mail")
+                val send = JSONObject(account.toString()).put("to", "user@example.org").put("subject", "test").put("body", "test")
+                val folder = JSONObject().put("provider", "123").put("folder_id", "0")
+                for ((binding, name, args) in listOf(
+                    Triple(mail, MailCapabilityBusAdapter.TOOL_CHECK_INBOX, account),
+                    Triple(mail, MailCapabilityBusAdapter.TOOL_SEND, send),
+                    Triple(cloud, CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, folder),
+                )) {
+                    val result = binding.executor.execute(AgentToolProtocol.ToolCall("guard", name, args.toString()))
+                    assertEquals("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", JSONObject(result.content).getString("code"))
+                }
+            }
+            assertEquals(3, checks)
+        } finally {
+            mail.executor.close()
+            cloud.executor.close()
+        }
+    }
+
+    @Test
     fun mailAndCloudDriveAdaptersRethrowCoroutineCancellationInsteadOfSwallowing() = runBlocking {
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
         MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "auth-code")
@@ -280,6 +324,7 @@ class ConnectorRefreshAndGrantStabilityTest {
         val mailBinding = MailCapabilityBusAdapter.binding(
             context = context,
             custodian = custodian,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
             inboxChecker = {
                 started.complete(Unit)
                 awaitCancellation()
@@ -320,8 +365,8 @@ class ConnectorRefreshAndGrantStabilityTest {
             throw java.io.IOException("Canceled")
         }.build()
         val driveBinding = CloudDriveCapabilityBusAdapter.binding(
-            context = context,
             custodian = custodian,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
             drive115 = CloudDrive115(http = slowDriveHttp, now = { baseNow }),
             drive123 = CloudDrive123(http = slowDriveHttp, now = { baseNow }),
             now = { baseNow },

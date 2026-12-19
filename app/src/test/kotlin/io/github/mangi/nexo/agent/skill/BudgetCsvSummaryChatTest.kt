@@ -326,7 +326,7 @@ class BudgetCsvSummaryChatTest {
                 config, images = emptyList(), modelSessionId = session,
                 handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
                     AgentUiHandoffPayload(session).toJson()), toolPolicy = AgentToolPolicy(allowedTools = relay.allowedTools.toList()))
-            val result = chatRuntime().execute(AgentRuntimeSession(runId), request).result
+            val result = chatRuntime().execute(AgentRuntimeSession(runId, AgentRunController()), request).result
             File(evidence, "runtime-final.txt").writeText(result.content)
             assertTrue(relay.failure ?: result.error, relay.failure == null && result.ok)
             val actualReceipt = checkNotNull(relay.summary) { "No production CSV summary returned to model; see $evidence" }
@@ -393,7 +393,7 @@ class BudgetCsvSummaryChatTest {
                 handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
                     AgentUiHandoffPayload(session).toJson()),
                 toolPolicy = AgentToolPolicy(allowedTools = listOf("read_file")))
-            val result = runtime.execute(AgentRuntimeSession(runId), request).result
+            val result = runtime.execute(AgentRuntimeSession(runId, AgentRunController()), request).result
             assertTrue(result.error, result.ok)
             assertEquals("Receipt received", result.content)
             checkSummary(checkNotNull(received.get()), csv, rows, total, groups)

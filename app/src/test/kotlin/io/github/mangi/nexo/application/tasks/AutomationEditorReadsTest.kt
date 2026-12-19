@@ -37,6 +37,32 @@ class AutomationEditorReadsTest {
             memorySubject = "conversation:source")
         val issues = AutomationSetupChecks.inspect(RuntimeEnvironment.getApplication(), "", "prompt", spec,
             AgentTaskRunKind.CHAT, "default") { assertEquals("conversation:source", it); false }
-        assertEquals(listOf(AutomationSetupChecks.Issue.MissingInput, AutomationSetupChecks.Issue.Memory), issues)
+        assertEquals(listOf(AutomationSetupValidator.Issue.MissingInput, AutomationSetupValidator.Issue.Memory), issues)
+    }
+
+    @Test fun setupChecksDistinctTargetsAndDoesNotSwallowCancellation() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val calls = mutableListOf<String>()
+        val checks = AutomationSetupValidator(
+            checkModel = { profile, prompt ->
+                calls += "$profile:$prompt"
+                if (profile == "abort") throw kotlinx.coroutines.CancellationException("stop")
+                error("unavailable")
+            },
+            agentEnabled = { _, _ -> error("unrelated remote check") },
+            roomAvailable = { _, _ -> false },
+        )
+        val steps = listOf("first", "second").map { id ->
+            WorkflowStep(id, WorkflowStepKind.AGENT, "title", prompt = "step", target = "main")
+        }
+        val issues = checks.inspect(context, "title", "task", AutomationSpec(steps), AgentTaskRunKind.CHAT, "default") { true }
+        assertEquals(listOf("main:task\nstep"), calls)
+        assertEquals(listOf(AutomationSetupValidator.Issue.Model("main")), issues)
+        val failure = runCatching {
+            checks.inspect(context, "title", "task", AutomationSpec(), AgentTaskRunKind.CHAT, "abort") { true }
+        }.exceptionOrNull()
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        val missing = checks.inspect(context, "title", "task", AutomationSpec(), AgentTaskRunKind.MEETING, "room") { true }
+        assertEquals(listOf(AutomationSetupValidator.Issue.Room), missing)
     }
 }

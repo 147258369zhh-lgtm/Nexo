@@ -22,7 +22,7 @@ import io.github.mangi.nexo.ui.model.ConversationSummaryUi
 import io.github.mangi.nexo.ui.model.SystemNoticeCode
 import io.github.mangi.nexo.ui.model.UserMessageUi
 import io.github.mangi.nexo.ui.model.contentMatches
-import io.github.zhh_lgtm.nexo.ui.chat.ChatConversationSearch
+import io.github.mangi.nexo.application.conversation.ChatConversationSearch
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineDispatcher

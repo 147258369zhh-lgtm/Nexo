@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
-class EmbeddingRemoteEngine private constructor(
+class EmbeddingRemoteEngine internal constructor(
     private val host: IEmbeddingHost,
     val hostPid: Int,
     val hostProcessName: String,
@@ -66,8 +66,9 @@ class EmbeddingRemoteEngine private constructor(
                 request.requestId, request.digest(), request.modelId, request.modelSha256,
                 request.modelPath, request.cachePath, request.backend, request.cpuThreads, text,
             )
-            check(result.isNotEmpty() && result.size <= MAX_VECTOR_DIMENSION && result.all(Float::isFinite)) {
-                "EMBEDDING_RESULT_INVALID"
+            synchronized(this) {
+                validateEmbeddingResult(result, modelDimension)
+                modelDimension = result.size
             }
             requestLedger.finish(request.requestId, EmbeddingRequestOutcome.SUCCESS)
             result
@@ -98,8 +99,6 @@ class EmbeddingRemoteEngine private constructor(
     }
 
     companion object {
-        private const val MAX_VECTOR_DIMENSION = 65_536
-
         @VisibleForTesting
         fun validateHostProcess(
             pid: Int,
@@ -150,4 +149,13 @@ class EmbeddingRemoteEngine private constructor(
             }
         }
     }
+}
+
+internal fun validateEmbeddingResult(
+    values: FloatArray,
+    dimension: Int?,
+    invalidMessage: String = "EMBEDDING_RESULT_INVALID",
+) {
+    check(values.size in 1..65_536 && values.all(Float::isFinite)) { invalidMessage }
+    check(dimension == null || dimension == values.size) { "EMBEDDING_DIMENSION_MISMATCH" }
 }

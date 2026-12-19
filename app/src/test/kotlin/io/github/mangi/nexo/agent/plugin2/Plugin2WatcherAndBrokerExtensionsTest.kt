@@ -2,6 +2,8 @@ package io.github.mangi.nexo.agent.plugin2
 
 import android.app.Application
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
+import io.github.mangi.nexo.agent.runtime.AgentRunController
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityAuthMode
@@ -350,7 +352,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
             }
 
             // 6. Option B PolicyEngine & 4 Hard Red Lines ALWAYS interrupt even in FULL_ACCESS!
-            val rl1 = MiniAppPolicyAdapter.evaluate(
+            val rl1 = MiniAppMethodPolicy.evaluate(
                 pluginId = rec.id,
                 appName = rec.manifest.name.resolve(),
                 method = "bus.call",
@@ -363,7 +365,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
             assertTrue(rl1 is PolicyDecision.AskUser)
             assertEquals(HardRedLine.FINANCIAL_TRANSACTION, (rl1 as PolicyDecision.AskUser).redLine)
 
-            val rl3 = MiniAppPolicyAdapter.evaluate(
+            val rl3 = MiniAppMethodPolicy.evaluate(
                 pluginId = rec.id,
                 appName = rec.manifest.name.resolve(),
                 method = "bus.call",
@@ -376,7 +378,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
             assertTrue(rl3 is PolicyDecision.AskUser)
             assertEquals(HardRedLine.UNSOLICITED_SOCIAL_MESSAGE, (rl3 as PolicyDecision.AskUser).redLine)
 
-            val rl4 = MiniAppPolicyAdapter.evaluate(
+            val rl4 = MiniAppMethodPolicy.evaluate(
                 pluginId = rec.id,
                 appName = rec.manifest.name.resolve(),
                 method = "bus.call",
@@ -392,6 +394,43 @@ class Plugin2WatcherAndBrokerExtensionsTest {
         } finally {
             perms.clearForApp(pluginId)
             store.uninstall(pluginId)
+        }
+    }
+
+    @Test
+    fun synchronousOnDeviceScopeIsStillPresentAfterWatcherIoHandoff() {
+        val app = RuntimeEnvironment.getApplication()
+        val owner = AgentRunController().apply { requireOnDeviceProcessing() }
+        val engine = Plugin2WatcherEngine(
+            appContext = app,
+            store = Plugin2Store(app),
+            snapshotFile = File(temp.root, "watchers.json"),
+            handlerInvoker = { _, _, _ -> error("on-device scope must block invocation") },
+            eligibilityCheck = { "eligibility was evaluated before the on-device fence" },
+        )
+        val outcomes = RuntimeInvocationScope.withController(owner) {
+            runBlocking { engine.runDueWatchers() }
+        }
+        assertTrue(outcomes.isEmpty())
+    }
+
+    @Test
+    fun nonFinitePreferenceNumbersUseTheSameFallbackAsMalformedNumbers() {
+        val prefs = Plugin2PreferenceStore(RuntimeEnvironment.getApplication())
+        val manifest = Plugin2ManifestParser.parse(
+            """{"manifestVersion":1,"id":"dev.finite","name":"Demo","version":"1.0.0",
+                "contributes":{"preferences":[{"key":"count","type":"number","default":"NaN"}]}}""",
+        )
+        try {
+            assertEquals(0.0, prefs.getAll(manifest.id, manifest).getDouble("count"), 0.0)
+            for (bad in listOf("Infinity", "-Infinity", "1e999", "invalid")) {
+                prefs.set(manifest.id, "count", bad)
+                assertEquals(0.0, prefs.getAll(manifest.id, manifest).getDouble("count"), 0.0)
+            }
+            prefs.set(manifest.id, "count", "7.25")
+            assertEquals(7.25, prefs.getAll(manifest.id, manifest).getDouble("count"), 0.0)
+        } finally {
+            prefs.set(manifest.id, "count", null)
         }
     }
 }

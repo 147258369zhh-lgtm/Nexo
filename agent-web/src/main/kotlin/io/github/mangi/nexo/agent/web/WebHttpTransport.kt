@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.web
 
+import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -31,11 +32,6 @@ data class WebHttpResponse(
 )
 
 /** 独立匿名 GET 请求，不继承 WebView 登录状态；关闭只取消本次运行拥有的请求。 */
-object WebHttpCancellationBridge {
-    @Volatile
-    var registerCancel: ((() -> Unit) -> AutoCloseable?)? = null
-}
-
 class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
     private val client = baseClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -80,6 +76,8 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         repeat(MAX_REDIRECTS + 1) { redirectCount ->
             ensureActive()
+            val scope = RunExecutionScope.current()
+            scope?.throwIfCancelled()
             if (!visited.add("$currentMethod:${url}")) throw WebRequestException("WEB_REDIRECT_LOOP", "网页重定向形成循环")
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0) throw WebRequestException("WEB_TIMEOUT", "网页请求超时")
@@ -104,12 +102,13 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
             val request = requestBuilder.build()
             val call = client.newCall(request)
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
+            val cancellation = scope?.registerCancel(call::cancel)
             activeCalls += call
-            val cancellation = WebHttpCancellationBridge.registerCancel?.invoke(call::cancel)
-            if (closed.get()) call.cancel()
             try {
+                if (closed.get()) call.cancel()
                 call.execute().use { response ->
                     ensureActive()
+                    scope?.throwIfCancelled()
                     if (followRedirects && response.code in REDIRECT_STATUS) {
                         if (redirectCount == MAX_REDIRECTS) throw WebRequestException("WEB_REDIRECT_LIMIT", "网页重定向次数超过限制")
                         val location = response.header("Location")
@@ -144,6 +143,7 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
                             }
                         }
                         ensureActive()
+                        scope?.throwIfCancelled()
                         val safeHeaders = response.headers.names().filterNot { isSensitiveHeader(it) || it.equals("Set-Cookie", true) }
                             .associateWith { response.header(it).orEmpty().take(4096) }
                         return WebHttpResponse(initial.toString(), url.toString(), status, response.header("Content-Type"), output.toByteArray(), truncated, safeHeaders)
@@ -152,17 +152,20 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
             } catch (failure: WebRequestException) {
                 throw failure
             } catch (_: InterruptedIOException) {
+                scope?.throwIfCancelled()
                 ensureActive()
                 throw WebRequestException("WEB_TIMEOUT", "网页连接或读取超时")
             } catch (_: ProtocolException) {
+                scope?.throwIfCancelled()
                 ensureActive()
                 throw WebRequestException("WEB_PROTOCOL_ERROR", "服务器返回了无法处理的 HTTP 响应")
             } catch (_: IOException) {
+                scope?.throwIfCancelled()
                 ensureActive()
                 throw WebRequestException("WEB_NETWORK_ERROR", "无法完成网页请求，请检查网络、证书及相关网络授权")
             } finally {
-                cancellation?.close()
                 activeCalls -= call
+                cancellation?.close()
             }
         }
         throw WebRequestException("WEB_REDIRECT_LIMIT", "网页重定向次数超过限制")

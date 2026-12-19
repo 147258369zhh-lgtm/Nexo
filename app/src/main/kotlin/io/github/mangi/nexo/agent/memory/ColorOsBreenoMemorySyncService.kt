@@ -12,6 +12,7 @@ import androidx.work.workDataOf
 import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.tool.AgentColorOsMemoryTools
+import io.github.mangi.nexo.config.HookPreferences
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
@@ -414,7 +415,7 @@ internal class ColorOsBreenoMemorySyncService(
         internal fun defaultHookEnabled(context: Context): Boolean {
             val appContext = context.applicationContext
             val livePrefs = NexoApp.settingsPreferences.value
-                ?: Prefs.remotePreferencesForUi(NexoApp.serviceInstance)
+                ?: HookPreferences.remotePreferencesForUi(NexoApp.serviceInstance)
             if (livePrefs != null) {
                 val enabled = Prefs.isHookModuleEnabled(livePrefs, HookModuleId.COLOROS_BREENO_MEMORY_SYNC)
                 Store.saveCachedHookEnabled(appContext, enabled)

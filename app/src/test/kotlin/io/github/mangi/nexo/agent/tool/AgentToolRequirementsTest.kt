@@ -13,6 +13,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentToolRequirementsTest {
+    @Test fun voiceProjectionIsLazyAndFrozenPerCapture() {
+        var reads = 0
+        val facts = AgentToolCapabilities(rootAvailable = true, voiceRouteAvailable = { reads++; false })
+        facts.unavailableCode("device_status")
+        assertEquals(0, reads)
+        repeat(2) {
+            assertEquals("VOICE_SYNTHESIS_UNAVAILABLE", facts.unavailableCode("voice_synthesize"))
+        }
+        assertEquals(1, reads)
+        assertEquals(null, AgentToolCapabilities(rootAvailable = true).unavailableCode("voice_synthesize"))
+    }
+
     @Test
     fun everyRegisteredToolHasExactlyOneRequirement() {
         val tools = catalog(root = true).also { CharacterMemoryTools.appendSchemas(it) }

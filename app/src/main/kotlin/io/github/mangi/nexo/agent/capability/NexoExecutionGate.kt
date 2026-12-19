@@ -1,12 +1,14 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.approval.executionAudit
 import android.content.Context
 import android.view.Display
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
-import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService
-import io.github.mangi.nexo.agent.approval.ActionScope
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
-import io.github.mangi.nexo.agent.approval.linkToolCall
+import io.github.mangi.nexo.agent.tool.AgentLocalTools
+import io.github.mangi.nexo.agent.tool.GuiTargetInspector
+import io.github.mangi.nexo.agent.tool.GuiTargetInspector.LiveGuiContext
+import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
+import io.github.zhh_lgtm.nexo.approval.linkApprovalToolCall
 import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
@@ -28,6 +30,7 @@ import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.fork.a2a.A2AAccessRuntimeGuard
+import io.github.mangi.nexo.fork.a2a.A2ADatabase
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.PolicyEngine
@@ -50,13 +53,6 @@ import org.json.JSONObject
 
 /** Mandatory execution-side counterpart to capability activation, unified over [PolicyEngine]. */
 internal object NexoExecutionGate {
-    internal data class LiveGuiContext(
-        val foregroundPackage: String? = null,
-        val targetNodeLabel: String? = null,
-        val targetNodePackage: String? = null,
-        val targetNodeViewId: String? = null,
-    )
-
     @Volatile
     internal var guiContextInspectorForTests: ((Context, String, JSONObject) -> LiveGuiContext?)? = null
     suspend fun authorize(
@@ -72,6 +68,7 @@ internal object NexoExecutionGate {
         toolHostId: HostId? = null,
         workflowScopeId: String? = null,
         toolCallId: String? = RuntimeInvocationScope.toolInvocation?.callId,
+        guiObservation: (() -> GuiTargetInspector.Observation)? = null,
         resolveRecipient: () -> String? = { null },
         onSensitiveEgressApproved: (SensitiveEgressApproval) -> Unit = {},
     ): CapabilityAuthorization {
@@ -95,13 +92,13 @@ internal object NexoExecutionGate {
         val browserCookieExport = isBrowserCookieExportCall(toolName, arguments)
         val rawDescriptor = toolDescriptor ?: nativeDescriptor ?: externalDescriptor(toolName)
         val authoritativeDescriptor = nativeDescriptor ?: rawDescriptor
-        val provenReadOnly = ToolEffectResolver.isProvenReadOnlyCall(
+        val provenReadOnly = NexoToolDescriptors.effects.isProvenReadOnlyCall(
             toolId = toolName,
             arguments = arguments,
             descriptor = authoritativeDescriptor,
             allowFixedTerminalRead = true,
         )
-        val resolvedEffect = ToolEffectResolver.resolveEffectiveClass(
+        val resolvedEffect = NexoToolDescriptors.effects.resolveEffectiveClass(
             toolId = toolName,
             arguments = arguments,
             descriptor = authoritativeDescriptor,
@@ -149,7 +146,7 @@ internal object NexoExecutionGate {
         }
         pausedDenial()?.let { return it }
         val workflowPolicy = controller.workflowPolicy
-        val workflowEffect = ToolEffectResolver.resolveEffectiveClass(
+        val workflowEffect = NexoToolDescriptors.effects.resolveEffectiveClass(
             toolId = toolName,
             arguments = arguments,
             descriptor = effectiveDescriptor,
@@ -180,7 +177,7 @@ internal object NexoExecutionGate {
             return CapabilityAuthorization.Denied("REMOTE_HIGH_RISK_DENIED", "远端 Agent 不能触发本机高风险能力")
         }
         val a2aGrant = if (request.handoff?.source == "a2a") {
-            A2AAccessRuntimeGuard.resolveGrant(context, request.runId, toolName)
+            A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), request.runId, toolName)
         } else null
         if (a2aGrant != null && !a2aGrant.allowed) {
             return CapabilityAuthorization.Denied("A2A_CURRENT_GRANT_DENIED", "当前入站授权已撤销或任务已停止")
@@ -189,7 +186,7 @@ internal object NexoExecutionGate {
             ?: return CapabilityAuthorization.Denied("UNKNOWN_TOOL", "工具未在本次运行中登记")
         try {
             val cleaned = JSONObject(arguments.toString())
-            io.github.mangi.nexo.agent.runtime.stripNullFields(cleaned)
+            io.github.mangi.nexo.agent.model.AgentToolArgumentSanitizer.stripNullFields(cleaned)
             NexoControlSchema.validate(schema, cleaned)
         } catch (invalid: NexoControlException) {
             return CapabilityAuthorization.Denied("INVALID_TOOL_ARGUMENT", invalid.message)
@@ -208,11 +205,11 @@ internal object NexoExecutionGate {
             (rootAvailable || arguments.optString("identity").equals("root", ignoreCase = true))
         val runId = controller.executionIdentity?.runId?.value ?: request.runId
         val policyOrigin = resolveOrigin(controller, requestIdentity.source)
-        val isLocalOtpFill = controller.dataBoundary.isLocalOtpPlaceholderFill(toolName, arguments)
+        val isLocalOtpFill = controller.dataBoundary.isLocalOtpPlaceholderFill(toolName, arguments, effectiveDescriptor.hostKind)
 
         fun dataAuthorization(): RunDataBoundary.Reason? {
             if (browserCookieExport) return RunDataBoundary.Reason.SENSITIVE_EGRESS
-            if (toolName == "browser_use" && provenReadOnly && !ToolEffectResolver.isBrowserSensitiveRead(toolName, arguments)) {
+            if (toolName == "browser_use" && provenReadOnly && !NexoToolDescriptors.effects.isBrowserSensitiveRead(toolName, arguments)) {
                 return null
             }
             val reason = controller.dataBoundary.requiredAuthorization(
@@ -226,10 +223,10 @@ internal object NexoExecutionGate {
 
         fun denyDataAction(reason: RunDataBoundary.Reason): CapabilityAuthorization.Denied {
             try {
-                ApprovalAuditJournal.get(context).append(
+                executionAudit(context).append(
                     JSONObject().put("type", "data_boundary_denied").put("reason", reason.code)
                         .put("run_id", runId)
-                        .linkToolCall(toolCallId)
+                        .linkApprovalToolCall(toolCallId)
                         .put("host_id", toolHostId?.value ?: effectiveDescriptor.hostKind.name)
                         .put("origins", JSONArray(controller.dataBoundary.snapshot().map { it.name }.sorted()))
                         .put("tool", toolName).put("effect", workflowEffect.name)
@@ -259,7 +256,7 @@ internal object NexoExecutionGate {
         val learnableScope = dataReason == null &&
             (toolHostId == null || toolHostId.value == "native-android") &&
             verifiedLearningScope(toolName, arguments)
-        val actionScope = ActionScope(
+        val actionScope = ApprovalActionScope(
             toolName,
             toolHostId?.value ?: "native-android",
             SettingsControlSnapshots.hash(schema),
@@ -281,8 +278,13 @@ internal object NexoExecutionGate {
         }
         val effectiveDataSensitivity = dataSensitivityForTool(toolName, arguments, controller.dataBoundary)
         val isMailSend = toolName == MailCapabilityBusAdapter.TOOL_SEND
-        val liveGui = inspectLiveGuiContext(context, toolName, arguments)
-        val protectedPackages = AgentPermissionPolicy.protectedPackages()
+        val liveGui = try {
+            inspectLiveGuiContext(context, toolName, arguments, guiObservation)
+        } catch (gone: AgentLocalTools.DisplayRoutingException) {
+            return CapabilityAuthorization.Denied("DISPLAY_GONE", checkNotNull(gone.message))
+        }
+        val protectedPackages = AgentPermissionPolicy.loadProtectedPackages()
+            ?: AgentPermissionPolicy.protectedPackagesUnavailable.let { return CapabilityAuthorization.Denied(it.reasonCode, it.message) }
         val resolvedTargetPackage = extractPackage(arguments)
             ?: liveGui?.targetNodePackage
             ?: liveGui?.foregroundPackage
@@ -419,7 +421,9 @@ internal object NexoExecutionGate {
             return authorize(
                 context, request, toolName, arguments, controller, grantExpiresAt,
                 approvalTimeoutMillis, inputSchema, toolDescriptor, toolHostId, workflowScopeId, toolCallId,
-                resolveRecipient, onSensitiveEgressApproved,
+                guiObservation = guiObservation,
+                resolveRecipient = resolveRecipient,
+                onSensitiveEgressApproved = onSensitiveEgressApproved,
             )
         }
         if (!request.toolPolicy.isAllowed(toolName) ||
@@ -433,6 +437,21 @@ internal object NexoExecutionGate {
         }
         if (recipientDigest != null && resolveRecipient() != recipientDigest) {
             return denyDataAction(RunDataBoundary.Reason.SENSITIVE_EGRESS)
+        }
+        if (requiresConfirmation) {
+            // An ordinary approval does not cover a newly protected target.
+            val currentPackages = AgentPermissionPolicy.loadProtectedPackages()
+                ?: AgentPermissionPolicy.protectedPackagesUnavailable.let {
+                    return CapabilityAuthorization.Denied(it.reasonCode, it.message)
+                }
+            if (currentPackages != protectedPackages) {
+                val latest = PolicyEngine.evaluate(policyRequest.copy(protectedPackages = currentPackages), latestMode)
+                if (latest is PolicyDecision.Deny) return CapabilityAuthorization.Denied(latest.reasonCode, latest.message)
+                if (latest is PolicyDecision.AskUser && latest.redLine != null && latest.redLine != redLine) {
+                    return CapabilityAuthorization.Denied("PROTECTED_PACKAGES_CHANGED", "受保护应用设置已变化，请重新确认操作")
+                }
+            }
+            controller.throwIfCancelled()
         }
         val now = System.currentTimeMillis()
         return NexoCapabilityPolicyAdapter.authorize(
@@ -481,109 +500,19 @@ internal object NexoExecutionGate {
     internal fun isBrowserCookieExportCall(toolName: String, arguments: JSONObject): Boolean =
         toolName == "browser_use" && arguments.optString("action").trim().equals("export_cookies", ignoreCase = true)
 
-    internal suspend fun inspectLiveGuiContext(
+    private suspend fun inspectLiveGuiContext(
         context: Context,
         toolName: String,
         arguments: JSONObject,
+        observation: (() -> GuiTargetInspector.Observation)?,
     ): LiveGuiContext? {
         if (toolName !in GUI_INTERACTION_TOOLS) return null
-        guiContextInspectorForTests?.let { inspector ->
-            return runCatching { inspector(context, toolName, arguments) }.getOrNull()
-        }
+        guiContextInspectorForTests?.let { inspector -> return inspector(context, toolName, arguments) }
         return withContext(Dispatchers.IO) {
-            runCatching {
-                val client = AgentAccessibilityBridge.client(context) ?: return@withContext null
-                val displayId = arguments.optInt("display_id", -1).takeIf { it >= 0 } ?: Display.DEFAULT_DISPLAY
-                val foregroundPkg = runCatching { client.currentPackageName(displayId) }
-                    .getOrNull()?.trim()?.takeIf(String::isNotEmpty)
-                val targetNode = resolveTargetGuiNode(client, displayId, arguments)
-                LiveGuiContext(
-                    foregroundPackage = foregroundPkg,
-                    targetNodeLabel = targetNode?.let(::resolveNodeLabel),
-                    targetNodePackage = targetNode?.packageName?.trim()?.takeIf(String::isNotEmpty),
-                    targetNodeViewId = targetNode?.viewId?.trim()?.takeIf(String::isNotEmpty),
-                )
-            }.getOrNull()
-        }
-    }
-
-    private fun resolveTargetGuiNode(
-        client: io.github.mangi.nexo.agent.accessibility.AgentAccessibilityClient,
-        displayId: Int,
-        arguments: JSONObject,
-    ): AgentAccessibilityService.UiNode? {
-        val index = if (arguments.has("index") && !arguments.isNull("index")) {
-            arguments.optInt("index", -1).takeIf { it >= 0 }
-        } else null
-        if (index != null) {
-            val obsId = arguments.optString("observation_id").trim()
-            if (obsId.isNotEmpty()) {
-                AgentAccessibilityService.current()?.findCachedSnapshot(obsId)?.nodes
-                    ?.firstOrNull { it.index == index }
-                    ?.let { return it }
-            }
-            val liveNodes = runCatching { client.queryNodes(GUI_INSPECT_MAX_NODES, displayId) }.getOrDefault(emptyList())
-            return liveNodes.firstOrNull { it.index == index }
-        }
-        val point = extractGuiPoint(arguments, client, displayId)
-        val liveNodes = runCatching { client.queryNodes(GUI_INSPECT_MAX_NODES, displayId) }.getOrDefault(emptyList())
-        if (point != null) {
-            return findNodeAtPoint(liveNodes, point.first, point.second)
-        }
-        return liveNodes.firstOrNull { it.focused }
-    }
-
-    private fun extractGuiPoint(
-        arguments: JSONObject,
-        client: io.github.mangi.nexo.agent.accessibility.AgentAccessibilityClient,
-        displayId: Int,
-    ): Pair<Int, Int>? {
-        val rawPoint = when {
-            arguments.has("x") && arguments.has("y") -> arguments.optInt("x", -1) to arguments.optInt("y", -1)
-            arguments.has("x1") && arguments.has("y1") && arguments.has("x2") && arguments.has("y2") -> {
-                val cx = ((arguments.optLong("x1") + arguments.optLong("x2")) / 2L).toInt()
-                val cy = ((arguments.optLong("y1") + arguments.optLong("y2")) / 2L).toInt()
-                cx to cy
-            }
-            else -> return null
-        }
-        if (rawPoint.first < 0 || rawPoint.second < 0) return null
-        val coordSpace = arguments.optString("coordinate_space").trim().lowercase()
-        if (coordSpace == "normalized_1000" || coordSpace == "normalized") {
-            val size = runCatching { client.displaySize(displayId) }.getOrNull() ?: return rawPoint
-            val px = ((rawPoint.first.toLong() * size.first.toLong()) / 1000L).toInt()
-            val py = ((rawPoint.second.toLong() * size.second.toLong()) / 1000L).toInt()
-            return px to py
-        }
-        return rawPoint
-    }
-
-    internal fun findNodeAtPoint(
-        nodes: List<AgentAccessibilityService.UiNode>,
-        x: Int,
-        y: Int,
-    ): AgentAccessibilityService.UiNode? {
-        val hits = nodes.filter { node ->
-            val b = node.bounds
-            !b.isEmpty && x in b.left..b.right && y in b.top..b.bottom
-        }
-        if (hits.isEmpty()) return null
-        fun area(node: AgentAccessibilityService.UiNode): Long =
-            node.bounds.width().toLong().coerceAtLeast(1L) * node.bounds.height().toLong().coerceAtLeast(1L)
-        val labeled = hits.filter { resolveNodeLabel(it) != null }
-        return (if (labeled.isNotEmpty()) labeled else hits).minByOrNull(::area)
-    }
-
-    internal fun resolveNodeLabel(node: AgentAccessibilityService.UiNode): String? {
-        val text = node.text.trim()
-        val desc = node.desc.trim()
-        val hint = node.hint.trim()
-        return when {
-            text.length > 1 -> text
-            desc.isNotEmpty() -> desc
-            text.isNotEmpty() -> text
-            hint.isNotEmpty() -> hint
-            else -> null
+            val published = observation?.invoke() ?: GuiTargetInspector.Observation(
+                arguments.optInt("display_id", -1).takeIf { it >= 0 } ?: Display.DEFAULT_DISPLAY,
+            )
+            GuiTargetInspector.inspect(AgentAccessibilityBridge.client(context), arguments, published)
         }
     }
 
@@ -646,7 +575,7 @@ internal object NexoExecutionGate {
     ): Boolean {
         if (mode != RunMode.PLAN) return true
         val args = arguments ?: JSONObject()
-        if (ToolEffectResolver.isProvenReadOnlyCall(toolName, args, localDescriptor, allowFixedTerminalRead = false)) {
+        if (NexoToolDescriptors.effects.isProvenReadOnlyCall(toolName, args, localDescriptor, allowFixedTerminalRead = false)) {
             return true
         }
         if (toolName !in PLAN_MODE_CONTROL_TOOLS) return false
@@ -715,7 +644,6 @@ internal object NexoExecutionGate {
         "export_cookies", "profile_save", "profile_switch", "profile_list", "profile_delete",
         "macro_record_start", "macro_record_stop", "macro_list", "macro_run", "macro_delete",
     )
-    private const val GUI_INSPECT_MAX_NODES = 120
     private const val MAIL_POLICY_PACKAGE = "com.android.email"
 
     private fun verifiedLearningScope(tool: String, arguments: JSONObject): Boolean {

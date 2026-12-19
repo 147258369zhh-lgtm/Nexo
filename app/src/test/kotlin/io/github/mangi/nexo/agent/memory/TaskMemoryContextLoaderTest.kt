@@ -222,7 +222,7 @@ class TaskMemoryContextLoaderTest {
         val db = LearningDatabase.get(context)
         var now = 1_760_000_000_000L
         val repo = MemoryReviewRepository(db) { now }
-        val graph = MemoryGraphRepository(db) { now }
+        val graph = MemoryGraphRepository(db, db.memoryDao()) { now }
         val alpha = AgentMemoryScope.project("alpha")
         val beta = AgentMemoryScope.project("beta-gradle")
         val gamma = AgentMemoryScope.project("gamma-strata")

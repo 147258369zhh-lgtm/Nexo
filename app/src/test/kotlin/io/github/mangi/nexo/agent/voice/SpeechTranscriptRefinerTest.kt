@@ -49,7 +49,7 @@ class SpeechTranscriptRefinerTest {
         val result = refiner { reply("用 Python 解析 JSON") }.refine("用配森解析杰森")
         assertEquals("用 Python 解析 JSON", result)
         val request = requests.single()
-        assertEquals(ProviderRequestPurpose.TRANSCRIPT_REFINE, io.github.mangi.nexo.agent.runtime.RuntimeModelTasks.kind(request).purpose)
+        assertEquals(ProviderRequestPurpose.TRANSCRIPT_REFINE, io.github.mangi.nexo.agent.runtime.RuntimeModelTaskKind.from(request).purpose)
         assertEquals(emptyList<String>(), request.toolPolicy.allowedTools)
         // 识别文字只作为用户数据进入请求，系统提示不拼接用户内容。
         assertEquals(SpeechTranscriptRefiner.SYSTEM_PROMPT, request.config.systemPrompt)

@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
+import io.github.mangi.nexo.agent.mcp.mcpExpiryTimes
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpProtocolMode
 import io.github.mangi.nexo.data.model.McpToolDefinition

@@ -13,7 +13,7 @@ internal class RuntimeModelTaskHarness(
     val store: NexoExecutionStore,
     provider: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
 ) {
-    private val registry = RuntimeRunRegistry()
+    private val registry = RuntimeRunRegistry<RuntimeServiceRun>()
     private val api = NexoRunApplicationApi(store, registry) { registry.get(it)?.session?.controller?.cancel() }
     val snapshots = mutableListOf<AgentRunTelemetrySnapshot>()
     val results = mutableListOf<AgentRuntimeWire.RunResult>()
@@ -32,7 +32,7 @@ internal class RuntimeModelTaskHarness(
                 terminalRecorder = { recorder.finish(it, controller.isUserCancelled) },
                 telemetry = AgentRunTelemetry(request, onSnapshot = { snapshots += it }),
                 beforeTerminalPublish = { registry.finish(request.runId, session) })
-            RuntimeRunRegistry.Run(request, session)
+            RuntimeServiceRun(request, session)
         } as RuntimeRunRegistry.Admission.Accepted
         accepted.run.prepared(request)
         val cancellation = caller.register { session.controller.cancel() }

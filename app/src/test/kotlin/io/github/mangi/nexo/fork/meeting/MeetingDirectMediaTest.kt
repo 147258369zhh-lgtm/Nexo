@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.meeting
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
@@ -50,7 +51,7 @@ class MeetingDirectMediaTest {
         val request = media.request(RuntimeDirectMediaActions.Action.Status(true, "original-video-task"), "", subject)
         val handoff = requireNotNull(request.handoff)
         val ref = RunArtifactReference("saved-video", "lighthouse.mp4", "video/mp4")
-        val result = media.execute(request, media.command(request),
+        val result = media.executeSuspend(request, media.command(request),
             authorize = { CapabilityAuthorization.Allowed }, dispatch = {
                 AgentToolProtocol.ToolResult("""{"ok":true,"task_status":"SUCCEEDED","task_id":"original-video-task"}""",
                     artifacts = listOf(ref))
@@ -67,12 +68,13 @@ class MeetingDirectMediaTest {
         assertEquals(1, AgentRuntimeResultStore.list(app).size)
         assertTrue(MeetingRepository.recordDirectMediaResult(app, room, activity))
         assertTrue(MeetingRepository.recordDirectMediaResult(app, room, activity))
+        assertFalse(MeetingRepository.recordDirectMediaResult(app, room, activity.copy(name = "conflicting_tool")))
         val snapshot = requireNotNull(MeetingRepository.snapshot(app, room).first())
         assertEquals(1, snapshot.messages.count { it.id == activity.messageId })
         val event = snapshot.timelineEvents.single { it.type == activity.eventType }
         assertEquals(listOf(ref), MeetingToolActivity.decode(event.payloadJson)?.artifacts)
         AgentRuntimeResultStore.remove(app, result.runId)
         assertTrue(AgentRuntimeResultStore.list(app).isEmpty())
-        assertTrue(AgentRunCheckpointStore.list(app).isEmpty())
+        assertTrue(AgentRunCheckpointStore.list(app, NexoToolDescriptors::replayVerdict).isEmpty())
     }
 }

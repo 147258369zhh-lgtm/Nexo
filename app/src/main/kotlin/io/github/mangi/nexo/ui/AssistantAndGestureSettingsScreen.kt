@@ -50,6 +50,7 @@ import io.github.mangi.nexo.agent.device.NexoSoftReboot
 import io.github.mangi.nexo.agent.device.NexoSoftRebootResult
 import io.github.mangi.nexo.config.PowerAssistantTarget
 import io.github.mangi.nexo.config.Prefs
+import io.github.mangi.nexo.config.HookPreferences.putStringSync
 import io.github.mangi.nexo.core.AuxiliaryHookSubsystemId
 import io.github.mangi.nexo.core.AuxiliaryHookTelemetryStore
 import io.github.mangi.nexo.core.HookSupport

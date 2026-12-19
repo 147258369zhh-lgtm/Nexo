@@ -17,6 +17,9 @@ import io.github.mangi.nexo.data.model.Settings
 import io.github.mangi.nexo.data.repository.RemoteModelCatalog
 import io.github.mangi.nexo.data.repository.RemoteModelSyncResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -66,6 +69,28 @@ class ModelCatalogStoreSyncTest {
             assertEquals("gpt-5-mini", harness.store.resolveRuntimeConfig("m2")?.model)
             assertEquals("gpt-5", harness.store.resolveRuntimeConfig()?.model)
             assertTrue(harness.writer.remoteSyncCount > 0)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun selectionAndOrderDoNotReplayLegacyWritesAfterANewerWriterWins() = runBlocking {
+        val harness = TestHarness(initialProviders = listOf(
+            provider("p1", "Alpha", models = listOf(model("m1", "alpha-1", "Alpha 1"))),
+            provider("p2", "Beta", models = listOf(model("m2", "beta-1", "Beta 1"))),
+        ))
+        try {
+            harness.awaitSnapshot { it.loadState == CatalogLoadState.LOADED }
+            harness.writer.afterCommit = {
+                harness.legacy.value = Settings(selectedProviderId = "p2", selectedModelId = "m2")
+            }
+            assertTrue(harness.store.selectPrimary("p1", "m1"))
+            assertEquals("m2", harness.legacy.value.selectedModelId)
+            assertTrue(harness.store.selectProvider("p1"))
+            assertEquals("m2", harness.legacy.value.selectedModelId)
+            harness.store.updateFallbackChain(listOf(ModelCandidateBinding("p1", "m1")))
+            assertEquals("m2", harness.legacy.value.selectedModelId)
         } finally {
             harness.close()
         }
@@ -364,6 +389,61 @@ class ModelCatalogStoreSyncTest {
         }
     }
 
+    @Test
+    fun earlyCloseUnblocksPendingCatalogLoadWithoutPublishingProviders() = runBlocking {
+        val harness = TestHarness(initialProviders = emptyList())
+        val store = ModelCatalogStore(
+            providersFlow = MutableSharedFlow<List<ProviderSetting>>(),
+            candidateSettingsFlow = harness.candidates,
+            roleSettingsFlow = harness.roles,
+            legacySettingsFlow = harness.legacy,
+            writer = harness.writer,
+            scope = this,
+            configBuilder = { _, _ -> error("Unexpected config") },
+        )
+        try {
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { store.ensureLoaded() }
+            assertFalse(pending.isCompleted)
+            store.close()
+            val failed = withTimeout(2_000) { pending.await() }
+            assertEquals(CatalogLoadState.FAILED, failed.loadState)
+            assertTrue(failed.providers.isEmpty())
+        } finally {
+            store.close()
+            harness.close()
+        }
+    }
+
+    @Test
+    fun failedCatalogSourceClearsPreviouslyUsableCredentials() = runBlocking {
+        val harness = TestHarness(initialProviders = emptyList())
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = ModelCatalogStore(
+            providersFlow = kotlinx.coroutines.flow.flow {
+                emit(listOf(provider("p1", "Fixture", models = listOf(model("m1", "wire", "Model")))))
+                release.await()
+                throw java.io.IOException("Storage offline")
+            },
+            candidateSettingsFlow = harness.candidates,
+            roleSettingsFlow = harness.roles,
+            legacySettingsFlow = harness.legacy,
+            writer = harness.writer,
+            scope = this,
+            configBuilder = { _, _ -> error("Stale credentials were used") },
+        )
+        try {
+            assertTrue(withTimeout(2_000) { store.ensureLoaded() }.isCredentialReady("p1"))
+            release.complete(Unit)
+            val failed = withTimeout(2_000) { store.snapshot.first { it.loadState == CatalogLoadState.FAILED } }
+            assertFalse(failed.isCredentialReady("p1"))
+            assertTrue(failed.providers.isEmpty())
+            assertEquals(null, store.resolveRuntimeConfig())
+        } finally {
+            store.close()
+            harness.close()
+        }
+    }
+
     private fun provider(
         id: String,
         name: String,
@@ -450,6 +530,9 @@ class ModelCatalogStoreSyncTest {
 
         override suspend fun setGlobalOrder(settings: ModelCandidateSettings) {
             candidates.value = settings.normalized()
+            val head = candidates.value.candidates.firstOrNull { it.enabled }
+            legacy.value = legacy.value.copy(selectedProviderId = head?.providerId, selectedModelId = head?.modelId)
+            afterCommit()
         }
 
         override suspend fun setLegacySelection(providerId: String?, modelId: String?) {
@@ -460,8 +543,12 @@ class ModelCatalogStoreSyncTest {
             val binding = ModelCandidateBinding(providerId, modelId)
             val rest = candidates.value.candidates.filterNot { it.providerId == providerId && it.modelId == modelId }
             candidates.value = ModelCandidateSettings(globalOrder = true, candidates = listOf(binding) + rest).normalized()
+            legacy.value = legacy.value.copy(selectedProviderId = providerId, selectedModelId = modelId)
+            afterCommit()
             return true
         }
+
+        var afterCommit: () -> Unit = {}
 
         override suspend fun setRoleSettings(settings: ModelRoleSettings) {
             roles.value = settings.normalized()

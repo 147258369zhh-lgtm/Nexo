@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseSummary
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseOutcome
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhase
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -25,7 +29,7 @@ class RuntimePhaseMetricsTest {
             app.onTerminate()
             RuntimePhaseMetrics.record(app, RuntimePhase.TASK_QUEUE, 18, RuntimePhaseOutcome.SUCCESS, "after")
             DatabaseRegistry.closeAllForTests(app)
-            val stored = AgentMetricsDatabase.get(app).dao().phasesFlow(0, Long.MAX_VALUE).first()
+            val stored = NexoMetricsDatabase.get(app).dao().phasesFlow(0, Long.MAX_VALUE).first()
             assertEquals(listOf("before"), stored.map { it.runId })
             assertEquals(17L, stored.single().elapsedMs)
         } finally {
@@ -51,7 +55,7 @@ class RuntimePhaseMetricsTest {
         val context: Context = RuntimeEnvironment.getApplication()
         DatabaseRegistry.deleteAllForTests(context)
         try {
-            val db = AgentMetricsDatabase.get(context)
+            val db = NexoMetricsDatabase.get(context)
             assertEquals(DatabaseRegistry.METRICS_DB_VERSION, db.openHelper.readableDatabase.version)
             with(db.dao()) {
                 insertPhase(row(8, at = 3))
@@ -71,7 +75,7 @@ class RuntimePhaseMetricsTest {
         val context: Context = RuntimeEnvironment.getApplication()
         DatabaseRegistry.deleteAllForTests(context)
         try {
-            val dao = AgentMetricsDatabase.get(context).dao()
+            val dao = NexoMetricsDatabase.get(context).dao()
             dao.insertPhase(RuntimePhaseSample(phase = "TASK_QUEUE", completedAt = 10, elapsedMs = 4, outcome = "SUCCESS", runId = null))
             assertNull(dao.phasesFlow(0, 20).first().single().runId)
             val run = AgentRunMetricsRecord(

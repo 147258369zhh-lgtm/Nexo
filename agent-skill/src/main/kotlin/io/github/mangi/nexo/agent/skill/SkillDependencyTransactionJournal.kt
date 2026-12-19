@@ -3,6 +3,9 @@ package io.github.mangi.nexo.agent.skill
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.StandardOpenOption
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -23,6 +26,34 @@ class SkillDependencyTransactionJournal private constructor(
     private val state: State,
 ) {
     private var current = state
+    private var activeChannel: FileChannel? = null
+
+    /** Acquired under the mutation lock. A process exit releases the OS lock for crash recovery. */
+    @Synchronized
+    fun holdForInstall() {
+        check(activeChannel == null)
+        val path = File(operationDirectory, ACTIVE_MARKER).toPath()
+        val channel = FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        try {
+            channel.lock()
+            activeHere.add(operationDirectory.canonicalPath)
+            activeChannel = channel
+        } catch (failure: Throwable) {
+            channel.close()
+            throw failure
+        }
+    }
+
+    @Synchronized
+    fun releaseForRecovery() {
+        val channel = activeChannel ?: return
+        try {
+            channel.close()
+        } finally {
+            activeChannel = null
+            activeHere.remove(operationDirectory.absolutePath)
+        }
+    }
 
     val ownerSnapshots: List<SkillDependencyRecoverySnapshot>
         get() = current.ownerSnapshots
@@ -116,6 +147,28 @@ class SkillDependencyTransactionJournal private constructor(
     )
 
     companion object {
+        private const val ACTIVE_MARKER = "active.lock"
+        private val activeHere = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        internal fun isActive(operation: File): Boolean {
+            // Closing a second descriptor for the same inode can release POSIX locks owned by this process.
+            if (operation.canonicalPath in activeHere) return true
+            val path = File(operation, ACTIVE_MARKER).toPath()
+            if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) return false
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                throw SkillRecoveryRequiredException("Skill 依赖事务锁文件不安全")
+            }
+            return FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).use { channel ->
+                try {
+                    val lock = channel.tryLock() ?: return@use true
+                    lock.release()
+                    false
+                } catch (_: OverlappingFileLockException) {
+                    true
+                }
+            }
+        }
+
         fun begin(
             skillsRoot: File,
             ownerSnapshots: List<SkillDependencyRecoverySnapshot>,

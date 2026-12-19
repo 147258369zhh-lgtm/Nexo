@@ -3,7 +3,7 @@ package io.github.mangi.nexo.data.repository
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import io.github.mangi.nexo.agent.mcp.McpRunSnapshot
+import io.github.mangi.nexo.agent.mcp.McpRunDirectory
 import io.github.mangi.nexo.agent.mcp.McpOAuthBinding
 import io.github.mangi.nexo.agent.mcp.McpOAuthCredentialStore
 import io.github.mangi.nexo.agent.mcp.McpOAuthProvider
@@ -13,7 +13,8 @@ import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.db.toEntity
 import io.github.mangi.nexo.data.model.McpAuthorizationType
 import io.github.mangi.nexo.data.model.McpServerSetting
-import io.github.mangi.nexo.ui.screens.mcp.McpWorkshopPresets
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
+import io.github.mangi.nexo.agent.mcp.mcpWorkshop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -70,7 +71,7 @@ class McpCredentialRecoveryTest {
         // Application 会由 Robolectric 每项重建，生产单例也必须随夹具一并重置。
         McpServerRepository::class.java.getDeclaredField("applicationContext").apply {
             isAccessible = true
-            set(null, null)
+            set(McpServerRepository, null)
         }
     }
 
@@ -110,7 +111,7 @@ class McpCredentialRecoveryTest {
         val legacy = draft.copy(id = "eta-mcp-github", enabled = true, authorizationType = McpAuthorizationType.OAUTH)
         val oauth = McpOAuthProvider(provider.binding.copy(resource = draft.url), provider.authorizationEndpoint,
             provider.defaultScopes, provider.requiresIssuerInCallback)
-        val legacyToolName = McpRunSnapshot.resourceReader(legacy, null).modelName
+        val legacyToolName = McpRunDirectory.resourceReader(legacy, null).modelName
         val repo = McpServerRepository
         NexoDatabase.get(context).mcpServerDao().insert(legacy.toEntity())
         val (expected, revision) = repo.oauthAuthorizationTarget(legacy.id)
@@ -124,8 +125,11 @@ class McpCredentialRecoveryTest {
         val rows = repo.servers()
         val chosen = checkNotNull(preset.installedIn(rows))
         assertEquals(legacy.id, chosen.id)
+        assertEquals(legacy.id, mcpWorkshop.installRemote(preset).id)
+        assertEquals(legacy.id, mcpWorkshop.installRemote(preset).id)
+        assertEquals(rows.toSet(), repo.servers().toSet())
         assertEquals(setOf(legacy.id, "nexo-mcp-github"), rows.map { it.id }.toSet())
-        assertEquals(legacyToolName, McpRunSnapshot.resourceReader(chosen, null).modelName)
+        assertEquals(legacyToolName, McpRunDirectory.resourceReader(chosen, null).modelName)
         assertEquals(legacyGrantRevision, repo.oauthAuthorizationTarget(chosen.id).second)
         assertEquals("legacy-access", tokens.load(chosen.id, oauth)?.accessToken)
         assertNull(tokens.load(draft.id, oauth))

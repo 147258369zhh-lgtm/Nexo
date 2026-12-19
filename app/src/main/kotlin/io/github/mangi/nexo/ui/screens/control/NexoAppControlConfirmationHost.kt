@@ -91,7 +91,8 @@ internal fun NexoAppControlConfirmationHost() {
     val pending by NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
     val pendingCount by NexoAppControlConfirmation.pendingCount.collectAsStateWithLifecycle()
     val request = pending ?: return
-    val isRedLine = request.redLine != null
+    val redLine = request.redLine
+    val isRedLine = redLine != null
     val isHighRisk = isRedLine || request.parameters.any {
         it.first == "effect" && it.second in setOf("HIGH_RISK", "DESTRUCTIVE")
     }
@@ -164,8 +165,8 @@ internal fun NexoAppControlConfirmationHost() {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             when {
-                                request.redLine != null -> NexoStatusPill(
-                                    text = "红线 · ${request.redLine.displayLabel}",
+                                redLine != null -> NexoStatusPill(
+                                    text = "红线 · ${redLine.displayLabel}",
                                     tone = NexoStatusTone.Danger,
                                 )
                                 isHighRisk -> NexoStatusPill(

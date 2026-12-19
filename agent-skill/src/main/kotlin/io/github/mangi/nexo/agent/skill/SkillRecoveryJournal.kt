@@ -21,6 +21,8 @@ data class SkillRecoveryRecord(
         entryExisted = false,
     ),
     val dependencySnapshot: SkillDependencyRecoverySnapshot? = null,
+    val provenanceCaptured: Boolean = false,
+    val previousProvenance: SkillProvenance? = null,
 )
 
 data class SkillRegistryRecoverySnapshot(
@@ -125,6 +127,15 @@ fun recoverPendingSkillOperations(
     }
     val operations = workRoot.listFiles()
         ?.filter { it.name.startsWith(OPERATION_PREFIX) || it.name.startsWith("dependency-operation-") }
+        ?.onEach { operation ->
+            if (!operation.name.startsWith("dependency-operation-")) return@onEach
+            validateOperationDirectory(skillsRoot, operation)
+            if (!SkillDependencyTransactionJournal.isActive(operation)) return@onEach
+            if (excludedOperationDirectories.none { it.canonicalFile == operation.canonicalFile }) {
+                throw SkillRecoveryRequiredException("Skill 依赖安装正在进行，请稍后重试")
+            }
+            // Keep durable child and root commit markers visible to ordinary journal recovery.
+        }
         ?.sortedBy { it.name }
         ?: throw SkillRecoveryRequiredException("无法读取 Skill 恢复目录")
     val excludedOperations = excludedOperationDirectories
@@ -373,6 +384,12 @@ private fun parseJournal(journalFile: File): List<SkillRecoveryRecord> {
             backupCompleted = entry.getBoolean("backupCompleted"),
             newTargetCommitted = entry.getBoolean("newTargetCommitted"),
             registrySnapshot = parseRegistrySnapshot(entry, id),
+            provenanceCaptured = entry.has("previousProvenance"),
+            previousProvenance = if (entry.isNull("previousProvenance")) null else {
+                val prior = SkillProvenanceStore.parse(entry.optJSONObject("previousProvenance"), id)
+                if (prior == null || prior.skillId != id) recoveryFailure("Skill 来源快照无效")
+                prior
+            },
             dependencySnapshot = if (version >= DEPENDENCY_JOURNAL_VERSION) {
                 parseDependencySnapshot(entry, id)
             } else null,
@@ -410,6 +427,10 @@ private fun writeJournalAtomically(
                                     .put("installState", record.registrySnapshot.installState)
                             )
                             .also { entry ->
+                                if (record.provenanceCaptured) {
+                                    val prior = record.previousProvenance?.let { SkillProvenanceStore.encode(it) }
+                                    entry.put("previousProvenance", prior ?: JSONObject.NULL)
+                                }
                                 record.dependencySnapshot?.let { snapshot ->
                                     entry.put(
                                         "dependencies",
@@ -438,7 +459,9 @@ private fun writeJournalAtomically(
     val temporary = File(operationDirectory, ".$JOURNAL_FILE_NAME-${UUID.randomUUID()}")
     try {
         FileOutputStream(temporary).use { output ->
-            output.write(json.toString().toByteArray(Charsets.UTF_8))
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_JOURNAL_BYTES) recoveryFailure("Skill 恢复日志过大")
+            output.write(bytes)
             output.fd.sync()
         }
         try {

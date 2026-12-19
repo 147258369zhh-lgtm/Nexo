@@ -29,13 +29,75 @@ class SkillRuntimeTest {
     }
 
     @Test
+    fun dependencyReadFailureAfterRegistryRemovalRestoresDeletedSkill() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = temporaryFolder.newFolder("dependency-rollback")
+        val manifest = File(root, "old-skill/SKILL.md")
+        manifest.parentFile!!.mkdirs()
+        val original = "---\nname: old-skill\ndescription: Keep this skill.\n---\nBody\n"
+        manifest.writeText(original)
+        val graph = File(context.filesDir, "capability-center/skill-dependencies.json")
+        val previous = SkillRegistryEntry(enabled = false)
+        val entries = linkedMapOf("old-skill" to previous)
+        var beforeDelete: String? = null
+        val registry = object : SkillRegistryStore {
+            override fun readStrict() = LinkedHashMap(entries)
+            override fun write(entries: Map<String, SkillRegistryEntry>) {
+                replaceRegistry(entries)
+                beforeDelete?.let { graph.writeText(it) }
+            }
+            private fun replaceRegistry(snapshot: Map<String, SkillRegistryEntry>) {
+                entries.clear()
+                entries.putAll(snapshot)
+            }
+            override fun set(skillId: String, entry: SkillRegistryEntry) {
+                entries[skillId] = entry
+            }
+            override fun remove(skillId: String) {
+                entries.remove(skillId)
+                beforeDelete = graph.readText()
+                graph.writeText("broken")
+            }
+        }
+        val index = SkillIndexService(context, root, registry)
+        index.recordInstalledSkillDependencies("old-skill", listOf("dependency"))
+        assertFalse(index.listSkillsForManagement().single { it.id == "old-skill" }.enabled)
+        org.junit.Assert.assertThrows(org.json.JSONException::class.java) {
+            index.deleteSkill("old-skill")
+        }
+        assertEquals(original, manifest.readText())
+        assertEquals(previous, entries["old-skill"])
+        assertEquals(setOf("dependency"), index.snapshotInstalledSkillDependencies()["old-skill"])
+    }
+
+    @Test
+    fun registryFailureCannotReenableSkillsOrReplaceTheExistingRegistry() {
+        val root = temporaryFolder.newFolder("unavailable-registry")
+        val manifest = File(root, "disabled/SKILL.md")
+        manifest.parentFile!!.mkdirs()
+        val original = "---\nname: disabled\ndescription: disabled test\n---\nBody\n"
+        manifest.writeText(original)
+        val unavailable = java.io.IOException("registry unavailable")
+        val registry = object : SkillRegistryStore {
+            override fun readStrict(): LinkedHashMap<String, SkillRegistryEntry> = throw unavailable
+            override fun write(entries: Map<String, SkillRegistryEntry>) = error("unexpected replacement")
+            override fun set(skillId: String, entry: SkillRegistryEntry) = error("unexpected upsert")
+            override fun remove(skillId: String) = error("unexpected deletion")
+        }
+        val index = SkillIndexService(RuntimeEnvironment.getApplication(), root, registry)
+        org.junit.Assert.assertSame(unavailable, runCatching { index.listInstalledSkills() }.exceptionOrNull())
+        assertEquals(original, manifest.readText())
+        assertEquals(listOf("disabled"), root.listFiles().orEmpty().filter { !it.name.startsWith(".") }.map { it.name })
+    }
+
+    @Test
     fun editingPreservesIdMetadataAndResourcesAndRejectsStaleRevision() {
         val root = temporaryFolder.newFolder("edit-skills")
         val dir = File(root, "original-id").also { it.mkdirs() }
         val manifest = File(dir, "SKILL.md")
         manifest.writeText("---\nname: original-id\nnexa-display-name: Imported title\ndescription: Existing description\nmetadata:\n  owner: test\n---\n\nOld body\n")
         val resource = File(dir, "references/example.md").also { it.parentFile!!.mkdirs(); it.writeText("keep") }
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), root)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), root)
         val draft = service.readForEdit("original-id")
         assertEquals("Imported title", draft.name)
         service.saveEdit("original-id", "新名称", "New body", draft.revision)
@@ -56,7 +118,7 @@ class SkillRuntimeTest {
         val manifest = File(directory, "SKILL.md")
         val original = "---\nname: display-conflict\nnexa-display-name: Legacy title\nnexo-display-name: Current title\n---\n\nBody\n"
         manifest.writeText(original)
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), root)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), root)
 
         val entry = service.listSkillsForManagement(forceRefresh = true).single { it.id == "display-conflict" }
 
@@ -66,7 +128,7 @@ class SkillRuntimeTest {
 
     @Test
     fun seedBuiltinSkillsDoesNotOverwriteExistingBuiltinData() {
-        val service = SkillIndexService(
+        val service = SkillRuntime.createIndexService(
             context = RuntimeEnvironment.getApplication(),
             skillsRoot = temporaryFolder.newFolder("skills"),
         )
@@ -135,7 +197,7 @@ class SkillRuntimeTest {
         } catch (error: Exception) {
             assumeNoException(error)
         }
-        val service = SkillIndexService(
+        val service = SkillRuntime.createIndexService(
             context = RuntimeEnvironment.getApplication(),
             skillsRoot = skillsRoot,
         )
@@ -177,7 +239,7 @@ class SkillRuntimeTest {
         } catch (error: Exception) {
             assumeNoException(error)
         }
-        val service = SkillIndexService(
+        val service = SkillRuntime.createIndexService(
             context = RuntimeEnvironment.getApplication(),
             skillsRoot = skillsRoot,
         )

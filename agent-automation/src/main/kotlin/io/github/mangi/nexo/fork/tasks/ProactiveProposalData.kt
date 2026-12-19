@@ -138,9 +138,11 @@ interface ProactiveProposalDao {
         UPDATE proactive_proposals
         SET status = :status, snooze_until = :snoozeUntil
         WHERE id = :id
+          AND (status = 'PENDING' OR (status = 'SNOOZED' AND (snooze_until IS NULL OR snooze_until <= :now)))
+          AND (expires_at IS NULL OR expires_at > :now)
         """,
     )
-    suspend fun updateStatus(id: String, status: String, snoozeUntil: Long? = null): Int
+    suspend fun transitionActive(id: String, now: Long, status: String, snoozeUntil: Long? = null): Int
 
     @Query(
         """

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
@@ -213,6 +214,7 @@ internal class AgentAppState(
         streamStore = streamStore,
         searchArchiveStore = searchArchiveStore,
         runLauncher = runLauncher,
+        verdictFor = NexoToolDescriptors::replayVerdict,
     )
 
     init {

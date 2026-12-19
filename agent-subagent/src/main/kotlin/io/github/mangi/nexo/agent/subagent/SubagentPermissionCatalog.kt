@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.subagent
 
 import io.github.mangi.nexo.agent.model.AgentCloudToolCatalog
 import io.github.mangi.nexo.agent.model.AgentFileToolNames
-import io.github.mangi.nexo.agent.model.AgentModelTerminalToolCatalog
+import io.github.mangi.nexo.agent.model.AgentTerminalToolCatalog
 import io.github.mangi.nexo.agent.model.AgentPhoneToolMetadata
 
 /** Stable permission groups shared by the profile editor and the conversational Agent tool. */
@@ -121,7 +121,7 @@ object SubagentPermissionCatalog {
             id = "terminal",
             title = "终端与脚本",
             summary = "执行命令、后台任务和长驻服务",
-            tools = AgentModelTerminalToolCatalog.names,
+            tools = AgentTerminalToolCatalog.names,
             risk = SubagentPermissionCategory.Risk.DESTRUCTIVE,
         ),
         SubagentPermissionCategory(

@@ -41,7 +41,7 @@ class McpProcessLifecycleTest {
         val definition = McpToolDefinition("read", inputSchemaJson = """{"type":"object"}""")
         try {
             repeat(2) {
-                McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_read", setting, definition, null))), available = { true }).use { executor ->
+                mcpRuntime.executor(McpRunDirectory(listOf(McpRunTool("mcp_read", setting, definition, null))), available = { true }).use { executor ->
                     val result = executor.execute(AgentToolProtocol.ToolCall("call-$it", "mcp_read", "{}"))
                     assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
                 }

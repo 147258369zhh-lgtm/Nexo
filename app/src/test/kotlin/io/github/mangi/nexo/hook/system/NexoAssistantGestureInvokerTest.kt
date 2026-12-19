@@ -30,6 +30,11 @@ class NexoAssistantGestureInvokerTest {
         }
     }
 
+    @Test
+    fun systemRoutingUsesInstalledApplicationId() {
+        assertEquals(io.github.mangi.nexo.BuildConfig.APPLICATION_ID, io.github.mangi.nexo.core.ModuleConfig.NEXO_PACKAGE)
+    }
+
     private fun gestureContext() = GestureContext(RuntimeEnvironment.getApplication())
 
     @Test

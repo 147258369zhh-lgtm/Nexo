@@ -553,7 +553,7 @@ class SkillPackageInstallerTest {
         } catch (error: Exception) {
             assumeNoException(error)
         }
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
         val installer = SkillPackageInstaller(skillsRoot, service)
         var streamOpened = false
 
@@ -864,12 +864,41 @@ class SkillPackageInstallerTest {
         assertFalse(File(fixture.skillsRoot, "different-repo-skill").exists())
     }
 
+    @Test
+    fun replacementFailureRestoresFilesOwnershipAndPreviousSource() {
+        val case = fixture("replacement-rollback")
+        val id = "rollback-skill"
+        val old = zip("SKILL.md" to skill(id, "Original"))
+        val replacement = zip("SKILL.md" to skill(id, "Replacement"))
+        assertTrue(case.installer.installLocalZip({ old.inputStream() }) is SkillInstallResult.Success)
+        case.service.recordInstalledSkillDependencies(id, setOf("old-child"))
+        val sources = SkillProvenanceStore(RuntimeEnvironment.getApplication())
+        val prior = SkillProvenance(id, "original", "Original", "local_zip", archiveSha256 = sha256(old))
+        sources.record(prior)
+        val result = case.installer.installLocalZipWithDependencyTransaction(
+            openStream = { replacement.inputStream() },
+            replaceUserSkill = true,
+            expectedReplacementId = id,
+            expectedArchiveSha256 = sha256(replacement),
+            dependencyOwners = mapOf(id to emptySet()),
+            dependencyTransaction = null,
+            beforeCommit = {
+                sources.record(prior.copy(sourceId = "new", archiveSha256 = sha256(replacement)))
+                throw IOException("injected failure before commit")
+            },
+        )
+        assertFailureCode(result, SkillInstallErrorCode.COMMIT_FAILED)
+        assertEquals(prior, sources.readAll()[id])
+        assertEquals(setOf(id), case.service.dependentsOf("old-child"))
+        assertTrue(File(case.skillsRoot, "$id/SKILL.md").readText().contains("Original"))
+    }
+
     private fun fixture(
         name: String,
         limits: SkillPackageLimits = SkillPackageLimits(),
     ): Fixture {
         val root = temporaryFolder.newFolder(name, "skills")
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), root)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), root)
         return Fixture(
             skillsRoot = root,
             service = service,

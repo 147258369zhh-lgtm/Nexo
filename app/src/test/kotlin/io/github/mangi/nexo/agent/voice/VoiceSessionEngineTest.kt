@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import android.content.ComponentName
 import android.os.Looper
-import io.github.mangi.nexo.agent.runtime.AgentMetricsDatabase
 import io.github.mangi.nexo.agent.model.LocalEngineHost
 import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.LocalEnginePhase
@@ -72,7 +72,7 @@ class VoiceSessionEngineTest {
         NexoLocalEngines.resetForTesting()
         testScope.cancel()
         shadowOf(Looper.getMainLooper()).idle()
-        AgentMetricsDatabase.closeForTests(context)
+        NexoMetricsDatabase.closeForTests(context)
     }
 
     @Test
@@ -217,11 +217,12 @@ class VoiceSessionEngineTest {
         assertNull(engine.state.value.localVoiceReservation)
         assertTrue(arbiter.state.value.voiceReservations.isEmpty())
 
-        // LocalSpeechRuntime pass-through supports both COOPERATIVE and EXCLUSIVE modes.
+        // Host installation shares the arbiter with the voice session engine.
+        LocalSpeechRuntime.bindHost(AppLocalSpeechHost)
         NexoLocalEngines.overrideForTesting(arbiter)
         val runtimeExcl = LocalSpeechRuntime.reserveSlot(LocalSpeechKind.ASR, "asr-model-1", LocalVoiceSlotMode.EXCLUSIVE)
         assertNotNull(runtimeExcl)
-        assertEquals(LocalVoiceSlotMode.EXCLUSIVE, runtimeExcl?.mode)
+        assertEquals(LocalVoiceSlotMode.EXCLUSIVE, runtimeExcl.mode)
         assertTrue(arbiter.state.value.hasExclusiveVoiceReservation)
         LocalSpeechRuntime.releaseSlot(LocalSpeechKind.ASR, "asr-model-1")
         assertTrue(arbiter.state.value.voiceReservations.isEmpty())
@@ -272,11 +273,7 @@ class VoiceSessionEngineTest {
     @Test
     fun controllersAndRealtimeDirectSlotDriveUnifiedEngineEndToEnd() = runBlocking {
         val arbiter = LocalEngineSlotArbiter(hosts = fakeLocalHosts(), scope = testScope)
-        val registry = SpeechVendorRegistry(
-            ttsDelegates = SpeechTtsDelegates(
-                qwenSegment = { _, _, _, cb -> cb(byteArrayOf(1, 2, 3, 4)) },
-            ),
-        )
+        val registry = SpeechVendorRegistry.withQwenSynthesis { _, _, _, cb -> cb(byteArrayOf(1, 2, 3, 4)) }
         val engine = VoiceSessionEngine(arbiterProvider = { arbiter }, vendorRegistry = registry, scope = testScope)
 
         fun idleUntil(condition: () -> Boolean) {
@@ -456,30 +453,6 @@ class VoiceSessionEngineTest {
             engine.release()
         }
         assertFalse(SpeechAudioLease.occupied.value)
-    }
-
-    @Test
-    fun localSpeechRuntimeReleasesVoiceReservationOnNonCancellationException() = runBlocking {
-        val arbiter = LocalEngineSlotArbiter(hosts = fakeLocalHosts(), scope = testScope)
-        NexoLocalEngines.overrideForTesting(arbiter)
-
-        val failure = runCatching {
-            LocalSpeechRuntime.operate(
-                kind = LocalSpeechKind.ASR,
-                recordId = "asr-failing-model",
-                slotMode = LocalVoiceSlotMode.EXCLUSIVE,
-            ) {
-                assertTrue(arbiter.state.value.hasExclusiveVoiceReservation)
-                throw IllegalStateException("native decode error")
-            }
-        }.exceptionOrNull()
-
-        assertTrue(failure is IllegalStateException)
-        assertTrue(
-            "LocalVoiceReservation must be released in finally on non-cancellation exceptions",
-            arbiter.state.value.voiceReservations.isEmpty(),
-        )
-        assertFalse(arbiter.state.value.hasExclusiveVoiceReservation)
     }
 
     private class FakeBargeInMonitor : BargeInMonitor {

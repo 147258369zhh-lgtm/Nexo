@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.run
 
+import kotlinx.coroutines.async
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -10,6 +11,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeIngressQueueTest {
+    @Test fun admissionIsAcknowledgedOnlyAfterExecutionAndQueuedShutdownResolvesFalse() = kotlinx.coroutines.runBlocking {
+        val executor = ManualExecutor()
+        val queue = RuntimeIngressQueue(executor)
+        val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { queue.awaitAdmission { true } }
+        assertFalse(first.isCompleted)
+        executor.all().single().run()
+        assertTrue(first.await())
+        val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            queue.awaitAdmission { error("stopped request was admitted") }
+        }
+        queue.shutdown()
+        assertFalse(second.await())
+        assertFalse(queue.awaitAdmission { error("after shutdown") })
+    }
+
     @Test fun oneIngressQueuePreservesOrderAndTransfersRequestOwnershipOnAdmission() {
         val executor = ManualExecutor()
         val queue = RuntimeIngressQueue(executor)

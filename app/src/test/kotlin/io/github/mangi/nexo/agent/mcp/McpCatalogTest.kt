@@ -254,7 +254,7 @@ class McpCatalogTest {
             }) { configured ->
                 try {
                     val job = launch(Dispatchers.Default) {
-                        inspectMcp(configured, null) {
+                        McpServerManager.inspect(configured, null) {
                             try { it.readResource("memo://one") } finally { finished.countDown() }
                         }
                     }
@@ -282,7 +282,7 @@ class McpCatalogTest {
             try {
                 var timedOut = false
                 try {
-                    inspectMcp(configured, null, timeoutMillis = 1000L) {
+                    McpServerManager.inspect(configured, null, timeoutMillis = 1000L) {
                         try { it.readResource("memo://one") } finally { finished.countDown() }
                     }
                 } catch (_: TimeoutCancellationException) { timedOut = true }

@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 class AccessibilityBridgeCodecTest {
     @Test
     fun nodeAndScrollResultsRoundTripCleanly() {
-        val action = AgentAccessibilityService.NodeActionResult(
+        val action = NodeActionResult(
             ok = true,
             code = "OK",
             message = "点击成功",
@@ -31,7 +31,7 @@ class AccessibilityBridgeCodecTest {
         )
         assertEquals(action, decodedAction)
 
-        val scroll = AgentAccessibilityService.ScrollActionResult(
+        val scroll = ScrollActionResult(
             ok = true,
             direction = ScrollDirection.UP,
             moved = true,
@@ -52,7 +52,7 @@ class AccessibilityBridgeCodecTest {
 
     @Test
     fun snapshotAndScreenshotMetaRoundTripCleanly() {
-        val node = AgentAccessibilityService.UiNode(
+        val node = UiNode(
             index = 3,
             text = "确认发送",
             desc = "发送按钮",
@@ -71,7 +71,7 @@ class AccessibilityBridgeCodecTest {
             selected = false,
             hint = "请输入",
         )
-        val snap = AgentAccessibilityService.NodeSnapshot(
+        val snap = NodeSnapshot(
             id = "o42",
             serviceToken = 99L,
             packageName = "com.example.app",
@@ -95,7 +95,7 @@ class AccessibilityBridgeCodecTest {
         assertEquals(true, decodedSnap.nodes.single().checked)
 
         val meta = AgentAccessibilityBridgeCodec.encodeScreenshotMeta(
-            AgentAccessibilityService.ScreenshotCaptureResult(
+            ScreenshotCaptureResult(
                 bitmap = null,
                 complete = false,
                 expectedWindows = 3,

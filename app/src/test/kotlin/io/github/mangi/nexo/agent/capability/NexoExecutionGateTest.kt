@@ -53,6 +53,54 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class NexoExecutionGateTest {
+    @org.junit.Before fun initializePolicyStorage() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
+
+    @Test fun ordinaryConfirmationCannotOutliveAChangeToTheProtectedTarget() = runBlocking {
+        val original = AgentPermissionPolicy.mode()
+        val target = "com.example.fixture"
+        try {
+            AgentPermissionPolicy.setMode(AgentPermissionMode.MANUAL_APPROVAL)
+            for (unreadable in listOf(false, true)) {
+                AgentPermissionPolicy.setProtectedPackagesProviderForTests { emptySet() }
+                val call = async(Dispatchers.Default) {
+                    NexoExecutionGate.authorize(context, request(), "terminal",
+                        JSONObject().put("command", target), AgentRunController(), System.currentTimeMillis() + 60_000)
+                }
+                try {
+                    val approval = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                    assertEquals("runtime_tool:terminal", approval.capabilityId)
+                    AgentPermissionPolicy.setProtectedPackagesProviderForTests {
+                        if (unreadable) throw java.io.IOException("disk")
+                        setOf(target)
+                    }
+                    assertTrue(NexoAppControlConfirmation.approve(approval.id))
+                    val denied = withTimeout(5_000) { call.await() } as CapabilityAuthorization.Denied
+                    assertEquals(if (unreadable) "PROTECTED_PACKAGES_UNAVAILABLE" else "PROTECTED_PACKAGES_CHANGED", denied.code)
+                } finally {
+                    call.cancel()
+                    NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
+                }
+            }
+        } finally {
+            AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+            AgentPermissionPolicy.setMode(original)
+        }
+    }
+
+    @Test fun unavailableProtectionListStopsToolsBeforeApproval() = runBlocking {
+        AgentPermissionPolicy.setProtectedPackagesProviderForTests { throw java.io.IOException("disk") }
+        try {
+            val denied = NexoExecutionGate.authorize(context, request(), "memory_get", JSONObject(),
+                AgentRunController(), System.currentTimeMillis() + 60_000) as CapabilityAuthorization.Denied
+            assertEquals("PROTECTED_PACKAGES_UNAVAILABLE", denied.code)
+            assertNull(NexoAppControlConfirmation.pending.value)
+        } finally {
+            AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+        }
+    }
+
     @Test fun forgedInvalidToolNamesProduceADenialInsteadOfCrashingTheRuntime() = runBlocking {
         for (name in listOf("_", "private tool", "x".repeat(129))) {
             val denied = NexoExecutionGate.authorize(context, request(), name, JSONObject(), AgentRunController(),

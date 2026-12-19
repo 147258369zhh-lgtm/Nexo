@@ -24,7 +24,7 @@ class LocalModelFoundationTest {
             assertEquals(preset.id, LocalModelRepository.presetFor(" ${preset.url} ")?.id)
             val expectedFormat = if (io.github.mangi.nexo.agent.voice.SpeechModelPackage.isArchive(preset.url)) LocalModelFormat.ONNX else LocalModelFormat.fromFileName(preset.url)
             assertEquals(expectedFormat, LocalModelFiles.formatFromUrl(preset.url))
-            assert(preset.expectedSizeBytes == null || preset.expectedSizeBytes > 0)
+            assertTrue(preset.expectedSizeBytes?.let { it > 0 } ?: true)
             preset.fallbackUrls.forEach { fallback ->
                 assertEquals(preset, LocalModelRepository.presetFor(fallback))
                 assertEquals(LocalModelFiles.formatFromUrl(preset.url), LocalModelFiles.formatFromUrl(fallback))
@@ -52,21 +52,22 @@ class LocalModelFoundationTest {
             sourceUrl = "content://local/import", archiveSha256 = speech.expectedSha256)
         assertEquals(speech.id, LocalModelRepository.presetForRecord(imported)?.id)
         val preset = LocalModelPreset.Qwen3DynamicInt4
+        val expectedHash = requireNotNull(preset.expectedSha256)
         val base = io.github.mangi.nexo.data.repository.LocalModelRecord(
             id = LocalModelRepository.downloadIdFor(preset.fallbackUrls.first()),
             displayName = "Qwen3 LiteRT",
-            fileName = "${preset.expectedSha256!!.take(16)}-" +
+            fileName = "${expectedHash.take(16)}-" +
                 preset.url.substringAfterLast('/'),
             format = LocalModelFormat.LITERT_LM,
             sizeBytes = preset.expectedSizeBytes!!,
-            sha256 = preset.expectedSha256,
+            sha256 = expectedHash,
             sourceUrl = preset.fallbackUrls.first(),
         )
         assertEquals(preset.id, LocalModelRepository.presetForRecord(base)?.id)
         assertEquals(
             preset.id,
             LocalModelRepository.presetForRecord(
-                base.copy(sourceUrl = "content://imported/model", sha256 = preset.expectedSha256),
+                base.copy(sourceUrl = "content://imported/model", sha256 = expectedHash),
             )?.id,
         )
         assertEquals(

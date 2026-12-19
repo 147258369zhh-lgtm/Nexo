@@ -1,5 +1,13 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.ConnectorAuth
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
+import io.github.mangi.nexo.agent.mcp.ConnectorCategory
+import io.github.mangi.nexo.agent.mcp.ConnectorReadinessFilter
+import io.github.mangi.nexo.agent.mcp.ConnectorReadinessTier
+import io.github.mangi.nexo.agent.mcp.McpPresetAuth
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
+import io.github.mangi.nexo.agent.mcp.StdioPresets
 import io.github.mangi.nexo.agent.connector.MailDirectory
 import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
 import io.github.mangi.nexo.data.model.McpAuthorizationType

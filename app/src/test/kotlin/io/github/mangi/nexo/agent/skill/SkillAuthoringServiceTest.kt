@@ -30,7 +30,7 @@ class SkillAuthoringServiceTest {
     fun setUp() {
         resetSkillTestDatabase(RuntimeEnvironment.getApplication())
         skillsRoot = temporaryFolder.newFolder("skills")
-        index = SkillIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
+        index = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
         installer = SkillPackageInstaller(skillsRoot, index)
     }
 

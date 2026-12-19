@@ -189,7 +189,7 @@ class CloudDocumentRecoveryTest {
         assertEquals(1, uploads.get())
 
         val restarted = context(scope, saved)
-        assertNotEquals(original.controller.executionIdentity!!.runId, restarted.controller.executionIdentity!!.runId)
+        assertNotEquals(requireNotNull(original.controller.cloudRunId), requireNotNull(restarted.controller.cloudRunId))
         val statusArgs = JSONObject().put("operation", "file_status").put("file_id", fileId)
         val status = CloudDocumentTools.executeConfigured(restarted, statusArgs, config, transport)
         assertTrue(status.toString(), status.getBoolean("ok"))
@@ -220,6 +220,16 @@ class CloudDocumentRecoveryTest {
         assertEquals(1, uploads.get())
         assertEquals(1, questions.get())
         assertEquals(1, saved.size)
+    }
+
+    @Test fun oversizedDocumentIndexCannotCorruptPreviousOwnership() {
+        val store = CloudDocumentResourceStore(app, "docs-${UUID.randomUUID()}", "fixture")
+        store.record("files", "first", JSONObject().put("owner", "original"))
+        val failure = org.junit.Assert.assertThrows(CloudApiException::class.java) {
+            store.record("files", "oversized", JSONObject().put("detail", "x".repeat(2 * 1024 * 1024)))
+        }
+        assertEquals("cloud_resource_store_too_large", failure.code)
+        assertEquals("original", store.get("files", "first").getString("owner"))
     }
 
     private data class SavedOutput(val name: String, val mimeType: String, val bytes: ByteArray)

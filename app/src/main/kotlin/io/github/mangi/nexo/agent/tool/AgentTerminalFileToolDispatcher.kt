@@ -19,7 +19,8 @@ import io.github.mangi.nexo.fork.projects.ProjectWorkspace
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
+import io.github.mangi.nexo.data.repository.SubjectFilesRepository
+import io.github.mangi.nexo.agent.artifact.SubjectArtifactProjection
 import org.json.JSONObject
 
 /** Executes terminal and workspace tools through the controller selected for this run. */
@@ -33,7 +34,7 @@ internal class AgentTerminalFileToolDispatcher(
     private val artifactSubjectId: String?,
     private val checkRoot: suspend () -> String,
 ) {
-    private val subjectProjected = AtomicBoolean(false)
+    private val subjectProjection = SubjectArtifactProjection()
 
     suspend fun execute(call: AgentToolProtocol.ToolCall, args: JSONObject): AgentToolProtocol.ToolResult {
         if (!enabled()) return AgentToolProtocol.ToolResult(terminalToolsDisabled())
@@ -104,10 +105,9 @@ internal class AgentTerminalFileToolDispatcher(
     }
 
     private suspend fun ensureSubjectArtifactsProjected() {
-        if (!subjectProjected.compareAndSet(false, true)) return
-        val runId = RuntimeInvocationScope.controller?.executionIdentity?.runId?.value
-        if (terminalContext.attachedAndroidPaths.isNotEmpty()) {
-            runCatching {
+        subjectProjection.ensureProjected {
+            val runId = RuntimeInvocationScope.controller?.executionIdentity?.runId?.value
+            if (terminalContext.attachedAndroidPaths.isNotEmpty()) {
                 ArtifactBusEndpointBridges.registerRunAttachments(
                     attachedPaths = terminalContext.attachedAndroidPaths,
                     runId = runId,
@@ -116,11 +116,10 @@ internal class AgentTerminalFileToolDispatcher(
                     bus = NexoArtifactBus.shared,
                 )
             }
-        }
-        val subjectType = artifactSubjectType?.takeIf(String::isNotBlank) ?: return
-        val subjectId = artifactSubjectId?.takeIf(String::isNotBlank) ?: return
-        runCatching {
+            val subjectType = artifactSubjectType?.takeIf(String::isNotBlank) ?: return@ensureProjected
+            val subjectId = artifactSubjectId?.takeIf(String::isNotBlank) ?: return@ensureProjected
             ArtifactBusEndpointBridges.projectSubjectFiles(
+                store = SubjectFilesRepository,
                 context = context,
                 bus = NexoArtifactBus.shared,
                 subjectType = subjectType,

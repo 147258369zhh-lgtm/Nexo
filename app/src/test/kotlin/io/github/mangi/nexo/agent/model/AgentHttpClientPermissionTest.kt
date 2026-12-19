@@ -21,12 +21,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33, 36, 37], application = Application::class)
 class AgentHttpClientPermissionTest {
-    @After fun reset() { AgentHttpClient.initialize(RuntimeEnvironment.getApplication()) }
+    @After fun reset() { AgentHttpClient.initialize(RuntimeEnvironment.getApplication(), io.github.mangi.nexo.R.string.compat_lan_connection_permission) }
 
     @Test
     fun sharedAndModelClientsUseLivePermissionsWhileOlderAndroidDoesNotCheckLanPermission() {
         val context = PermissionContext()
-        AgentHttpClient.initialize(context)
+        AgentHttpClient.initialize(context, io.github.mangi.nexo.R.string.compat_lan_connection_permission)
         for (base in listOf(AgentHttpClient.client, AgentHttpClient.modelClient,
             AgentHttpClient.modelClient(ProviderRequestPurpose.COMPACTION))) {
             val cause = ConnectException("EPERM")

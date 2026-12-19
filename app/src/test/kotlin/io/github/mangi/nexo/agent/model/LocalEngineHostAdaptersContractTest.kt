@@ -54,23 +54,4 @@ class LocalEngineHostAdaptersContractTest {
         assertEquals(LocalEngineKind.MNN_TEXT, LocalEngineKind.fromFormat(LocalModelFormat.MNN))
         assertNull(LocalEngineKind.fromFormat(LocalModelFormat.ONNX))
     }
-
-    @Test
-    fun processReaperRefusesToKillSelfOrNonPositivePidsAndKillsRemoteWorkerPids() {
-        val killed = mutableListOf<Int>()
-        val myPid = 4242
-
-        assertFalse(LocalHostProcessReaper.shouldReap(0, myPid))
-        assertFalse(LocalHostProcessReaper.shouldReap(-1, myPid))
-        assertFalse(LocalHostProcessReaper.shouldReap(myPid, myPid))
-        assertTrue(LocalHostProcessReaper.shouldReap(5001, myPid))
-
-        assertFalse(LocalHostProcessReaper.reap(0, myPid) { killed += it })
-        assertFalse(LocalHostProcessReaper.reap(-99, myPid) { killed += it })
-        assertFalse(LocalHostProcessReaper.reap(myPid, myPid) { killed += it })
-        assertTrue(killed.isEmpty())
-
-        assertTrue(LocalHostProcessReaper.reap(5001, myPid) { killed += it })
-        assertEquals(listOf(5001), killed)
-    }
 }

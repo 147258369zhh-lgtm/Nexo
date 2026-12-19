@@ -2,6 +2,7 @@ package io.github.mangi.nexo.agent.control
 
 import android.content.Context
 import io.github.mangi.nexo.NexoApp
+import io.github.mangi.nexo.config.HookPreferences
 import io.github.mangi.nexo.config.Prefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +45,7 @@ internal object RuntimePreferenceControlProvider : NexoControlProvider {
     private fun write(context: Context, key: String, enabled: Boolean): JSONObject {
         Prefs.initLocal(context)
         check(requireNotNull(Prefs.localAgentPreferences()).edit().putBoolean(key, enabled).commit()) { "RUNTIME_SETTING_SAVE_FAILED" }
-        Prefs.reconcileAgentPreferences(NexoApp.serviceInstance)
+        HookPreferences.reconcileAgentPreferences(NexoApp.serviceInstance)
         return current(context, key)
     }
 }

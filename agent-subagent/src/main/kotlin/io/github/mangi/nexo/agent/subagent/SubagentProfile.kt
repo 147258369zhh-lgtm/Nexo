@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.subagent
 import io.github.mangi.nexo.agent.context.PersonalSearchTools
 import io.github.mangi.nexo.agent.model.AgentCloudToolCatalog
 import io.github.mangi.nexo.agent.model.AgentFileToolNames
-import io.github.mangi.nexo.agent.model.AgentModelTerminalToolCatalog
+import io.github.mangi.nexo.agent.model.AgentTerminalToolCatalog
 import io.github.mangi.nexo.agent.model.AgentPhoneToolMetadata
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.zhh_lgtm.nexo.kernel.api.SubagentLifecycleMode
@@ -209,7 +209,7 @@ data class SubagentProfile(
         )
 
         private val CODER_EXTRA_TOOLS =
-            (AgentFileToolNames.names + AgentModelTerminalToolCatalog.names + setOf("voice_synthesize")) - FORBIDDEN_TOOLS
+            (AgentFileToolNames.names + AgentTerminalToolCatalog.names + setOf("voice_synthesize")) - FORBIDDEN_TOOLS
 
         private val FILE_READS = (AgentFileToolNames.names - AgentFileToolNames.writeNames).toSet() + setOf("project_workspace_status", "read_image")
         private val KNOWLEDGE_READS = setOf(
@@ -242,7 +242,7 @@ data class SubagentProfile(
             )
         private val RESEARCH_READS = FILE_READS + KNOWLEDGE_READS + KNOWLEDGE_BASE_READS + setOf("web_search", "fetch_url")
         private val AUTHOR_TOOLS = RESEARCH_READS + AgentFileToolNames.writeNames
-        private val SCRIPT_TOOLS = AUTHOR_TOOLS + (AgentModelTerminalToolCatalog.names - FORBIDDEN_TOOLS)
+        private val SCRIPT_TOOLS = AUTHOR_TOOLS + (AgentTerminalToolCatalog.names - FORBIDDEN_TOOLS)
 
         private const val HANDOFF = "\n\n交接必须分别说明：成果与来源/文件、已实际执行的验证及结果、仍未验证的判断、阻塞与未完成事项。只操作派工指定的文件；发现其他成员同时编辑相同文件时先停止冲突写入并请主持协调。不得把计划中的检查说成已经完成。"
 
@@ -347,7 +347,7 @@ data class SubagentProfile(
             specialist(
                 "reviewer", "独立审查与验证", "有触发条件的缺陷与真实验收证据", "实现完成后独立审查、复现或运行范围明确的验证。",
                 "你是独立审查员。先独立读实现与验收条件，再复现问题或运行必要的受限检查；报告触发条件、位置、影响和实测结果。终端仅用于已授权的验证，不借机修复或改写产品文件；无法验证须明确记录。",
-                RESEARCH_READS + (AgentModelTerminalToolCatalog.names - FORBIDDEN_TOOLS), calls = 24,
+                RESEARCH_READS + (AgentTerminalToolCatalog.names - FORBIDDEN_TOOLS), calls = 24,
                 requirements = SubagentModelRequirements(prefersReasoning = true),
             ),
             specialist(

@@ -49,12 +49,14 @@ class EtaBackupMigrationTest {
     }
 
     @Test
-    fun conversionRetainsEtaHttpProviderSupportAndLeavesHttpsDefaultsClosed() {
+    fun conversionRetainsEtaHttpProviderSupportAndLeavesHttpsDefaultsClosed() = runBlocking {
         val eta = """{"format":"eta-backup","schemaVersion":8,"exportedAt":1,"providers":[{"provider":{"id":"p-http","baseUrl":"http://example.test/v1"}},{"provider":{"id":"p-https","baseUrl":"https://example.test/v1"}}]}"""
             .toByteArray(Charsets.UTF_8)
-        val converted = kotlinx.serialization.json.Json.parseToJsonElement(
-            EtaBackupMigration.convertFormat(eta).toString(Charsets.UTF_8),
-        ).jsonObject
+        lateinit var converted: kotlinx.serialization.json.JsonObject
+        EtaBackupReader.read(eta.inputStream(), null, NexoBackupDocument.FORMAT) {
+            converted = kotlinx.serialization.json.Json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject
+            NexoBackupSummary(0, 0, 0, 0, 0)
+        }
         assertEquals("nexo-backup", converted["format"]?.jsonPrimitive?.content)
         val providers = converted["providers"]!!.jsonArray
         assertEquals(true, providers[0].jsonObject["provider"]!!.jsonObject["allowInsecureHttp"]?.jsonPrimitive?.content?.toBoolean())
@@ -256,7 +258,7 @@ class EtaBackupMigrationTest {
         ),
     ).toByteArray(Charsets.UTF_8)
 
-    private fun fullArchive(logical: ByteArray, corruptLogicalDigest: Boolean = false): ByteArray {
+    private fun fullArchive(logical: ByteArray, corruptLogicalDigest: Boolean = false, encrypted: Boolean = false, rootDir: Boolean = false): ByteArray {
         val logicalHash = sha256(logical).let { if (corruptLogicalDigest) "0".repeat(64) else it }
         val sectionNames = listOf(
             "core", "runtime", "meeting", "meeting_artifacts", "conversation_extensions", "learning", "tasks",
@@ -268,11 +270,16 @@ class EtaBackupMigrationTest {
             """{"name":"$name","present":$hasLogical,"entryCount":${if (hasLogical) 1 else 0},"files":${if (hasLogical) 1 else 0},"bytes":${if (hasLogical) logical.size else 0},"sha256":"${if (hasLogical) sectionHash("eta-backup.json", logicalHash) else emptyHash}","recordCount":0}"""
         }
         val roots = listOf("databases", "shared_prefs", "files", "no_backup").joinToString(",") {
-            """{"name":"$it","present":false}"""
+            """{"name":"$it","present":${it == "files" && rootDir}}"""
         }
-        val manifest = """{"format":"eta-full-backup","schemaVersion":3,"exportedAt":1765000000000,"appVersion":"Eta","encrypted":false,"roots":[$roots],"sections":[$sections],"entries":[{"path":"eta-backup.json","section":"core","size":${logical.size},"sha256":"$logicalHash","recordCount":0}],"links":[],"directories":[],"totalEntries":1,"totalBytes":${logical.size},"providerCount":0,"modelCount":0,"conversationCount":0,"messageCount":0}""".toByteArray(Charsets.UTF_8)
+        val directories = if (rootDir) """[{"path":"data/files"}]""" else "[]"
+        val manifest = """{"format":"eta-full-backup","schemaVersion":3,"exportedAt":1765000000000,"appVersion":"Eta","encrypted":$encrypted,"roots":[$roots],"sections":[$sections],"entries":[{"path":"eta-backup.json","section":"core","size":${logical.size},"sha256":"$logicalHash","recordCount":0}],"links":[],"directories":$directories,"totalEntries":1,"totalBytes":${logical.size},"providerCount":0,"modelCount":0,"conversationCount":0,"messageCount":0}""".toByteArray(Charsets.UTF_8)
         return ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->
+                if (rootDir) {
+                    zip.putNextEntry(ZipEntry("data/files/"))
+                    zip.closeEntry()
+                }
                 zip.putNextEntry(ZipEntry("eta-backup.json")); zip.write(logical); zip.closeEntry()
                 zip.putNextEntry(ZipEntry("manifest.json")); zip.write(manifest); zip.closeEntry()
             }
@@ -316,4 +323,24 @@ class EtaBackupMigrationTest {
         return output.toByteArray()
     }
 
+
+    @Test
+    fun readsRealRootsAndOneByteReadsAndValidatesTheWholeEncryptedZipBeforeImport() = runBlocking {
+        val archive = fullArchive(etaJson(), encrypted = true, rootDir = true)
+        val bytes = encryptEta(archive, "fixture")
+        val slow = object : ByteArrayInputStream(bytes) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = super.read(buffer, offset, minOf(length, 1))
+        }
+        val summary = EtaBackupMigration.inspect(context, slow, "fixture")
+        assertTrue(summary.fullArchive && summary.encrypted && summary.legacySource)
+        var consumed = false
+        val failure = runCatching {
+            EtaBackupReader.read(bytes.copyOf(bytes.size - 4).inputStream(), "fixture", NexoBackupDocument.FORMAT) {
+                consumed = true
+                NexoBackupSummary(0, 0, 0, 0, 0)
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is NexoBackupException)
+        assertTrue(!consumed)
+    }
 }

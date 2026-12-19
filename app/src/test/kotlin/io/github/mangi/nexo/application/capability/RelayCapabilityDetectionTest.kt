@@ -110,6 +110,22 @@ class RelayCapabilityDetectionTest {
     }
 
     @Test
+    fun mismatchedStoredAccountCannotEnableAnotherProvider() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("nexo_relay_capability_overrides", android.content.Context.MODE_PRIVATE)
+        val raw = """{"providerId":"second","enabledCapabilities":["IMAGE_GEN"]}"""
+        prefs.edit().putString("relay_caps_first", raw).apply()
+        try {
+            assertNull(RelayCapabilityOverrideStore.get(context, "first"))
+            val loaded = RelayCapabilityOverrideStore.loadAll(context)
+            assertFalse("first" in loaded)
+            assertFalse("second" in loaded)
+        } finally {
+            prefs.edit().remove("relay_caps_first").apply()
+        }
+    }
+
+    @Test
     fun sharedPreferencesRoundTripPersistsSanitizesAndClearsOverrides() {
         val context = RuntimeEnvironment.getApplication()
         val providerId = "relay-oneapi-test"

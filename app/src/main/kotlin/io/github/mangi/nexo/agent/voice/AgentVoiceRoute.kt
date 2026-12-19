@@ -12,8 +12,6 @@ import kotlinx.coroutines.runBlocking
 
 /** Agent export uses the selected speech route, not the chat model or cloud_media routing. */
 internal object AgentVoiceRoute {
-    const val UNAVAILABLE = "VOICE_SYNTHESIS_UNAVAILABLE"
-
     class Resolved(val settings: SpeechSettings, val credentials: SpeechCredentials)
 
     // Keep these suspend lambda bodies out of generated default-argument stubs (Kotlin IR).

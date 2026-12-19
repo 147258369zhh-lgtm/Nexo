@@ -3,12 +3,12 @@ package io.github.mangi.nexo.agent.model
 typealias AgentFileReferenceKind = io.github.zhh_lgtm.nexo.kernel.api.FileReferenceKind
 typealias AgentFileReference = io.github.zhh_lgtm.nexo.kernel.api.AgentFileReference
 
-data class AgentModelFileReferencePrompt(
+data class AgentFileReferencePrompt(
     val request: String,
     val references: List<AgentFileReference>,
 )
 
-object AgentModelFileReferencePolicy {
+object AgentFileReferencePolicy {
     fun hasUnsupportedControlCharacter(value: String): Boolean =
         value.any { it == '\u0000' || it == '\r' || it == '\n' || it.isISOControl() }
 
@@ -24,7 +24,7 @@ object AgentModelFileReferencePolicy {
 }
 
 /** 生成并解析 Nexo 自己写入用户消息的本地路径上下文。 */
-object AgentModelFileReferencePromptCodec {
+object AgentFileReferencePromptCodec {
     private const val FILES_HEADER = "# Files mentioned by the user:"
     private const val REQUEST_HEADER = "## My request:"
     private const val ENTRY_PREFIX = "## "
@@ -57,15 +57,15 @@ object AgentModelFileReferencePromptCodec {
         }
     }
 
-    fun parse(content: String): AgentModelFileReferencePrompt {
+    fun parse(content: String): AgentFileReferencePrompt {
         val prefix = "$FILES_HEADER\n\n"
         if (!content.startsWith(prefix)) {
-            return AgentModelFileReferencePrompt(request = content, references = emptyList())
+            return AgentFileReferencePrompt(request = content, references = emptyList())
         }
         val requestDelimiter = "\n\n$REQUEST_HEADER"
         val requestHeaderIndex = content.indexOf(requestDelimiter, startIndex = prefix.length)
         if (requestHeaderIndex < 0) {
-            return AgentModelFileReferencePrompt(request = content, references = emptyList())
+            return AgentFileReferencePrompt(request = content, references = emptyList())
         }
 
         val entriesText = content.substring(prefix.length, requestHeaderIndex)
@@ -73,16 +73,16 @@ object AgentModelFileReferencePromptCodec {
             .split("\n\n")
             .mapNotNull(::parseReference)
         if (references.isEmpty() || references.size != entriesText.split("\n\n").size) {
-            return AgentModelFileReferencePrompt(request = content, references = emptyList())
+            return AgentFileReferencePrompt(request = content, references = emptyList())
         }
 
         val requestStart = requestHeaderIndex + requestDelimiter.length
         val request = when {
             requestStart == content.length -> ""
             content.getOrNull(requestStart) == '\n' -> content.substring(requestStart + 1)
-            else -> return AgentModelFileReferencePrompt(request = content, references = emptyList())
+            else -> return AgentFileReferencePrompt(request = content, references = emptyList())
         }
-        return AgentModelFileReferencePrompt(
+        return AgentFileReferencePrompt(
             request = request,
             references = references.distinctBy { it.absolutePath },
         )
@@ -126,5 +126,5 @@ object AgentModelFileReferencePromptCodec {
 }
 
 fun String.hasUnsupportedControlCharacter(): Boolean =
-    AgentModelFileReferencePolicy.hasUnsupportedControlCharacter(this)
+    AgentFileReferencePolicy.hasUnsupportedControlCharacter(this)
 

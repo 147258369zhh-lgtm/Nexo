@@ -23,6 +23,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class WorkflowToolExecutorTest {
+    @org.junit.Before fun initializePolicyStorage() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
     private val scope = "workflow-session"
     private fun request() = RunRequest(RunId("workflow-run"), RunSource.GOAL, RunMode.GOAL,

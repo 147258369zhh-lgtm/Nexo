@@ -40,6 +40,9 @@ data class MemoryRouteResult<E : MemoryRetrievalEntry>(
     val semanticStatus: MemorySemanticStatus,
     val semanticReason: String,
     val crossProjectIncludedCount: Int,
+    /** Complete entries for callers without a final, per-message prompt budget. */
+    val boundedEntries: List<MemoryRoutedEntry<E>> = selected,
+    val boundedHeadingIndex: String = headingIndex,
 )
 
 /**
@@ -154,6 +157,8 @@ object MemoryRouter {
         var crossIncluded = 0
         val seenContent = hashSetOf<String>()
         val selected = mutableListOf<MemoryRoutedEntry<E>>()
+        val bounded = mutableListOf<MemoryRoutedEntry<E>>()
+        val overflow = hashSetOf<String>()
 
         for ((candidate, score, resident) in ranked) {
             val e = candidate.entry
@@ -176,23 +181,37 @@ object MemoryRouter {
                 omitted[e.id] = omitReason
                 continue
             }
-            selected += MemoryRoutedEntry(candidate, score, rendered, isResidentHere)
-            remaining -= size
-            if (isResidentHere) coreRemaining -= size
+            val item = MemoryRoutedEntry(candidate, score, rendered, isResidentHere)
+            selected += item
+            // Rank once. A composed prompt budgets the full candidate list later, while
+            // the legacy prompt sends a single string and must already be bounded.
+            if (size <= remaining && (hasSignal || size <= coreRemaining)) {
+                bounded += item
+                remaining -= size
+                if (isResidentHere) coreRemaining -= size
+            } else {
+                overflow += e.id
+            }
             if (candidate.crossProject) crossIncluded++
         }
 
-        val headingIndex = eligible
+        fun headings(extra: Set<String>) = eligible
             .asSequence()
-            .filter { omitted[it.entry.id] in setOf("budget", "unrelated") && it.entry.topic.isNotBlank() }
+            .filter {
+                val reason = omitted[it.entry.id]
+                (reason == "budget" || reason == "unrelated" || it.entry.id in extra) && it.entry.topic.isNotBlank()
+            }
             .map { "- [${it.tier.label}·${it.domain.label}] ${it.entry.topic.replace('\n', ' ').trim()}" }
             .distinct()
             .take(16)
             .joinToString("\n")
             .take(600)
 
+        val headingIndex = headings(emptySet())
         return MemoryRouteResult(
             selected = selected,
+            boundedEntries = bounded,
+            boundedHeadingIndex = if (overflow.isEmpty()) headingIndex else headings(overflow),
             omitted = omitted,
             headingIndex = headingIndex,
             coreBudgetChars = coreBudget,

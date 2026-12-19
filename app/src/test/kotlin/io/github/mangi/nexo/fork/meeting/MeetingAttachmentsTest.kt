@@ -148,4 +148,17 @@ class MeetingAttachmentsTest {
         assertTrue(markdown.contains("迁移完整内容请使用完整备份"))
         assertFalse(markdown.contains("nexo-file:"))
     }
+
+    @Test fun corruptPendingInputCannotBlockOtherAcceptedInputs() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val dao = MeetingDatabase.get(context).meetingDao()
+        dao.insertEvent(MeetingEventEntity(roomId = room, type = "pending_turn:bad",
+            payloadJson = "{}", createdAt = 1))
+        val good = MeetingRepository.persistPendingTurn(context, room, QueuedMeetingTurn("keep", ConversationAttachments()))
+        val failure = runCatching { MeetingRepository.recoverInterruptedRuns(context) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals("keep", dao.message(good.id)!!.content)
+        assertEquals(listOf("pending_turn:bad"), dao.pendingTurnEvents().map { it.type })
+        assertTrue(dao.tasks(room).isEmpty())
+    }
 }

@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import io.github.mangi.nexo.agent.device.ScrollDirection
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -102,6 +103,65 @@ class AccessibilityModularExtractionTest {
             val exclCap = service.captureScreenshotExcludingOverlays(emptySet()) { submittedCallback = true }
             assertTrue(submittedCallback)
             assertNull(exclCap.bitmap)
+        }
+    }
+
+    @Test
+    fun displayGuardRejectsUnownedVirtualTargetsWithoutSubmittingInput() {
+        val lease = VirtualDisplayLease("owner", "session", 7)
+        var calls = 0
+        val guard = accessibilityDispatchGuard(lease, verifyLeaseInProcess = true)
+        assertFalse(guard.dispatch(9) { calls++ })
+        assertFalse(accessibilityDispatchGuard(null, true).dispatch(9) { calls++ })
+        assertEquals(0, calls)
+        assertTrue(accessibilityDispatchGuard(null, true).dispatch(0) { calls++ })
+        assertTrue(accessibilityDispatchGuard(null, false).dispatch(9) { calls++ })
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun indexedTextFailureAfterDispatchIsUnknownAndNeverRetried() {
+        withConnectedService { service ->
+            val root = AccessibilityNodeInfo.obtain().apply {
+                packageName = "example.editor"
+                className = "android.widget.EditText"
+                text = "old"
+                isVisibleToUser = true
+                isEnabled = true
+                isEditable = true
+                isFocused = true
+                setBoundsInScreen(Rect(10, 20, 200, 100))
+            }
+            var writes = 0
+            shadowOf(root).setRefreshReturnValue(true)
+            shadowOf(root).setOnPerformActionListener { action, _ ->
+                if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                    writes++
+                    error("reply lost after input")
+                }
+                true
+            }
+            shadowOf(service).setRootInActiveWindow(root)
+            val snapshot = service.captureNodeSnapshot(maxNodes = 20)!!
+            assertEquals("INVALID_NODE_INDEX", service.setTextNode(snapshot, 99, "new").code)
+            assertEquals(0, writes)
+            assertEquals("ACTION_OUTCOME_UNKNOWN", service.setTextNode(snapshot, 0, "new").code)
+            assertEquals(1, writes)
+        }
+    }
+
+    @Test
+    fun preInterruptedRequestDoesNotSubmitMainThreadActions() {
+        withConnectedService { service ->
+            try {
+                Thread.currentThread().interrupt()
+                var called = false
+                assertNull(service.runOnMainSync { called = true })
+                assertFalse(called)
+                assertTrue(Thread.currentThread().isInterrupted)
+            } finally {
+                Thread.interrupted()
+            }
         }
     }
 

@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
 import kotlinx.coroutines.flow.combine
-import io.github.zhh_lgtm.nexo.metrics.AgentMetricRequest
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeBackend
 import io.github.zhh_lgtm.nexo.metrics.LocalRuntimeMetrics
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +35,7 @@ class LocalModelMetricsPersistence(
 ) {
     fun record(sample: LocalModelMetricSample) {
         dao.put(sample.toEntity())
-        dao.prune(MAX_SAMPLES)
+        dao.pruneLocalSamples(MAX_SAMPLES)
     }
 
     fun samples(
@@ -76,20 +75,8 @@ class LocalModelMetricsPersistence(
 
     suspend fun clear() = withContext(Dispatchers.IO) { dao.clear() }
 
-    fun recordSnapshot(recordId: String, request: AgentMetricRequest) {
-        val metrics = request.localRuntime ?: return
-        record(
-            LocalModelMetricSample(
-                runId = recordId,
-                requestId = request.requestId,
-                providerId = request.providerId,
-                metrics = metrics,
-            ),
-        )
-    }
-
     companion object {
-        private const val MAX_SAMPLES = 50_000
+        internal const val MAX_SAMPLES = 50_000
 
         fun sampleId(runId: String, requestId: String): String = localModelMetricSampleId(runId, requestId)
     }

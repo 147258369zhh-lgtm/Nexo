@@ -1,8 +1,9 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
+import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.RunApprovalSession
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.model.AgentModelClient
@@ -20,10 +21,8 @@ import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.repository.ConversationBranchSetupCoordinator
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
-import io.github.zhh_lgtm.nexo.approval.ActiveRunPolicies
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.OtpPlaceholderVault
-import io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.HostId
 import io.github.zhh_lgtm.nexo.kernel.api.RunEventType
 import io.github.zhh_lgtm.nexo.kernel.api.RunState
@@ -47,6 +46,7 @@ internal class DirectMediaRunExecutor(
     ): AgentRuntimeRunExecutor.Outcome {
         val controller = session.controller
         val canonical = session.executionRequest ?: NexoRunMapper.fromLegacy(request).request
+        var link: DirectMediaApproval? = null
         var toolStarted = false
         var checkpoint: AgentRunCheckpointRecorder? = null
         fun event(value: AgentEvent) {
@@ -54,7 +54,8 @@ internal class DirectMediaRunExecutor(
             if (value is AgentEvent.ToolStarted) toolStarted = true
         }
         val result = try {
-            val command = RuntimeDirectMediaActions.command(request)
+            link = DirectMediaApproval.verifyOwner(appContext, request, canonical.runId)
+            val command = link?.command(request) ?: RuntimeDirectMediaActions.command(request)
             controller.throwIfCancelled()
             suspend fun subjectExists(): Boolean = withContext(Dispatchers.IO) {
                 when (command.subject.kind) {
@@ -68,19 +69,19 @@ internal class DirectMediaRunExecutor(
             ) throw AgentModelFailure("DIRECT_MEDIA_SUBJECT_UNAVAILABLE", false, "媒体请求所属会话不可用。")
 
             val subjectScope = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
-            val approval = RunApprovalSession(appContext, request.prompt, "conversation:$subjectScope")
-            val initialPermission = SettingsDataStore.agentPermissionState()
-            val policy = RunPolicySnapshot(
-                canonical.runId.value, System.currentTimeMillis(), initialPermission.revision,
-                initialPermission.mode, request.toolPolicy.intersect(AgentBoundaryStore.load()),
+            val approval = RunApprovalSession(ApprovalLearningStore(appContext), request.prompt, "conversation:$subjectScope")
+            val policy = approval.store.activatePolicy(
+                runId = canonical.runId.value,
+                requested = request.toolPolicy,
+                boundary = AgentBoundaryStore.load(),
+                permissions = SettingsDataStore.agentPermissionState(),
+                resumed = link != null,
             )
-            policy.persistRestriction = { approval.store.rememberPolicy(policy) }
-            approval.store.rememberPolicy(policy)
-            ActiveRunPolicies.register(policy)
             controller.bindApprovalPolicy(policy, session = approval)
 
             val guard = AgentRunBudgetGuard(canonical.budget)
-            val grantExpiresAt = System.currentTimeMillis() + checkNotNull(canonical.budget.hardDurationMs)
+            val runDeadline = System.currentTimeMillis() + checkNotNull(canonical.budget.hardDurationMs)
+            val grantExpiresAt = link?.deadline(runDeadline) ?: runDeadline
             guard.watch(controller).use {
                 session.beginExecution()
                 session.prepareInput(request)
@@ -109,7 +110,9 @@ internal class DirectMediaRunExecutor(
                             val call = pinned.call
                             val denial = when {
                                 !subjectExists() -> "DIRECT_MEDIA_SUBJECT_UNAVAILABLE"
-                                System.currentTimeMillis() >= grantExpiresAt -> "GRANT_EXPIRED"
+                                System.currentTimeMillis().let { now ->
+                                    now >= grantExpiresAt || link?.validAt(now) == false
+                                } -> "GRANT_EXPIRED"
                                 !policy.toolPolicy.isAllowed(call.name) || !AgentBoundaryStore.load().isAllowed(call.name) ->
                                     "TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY"
                                 authorizedMode != AgentPermissionPolicy.effectiveMode(controller) -> "APPROVAL_POLICY_CHANGED"
@@ -122,9 +125,10 @@ internal class DirectMediaRunExecutor(
                                 try {
                                     RuntimeDirectMediaActions.dispatchOnce(appContext, pinned) {
                                         val subjectType = if (pinned.subject.kind == ConversationSubject.Kind.CHAT) "conversation" else "meeting"
-                                        if (pinned.speechProvider != null) {
+                                        val speechProvider = pinned.speechProvider
+                                        if (speechProvider != null) {
                                             VoiceSynthesisTool.executeDirect(
-                                                appContext, call, pinned.speechProvider, subjectType, pinned.subject.id,
+                                                appContext, call, speechProvider, subjectType, pinned.subject.id,
                                             )
                                         } else {
                                             AgentCloudTools.execute(
@@ -166,7 +170,9 @@ internal class DirectMediaRunExecutor(
             }
         } catch (suspended: RunSuspendedForApprovalException) {
             val suspendedResult = session.suspendForApproval(suspended.request) { checkpoint?.seal() }
-            AndroidRunGateway.get(appContext).onApprovalSuspended(canonical.runId, suspended.request)
+            val gateway = runtimeGateway(appContext)
+            gateway.onApprovalSuspended(canonical.runId, suspended.request)
+            link?.suspendAgain(gateway, suspended.request)
             return AgentRuntimeRunExecutor.Outcome(
                 result = suspendedResult, entrySurfaceGuard = null, shouldUpdateHost = false, suspendedForApproval = true,
             )
@@ -216,7 +222,9 @@ internal class DirectMediaRunExecutor(
             RunState.SUCCEEDED -> RunEventType.RUN_SUCCEEDED
             else -> RunEventType.RUN_FAILED
         }
-        AndroidRunGateway.get(appContext).onLiveEvent(canonical.runId, finalState, finalType)
+        val gateway = runtimeGateway(appContext)
+        gateway.onLiveEvent(canonical.runId, finalState, finalType)
+        link?.finish(gateway, finalState, finalType, settlement.result.failureCode)
         return AgentRuntimeRunExecutor.Outcome(settlement.result, null, settlement.completedRequest, settlement.response, settlement.shouldUpdateHost)
     }
 }

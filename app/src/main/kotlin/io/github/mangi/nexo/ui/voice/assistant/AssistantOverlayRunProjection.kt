@@ -9,7 +9,7 @@ import io.github.mangi.nexo.agent.voice.NexoVoiceUiState
 import io.github.mangi.nexo.application.conversation.AgentChatMessageUi
 import io.github.mangi.nexo.application.conversation.SystemNoticeCode
 import io.github.mangi.nexo.application.conversation.UserMessageUi
-import io.github.mangi.nexo.ui.app.AgentRunEventCoalescer
+import io.github.mangi.nexo.agent.runtime.AgentRunEventCoalescer
 import io.github.mangi.nexo.ui.app.AgentRunMessageProjector
 
 internal class AssistantOverlayRunProjection : AssistantOverlayProjection {

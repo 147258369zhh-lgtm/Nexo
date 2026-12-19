@@ -6,7 +6,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.plugin2.Plugin2WatcherEngine
 import io.github.mangi.nexo.agent.workflow.NotebookAutomation
@@ -21,6 +21,8 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -568,7 +570,7 @@ class ProactiveInboxAndMigrationTest {
     @Test
     fun pendingApprovalInboxApprovalActuallyResumesAndExecutesProactiveProposal() = runBlocking(Dispatchers.IO) {
         val zone = ZoneId.of("Asia/Shanghai")
-        val now = ZonedDateTime.of(2026, 12, 6, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val now = System.currentTimeMillis()
         PendingApprovalInboxService.setClockForTests { now }
         val governance = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
         val manualRepo = ProactiveProposalRepository(
@@ -600,6 +602,138 @@ class ProactiveInboxAndMigrationTest {
         assertEquals("APPROVED", approvalResult.code)
         assertTrue(approvalResult.message.contains("已批准并执行"))
         assertEquals(ProactiveProposalStatus.EXECUTED.name, manualRepo.getById(reminder.id)?.status)
+        val dao = NexoAutomationDatabase.get(context).agentTaskDao()
+        val task = dao.definitionsNow().single { it.promptTemplate == "提交周报" }
+        val schedule = dao.schedulesNow().single { it.definitionId == task.id }
+        assertEquals(now + 7_200_000L, schedule.nextRunAt)
+        assertFalse(schedule.paused)
+        val replay = manualRepo.resumeApprovedProposal(reminder.id, pending.approvalId)
+        assertTrue(replay is ProactiveExecutionResult.NotFound)
+        assertEquals(1, dao.schedulesNow().count { it.definitionId == task.id })
+    }
+
+    private fun reminderDraft(key: String, payload: String = "{}") = ProactiveProposalDraft(
+        dedupKey = key,
+        category = ProactiveProposalCategory.NOTEBOOK,
+        urgency = ProactiveProposalUrgency.NORMAL,
+        title = "笔记提醒",
+        shortSummary = "确认",
+        actionType = ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK,
+        actionPayloadJson = payload,
+    )
+
+    @Test
+    fun concurrentApprovalsAndResumesExecuteJustOnceAcrossRepositories() = runBlocking(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        fun repository() = ProactiveProposalRepository(
+            context, clock = { now }, permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
+            headsUpNotifier = { _, _, _, _ -> },
+        )
+        val repo = repository()
+        val inbox = PendingApprovalInboxRepository(context, clock = { now })
+        val proposal = requireNotNull(repo.submit(reminderDraft("race")).proposal)
+        val requests = List(5) { async { repository().executeProposal(proposal.id) } }.awaitAll()
+        val id = requests.map { (it as ProactiveExecutionResult.PendingApproval).approvalId }.distinct().single()
+        val pending = inbox.listPending().single()
+        assertEquals(id, pending.approvalId)
+        val stale = pending.copy(approvalId = "late-ticket")
+        assertFalse(inbox.enqueueIfCurrent(stale, null))
+        assertTrue(repo.resumeApprovedProposal(proposal.id, id) is ProactiveExecutionResult.NotFound)
+        inbox.resolve(id, true)
+        assertFalse(inbox.enqueueIfCurrent(stale, pending))
+        assertEquals(id, inbox.latestForRun(pending.runId)?.approvalId)
+        assertTrue(repo.resumeApprovedProposal(proposal.id, "other") is ProactiveExecutionResult.NotFound)
+        val results = List(5) { async { repository().resumeApprovedProposal(proposal.id, id) } }.awaitAll()
+        assertEquals(1, results.count { it is ProactiveExecutionResult.Executed })
+        assertEquals(4, results.count { it is ProactiveExecutionResult.NotFound })
+        assertEquals(ProactiveProposalStatus.EXECUTED.name, repo.getById(proposal.id)?.status)
+        assertNull(repo.dismiss(proposal.id))
+        assertNull(repo.snooze(proposal.id))
+        assertTrue(NexoAutomationDatabase.get(context).agentTaskDao().schedulesNow().isEmpty())
+    }
+
+    @Test
+    fun approvalMustBelongToLiveUnchangedProposalAndCannotUseSessionGrants() = runBlocking(Dispatchers.IO) {
+        var now = System.currentTimeMillis()
+        val repo = ProactiveProposalRepository(
+            context, clock = { now }, permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
+            headsUpNotifier = { _, _, _, _ -> },
+        )
+        val inbox = PendingApprovalInboxRepository(context, clock = { now })
+        val a = requireNotNull(repo.submit(reminderDraft("a")).proposal)
+        val b = requireNotNull(repo.submit(reminderDraft("b")).proposal)
+        val run = "proactive:" + a.id
+        val tool = "proactive:" + a.actionType.lowercase()
+        RunSessionApprovalGrants.grantForRun(run, tool)
+        RunSessionApprovalGrants.grantOnce(run, "unrelated", tool, null)
+        val first = repo.executeProposal(a.id) as ProactiveExecutionResult.PendingApproval
+        inbox.resolve(first.approvalId, false)
+        assertTrue(repo.resumeApprovedProposal(a.id, first.approvalId) is ProactiveExecutionResult.NotFound)
+        now++
+        val next = repo.executeProposal(a.id) as ProactiveExecutionResult.PendingApproval
+        assertFalse(first.approvalId == next.approvalId)
+        inbox.resolve(next.approvalId, true)
+        assertTrue(repo.resumeApprovedProposal(b.id, next.approvalId) is ProactiveExecutionResult.NotFound)
+        val dao = NexoAutomationDatabase.get(context).proactiveProposalDao()
+        dao.insert(a.copy(actionPayloadJson = JSONObject().put("quote", "changed").toString()))
+        assertTrue(repo.resumeApprovedProposal(a.id, next.approvalId) is ProactiveExecutionResult.NotFound)
+        dao.insert(a)
+        now = requireNotNull(a.expiresAt)
+        assertTrue(repo.resumeApprovedProposal(a.id, next.approvalId) is ProactiveExecutionResult.NotFound)
+        assertTrue(repo.executeProposal(a.id) is ProactiveExecutionResult.NotFound)
+        assertEquals(ProactiveProposalStatus.PENDING.name, repo.getById(a.id)?.status)
+    }
+
+    @Test
+    fun overdueReminderRollsBackAndDismissalInvalidatesPendingApproval() = runBlocking(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val repo = ProactiveProposalRepository(
+            context, clock = { now }, permissionModeProvider = { AgentPermissionMode.MANUAL_APPROVAL },
+            headsUpNotifier = { _, _, _, _ -> },
+        )
+        val inbox = PendingApprovalInboxRepository(context, clock = { now })
+        val old = requireNotNull(repo.submit(reminderDraft("old", JSONObject().put("dueAt", now).toString())).proposal)
+        val id = (repo.executeProposal(old.id) as ProactiveExecutionResult.PendingApproval).approvalId
+        inbox.resolve(id, true)
+        assertTrue(repo.resumeApprovedProposal(old.id, id) is ProactiveExecutionResult.NotFound)
+        assertEquals(ProactiveProposalStatus.PENDING.name, repo.getById(old.id)?.status)
+        assertTrue(NexoAutomationDatabase.get(context).agentTaskDao().definitionsNow().isEmpty())
+        val other = requireNotNull(repo.submit(reminderDraft("other")).proposal)
+        val otherId = (repo.executeProposal(other.id) as ProactiveExecutionResult.PendingApproval).approvalId
+        assertEquals(ProactiveProposalStatus.DISMISSED.name, repo.dismiss(other.id)?.status)
+        inbox.resolve(otherId, true)
+        assertTrue(repo.resumeApprovedProposal(other.id, otherId) is ProactiveExecutionResult.NotFound)
+        assertTrue(inbox.listPending().isEmpty())
+    }
+
+    @Test
+    fun snoozedCardStillOwnsItsDedupKeyAfterCooldown() = runBlocking(Dispatchers.IO) {
+        var now = System.currentTimeMillis()
+        val repo = ProactiveProposalRepository(context, clock = { now }, headsUpNotifier = { _, _, _, _ -> })
+        val draft = reminderDraft("snoozed").copy(cooldownMs = 0L)
+        val original = requireNotNull(repo.submit(draft).proposal)
+        assertNotNull(repo.snooze(original.id, 120_000L))
+        now += 60_000L
+        assertNull(repo.submit(draft).proposal)
+        assertTrue(repo.listActive().isEmpty())
+        now += 60_000L
+        assertNull(repo.submit(draft).proposal)
+        assertEquals(listOf(original.id), repo.listActive().map { it.id })
+        assertNotNull(repo.dismiss(original.id))
+        assertNotNull(repo.submit(draft).proposal)
+    }
+
+    @Test
+    fun cancelledPermissionLookupDoesNotExecuteOrEnqueue() = runBlocking(Dispatchers.IO) {
+        val repo = ProactiveProposalRepository(
+            context, permissionModeProvider = { throw kotlinx.coroutines.CancellationException("cancel") },
+            headsUpNotifier = { _, _, _, _ -> },
+        )
+        val proposal = requireNotNull(repo.submit(reminderDraft("cancel")).proposal)
+        val failure = runCatching { repo.executeProposal(proposal.id) }.exceptionOrNull()
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        assertEquals(ProactiveProposalStatus.PENDING.name, repo.getById(proposal.id)?.status)
+        assertTrue(PendingApprovalInboxRepository(context).listPending().isEmpty())
     }
 
     @Test
@@ -671,8 +805,8 @@ class ProactiveInboxAndMigrationTest {
 
     private fun locateAutomationV2Schema(): File {
         val candidates = listOf(
-            File("schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/2.json"),
-            File("app/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/2.json"),
+            File("../data-database/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/2.json"),
+            File("data-database/schemas/io.github.mangi.nexo.storage.NexoAutomationDatabase/2.json"),
         )
         return candidates.firstOrNull { it.isFile }
             ?: error("Could not locate NexoAutomationDatabase/2.json schema from ${File("").absolutePath}")

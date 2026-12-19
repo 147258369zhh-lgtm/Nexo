@@ -43,6 +43,7 @@ class RuntimeLimitsConcurrencyTest {
             second.get(10, TimeUnit.SECONDS)
             val expected = AgentRuntimeLimits.DEFAULT.copy(browserMaxTabs = 16, fileReadMaxKb = 128)
             assertEquals(expected, store.current())
+            assertEquals(expected, RuntimeLimitsProvider.current())
             assertEquals(expected, store.read(context))
             assertEquals(expected, store.initialize(context))
         } finally {

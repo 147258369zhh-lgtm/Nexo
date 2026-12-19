@@ -1,7 +1,13 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
-import android.content.Context
-import android.net.Uri
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
+import io.github.mangi.nexo.agent.mcp.mcpWorkshop
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPreset
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
+import io.github.mangi.nexo.agent.mcp.StdioPresets
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,12 +54,11 @@ import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
 import io.github.mangi.nexo.agent.mcp.McpExecutionProcess
 import io.github.mangi.nexo.agent.mcp.McpProcessManager
 import io.github.mangi.nexo.agent.mcp.McpServerManager
-import io.github.mangi.nexo.agent.mcp.McpServerLifecycleService
+import io.github.mangi.nexo.agent.mcp.mcpServerLifecycle
 import io.github.mangi.nexo.agent.mcp.validateMcpEndpoint
 import io.github.mangi.nexo.agent.capability.McpPortableCodec
-import io.github.mangi.nexo.agent.capability.McpPortableConfigService
+import io.github.mangi.nexo.agent.mcp.mcpPortableConfig
 import io.github.mangi.nexo.data.model.McpAuthorizationType
-import io.github.mangi.nexo.data.model.McpCredential
 import io.github.mangi.nexo.data.model.McpProtocolMode
 import io.github.mangi.nexo.data.model.McpTransportType
 import io.github.mangi.nexo.data.model.McpServerSetting
@@ -78,7 +83,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -189,9 +193,6 @@ private fun McpServersContent(
     var linuxBackend by remember { mutableStateOf(McpExecutionProcess.activeLinuxBackendWireName(context)) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val portableService = remember(context.applicationContext) {
-        McpPortableConfigService(context.applicationContext)
-    }
     var batchWorking by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     val connectionsListState = rememberLazyListState()
@@ -203,7 +204,7 @@ private fun McpServersContent(
             batchWorking = true
             val result = withContext(Dispatchers.IO) {
                 runCatchingPreservingCancellation {
-                    portableService.importJson(readBoundedMcpConfig(context, uri))
+                    mcpPortableConfig.importDocument(context, uri)
                 }
             }
             batchWorking = false
@@ -231,10 +232,7 @@ private fun McpServersContent(
             batchWorking = true
             val result = withContext(Dispatchers.IO) {
                 runCatchingPreservingCancellation {
-                    val json = portableService.exportJson()
-                    val output = context.contentResolver.openOutputStream(uri)
-                        ?: error("无法写入所选文件")
-                    output.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                    mcpPortableConfig.exportDocument(context, uri)
                     servers.size
                 }
             }
@@ -268,41 +266,15 @@ private fun McpServersContent(
         scope.launch {
             val result = try {
                 withContext(Dispatchers.IO) {
-                    runCatchingPreservingCancellation {
-                        // Recheck current storage; the deterministic ID also protects concurrent preset adds.
-                        // Enable OAuth presets on creation so first-tap authorization binds without BINDING_MISMATCH.
-                        val draft = preset.draft(enabled = preset.opensAuthorization)
-                        preset.installedIn(McpServerRepository.servers()) ?: try {
-                            McpServerRepository.addUnconfigured(draft)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            preset.installedIn(McpServerRepository.servers()) ?: throw failure
-                        }
-                    }
+                    runCatchingPreservingCancellation { mcpWorkshop.installRemote(preset) }
                 }
             } finally {
                 addingPreset = null
             }
             result.onSuccess { saved ->
                 showPresets = false
-                if (preset.opensAuthorization && (McpConnectorAuthorization.acceptsOAuthRegistration(saved) ||
-                    McpConnectorAuthorization.officialCredentialPage(saved) != null)) {
-                    val existingCredential = withContext(Dispatchers.IO) {
-                        runCatchingPreservingCancellation { McpServerRepository.credentialStatus(saved.id) }
-                            .getOrDefault(McpCredentialStatus.UNAVAILABLE)
-                    }
-                    if (existingCredential == McpCredentialStatus.MISSING) {
-                        if (!saved.enabled) {
-                            withContext(Dispatchers.IO) {
-                                runCatchingPreservingCancellation {
-                                    McpServerRepository.update(saved, saved.copy(enabled = true))
-                                }
-                            }
-                        }
-                        onAuthorizePreset(saved.id)
-                    } else onOpenServer(saved.id)
-                } else onOpenServer(saved.id)
+                if (mcpWorkshop.needsAuthorization(preset, saved)) onAuthorizePreset(saved.id)
+                else onOpenServer(saved.id)
             }.onFailure {
                 Toast.makeText(context, "未能添加预设，请重试", Toast.LENGTH_SHORT).show()
             }
@@ -539,8 +511,7 @@ private fun McpServersContent(
                                     executionTarget = executionTarget,
                                     linuxBackend = linuxBackend,
                                 )
-                                val discovered = McpServerManager.discover(draft, token)
-                                McpServerRepository.add(discovered, token)
+                                McpServerRepository.discoverAndAdd(draft, token)
                             }
                         }
                         working = false
@@ -575,23 +546,6 @@ private fun McpServersContent(
     }
 }
 
-private fun readBoundedMcpConfig(context: Context, uri: Uri): String {
-    val input = context.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
-    input.use { stream ->
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            if (output.size() + count > McpPortableCodec.MAX_BYTES) {
-                error("MCP 配置文件超过 256 KiB 上限")
-            }
-            output.write(buffer, 0, count)
-        }
-        return output.toString(Charsets.UTF_8.name())
-    }
-}
-
 @Composable
 internal fun McpServerDetailScreen(
     serverId: String,
@@ -623,10 +577,7 @@ internal fun McpServerDetailScreen(
         val saved = server
         value = if (workshop && saved != null) withContext(Dispatchers.IO) {
             runCatchingPreservingCancellation {
-                ConnectorCatalog.read(context.applicationContext).any { row ->
-                    val preset = row.toRemotePreset()
-                    preset != null && preset.auth == McpPresetAuth.BROWSER_OAUTH && preset.matchesEndpoint(saved)
-                }
+                ConnectorCatalog.hasBrowserPreset(context.applicationContext, saved)
             }.getOrDefault(false)
         } else false
     }
@@ -890,8 +841,7 @@ internal fun McpServerDetailScreen(
                             if (!working) scope.launch {
                                 working = true
                                 try {
-                                    withContext(Dispatchers.IO) { McpServerManager.stopLocal(serverId) }
-                                    val checked = withContext(Dispatchers.IO) { McpServerManager.refresh(serverId) }
+                                    val checked = McpServerManager.restartLocal(serverId)
                                     refreshServersKey++
                                     Toast.makeText(context, "会话已重启，发现 ${checked.tools.size} 个工具", Toast.LENGTH_SHORT).show()
                                 } catch (cancelled: CancellationException) {
@@ -1138,34 +1088,9 @@ internal fun McpServerDetailScreen(
                     (personalTokenEdit == null || personalTokenEdit.authorizationType == McpAuthorizationType.HEADERS || token.isNotBlank()),
                 onCancel = { if (!working) closeCredentials() }, onConfirm = {
                     (personalTokenEdit ?: server)?.let { current ->
-                        val protectedMode = personalTokenEdit == null && McpAuthorizationType.isBoundCredential(current.authorizationType)
                         val entered = token
                         val protectedValue = try {
-                            when (current.authorizationType) {
-                                McpAuthorizationType.STDIO_ENV -> if (protectedInput.isBlank()) null else {
-                                    val values = linkedMapOf<String, String>()
-                                    protectedInput.lineSequence().filter(String::isNotBlank).forEach { line ->
-                                        val equals = line.indexOf('=')
-                                        require(equals > 0)
-                                        val name = line.substring(0, equals).trim()
-                                        require(name !in values)
-                                        values[name] = line.substring(equals + 1)
-                                    }
-                                    McpCredential.StdioEnvironment(values.filterValues(String::isNotEmpty))
-                                }
-                                McpAuthorizationType.HEADERS -> if (protectedInput.isBlank()) null else {
-                                    val headers = linkedMapOf<String, String>()
-                                    protectedInput.lineSequence().filter(String::isNotBlank).forEach { line ->
-                                        val colon = line.indexOf(':')
-                                        require(colon > 0)
-                                        val name = line.substring(0, colon).trim()
-                                        require(headers.keys.none { it.equals(name, ignoreCase = true) })
-                                        headers[name] = line.substring(colon + 1).trim()
-                                    }
-                                    McpCredential.Headers(headers)
-                                }
-                                else -> null
-                            }
+                            McpConnectorAuthorization.parseProtectedInput(current.authorizationType, protectedInput)
                         } catch (_: IllegalArgumentException) {
                             tokenError = "格式无效或有重复，请检查后重试"
                             return@MiuixDialogActions
@@ -1174,14 +1099,9 @@ internal fun McpServerDetailScreen(
                             working = true; tokenError = null
                             try {
                                 withContext(Dispatchers.IO) {
-                                    if (personalTokenEdit != null) McpConnectorAuthorization.savePersonalToken(current, entered, tokenRevision)
-                                    else if (current.authorizationType == McpAuthorizationType.URL_KEY) {
-                                        McpServerRepository.saveUrlKeyInput(current, credentialName, entered, tokenRevision)
-                                    }
-                                    else if (protectedMode) McpServerRepository.updateWithCredential(current, current, protectedValue, tokenRevision)
-                                    else McpServerRepository.update(current, current.copy(authorizationType =
-                                        if (entered.isBlank()) McpAuthorizationType.NONE else McpAuthorizationType.BEARER),
-                                        bearerToken = entered, expectedCredentialRevision = tokenRevision)
+                                    McpServerRepository.saveCredentialEdit(
+                                        current, personalTokenEdit != null, credentialName, entered, protectedValue, tokenRevision,
+                                    )
                                 }
                                 closeCredentials()
                                 if (personalTokenEdit != null) refreshServersKey++
@@ -1209,7 +1129,7 @@ internal fun McpServerDetailScreen(
             onConfirm = {
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { McpServerLifecycleService().delete(serverId) }
+                        withContext(Dispatchers.IO) { mcpServerLifecycle.delete(serverId) }
                         onBack()
                     } catch (cancelled: CancellationException) {
                         throw cancelled

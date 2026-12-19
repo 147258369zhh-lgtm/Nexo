@@ -100,6 +100,8 @@ class ApprovalPreferenceEngineTest {
         assertFalse(RunSessionApprovalGrants.isGrantedForRun("run-2", "file_write"))
 
         RunSessionApprovalGrants.grantOnce("run-1", "appr-1", "shell", "digest-1")
+        RunSessionApprovalGrants.grantOnce("run-1", "appr-1", "shell", "digest-1")
+        assertFalse(RunSessionApprovalGrants.consumeOnce("run-1", "shell", null))
         assertFalse(RunSessionApprovalGrants.consumeOnce("run-1", "shell", "digest-2"))
         assertTrue(RunSessionApprovalGrants.consumeOnce("run-1", "shell", "digest-1"))
         assertFalse(RunSessionApprovalGrants.consumeOnce("run-1", "shell", "digest-1"))

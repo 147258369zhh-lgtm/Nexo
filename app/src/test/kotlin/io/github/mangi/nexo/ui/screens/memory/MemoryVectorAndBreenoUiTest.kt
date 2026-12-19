@@ -134,7 +134,7 @@ class MemoryVectorAndBreenoUiTest {
                 onOpenLocalModels = { openedLocalModels = true },
             )
         }.use { panel ->
-            panel.await { "分层记忆" in panel.texts() }
+            panel.await { panel.texts().containsAll(listOf("记忆与知识库", "记忆", "个人长期记忆")) }
             panel.scrollUntil("Skill 进化与版本")
             assertTrue("Skill 进化与版本" in panel.texts())
             panel.scrollUntil("本地向量语义索引")

@@ -14,12 +14,18 @@ import java.util.concurrent.atomic.AtomicInteger
 class OtpPlaceholderVault(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    data class KeystrokeResolution(
+    class KeystrokeResolution internal constructor(
         val resolvedText: String,
         val containedOtpPlaceholder: Boolean,
         val resolvedCount: Int = 0,
         val expiredPlaceholders: List<String> = emptyList(),
-    )
+        private val resolvedCodes: Set<String> = emptySet(),
+    ) {
+        fun redactEcho(text: String): String =
+            resolvedCodes.sortedByDescending { it.length }.fold(text) { value, code ->
+                value.replace(code, REDACTED_OTP_TOKEN)
+            }
+    }
 
     private data class SecretEntry(
         val placeholder: String,
@@ -82,6 +88,7 @@ class OtpPlaceholderVault(
         val now = clock()
         var resolvedCount = 0
         val expired = mutableListOf<String>()
+        val resolvedCodes = mutableSetOf<String>()
         val replaced = PLACEHOLDER_PATTERN.replace(input) { match ->
             val token = match.value
             val entry = bucket?.placeholders?.get(token)
@@ -97,6 +104,7 @@ class OtpPlaceholderVault(
                 }
                 else -> {
                     resolvedCount += 1
+                    resolvedCodes.add(entry.secret)
                     entry.secret
                 }
             }
@@ -106,6 +114,7 @@ class OtpPlaceholderVault(
             containedOtpPlaceholder = true,
             resolvedCount = resolvedCount,
             expiredPlaceholders = expired,
+            resolvedCodes = resolvedCodes,
         )
     }
 
@@ -165,6 +174,8 @@ class OtpPlaceholderVault(
         const val DEFAULT_RUN_ID: String = "_default"
         const val REDACTED_OTP_TOKEN: String = "[REDACTED_OTP]"
         private val PLACEHOLDER_PATTERN = Regex("""\{\{OTP_\d+\}\}""")
+
+        fun isSinglePlaceholder(text: String): Boolean = PLACEHOLDER_PATTERN.matches(text)
 
         val Default: OtpPlaceholderVault = OtpPlaceholderVault()
     }

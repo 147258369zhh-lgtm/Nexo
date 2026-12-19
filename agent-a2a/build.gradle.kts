@@ -16,6 +16,8 @@ android {
 }
 
 dependencies {
+    api(project(":agent-runtime-core"))
+    implementation(project(":agent-network"))
     api(project(":agent-model"))
     api(project(":agent-approval"))
     implementation(libs.androidx.core)

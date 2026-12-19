@@ -1,12 +1,13 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.approval.executionAudit
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
+import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.RunApprovalSession
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.zhh_lgtm.nexo.application.api.*
@@ -38,6 +39,7 @@ class NexoRunHostsTest {
         baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), emptyList())
 
     @Test fun actualApiBindingUsesOneDescriptorForSearchActivationPermissionExecutionAndRevocation() = runBlocking {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
         val calls = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/read") { exchange ->
@@ -81,6 +83,7 @@ class NexoRunHostsTest {
     }
 
     @Test fun writeDescriptorRequiresLocalConfirmationWithResolvedHostAndKeepsNoSecretsInHostStatus() = runBlocking {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
         val action = ApiConnectorAction("publish", "Publish report", ApiHttpMethod.POST, "/publish", "{\"type\":\"object\"}", enabled = true)
         val connector = ApiConnectorDefinition("writer", "Writer", baseUrl = "https://example.com", actions = listOf(action))
         ApiConnectorStore(context).upsert(connector)
@@ -140,7 +143,7 @@ class NexoRunHostsTest {
         val scopeId = "egress-test-run"
         controller.bindApprovalPolicy(
             RunPolicySnapshot(scopeId, System.currentTimeMillis(), 0, AgentPermissionMode.MANUAL_APPROVAL, request.toolPolicy),
-            session = RunApprovalSession(context, scopeId, "fixture"),
+            session = RunApprovalSession(ApprovalLearningStore(context), scopeId, "fixture"),
         )
         try {
             NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
@@ -168,7 +171,7 @@ class NexoRunHostsTest {
                 assertEquals("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", execute("unapproved").getString("code"))
                 assertEquals(0, originalRequests.get())
                 assertEquals(CapabilityAuthorization.Allowed, approve("approved"))
-                val audit = ApprovalAuditJournal.get(context).records().last {
+                val audit = executionAudit(context).records().last {
                     it.optString("run_id") == scopeId && it.optString("type") == "local_user_decision"
                 }
                 assertEquals(hosts.recipientDigest(name), audit.getJSONObject("scope").getString("recipient_digest"))
@@ -226,7 +229,7 @@ class NexoRunHostsTest {
             bindApprovalPolicy(
                 RunPolicySnapshot("full-access-run", System.currentTimeMillis(), 0,
                     AgentPermissionMode.FULL_ACCESS, request.toolPolicy),
-                session = RunApprovalSession(context, "full-access-run", "fixture"),
+                session = RunApprovalSession(ApprovalLearningStore(context), "full-access-run", "fixture"),
             )
         }
         try {

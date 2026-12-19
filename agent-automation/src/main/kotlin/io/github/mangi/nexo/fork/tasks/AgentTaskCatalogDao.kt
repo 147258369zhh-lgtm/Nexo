@@ -120,6 +120,9 @@ interface AgentTaskCatalogDao {
     @Query("SELECT * FROM agent_task_runs WHERE id = :id")
     suspend fun run(id: String): AgentTaskRunEntity?
 
+    @Query("SELECT id FROM agent_task_runs WHERE state NOT IN (:terminalStates)")
+    suspend fun pendingReceiptOwners(terminalStates: List<AgentTaskState>): List<String>
+
     @Query("SELECT * FROM agent_task_runs WHERE definition_id = :definitionId ORDER BY created_at, id")
     suspend fun runsForDefinition(definitionId: String): List<AgentTaskRunEntity>
 

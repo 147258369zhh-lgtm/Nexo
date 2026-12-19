@@ -42,6 +42,109 @@ class A2AInboundTaskCoordinatorTest {
         database.close()
     }
 
+    @Test fun canceledTaskCannotPublishAnAnswerOrRevealAnOrphanArtifact() = runBlocking {
+        val dao = database.dao()
+        val task = A2AInboundTaskEntity("canceled", "m", "context", "prompt", "CANCELED", null, null, 1, 2)
+        dao.insertInboundTask(task)
+        val artifact = A2AInboundArtifactEntity(
+            taskId = task.taskId, artifactId = "answer", receivedAt = 3,
+            rawJson = """{"artifactId":"answer","parts":[{"text":"private"}]}""",
+        )
+        assertFalse(dao.completeInboundTurn(artifact, "private"))
+        assertTrue(dao.inboundArtifacts(task.taskId).isEmpty())
+        dao.upsertInboundArtifact(artifact)
+        val reader = A2AInboundTaskReader(dao)
+        assertEquals("private", reader.savedAnswer(task.taskId))
+        assertTrue(reader.toTask(task, null).artifacts.isEmpty())
+        assertEquals("CANCELED", dao.inboundTask(task.taskId)?.state)
+    }
+
+    @Test fun recoveryLosingTheSubmittedClaimDoesNotStartASecondExecutor() = runBlocking {
+        val real = database.dao()
+        val task = A2AInboundTaskEntity("claim", "m", "context", "prompt", "SUBMITTED", null, null, 1, 2)
+        real.insertInboundTask(task)
+        val racing = object : A2ADao by real {
+            override suspend fun pendingInboundTasks(): List<A2AInboundTaskEntity> {
+                val snapshot = real.pendingInboundTasks()
+                assertEquals(1, real.transitionInboundTask("claim", "SUBMITTED", "WORKING", null, null, 3))
+                return snapshot
+            }
+        }
+        val calls = AtomicInteger()
+        val handler = PersistentA2AInboundTaskHandler(racing, object : A2AInboundExecutor {
+            override suspend fun execute(request: A2AInboundExecutionRequest): String {
+                calls.incrementAndGet()
+                return "duplicate"
+            }
+        }, scope = this)
+        assertEquals(1, handler.recoverPendingTasks())
+        coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+        assertEquals(0, calls.get())
+        assertEquals("WORKING", real.inboundTask(task.taskId)?.state)
+        handler.close()
+    }
+
+    @Test fun lateCancellationCannotCancelAnApprovalOrTheNextTurn() = runBlocking {
+        val dao = database.dao()
+        val waiting = A2AInboundTaskEntity("next", "m", "context", "prompt", "AUTH_REQUIRED", null, null, 1, 2)
+        dao.insertInboundTask(waiting)
+        assertEquals(0, dao.cancelInboundTurn("next", 0, null, 3))
+        dao.upsertInboundTask(waiting.copy(state = "WORKING", continuationCount = 1, continuationMessageId = "second"))
+        assertEquals(0, dao.cancelInboundTurn("next", 0, null, 4))
+        assertEquals(0, dao.cancelInboundTurn("next", 1, "other", 4))
+        assertEquals("WORKING", dao.inboundTask("next")?.state)
+        assertEquals(1, dao.cancelInboundTurn("next", 1, "second", 5))
+    }
+
+    @Test fun closingDuringInsertCancelsTheRowWithoutStartingTheExecutorOrClosingTheCallerScope() = runBlocking {
+        val real = database.dao()
+        lateinit var handler: PersistentA2AInboundTaskHandler
+        val racing = object : A2ADao by real {
+            override suspend fun insertInboundTask(task: A2AInboundTaskEntity): Long {
+                val result = real.insertInboundTask(task)
+                handler.close()
+                return result
+            }
+        }
+        val calls = AtomicInteger()
+        handler = PersistentA2AInboundTaskHandler(racing, object : A2AInboundExecutor {
+            override suspend fun execute(request: A2AInboundExecutionRequest): String {
+                calls.incrementAndGet()
+                return "late"
+            }
+        }, scope = this)
+        val result = handler.sendMessage(request("late", null, "wait").copy(
+            configuration = A2ASendMessageConfiguration(returnImmediately = true),
+        ))
+        assertEquals("CANCELED", real.inboundTask(requireNotNull(result.task).id)?.state)
+        assertEquals(0, calls.get())
+        assertTrue(coroutineContext[kotlinx.coroutines.Job]!!.isActive)
+    }
+
+    @Test fun historyRechecksTheRowsReadAfterAdmission() = runBlocking {
+        val dao = database.dao()
+        val previous = A2AInboundTaskEntity("previous", "msg", "shared", "private", "COMPLETED",
+            null, "private answer", 1, 1)
+        dao.upsertInboundTask(previous)
+        val current = previous.copy(taskId = "later", requestMessageId = "msg2", state = "WORKING", answer = null)
+        val failure = runCatching {
+            dao.inboundHistory(current, followingUp = false) { row ->
+                assertEquals(previous.taskId, row.taskId)
+                throw A2AProtocolException("wrong owner")
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is A2AProtocolException)
+    }
+
+    @Test fun theLegacyHandlerKeepsIdenticalContextIdsSeparateBetweenPeers() = runBlocking {
+        val histories = mutableListOf<Int>()
+        val handler = LegacyA2AInboundMessageHandler { _, history -> histories += history.size; "answer" }
+        for ((index, peer) in listOf("one", "two", "one").withIndex()) {
+            handler.sendMessage(request("msg-$index", "shared", "private"), A2AToolAccess.readOnly(peer))
+        }
+        assertEquals(listOf(0, 0, 2), histories)
+    }
+
     @Test
     fun `synchronous task is persisted and duplicate message id is idempotent`() = runBlocking {
         val calls = AtomicInteger()
@@ -165,11 +268,19 @@ class A2AInboundTaskCoordinatorTest {
                 updatedAt = 20,
             ),
         )
+        dao.insertInboundTask(
+            A2AInboundTaskEntity(
+                "private-completed", "other-message", "recover-context", "private prompt", "COMPLETED",
+                null, "private reply", 1, 1, accessJson = A2A_JSON.encodeToString(A2AToolAccess.readOnly("other")),
+            ),
+        )
         val executed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val handler = PersistentA2AInboundTaskHandler(
             dao = dao,
             executor = object : A2AInboundExecutor {
                 override suspend fun execute(request: A2AInboundExecutionRequest): String {
+                    check(request.history.isEmpty())
+                    check(request.access.tier == A2AToolTier.READ_ONLY)
                     executed += request.taskId
                     return "recovered ${request.prompt}"
                 }

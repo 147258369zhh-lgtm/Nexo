@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 
 @Entity(
     tableName = "credential_vault_entries",
@@ -49,8 +50,24 @@ interface CredentialVaultDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsert(entry: CredentialVaultEntity)
 
-    @Query("UPDATE credential_vault_entries SET last_used_at = :lastUsedAt WHERE id = :id")
-    fun markUsed(id: String, lastUsedAt: Long)
+    /** Encryption runs outside Room. A stale login cannot resurrect or overwrite a newer record. */
+    @Transaction
+    fun saveIfUnchanged(entry: CredentialVaultEntity, expectedPayload: String?): CredentialVaultEntity {
+        val current = findById(entry.id)
+        check(current?.encryptedPayload == expectedPayload) { "凭证已变更，请重新确认" }
+        val updated = entry.copy(
+            createdAt = current?.createdAt ?: entry.createdAt,
+            lastUsedAt = current?.lastUsedAt ?: entry.lastUsedAt,
+        )
+        upsert(updated)
+        return updated
+    }
+
+    @Query("""
+        UPDATE credential_vault_entries SET last_used_at = MAX(last_used_at, :lastUsedAt)
+        WHERE id = :id AND host = :host AND encrypted_payload = :payload
+    """)
+    fun markUsedIfCurrent(id: String, host: String, payload: String, lastUsedAt: Long): Int
 
     @Query("DELETE FROM credential_vault_entries WHERE id = :id")
     fun deleteById(id: String): Int

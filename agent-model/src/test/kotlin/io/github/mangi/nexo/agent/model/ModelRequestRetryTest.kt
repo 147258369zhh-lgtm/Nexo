@@ -12,6 +12,12 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ModelRequestRetryTest {
+    @Test fun ioStopSignalIsNotClassifiedAsANetworkRetry() = runBlocking {
+        class Stop : java.io.IOException(), io.github.zhh_lgtm.nexo.run.RunStopSignal
+        val failure = runCatching { runRelay { _, _ -> throw Stop() } }.exceptionOrNull()
+        assertTrue(failure is Stop)
+    }
+
     @Test fun nestedTransportFallbackAndModelRetryShareATaskAllowance() = runBlocking {
         var extra = 0
         var sent = 0

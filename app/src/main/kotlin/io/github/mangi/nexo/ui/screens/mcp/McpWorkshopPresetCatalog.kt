@@ -1,5 +1,16 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
+import io.github.mangi.nexo.agent.mcp.ConnectorAuth
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
+import io.github.mangi.nexo.agent.mcp.ConnectorCategory
+import io.github.mangi.nexo.agent.mcp.ConnectorReadinessFilter
+import io.github.mangi.nexo.agent.mcp.ConnectorReadinessTier
+import io.github.mangi.nexo.agent.mcp.McpPresetGroup
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPreset
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,11 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.McpServerSetting
-import io.github.mangi.nexo.data.model.McpTransportType
-import io.github.mangi.nexo.data.model.McpAuthorizationType
 import io.github.mangi.nexo.data.repository.McpCredentialStatus
-import io.github.mangi.nexo.data.repository.McpServerRepository
-import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
+import io.github.mangi.nexo.agent.mcp.CatalogDirectory
+import io.github.mangi.nexo.agent.mcp.mcpWorkshop
 import io.github.mangi.nexo.ui.components.ListEmptyState
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoChoiceChip
@@ -60,9 +69,6 @@ import io.github.zhh_lgtm.nexo.ui.capabilities.mcp.McpInstalledConnection
 import io.github.zhh_lgtm.nexo.ui.capabilities.mcp.McpWorkshopCredentialProblem
 import io.github.zhh_lgtm.nexo.ui.capabilities.mcp.McpWorkshopInstalledRow
 import io.github.zhh_lgtm.nexo.ui.capabilities.mcp.McpWorkshopRow
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
@@ -71,10 +77,6 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private data class CatalogDirectory(val entries: List<ConnectorCatalogEntry>, val fallback: Boolean = false) {
-    val remoteDrafts = entries.mapNotNull { entry -> entry.toRemotePreset()?.let { entry.id to it } }.toMap()
-}
 
 @Composable
 internal fun McpWorkshopPresetCatalog(
@@ -92,15 +94,7 @@ internal fun McpWorkshopPresetCatalog(
 ) {
     val context = LocalContext.current.applicationContext
     val directory by produceState<CatalogDirectory?>(null, context) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                CatalogDirectory(ConnectorCatalog.read(context))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                CatalogDirectory(ConnectorCatalog.fallback(), fallback = true)
-            }
-        }
+        value = ConnectorCatalog.directory(context)
     }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<ConnectorCategory?>(null) }
@@ -340,12 +334,9 @@ internal fun McpWorkshopServerRow(
     onClick: () -> Unit,
 ) {
     val preset = remember(server) { McpWorkshopPresets.all.firstOrNull { it.matchesEndpoint(server) } }
-    val requiresCredential = server.transportType == McpTransportType.HTTP &&
-        (server.authorizationType != McpAuthorizationType.NONE || McpConnectorAuthorization.officialCredentialPage(server) != null)
+    val requiresCredential = mcpWorkshop.requiresCredential(server)
     val credential by produceState<McpCredentialStatus?>(null, server, requiresCredential) {
-        value = if (!requiresCredential || !server.enabled) null else withContext(Dispatchers.IO) {
-            runCatching { McpServerRepository.credentialStatus(server.id) }.getOrDefault(McpCredentialStatus.UNAVAILABLE)
-        }
+        value = mcpWorkshop.displayCredentialStatus(server)
     }
     val credentialProblem = when {
         requiresCredential && credential == McpCredentialStatus.MISSING -> McpWorkshopCredentialProblem.Missing

@@ -6,11 +6,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-}
-
-ksp {
-    arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path)
 }
 
 val releaseStoreFile = System.getenv("NEXO_RELEASE_STORE_FILE")
@@ -330,6 +325,7 @@ androidComponents {
     onVariants { variant ->
         variant.hostTests.values.forEach { test ->
             test.sources.kotlin?.addStaticSourceDirectory(rootProject.file("test-support/notebook/kotlin").path)
+            test.sources.kotlin?.addStaticSourceDirectory(rootProject.file("test-support/provider-auth/kotlin").path)
         }
         val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
         val ratexRuntime = variant.runtimeConfiguration.incoming.artifactView {
@@ -359,6 +355,9 @@ dependencies {
     implementation(project(":metrics-store"))
     implementation(project(":media-store"))
     implementation(project(":core-store"))
+    implementation(project(":agent-runtime-host"))
+    implementation(project(":system-hooks"))
+    implementation(project(":data-database"))
     implementation(project(":core-runtime"))
     implementation(project(":backup-store"))
     implementation(project(":agent-automation"))
@@ -373,6 +372,7 @@ dependencies {
     implementation(project(":ui-capabilities"))
     implementation(project(":agent-memory"))
     implementation(project(":agent-voice"))
+    implementation(project(":agent-voice-android"))
     implementation(project(":agent-workspace"))
     implementation(project(":agent-run"))
     implementation(project(":agent-approval"))
@@ -384,6 +384,11 @@ dependencies {
     implementation(project(":agent-workflow"))
     implementation(project(":agent-subagent"))
     implementation(project(":agent-local-model"))
+    implementation(project(":agent-settings"))
+    implementation(project(":agent-knowledge"))
+    implementation(project(":agent-control"))
+    implementation(project(":agent-meeting"))
+    implementation(project(":agent-capability"))
     implementation(project(":agent-runtime-core"))
     implementation(project(":agent-skill"))
     implementation(project(":agent-plugin2"))
@@ -412,7 +417,6 @@ dependencies {
     // UI 侧 RemotePreferences 写入桥：通过 XposedService 将配置提交到 LSPosed 数据库；
     // Hook 侧用 XposedInterface.getRemotePreferences 读取当前进程持有的配置缓存。
     implementation(libs.libxposed.service)
-    implementation(libs.dexkit)
     implementation(libs.miuix.ui)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.nav)
@@ -441,22 +445,18 @@ dependencies {
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
     implementation(libs.androidx.work.runtime)
 
     // Google LiteRT-LM for .litertlm. The separately vendored llama.cpp arm64 runtime handles
     // GGUF through a dedicated adapter and is never routed through LiteRT-LM.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
-    // MediaPipe audio tasks provide the production ASR/TTS adapters for LiteRT speech bundles.
-    implementation("com.google.mediapipe:tasks-audio:1.2.2")
-    implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:2.0.1@aar")
     // Qualcomm dispatch is kept in the APK, while the licensed QNN runtime is installed on demand
     // into app storage. This keeps the LiteRT-LM/NPU ABI paired and avoids redistributing QNN.
     implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.3.2")
 
     // OkHttp：替代 HttpURLConnection，支持 SSE
     implementation(libs.okhttp)
-    implementation(libs.nimbus.jose.jwt)
+    testImplementation(libs.nimbus.jose.jwt)
     implementation(libs.okhttp.sse)
     implementation(libs.conscrypt.android)
 

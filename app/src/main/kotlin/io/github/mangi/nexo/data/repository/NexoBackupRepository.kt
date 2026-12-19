@@ -18,9 +18,8 @@ import io.github.mangi.nexo.data.db.ProviderWithModelsSeed
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ModelRoleSettings
-import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
-import io.github.mangi.nexo.agent.approval.ApprovalPreferenceBackup
+import io.github.zhh_lgtm.nexo.approval.ApprovalPreferenceBackup
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.core.safeStackTrace
@@ -30,7 +29,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
@@ -39,75 +37,14 @@ import java.io.OutputStream
 import io.github.mangi.nexo.agent.memory.MemoryEntry
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 
-/** Nexo 用户数据备份；旧备份没有角色字段时保留设备上的角色库。 */
-@Serializable
-internal data class NexoBackupDocument(
-    @kotlinx.serialization.Required val format: String = FORMAT,
-    val schemaVersion: Int = SCHEMA_VERSION,
-    val exportedAt: Long,
-    val providers: List<NexoBackupProvider> = emptyList(),
-    val catalogRevision: Int = 0,
-    val selectedProviderId: String? = null,
-    val selectedModelId: String? = null,
-    val modelRoles: ModelRoleSettings? = null,
-    val agentPermissionMode: AgentPermissionMode = AgentPermissionMode.SMART_APPROVAL,
-    val approvalPreferences: ApprovalPreferenceBackup? = null,
-    val conversations: List<ConversationEntity> = emptyList(),
-    val messages: List<ConversationMessageEntity> = emptyList(),
-    val contextCheckpoints: List<ConversationContextCheckpointEntity> = emptyList(),
-    val branches: List<ConversationBranchEntity> = emptyList(),
-    val messageOrigins: List<ConversationMessageOriginEntity> = emptyList(),
-    val branchSetups: List<ConversationBranchSetupEntity> = emptyList(),
-    val conversationState: ConversationStateEntity? = null,
-    val memoryMd: String = "",
-    val memoryScopes: List<NexoBackupMemoryScope> = emptyList(),
-    val memoryEntries: List<MemoryEntry> = emptyList(),
-    val roleplay: CharacterBackupData? = null,
-    val includedContents: Set<NexoBackupContent> = NexoBackupContent.entries.toSet(),
-) {
-    companion object {
-        const val FORMAT = "nexo-backup"
-        // 旧版会把未知原生 Provider 当作 OpenAI-compatible，必须通过备份版本阻止错误恢复。
-        const val SCHEMA_VERSION = 9
-    }
-}
-
-@Serializable
-internal data class NexoBackupMemoryScope(
-    val type: String,
-    val id: String,
-    val content: String,
-)
-
-@Serializable
-internal data class NexoBackupProvider(
-    val provider: ProviderEntity,
-    val models: List<ProviderModelEntity> = emptyList(),
-)
-
-internal enum class NexoBackupImportMode {
-    REPLACE,
-    MERGE,
-}
-
-internal fun mergeBackupMarkdownMemory(existing: String, incoming: String, maxBytes: Int = 512 * 1024): String {
-    val cur = existing.trim()
-    val add = incoming.trim()
-    if (add.isBlank()) return cur
-    if (cur.isBlank()) return add
-    if (cur.contains(add)) return cur
-    val separator = "\n\n<!-- Eta 导入记忆 -->\n\n"
-    val combined = cur + separator + add
-    if (combined.toByteArray(Charsets.UTF_8).size <= maxBytes) return combined
-    val remaining = (maxBytes - (cur + separator).toByteArray(Charsets.UTF_8).size).coerceAtLeast(0)
-    if (remaining < 32) return cur
-    val trimmedAdd = add.toByteArray(Charsets.UTF_8).copyOf(remaining).toString(Charsets.UTF_8)
-        .dropLastWhile { it == '\uFFFD' }
-        .trimEnd()
-    return if (trimmedAdd.isBlank()) cur else cur + separator + trimmedAdd
-}
-
 internal object NexoBackupRepository {
+    private suspend fun stageDocument(context: Context, input: InputStream, onPhase: (String) -> Unit = {}) =
+        NexoBackupJsonStreams.stage(
+            context, input, NexoBackupDocument.serializer(),
+            attachProviders = { document, providers -> document.copy(providers = providers) },
+            onPhase = onPhase,
+        )
+
     private const val EXPORT_PAGE_SIZE = 64
 
     suspend fun export(context: Context, output: OutputStream,
@@ -264,9 +201,9 @@ internal object NexoBackupRepository {
         onPhase(phase)
         try {
             val appContext = context.applicationContext
-            NexoBackupJsonStreams.stage(appContext, input) { phase = it }.use { staged ->
+            stageDocument(appContext, input) { phase = it }.use { staged ->
                 phase = "validate_import"
-                val summary = NexoBackupValidation.validate(staged)
+                val summary = NexoBackupValidation.validate(staged, CharacterBackupTransfer, CharacterMemoryRepository)
                 val document = staged.header
                 val restoreModels = NexoBackupContent.MODELS in document.includedContents
                 val restoreChats = NexoBackupContent.CHATS in document.includedContents
@@ -574,7 +511,7 @@ internal object NexoBackupRepository {
 
     private suspend fun mergeConversationsAndRoleplay(
         database: NexoDatabase,
-        staged: NexoBackupJsonStreams.StagedDocument,
+        staged: NexoBackupJsonStreams.StagedDocument<NexoBackupDocument>,
         document: NexoBackupDocument,
         avatarPaths: Map<String, String>,
         cancellation: kotlin.coroutines.CoroutineContext,
@@ -669,7 +606,7 @@ internal object NexoBackupRepository {
     }
 
     suspend fun inspect(context: Context, input: InputStream): NexoBackupSummary = withContext(Dispatchers.IO) {
-        NexoBackupJsonStreams.stage(context.applicationContext, input).use { NexoBackupValidation.validate(it) }
+        stageDocument(context.applicationContext, input).use { NexoBackupValidation.validate(it, CharacterBackupTransfer, CharacterMemoryRepository) }
     }
 
     private suspend fun <T> exportRows(load: suspend (Int) -> List<T>, write: suspend (T) -> Unit) {

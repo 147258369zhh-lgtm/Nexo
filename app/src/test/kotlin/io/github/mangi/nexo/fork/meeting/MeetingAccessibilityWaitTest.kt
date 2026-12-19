@@ -125,4 +125,114 @@ class MeetingAccessibilityWaitTest {
         assertTrue(state(listOf(task), "current").isParticipantWaiting("lead"))
         assertTrue(state(emptyList(), null).isParticipantWaiting("lead"))
     }
+
+    @Test fun sameRunIdInAnotherRoomCannotRewriteAWaitingCard() = runBlocking(Dispatchers.IO) {
+        val owner = room()
+        val other = room()
+        record(owner, AccessibilityWaitPhase.WAITING)
+        val dao = MeetingDatabase.get(context).meetingDao()
+        val original = dao.messages(owner).single()
+        record(other, AccessibilityWaitPhase.RESTORED)
+        assertEquals(original, dao.messages(owner).single())
+        assertTrue(dao.accessibilityWaitEvents(other).isEmpty())
+        assertTrue(dao.messages(other).isEmpty())
+    }
+
+    @Test fun duplicateMessageIdCannotMoveAUserMessageIntoAnotherRoom() = runBlocking(Dispatchers.IO) {
+        val owner = room()
+        val other = room()
+        val message = MeetingRepository.appendMessage(context, owner, MeetingAuthorType.USER, null, "You", "original")
+        val failure = runCatching {
+            MeetingRepository.appendMessage(context, other, MeetingAuthorType.AGENT, "lead", "Lead",
+                "other result", messageId = message.id)
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        val dao = MeetingDatabase.get(context).meetingDao()
+        assertEquals(message, dao.message(message.id))
+        assertTrue(dao.messages(other).isEmpty())
+    }
+
+    @Test fun rejectedJournalEntryRollsBackTaskCreationAndRoomStatus() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val db = MeetingDatabase.get(context)
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER reject_journal BEFORE INSERT ON meeting_events " +
+            "WHEN NEW.type IN ('task_queued', 'room_failed') BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+        assertTrue(runCatching { MeetingRepository.createTask(context, room, "lead", "work") }.isFailure)
+        assertTrue(db.meetingDao().tasks(room).isEmpty())
+        assertTrue(runCatching { MeetingRepository.setRoomStatus(context, room, MeetingRoomStatus.FAILED) }.isFailure)
+        assertEquals(MeetingRoomStatus.RUNNING, db.meetingDao().room(room)!!.status)
+    }
+
+    @Test fun recoveryFailureDoesNotCommitAPartialTranscriptOrRepeatRecovery() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val db = MeetingDatabase.get(context)
+        val dao = db.meetingDao()
+        val task = MeetingRepository.createTask(context, room, "lead", "work")
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER reject_recovery BEFORE INSERT ON meeting_events " +
+            "WHEN NEW.type = 'interrupted_run_recovered' BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+        assertTrue(runCatching { MeetingRepository.recoverInterruptedRuns(context) }.isFailure)
+        assertEquals(MeetingTaskStatus.QUEUED, dao.taskInRoom(room, task.id)!!.status)
+        assertTrue(dao.messages(room).isEmpty())
+        sql.execSQL("DROP TRIGGER reject_recovery")
+        assertEquals(1, MeetingRepository.recoverInterruptedRuns(context))
+        assertEquals(0, MeetingRepository.recoverInterruptedRuns(context))
+        assertEquals(1, dao.messages(room).size)
+        assertEquals(MeetingTaskStatus.FAILED, dao.taskInRoom(room, task.id)!!.status)
+    }
+
+    @Test fun terminalResultIsNotErasedByLateCancellation() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val dao = MeetingDatabase.get(context).meetingDao()
+        val task = MeetingRepository.createTask(context, room, "lead", "work")
+        val result = MeetingRepository.appendMessage(context, room, MeetingAuthorType.HOST, "lead", "Lead", "done", taskId = task.id)
+        MeetingRepository.updateTask(context, task, MeetingTaskStatus.COMPLETED, resultMessageId = result.id)
+        MeetingRepository.updateTask(context, task, MeetingTaskStatus.CANCELLED)
+        val saved = checkNotNull(dao.taskInRoom(room, task.id))
+        assertEquals(MeetingTaskStatus.COMPLETED, saved.status)
+        assertEquals(result.id, saved.resultMessageId)
+        assertNull(dao.latestEvent(room, "task_cancelled"))
+    }
+
+    @Test fun taskUpdatesCannotMoveAnExistingTaskToAnotherRoom() = runBlocking(Dispatchers.IO) {
+        val owner = room()
+        val other = room()
+        val task = MeetingRepository.createTask(context, owner, "lead", "work")
+        val failure = runCatching {
+            MeetingRepository.updateTask(context, task.copy(roomId = other), MeetingTaskStatus.RUNNING)
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        val dao = MeetingDatabase.get(context).meetingDao()
+        assertEquals(task, dao.taskInRoom(owner, task.id))
+        assertNull(dao.latestEvent(other, "task_running"))
+    }
+
+    @Test fun ignoredPrivacyMarkerRollsBackTheMessage() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val db = MeetingDatabase.get(context)
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER ignore_origin BEFORE INSERT ON meeting_events " +
+            "WHEN NEW.type GLOB 'notebook_origin:*' BEGIN SELECT RAISE(IGNORE); END")
+        val failure = runCatching {
+            MeetingRepository.appendMessage(context, room, MeetingAuthorType.USER, null, "You", "private", onDeviceOnly = true)
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertTrue(db.meetingDao().messages(room).isEmpty())
+    }
+
+    @Test fun invalidCheckpointRollsBackOnlyItsOwnRoom() = runBlocking(Dispatchers.IO) {
+        val bad = room()
+        val good = room()
+        val dao = MeetingDatabase.get(context).meetingDao()
+        dao.insertEvent(MeetingEventEntity(roomId = bad, type = "workflow_checkpoint:damaged",
+            payloadJson = "{", createdAt = 1))
+        val failure = runCatching { MeetingRepository.recoverInterruptedRuns(context) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(MeetingRoomStatus.RUNNING, dao.room(bad)!!.status)
+        assertTrue(dao.messages(bad).isEmpty())
+        assertEquals(MeetingRoomStatus.WAITING_FOR_USER, dao.room(good)!!.status)
+        assertEquals(1, dao.messages(good).size)
+        assertTrue(runCatching { MeetingRepository.recoverInterruptedRuns(context) }.isFailure)
+        assertEquals(1, dao.messages(good).size)
+    }
 }

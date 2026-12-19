@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.run.input.RunInputForms
+
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
@@ -8,6 +10,7 @@ import io.github.mangi.nexo.agent.control.NexoControlSchema
 import io.github.mangi.nexo.agent.memory.EpisodicCapsule
 import io.github.mangi.nexo.agent.memory.EpisodicSignalCategory
 import io.github.mangi.nexo.agent.memory.MemorySearchTool
+import io.github.mangi.nexo.agent.memory.createMemorySearchTool
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentWorkflowToolCatalog
@@ -89,7 +92,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
             rangeEndMs = 2_000L,
             signalCount = 2,
         )
-        val globalTool = MemorySearchTool(
+        val globalTool = createMemorySearchTool(
             context = context,
             scopes = listOf(AgentMemoryScope.GLOBAL),
             isEnabled = { true },
@@ -99,7 +102,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
         assertTrue(okRes.toString(), okRes.getBoolean("ok"))
         assertEquals(1, okRes.getJSONArray("episodic_timeline").length())
 
-        val isolatedTool = MemorySearchTool(
+        val isolatedTool = createMemorySearchTool(
             context = context,
             scopes = listOf(AgentMemoryScope.conversation("isolated-chat")),
             isEnabled = { true },
@@ -155,7 +158,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
             terminalTools = true,
         )
         val req = AgentRuntimeWire.RunRequest("r1", "查看记忆", cfg, emptyList())
-        val initial = RunToolRouter.computeInitialToolIds(
+        val initial = RunToolSelection.computeInitialToolIds(
             request = req,
             mode = RunMode.CHAT,
             hasWorkflowPolicy = true,
@@ -192,7 +195,7 @@ class Pass2RuntimeMemoryPluginAuditTest {
                 )
                 .toString(),
         )
-        val normalized = RunToolRouter.normalizeWorkflowToolCall(rawCall)
+        val normalized = RunToolArguments.normalizeWorkflowToolCall(rawCall)
         val normalizedArgs = JSONObject(normalized.argumentsJson)
         val schemas = AgentWorkflowToolCatalog.schemas()
         val inputSchema = (0 until schemas.length())

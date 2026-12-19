@@ -260,6 +260,12 @@ class Plugin2InvocationBusAndCliTest {
             // Verify all 5 PluginInvocationPath values were recorded in the invocation trace!
             val observedPaths = manager.invocationBus.traces.value.map { it.path }.toSet()
             assertEquals(PluginInvocationPath.entries.toSet(), observedPaths)
+
+            manager.appendLog(callerId, "INFO", "old install")
+            manager.appendLog(providerId, "INFO", "still installed")
+            manager.uninstallApp(callerId)
+            assertTrue(manager.logsFor(callerId).isEmpty())
+            assertTrue(manager.logsFor(providerId).any { it.message == "still installed" })
         } finally {
             manager.resetUbuntuSubprocessRunner()
             createdIds.forEach { id -> manager.store.findRecord(id)?.let { manager.uninstallApp(id) } }

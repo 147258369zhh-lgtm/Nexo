@@ -16,20 +16,26 @@ internal object AuthorizedProviderHttp {
         authMode: String,
         request: Request,
         controller: AgentRunController,
-        accessToken: (String, String, AgentRunController, String?) -> String =
-            { id, mode, run, rejected -> ProviderCredentialRepository.accessToken(id, mode, run, rejected) },
+        accessToken: ((String, String, AgentRunController, String?) -> String)? = null,
         onAuthenticationRetry: () -> Unit = {},
         consume: (Response) -> T,
-    ): T = ModelAuthorizedHttp.execute(
-        client = client,
-        providerId = providerId,
-        authMode = authMode,
-        request = request,
-        controller = controller,
-        accessToken = { id, mode, _, rejected -> accessToken(id, mode, controller, rejected) },
-        codexAccountId = CodexOAuth::accountId,
-        validateTarget = { profile, url -> profile.requireRequestTarget(url) },
-        onAuthenticationRetry = onAuthenticationRetry,
-        consume = consume,
-    )
+    ): T {
+        // Read only after the target is verified. Both attempts use the same account generation.
+        val binding by lazy(LazyThreadSafetyMode.NONE) { ProviderCredentialRepository.binding(providerId, authMode) }
+        return ModelAuthorizedHttp.execute(
+            client = client,
+            providerId = providerId,
+            authMode = authMode,
+            request = request,
+            controller = controller,
+            accessToken = { id, mode, _, rejected ->
+                accessToken?.invoke(id, mode, controller, rejected)
+                    ?: ProviderCredentialRepository.accessToken(binding, controller, rejected)
+            },
+            codexAccountId = CodexOAuth::accountId,
+            validateTarget = { profile, url -> profile.requireRequestTarget(url) },
+            onAuthenticationRetry = onAuthenticationRetry,
+            consume = consume,
+        )
+    }
 }

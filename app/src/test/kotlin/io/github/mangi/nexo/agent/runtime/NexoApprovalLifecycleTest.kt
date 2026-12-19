@@ -1,17 +1,17 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
-import io.github.mangi.nexo.agent.approval.ActionScope
+import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunApprovalSession
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlException
-import io.github.mangi.nexo.agent.control.NexoAppControlTool
+import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.agent.control.SettingsControlSnapshots
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
@@ -35,6 +35,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[36],application=Application::class)
 class NexoApprovalLifecycleTest {
+    @org.junit.Before fun initializePolicyStorage() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+        kotlinx.coroutines.runBlocking { io.github.mangi.nexo.data.datastore.SettingsDataStore.agentProtectedPackages() }
+    }
+
     @Test fun outerCancellationIsNotReportedAsTheApprovalTimeout() = runBlocking {
         NexoExecutionStore(context).use { store ->
             val request = legacy()
@@ -170,7 +175,7 @@ class NexoApprovalLifecycleTest {
             val execution=async(Dispatchers.Default) {
                 assertNull(RuntimeInvocationScope.controller)
                 try { RuntimeInvocationScope.withControllerSuspend(controller) {
-                    NexoAppControlTool.execute(context,JSONObject().put("action","execute")
+                    NexoAppControlRegistry.tool.execute(context,JSONObject().put("action","execute")
                         .put("id","mcp_server.delete")
                         .put("parameters",JSONObject().put("serverId","approval-test-fixture")))
                 } } finally { assertNull(RuntimeInvocationScope.controller) }
@@ -196,7 +201,7 @@ class NexoApprovalLifecycleTest {
         val request = legacy().copy(quietProgress = true)
         val controller = AgentRunController()
         val forbidden = JSONObject(RuntimeInvocationScope.withControllerSuspend(controller) {
-            NexoAppControlTool.execute(context, JSONObject().put("action", "execute")
+            NexoAppControlRegistry.tool.execute(context, JSONObject().put("action", "execute")
                 .put("id", "settings.agent_permission").put("parameters", JSONObject().put("mode", "full_access")))
         })
         assertFalse(forbidden.getBoolean("ok"))
@@ -226,7 +231,7 @@ class NexoApprovalLifecycleTest {
             val request=legacy();val canonical=NexoRunMapper.fromLegacy(request).request
             val recorder=NexoExecutionRecorder(store,canonical);val controller=AgentRunController()
             recorder.bindController(controller);recorder.start()
-            val run=RuntimeRunRegistry.Run(request,AgentRuntimeSession(request.runId,controller))
+            val run=RuntimeServiceRun(request,AgentRuntimeSession(request.runId,controller))
             run.prepared(request)
             val execution=async(Dispatchers.Default) {
                 NexoExecutionGate.authorize(context,request,"terminal",JSONObject().put("command","PRIVATE_COMMAND"),
@@ -287,6 +292,7 @@ class NexoApprovalLifecycleTest {
                 assertEquals("terminal", persisted?.toolName)
 
                 // Approving from PendingApprovalInboxService resolves the DB row and authorizes resumed call cleanly.
+                PendingApprovalInboxService.bindRunGatewayProvider { io.github.mangi.nexo.agent.runtime.InlineApprovalTestGateway }
                 val approved = PendingApprovalInboxService.approve(
                     context = context,
                     approvalId = suspended.request.approvalId,
@@ -377,7 +383,7 @@ class NexoApprovalLifecycleTest {
             val request = legacy()
             val controller = AgentRunController()
             val policy = RunPolicySnapshot(request.runId, System.currentTimeMillis(), state.revision, AgentPermissionMode.SMART_APPROVAL, request.toolPolicy)
-            val session = RunApprovalSession(context, "fixture", "project:fixture")
+            val session = RunApprovalSession(ApprovalLearningStore(context), "fixture", "project:fixture")
             controller.bindApprovalPolicy(policy, session = session)
             controller.bindExecutionIdentity(
                 RunRequest(RunId("approval-run"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"), projectId = "project:fixture"),
@@ -389,7 +395,7 @@ class NexoApprovalLifecycleTest {
                 .put("identity", "user")
                 .put("path", "/data/local/tmp/fixture.txt")
             val schema = NexoCapabilityDirectory.get(context).schema("delete_file")!!
-            val scope = ActionScope(
+            val scope = ApprovalActionScope(
                 tool = "delete_file",
                 hostIdentity = "native-android",
                 schemaDigest = SettingsControlSnapshots.hash(schema),
@@ -414,7 +420,7 @@ class NexoApprovalLifecycleTest {
             val fullController = AgentRunController()
             fullController.bindApprovalPolicy(
                 RunPolicySnapshot("rl-run", System.currentTimeMillis(), fullState.revision, AgentPermissionMode.FULL_ACCESS, request.toolPolicy),
-                session = RunApprovalSession(context, "fixture", "project:fixture"),
+                session = RunApprovalSession(ApprovalLearningStore(context), "fixture", "project:fixture"),
             )
             val execution = async(Dispatchers.Default) {
                 NexoExecutionGate.authorize(

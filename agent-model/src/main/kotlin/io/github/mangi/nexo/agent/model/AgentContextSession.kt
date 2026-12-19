@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.zhh_lgtm.nexo.run.RunStopSignal
 import io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER
 import io.github.mangi.nexo.agent.prompt.PromptModel
 import org.json.JSONArray
@@ -64,7 +65,7 @@ class AgentContextSession(
             consumedUserTurns = consumedUserTurns,
             consumedSupplementCount = consumedSupplementCount,
             consumedTranscriptMessages = host.transcriptSize(),
-            estimatedInputTokens = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(candidate)),
+            estimatedInputTokens = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate)),
             usableInputBudgetTokens = budget.usableInputTokens,
             outputReserveTokens = budget.outputReserveTokens,
             demotedToolResults = lastDemotedToolResults,
@@ -86,12 +87,12 @@ class AgentContextSession(
             return
         }
         val toolTokens = AgentModelContextBudgetPolicy.estimateTextTokens(tools.toString())
-        val localEstimate = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(messages)) + toolTokens
+        val localEstimate = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(messages)) + toolTokens
         val providerEstimate = if (before == null && !force && config.autoCompactionEnabled && config.knownContextWindow != null) {
             try {
                 host.estimateProviderInputTokens(messages, tools)
             } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
                 host.checkActive()
                 null
             }
@@ -143,7 +144,7 @@ class AgentContextSession(
             try {
                 publishSnapshot()
             } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
                 host.checkActive()
                 if (!final) throw failure
                 committedSnapshot = createSnapshot(messages)
@@ -176,7 +177,7 @@ class AgentContextSession(
             }
             var demotedCount = compactor.lastDemotedToolResults
             var reasonCode = ""
-            var candidateTokens = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(candidate))
+            var candidateTokens = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate))
             if (candidateTokens + toolTokens > budget.usableInputTokens) {
                 // 二次抢救：对摘要后残余的旧工具结果再做一次 L1 微压缩，避免因工具目录占比大白白丢弃有效摘要。
                 val pruned = AgentContextMicroCompactor.microCompact(candidate, systemCount, keepRecentToolRounds = 1)
@@ -213,7 +214,7 @@ class AgentContextSession(
             }
             commitCompactedCandidate(candidate, demotedCount, operation, reportedBefore, reasonCode)
         } catch (failure: Exception) {
-            if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+            if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
             host.checkActive()
             val failureCode = (failure as? AgentModelFailure)?.code
             val canTryLocalRescue = failureCode != "ANTHROPIC_THINKING_CONTEXT_LOCKED" &&

@@ -622,6 +622,123 @@ class MemoryAutomationTest {
         assertTrue("Expected 4-char verbatim evidence to pass SedimentReviewPolicy: ${decision.summary}", decision.approved)
     }
 
+    @Test fun automaticUpdateCannotReintroduceForgottenContentAsActiveOrConflict() = runBlocking {
+        val scope = AgentMemoryScope.conversation("privacy")
+        val forgotten = confirmed(scope, "出行记录", "每次出发前核对天气预报", scope.key)
+        assertEquals(1, repository.forget(scope, forgotten.topic))
+        val current = confirmed(scope, "出行安排", "每次出发前核对车票时间", scope.key)
+        val presented = current.copy(confidence = 1.0)
+        db.memoryDao().update(presented)
+        val before = db.memoryDao().entries().associateBy { it.id }
+        for (correction in listOf(false, true)) {
+            val item = ExtractedMemory("memory", "current", "long_term", "fact", current.topic,
+                forgotten.content, "改成每次出发前核对天气预报", correction = correction)
+            val decision = MemoryExtractionDecision(MemoryExtractionAction.UPDATE, current.id, item)
+            val saved = db.withTransaction {
+                MemoryDecisionWriter.applyDecisionInTx(
+                    db, db.memoryDao(), repository, decision, MemoryAutomationSettings(captureDecisions = true),
+                    listOf("global", scope.key), emptyMap(), "conversation:privacy/msg:2",
+                    now, item.evidence, presented, now,
+                )
+            }
+            assertNull(saved)
+            assertEquals(before, db.memoryDao().entries().associateBy { it.id })
+            assertTrue(repository.conflictInbox().isEmpty())
+        }
+    }
+
+    @Test fun delayedDecisionsRequireThePresentedRevisionButTolerateOrdinaryAccess() = runBlocking {
+        val scope = AgentMemoryScope.conversation("history")
+        val entry = confirmed(scope, "代码审查", "代码审查需要运行单元测试", scope.key).copy(confidence = 0.7)
+        val dao = db.memoryDao()
+        dao.update(entry)
+        val item = ExtractedMemory("memory", "current", "long_term", "fact", entry.topic,
+            "提交代码前需要执行完整测试", "改成提交代码前需要执行完整测试", correction = true)
+        suspend fun apply(action: MemoryExtractionAction, presented: MemoryEntry?) = db.withTransaction {
+            MemoryDecisionWriter.applyDecisionInTx(
+                db, dao, repository, MemoryExtractionDecision(action, entry.id, item),
+                MemoryAutomationSettings(captureDecisions = true), listOf("global", scope.key), emptyMap(),
+                "conversation:history/msg:2", now, item.evidence, presented, now,
+            )
+        }
+        val pinned = requireNotNull(repository.pin(entry.id, true))
+        for (action in listOf(MemoryExtractionAction.INVALIDATE, MemoryExtractionAction.UPDATE)) {
+            assertNull(apply(action, null))
+            assertNull(apply(action, entry))
+            assertNull(apply(action, pinned.copy(content = "another revision")))
+            assertEquals(pinned, dao.entries().single())
+        }
+        dao.incrementAccess(listOf(entry.id), now + 10)
+        assertEquals("archived", apply(MemoryExtractionAction.INVALIDATE, pinned)?.status)
+        assertEquals(1, dao.entry(entry.id)?.accessCount)
+    }
+
+    @Test fun invalidationIsLimitedToActiveEntriesOfTheResolvedOwner() = runBlocking {
+        val source = "代码审查需要运行单元测试"
+        val scope = AgentMemoryScope.conversation("one")
+        val entry = confirmed(scope, "代码审查", source, scope.key)
+        val presented = entry.copy(confidence = 0.7)
+        db.memoryDao().update(presented)
+        val item = ExtractedMemory("memory", "project", "project", "fact", "代码审查", source, source)
+        val decision = MemoryExtractionDecision(MemoryExtractionAction.INVALIDATE, entry.id, item)
+        suspend fun apply(value: MemoryExtractionDecision) = db.withTransaction {
+            MemoryDecisionWriter.applyDecisionInTx(
+                db, db.memoryDao(), repository, value, MemoryAutomationSettings(), listOf("global", "project:a", scope.key),
+                emptyMap(), scope.key, now, source, presented, now,
+            )
+        }
+        assertNull(apply(decision.copy(targetId = null)))
+        assertNull(apply(decision.copy(action = MemoryExtractionAction.NOOP)))
+        assertNull(apply(decision))
+        assertEquals("active", db.memoryDao().entries().single().status)
+        val local = decision.copy(item = item.copy(scope = "current", layer = "long_term"))
+        assertEquals("archived", apply(local)?.status)
+        assertNull(apply(local))
+    }
+
+    @Test fun staleOrCrossScopeCorrectionsCannotReplaceAnotherEntryWithTheSameTopic() = runBlocking {
+        val local = AgentMemoryScope.conversation("work")
+        val task = AgentMemoryScope.task("travel")
+        val current = confirmed(local, "行程检查", "每次出行前核对出发时间", local.key)
+        val source = confirmed(task, "行程检查", "出行之前核对车票信息", task.key)
+        val item = ExtractedMemory("memory", "current", "long_term", "fact", "行程检查",
+            "出发前先核对天气预报", "改成出发前先核对天气预报", correction = true)
+        val decision = MemoryExtractionDecision(MemoryExtractionAction.UPDATE, source.id, item)
+        val scopes = listOf("global", task.key, local.key)
+        suspend fun apply(id: String) = db.withTransaction {
+            MemoryDecisionWriter.applyDecisionInTx(
+                db, db.memoryDao(), repository, decision.copy(targetId = id), MemoryAutomationSettings(), scopes,
+                emptyMap(), "conversation:work/msg:2", now, item.evidence, source, now,
+            )
+        }
+        assertNull(apply("missing"))
+        assertEquals(2, db.memoryDao().entries().size)
+        apply(source.id)
+        assertEquals(source, db.memoryDao().entry(source.id))
+        assertEquals(current, db.memoryDao().entry(current.id))
+        val unknown = decision.copy(item = item.copy(scope = "project:unknown", layer = "project"))
+        assertNull(MemoryExtractionRouting.resolveDecisionTarget(unknown, scopes + "project:other"))
+        assertEquals("project:unknown", MemoryExtractionRouting.resolveDecisionTarget(
+            unknown, scopes + listOf("project:other", "project:unknown"),
+        )?.scope?.key)
+    }
+
+    @Test fun readableTaskIsNotAnUpdateTargetForAnUnrelatedChatEntry() = runBlocking {
+        val task = AgentMemoryScope.task("flight")
+        val previous = confirmed(task, "行程检查", "每次出行前核对出发时间", task.key)
+        val item = ExtractedMemory("memory", "current", "long_term", "fact", "行程检查",
+            "出发前先核对天气预报", "改成出发前先核对天气预报", correction = true)
+        val decision = MemoryExtractionDecision(MemoryExtractionAction.UPDATE, previous.id, item)
+        val saved = db.withTransaction {
+            MemoryDecisionWriter.applyDecisionInTx(
+                db, db.memoryDao(), repository, decision, MemoryAutomationSettings(), listOf("global", task.key, "conversation:chat"),
+                emptyMap(), "conversation:chat/msg:1", now, item.evidence, previous, now,
+            )
+        }
+        assertEquals("conversation:chat", saved?.scope)
+        assertEquals(previous, db.memoryDao().entry(previous.id))
+    }
+
     @Test fun projectMemoriesNeverSilentlyDropAndTargetedUpdateHonorsTargetIdAndExperience() = runBlocking {
         val scopeKeys = listOf("global", "conversation:chat-1")
         val projDecision = MemoryExtractionDecision(
@@ -634,7 +751,7 @@ class MemoryAutomationTest {
             domain = "project",
         )
         val inferred = requireNotNull(
-            MemoryExtractionApplier.resolveDecisionTarget(
+            MemoryExtractionRouting.resolveDecisionTarget(
                 projDecision,
                 scopeKeys,
                 knownProjects = mapOf("proj-nexo" to "Nexo"),
@@ -644,7 +761,7 @@ class MemoryAutomationTest {
         assertEquals("project", inferred.layer)
 
         val fallback = requireNotNull(
-            MemoryExtractionApplier.resolveDecisionTarget(projDecision, scopeKeys, knownProjects = emptyMap()),
+            MemoryExtractionRouting.resolveDecisionTarget(projDecision, scopeKeys, knownProjects = emptyMap()),
         )
         assertEquals("conversation:chat-1", fallback.scope.key)
         assertEquals("project", fallback.layer)
@@ -653,10 +770,10 @@ class MemoryAutomationTest {
         val settings = MemoryAutomationSettings(capturePreferences = true, captureDecisions = true, captureProcedures = true)
         val initial = requireNotNull(
             db.withTransaction {
-                MemoryExtractionApplier.applyDecisionInTx(
-                    db = db, repo = repository, decision = projDecision, settings = settings,
+                MemoryDecisionWriter.applyDecisionInTx(
+                    db = db, dao = db.memoryDao(), repo = repository, decision = projDecision, settings = settings,
                     scopeKeys = scopeKeys, knownProjects = emptyMap(), jobSource = "conversation:chat-1/msg:1",
-                    jobCreatedAt = now, contextText = projDecision.item.evidence, now = now,
+                    jobCreatedAt = now, contextText = projDecision.item.evidence, presentedTarget = null, now = now,
                 )
             },
         )
@@ -676,10 +793,10 @@ class MemoryAutomationTest {
         )
         val updated = requireNotNull(
             db.withTransaction {
-                MemoryExtractionApplier.applyDecisionInTx(
-                    db = db, repo = repository, decision = updateDecision, settings = settings,
+                MemoryDecisionWriter.applyDecisionInTx(
+                    db = db, dao = db.memoryDao(), repo = repository, decision = updateDecision, settings = settings,
                     scopeKeys = scopeKeys, knownProjects = emptyMap(), jobSource = "conversation:chat-1/msg:2",
-                    jobCreatedAt = now, contextText = updateDecision.item.evidence, now = now,
+                    jobCreatedAt = now, contextText = updateDecision.item.evidence, presentedTarget = initial, now = now,
                 )
             },
         )
@@ -699,10 +816,10 @@ class MemoryAutomationTest {
         )
         val savedExp = requireNotNull(
             db.withTransaction {
-                MemoryExtractionApplier.applyDecisionInTx(
-                    db = db, repo = repository, decision = expDecision, settings = settings,
+                MemoryDecisionWriter.applyDecisionInTx(
+                    db = db, dao = db.memoryDao(), repo = repository, decision = expDecision, settings = settings,
                     scopeKeys = scopeKeys, knownProjects = emptyMap(), jobSource = "conversation:chat-1/msg:3",
-                    jobCreatedAt = now, contextText = expDecision.item.evidence, now = now,
+                    jobCreatedAt = now, contextText = expDecision.item.evidence, presentedTarget = null, now = now,
                 )
             },
         )

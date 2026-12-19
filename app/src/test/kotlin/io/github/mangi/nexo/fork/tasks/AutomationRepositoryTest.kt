@@ -78,6 +78,53 @@ class AutomationRepositoryTest {
         assertNotNull(db.agentTaskDao().claimNextQueued("worker", now + 1000L, Long.MAX_VALUE))
     }
 
+    @Test fun staleNotificationCannotDispatchOrRestoreARuleEditedWithTheSameCursor() = runBlocking {
+        val id = create(trigger(AutomationTrigger.NOTIFICATION_RECEIVED, "com.old.sms"))
+        val old = db.triggerDao().all().single()
+        val repo = AutomationRepository(db)
+        repo.save(db.agentTaskDao().definition(id), "新标题", "报告", AutomationSpec(),
+            old.copy(source = "com.new.sms"), null)
+        val current = db.triggerDao().all().single()
+        assertEquals(old.id, current.id)
+        assertEquals(old.cursor, current.cursor)
+        val state = AutomationState(true, true, true, 80)
+        val payload = JSONObject().put("packageName", old.source).put("text", "登录验证码 439821")
+        assertFalse(AutomationTriggers.fire(context, old, "old-event", payload, state, "old-event"))
+        assertEquals(current, db.triggerDao().all().single())
+        assertTrue(db.agentTaskDao().runsForDefinition(id).isEmpty())
+        assertTrue(AutomationTriggers.fire(context, current, "new-event",
+            payload.put("packageName", current.source), state, "new-event"))
+        val run = db.agentTaskDao().runsForDefinition(id).single()
+        val receipt = db.agentTaskDao().events(run.id).single().payloadJson
+        assertEquals(current.source, JSONObject(receipt).getString("packageName"))
+        assertFalse(receipt.contains("439821"))
+    }
+
+    @Test fun staleOrMalformedGeofenceCannotDispatchAndSourceDigestStaysLocal() = runBlocking {
+        val type = AutomationTrigger.LOCATION_ENTER
+        val id = create(trigger(type, LocationAutomationConfig(31.0, 121.0, 200).encode()))
+        val row = db.triggerDao().all().single()
+        val payload = JSONObject().put("proximityAlert", true).put("triggerId", row.id)
+        suspend fun send(key: String) {
+            AutomationTriggers.pollLocation(
+                row, type, AutomationState(true, true, true, 80), context,
+                type.name, key, payload, System.currentTimeMillis(),
+            )
+        }
+        send("missing")
+        payload.put("entering", "true")
+        send("malformed")
+        val old = row.copy(source = LocationAutomationConfig(31.0, 122.0, 200).encode())
+        payload.put("entering", true).put("sourceDigest", automationSourceDigest(old))
+        send("stale")
+        assertTrue(db.agentTaskDao().runsForDefinition(id).isEmpty())
+        payload.put("sourceDigest", automationSourceDigest(row))
+        send("current")
+        val run = db.agentTaskDao().runsForDefinition(id).single()
+        val receipt = db.agentTaskDao().events(run.id).single().payloadJson
+        assertFalse(JSONObject(receipt).has("sourceDigest"))
+    }
+
     @Test fun eventChecksConditionsAndDeduplicatesDelivery() = runBlocking {
         val id = create(trigger(), AutomationSpec(condition = AutomationCondition(charging = true)))
         val t = db.triggerDao().all().single()

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.agent.runtime.AgentEvent
+import io.github.mangi.nexo.agent.runtime.AgentRunEventCoalescer
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.GuiControlStatus
 import io.github.mangi.nexo.fork.diagnostics.RuntimeDebugTrace

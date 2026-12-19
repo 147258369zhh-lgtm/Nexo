@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import android.content.ComponentName
-import io.github.mangi.nexo.agent.runtime.AgentMetricsDatabase
 import io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore
 import io.github.mangi.nexo.agent.skill.SkillRuntime
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -38,7 +38,7 @@ class CapabilityCenterPresentationTest {
 
     @After fun teardown() {
         AgentRunMetricsStore.flush()
-        AgentMetricsDatabase.closeForTests()
+        NexoMetricsDatabase.closeForTests()
         A2ADatabase.closeForTests()
     }
 

@@ -148,6 +148,40 @@ class LocalFileToolBackend(
         return FileToolDirectoryPage(entries, position, hasMore, revision)
     }
 
+    /**
+     * The caller owns the directory handle for the duration of this call. Never canonicalize
+     * its path back to a mutable ancestor or allow the file name to select another directory.
+     */
+    fun writeChild(directory: Path, name: String, bytes: ByteArray, append: Boolean): FileToolWriteResult = synchronized(writeLock) {
+        checkActive()
+        require(directory.isAbsolute && name.isNotBlank() && name != "." && name != "..")
+        val target = directory.resolve(name)
+        require(target.parent == directory && target.fileName.toString() == name)
+        if (confinedRoot == null || !directory.toFile().canonicalFile.toPath().startsWith(confinedRoot.toPath())) {
+            throw FileToolException("ON_DEVICE_WORKSPACE_REQUIRED", "路径不在本次私有工作区")
+        }
+        val existing = try { metadata(target) } catch (_: NoSuchFileException) { null }
+        if (existing != null && existing.kind != FileToolKind.FILE) {
+            throw FileToolException("NOT_REGULAR_FILE", "目标不是普通文件")
+        }
+        if (bytes.size > limits.writeBytes) throw FileToolException("CONTENT_TOO_LARGE", "单次写入内容超过大小限制")
+        if (!append) return@synchronized replaceFile(target, bytes, existing, null, null, null)
+        val capacity = limits.writeBytes - bytes.size
+        if (capacity < 0 || (existing?.sizeBytes ?: 0L) > capacity) {
+            throw FileToolException("CONTENT_TOO_LARGE", "追加后文件超过大小限制")
+        }
+        val previous = if (existing == null) ByteArray(0) else {
+            Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS).use { input ->
+                input.readNBytes(existing.sizeBytes.toInt()).also {
+                    if (it.size.toLong() != existing.sizeBytes || input.read() != -1) {
+                        throw FileToolException("FILE_CHANGED", "追加前文件已变化")
+                    }
+                }
+            }
+        }
+        replaceFile(target, previous + bytes, existing, existing?.revision, null, null)
+    }
+
     override fun write(
         path: String,
         bytes: ByteArray,
@@ -174,22 +208,41 @@ class LocalFileToolBackend(
             }
             return@synchronized FileToolWriteResult(metadata(target), atomic = false)
         }
+        replaceFile(target, bytes, existing, expectedRevision, expectedSha256, path)
+    }
+
+    private fun replaceFile(
+        target: Path,
+        bytes: ByteArray,
+        existing: FileToolStat?,
+        expectedRevision: String?,
+        expectedSha256: String?,
+        originalPath: String?,
+    ): FileToolWriteResult {
         val temporary = Files.createTempFile(target.parent, ".nexo-write-", ".tmp")
         try {
-            FileOutputStream(temporary.toFile()).use { output ->
-                output.write(bytes)
-                output.fd.sync()
+            java.nio.channels.FileChannel.open(
+                temporary, java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS,
+            ).use { output ->
+                val buffer = java.nio.ByteBuffer.wrap(bytes)
+                while (buffer.hasRemaining()) {
+                    checkActive()
+                    output.write(buffer)
+                }
+                output.force(true)
             }
             if (existing != null) {
                 try {
                     val permissions = try {
-                        Files.getPosixFilePermissions(target)
+                        Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS)
                     } catch (_: UnsupportedOperationException) {
                         null
                     }
                     // 共享存储可能合成固定权限；相同权限无需再发起无意义的 chmod。
                     if (permissions != null && Files.getPosixFilePermissions(temporary) != permissions) {
-                        Files.setPosixFilePermissions(temporary, permissions)
+                        Files.getFileAttributeView(
+                            temporary, java.nio.file.attribute.PosixFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS,
+                        ).setPermissions(permissions)
                         if (Files.getPosixFilePermissions(temporary) != permissions) {
                             throw FileToolException("FILE_PERMISSION_PRESERVE_FAILED", "文件系统未应用原文件权限，本次未写入")
                         }
@@ -202,7 +255,15 @@ class LocalFileToolBackend(
                     throw FileToolException("FILE_PERMISSION_PRESERVE_FAILED", "保留原文件权限未获授权，本次未写入")
                 }
             }
+            if ((originalPath != null && File(resolve(originalPath)).toPath() != target) ||
+                !Files.isRegularFile(temporary, LinkOption.NOFOLLOW_LINKS)
+            ) {
+                throw FileToolException("FILE_CHANGED", "写入目标已变化")
+            }
             val current = try { metadata(target) } catch (_: NoSuchFileException) { null }
+            if (originalPath == null && current?.revision != existing?.revision) {
+                throw FileToolException("FILE_CHANGED", "写入目标已变化")
+            }
             verifyExpected(target, current, expectedRevision, expectedSha256)
             checkActive()
             try {
@@ -210,7 +271,7 @@ class LocalFileToolBackend(
             } catch (_: AtomicMoveNotSupportedException) {
                 throw FileToolException("ATOMIC_WRITE_UNSUPPORTED", "此文件系统不支持原子替换，本次未写入")
             }
-            FileToolWriteResult(metadata(target), atomic = true)
+            return FileToolWriteResult(metadata(target), atomic = true)
         } finally {
             Files.deleteIfExists(temporary)
         }

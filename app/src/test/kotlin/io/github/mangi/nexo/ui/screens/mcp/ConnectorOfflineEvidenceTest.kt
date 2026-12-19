@@ -1,5 +1,13 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.ConnectorAuth
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
+import io.github.mangi.nexo.agent.mcp.McpPresetAuth
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPreset
+import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
+import io.github.mangi.nexo.agent.mcp.StdioPreset
+import io.github.mangi.nexo.agent.mcp.StdioPresets
 import io.github.mangi.nexo.agent.connector.CloudDrive115
 import io.github.mangi.nexo.agent.connector.CloudDrive123
 import io.github.mangi.nexo.agent.connector.CloudDriveReadOnly

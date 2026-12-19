@@ -21,7 +21,7 @@ class AgentModelLongMessagePromptOptimizationTest {
         for (directive in instructions) {
             val original = "请统计这份工资表并列出各部门的合计。\n$directive。"
             for (retry in listOf(false, true)) {
-                val result = AgentModelLongMessagePromptOptimization.prepare(original, true, 6, retry,
+                val result = LongMessagePromptOptimization.prepare(original, true, 6, retry,
                     if (retry) "旧整理结果" else null, ::compose, { calls++; "新整理结果" }, {})
                 assertEquals(compose(original), result.effectivePrompt)
                 assertNull(result.optimizedPrompt)
@@ -36,7 +36,7 @@ class AgentModelLongMessagePromptOptimizationTest {
         val requests = listOf("请说明怎样查看本机型号。", "读取本机目录里的工资表，按部门统计。", "不仅在本机处理，也支持云端处理。")
         for (original in requests) {
             var received: String? = null
-            val result = AgentModelLongMessagePromptOptimization.prepare(original, true, 6, false, null, ::compose,
+            val result = LongMessagePromptOptimization.prepare(original, true, 6, false, null, ::compose,
                 { received = it; "优化后的请求" }, {})
             assertEquals(original, received)
             assertEquals(compose("优化后的请求"), result.optimizedPrompt)
@@ -48,7 +48,7 @@ class AgentModelLongMessagePromptOptimizationTest {
         var calls = 0
         suspend fun optimize(text: String): String { calls++; return "optimized:$text" }
 
-        val short = AgentModelLongMessagePromptOptimization.prepare(
+        val short = LongMessagePromptOptimization.prepare(
             originalText = "short",
             enabled = true,
             threshold = 6,
@@ -58,7 +58,7 @@ class AgentModelLongMessagePromptOptimizationTest {
             optimize = ::optimize,
             ensureActive = {},
         )
-        val disabled = AgentModelLongMessagePromptOptimization.prepare(
+        val disabled = LongMessagePromptOptimization.prepare(
             originalText = "long enough",
             enabled = false,
             threshold = 6,
@@ -79,7 +79,7 @@ class AgentModelLongMessagePromptOptimizationTest {
     @Test
     fun longMessageUsesOptimizedTextAndComposesItWithFileReferences() = runBlocking {
         var received = ""
-        val result = AgentModelLongMessagePromptOptimization.prepare(
+        val result = LongMessagePromptOptimization.prepare(
             originalText = "user request",
             enabled = true,
             threshold = 6,
@@ -98,7 +98,7 @@ class AgentModelLongMessagePromptOptimizationTest {
 
     @Test
     fun providerDeadlineFallsBackInTheSameActiveSubmission() = runBlocking {
-        val result = AgentModelLongMessagePromptOptimization.prepare("original request", true, 6, false, null, ::compose,
+        val result = LongMessagePromptOptimization.prepare("original request", true, 6, false, null, ::compose,
             { withTimeout(10) { awaitCancellation() } }, {})
         assertEquals(compose("original request"), result.effectivePrompt)
         assertNull(result.optimizedPrompt)
@@ -109,7 +109,7 @@ class AgentModelLongMessagePromptOptimizationTest {
     fun enclosingDeadlineAndUserCancellationDoNotDispatchFallback() = runBlocking {
         val sent = mutableListOf<String>()
         suspend fun submit(start: CompletableDeferred<Unit>) {
-            val result = AgentModelLongMessagePromptOptimization.prepare("original request", true, 6, false, null, ::compose,
+            val result = LongMessagePromptOptimization.prepare("original request", true, 6, false, null, ::compose,
                 { start.complete(Unit); awaitCancellation() }, {})
             sent.add(result.effectivePrompt)
         }
@@ -125,7 +125,7 @@ class AgentModelLongMessagePromptOptimizationTest {
 
     @Test
     fun optimizerFailureFallsBackToOriginalWithoutLosingTheMessage() = runBlocking {
-        val result = AgentModelLongMessagePromptOptimization.prepare(
+        val result = LongMessagePromptOptimization.prepare(
             originalText = "user request",
             enabled = true,
             threshold = 6,
@@ -144,7 +144,7 @@ class AgentModelLongMessagePromptOptimizationTest {
     @Test
     fun priorAttemptReusesPersistedPromptInsteadOfCallingTheOptimizerAgain() = runBlocking {
         var calls = 0
-        val result = AgentModelLongMessagePromptOptimization.prepare(
+        val result = LongMessagePromptOptimization.prepare(
             originalText = "user request",
             enabled = true,
             threshold = 6,
@@ -183,7 +183,7 @@ class AgentModelLongMessagePromptOptimizationTest {
     @Test
     fun cancellingOptimizationAbortsTheTurnWithoutReturningFallbackText() = runBlocking {
         val result = runCatching {
-            AgentModelLongMessagePromptOptimization.prepare(
+            LongMessagePromptOptimization.prepare(
                 originalText = "original request",
                 enabled = true,
                 threshold = 6,
@@ -197,7 +197,7 @@ class AgentModelLongMessagePromptOptimizationTest {
         assertTrue(result.exceptionOrNull() is CancellationException)
     }
 
-    private suspend fun optimize(output: String) = AgentModelLongMessagePromptOptimization.prepare(
+    private suspend fun optimize(output: String) = LongMessagePromptOptimization.prepare(
         originalText = "original request",
         enabled = true,
         threshold = 6,

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.approval
 
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import android.app.Application
 import android.app.NotificationManager
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
@@ -67,6 +68,165 @@ class PendingApprovalInboxTest {
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         NexoRunDatabase.closeForTests()
+    }
+
+    private fun pending(id: String, runId: String = "run-inbox") = PendingApprovalItem(
+        approvalId = id, runId = runId, toolName = "write_file",
+        origin = PolicyOrigin.LOCAL_USER, risk = PolicyRisk.STANDARD_WRITE,
+        status = PendingApprovalStatus.PENDING, title = "write", who = "user",
+        what = "write", target = "file", reason = "confirm",
+        createdAtMs = 100L, expiresAtMs = 500L,
+    )
+
+    @Test fun brokenOptionalPreferencesCannotLoseAnAuditedApproval() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val item = pending("approved-learning").copy(learnable = true, scopeKey = "file", argumentsDigest = "digest")
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(item)
+        val prefs = context.getSharedPreferences("nexo_execution_approval_v1", 0)
+        assertTrue(prefs.edit().putString("preferences", "broken").commit())
+        assertTrue(PendingApprovalInboxService.approve(context, item.approvalId).accepted)
+        assertEquals("broken", prefs.getString("preferences", null))
+        assertTrue(executionAudit(context).records().any {
+            it.optString("type") == "local_user_decision" && it.optString("request_id") == item.approvalId
+        })
+        assertFalse(PendingApprovalInboxService.approve(context, item.approvalId).accepted)
+        assertEquals(1, dispatchedCommands.size)
+    }
+
+    @Test fun requiredAuditFailureStillBlocksDispatch() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val item = pending("audit-failure").copy(learnable = true, scopeKey = "file", argumentsDigest = "digest")
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(item)
+        val prefs = context.getSharedPreferences("nexo_execution_approval_v1", 0)
+        assertTrue(prefs.edit().putInt("audit", 1).commit())
+        val error = runCatching { PendingApprovalInboxService.approve(context, item.approvalId) }.exceptionOrNull()
+        assertTrue(error is ClassCastException)
+        assertTrue(dispatchedCommands.isEmpty())
+    }
+
+
+    @Test fun scopeCannotBeRaisedAndCancellationOnlyClosesPendingRowsForThatRun() = runBlocking {
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        listOf(pending("p1"), pending("p2"), pending("p3"), pending("p4", "other")).forEach { repo.enqueue(it) }
+        val result = repo.resolve("p3", true, ApprovalGrantScope.FOR_THIS_RUN)
+        assertTrue(result is PendingApprovalInboxRepository.ResolutionOutcome.Resolved)
+        assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find("p3")?.status)
+        repo.cancelForRun("run-inbox")
+        assertEquals(PendingApprovalStatus.CANCELLED, repo.find("p1")?.status)
+        assertEquals(PendingApprovalStatus.CANCELLED, repo.find("p2")?.status)
+        assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find("p3")?.status)
+        assertEquals(PendingApprovalStatus.PENDING, repo.find("p4")?.status)
+        val conflict = runCatching { repo.enqueue(pending("p3")) }.exceptionOrNull()
+        assertEquals("APPROVAL_ID_CONFLICT", conflict?.message)
+        assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find("p3")?.status)
+    }
+
+    @Test fun failedChildCheckpointRevokesOnlyTheTransferredTicketAndPropagatesTheCause() = runBlocking {
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        val request = repo.enqueue(pending("broken-child", "sub").copy(toolCallId = "call"))
+        repo.enqueue(pending("same-parent", "root"))
+        // A stateful exception keeps its identity through coroutine stack trace recovery.
+        class CheckpointFailure(val ticket: String) : IllegalStateException("checkpoint unavailable")
+        val failure = CheckpointFailure(request.approvalId)
+        val observed = runCatching {
+            repo.linkAndSuspendChild(request, "sub", RunId("root"), "delegate", "worker", "call") {
+                throw failure
+            }
+        }.exceptionOrNull()
+        org.junit.Assert.assertSame(failure, observed)
+        assertEquals("root", repo.find("broken-child")?.runId)
+        assertEquals(PendingApprovalStatus.CANCELLED, repo.find("broken-child")?.status)
+        assertEquals(PendingApprovalStatus.PENDING, repo.find("same-parent")?.status)
+    }
+
+    @Test fun parentLinkRequiresTheExactChildRequestAndAStillPendingRow() = runBlocking {
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        val request = repo.enqueue(pending("child", "root").copy(toolCallId = "call"))
+        val root = RunId("root")
+        val enriched = org.json.JSONObject(request.summaryJson).put("child_run_id", "sub").toString()
+        assertFalse(repo.linkChild(request.copy(toolCallId = "other"), "sub", root, enriched))
+        assertFalse(repo.linkChild(request, "sub", RunId("other"), enriched))
+        assertTrue(repo.linkChild(request, "sub", root, enriched))
+        assertFalse(repo.linkChild(request, "sub", root, enriched))
+        repo.enqueue(pending("same-time", "root"))
+        assertEquals("same-time", repo.latestForRun("root")?.approvalId)
+        assertFalse(repo.cancelLinked(request))
+        assertTrue(repo.cancelLinked(request.copy(summaryJson = enriched)))
+        assertEquals(PendingApprovalStatus.PENDING, repo.find("same-time")?.status)
+        assertEquals(PendingApprovalStatus.CANCELLED, repo.find("child")?.status)
+    }
+
+    @Test fun automationCliGetsOneMatchingInlineRetryWithoutResumingTheBackgroundTask() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        PendingApprovalInboxService.setAutomationTaskResumerForTests { _, _, _, _, _ ->
+            throw AssertionError("CLI approvals have no suspended workflow step")
+        }
+        val item = pending("cli-apr-automation", "daemon:sync").copy(
+            origin = PolicyOrigin.AUTOMATION_TASK, toolName = "nexo_cli.notify.send", argumentsDigest = "digest",
+        )
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(item)
+        assertTrue(PendingApprovalInboxService.approve(context, item.approvalId).accepted)
+        assertTrue(dispatchedCommands.isEmpty())
+        assertFalse(RunSessionApprovalGrants.consumeOnce(item.runId, item.toolName, "other"))
+        assertTrue(RunSessionApprovalGrants.consumeOnce(item.runId, item.toolName, item.argumentsDigest))
+        assertFalse(RunSessionApprovalGrants.consumeOnce(item.runId, item.toolName, item.argumentsDigest))
+    }
+
+    @Test fun failedOrTransferredResumeCannotReuseOriginalOneShotGrant() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        PendingApprovalInboxService.bindRunGatewayProvider(null)
+        val orphan = pending("no-gateway")
+        repo.enqueue(orphan)
+        assertFalse(PendingApprovalInboxService.approve(context, orphan.approvalId).accepted)
+        assertFalse(RunSessionApprovalGrants.consumeOnce(orphan.runId, orphan.toolName, orphan.argumentsDigest))
+        for (accepted in listOf(false, true)) {
+            val item = pending("transfer-$accepted")
+            repo.enqueue(item)
+            PendingApprovalInboxService.bindRunGatewayProvider {
+                object : RunGateway by fakeGateway {
+                    override suspend fun command(runId: RunId, command: RunCommand) =
+                        RunCommandResult(accepted, runId, reasonCode = if (accepted) "APPROVED_RESUMED" else "RESUME_UNAVAILABLE")
+                }
+            }
+            val result = PendingApprovalInboxService.approve(context, item.approvalId)
+            assertEquals(accepted, result.accepted)
+            assertFalse(RunSessionApprovalGrants.consumeOnce(item.runId, item.toolName, item.argumentsDigest))
+        }
+    }
+
+    @Test fun staleParentLinkAndStaleApprovalCannotOverwriteEachOther() = runBlocking {
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(pending("link"))
+        val dao = NexoRunDatabase.get(context).pendingApprovalDao()
+        val row = requireNotNull(dao.find("link"))
+        assertEquals(1, dao.linkParent("link", row.runId, row.summaryJson, "parent", row.summaryJson))
+        assertEquals(0, dao.resolveIfPending("link", "APPROVED_ONCE", 200L, row.runId, row.summaryJson))
+        assertTrue(repo.resolve("link", false) is PendingApprovalInboxRepository.ResolutionOutcome.Resolved)
+        assertEquals(0, dao.linkParent("link", "parent", row.summaryJson, "other", row.summaryJson))
+        assertEquals(PendingApprovalStatus.REJECTED, repo.find("link")?.status)
+        assertEquals("parent", repo.find("link")?.runId)
+    }
+
+    @Test fun unknownRedLineOrCorruptRecordNeverDispatchesOrCreatesGrant() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        val dao = NexoRunDatabase.get(context).pendingApprovalDao()
+        for ((i, text) in listOf("{", "{}", """{"red_line":"unknown","allow_for_this_run":true}""").withIndex()) {
+            val id = "corrupt-$i"
+            repo.enqueue(pending(id))
+            val row = requireNotNull(dao.find(id))
+            assertEquals(1, dao.linkParent(id, row.runId, row.summaryJson, row.runId, text))
+            assertFalse(PendingApprovalInboxService.approve(context, id, ApprovalGrantScope.FOR_THIS_RUN).accepted)
+            assertEquals("PENDING", dao.find(id)?.status)
+        }
+        repo.enqueue(pending("valid"))
+        assertEquals(listOf("valid"), repo.listPending().map { it.approvalId })
+        assertTrue(dispatchedCommands.isEmpty())
+        assertFalse(RunSessionApprovalGrants.isGrantedForRun("run-inbox", "write_file"))
     }
 
     @Test

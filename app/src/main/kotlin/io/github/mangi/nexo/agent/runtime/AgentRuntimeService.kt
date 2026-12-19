@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.run.AgentRunProgressPolicy
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -9,7 +10,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.os.Process
 import android.view.View
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +19,6 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import io.github.mangi.nexo.agent.approval.PluginChatAudit
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.overlay.AgentHapticFeedback
 import io.github.mangi.nexo.agent.overlay.AgentOverlayPhase
@@ -36,6 +35,7 @@ import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.NexoUiPresence
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
+import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.zhh_lgtm.nexo.kernel.api.RunId
 import io.github.zhh_lgtm.nexo.run.RuntimeIngressQueue
 import java.util.concurrent.ConcurrentHashMap
@@ -53,8 +53,8 @@ import kotlinx.coroutines.launch
  * 模块进程内的通用 Agent Runtime（全协程执行、单事实源 [RunJournal]、零 `runBlocking`）。
  *
  * 悬浮胶囊、虚拟屏控制条与结果卡统一委托给 [RuntimeCapsuleOverlayController] 与 [OverlayHost]；
- * IPC 投递与结果持久化委托给 [RuntimeServiceIpcSupport]；请求准备与审批恢复委托给
- * [RuntimeServiceApprovalAndPrep]。
+ * IPC 投递与结果持久化委托给 [RuntimeServiceIpcSupport]；请求准备与审批恢复分别委托给
+ * [RuntimeServiceApprovalAndPrep] 和 [RuntimeApprovalSuspensions]。
  */
 internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
@@ -93,8 +93,24 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         )
     }
 
+    private val commands by lazy {
+        RuntimeServiceCommands(
+            context = this,
+            serviceScope = serviceScope,
+            mainHandler = mainHandler,
+            ingress = ingress,
+            runs = runs,
+            ipc = ipc,
+            approvals = approvals,
+            cancelExecution = { id, reason -> runApplicationApi.cancel(id, reason) },
+            handleApprovalDecision = { handleApprovalDecision(it) },
+            ingestRunRequest = ::ingestRunRequest,
+            publishExecutionState = ::publishExecutionState,
+        )
+    }
+
     @Volatile private var lastGuiOwnerRunId: String? = null
-    private var displayedRun: RuntimeRunRegistry.Run? = null
+    private var displayedRun: RuntimeServiceRun? = null
 
     // Preserved for overlay screen-on test seam; actual windows are owned by overlayController.
     private var capsuleView: View? = null
@@ -107,7 +123,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         super.onCreate()
         Prefs.initLocal(this)
         activeInstance = this
-        dispatchRuntimeIngress("runtime_reconcile_ledger_failed") { reconcileLedger(this) }
+        ingress.dispatchRuntimeIngress("runtime_reconcile_ledger_failed") { reconcileAbandoned(this) }
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -198,219 +214,22 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         private val owner = java.lang.ref.WeakReference(service)
 
         override fun handleMessage(msg: Message) {
-            val service = owner.get()
-            if (service == null || service.destroyed) {
-                if (msg.what == AgentRuntimeWire.MSG_START_RUN) AgentRuntimeWire.closeImageDescriptors(msg.data)
-                return
-            }
+            var transferred = false
             try {
-                service.handleIncomingMessage(msg)
+                val service = owner.get() ?: return
+                if (!service.destroyed) transferred = service.commands.handleIncomingMessage(msg)
             } catch (failure: Exception) {
-                runCatching { AgentRuntimeWire.closeImageDescriptors(msg.data) }
                 AndroidAgentLogger.warnThrottled("runtime_invalid_message") {
                     "Agent runtime rejected malformed message: type=${failure.safeLogType()}"
                 }
+            } finally {
+                if (!transferred) AgentRuntimeWire.closeImageDescriptors(msg.data)
             }
         }
     }
 
-    private fun handleIncomingMessage(msg: Message) {
-        val isNexo = AgentRuntimeCallerPolicy.isNexoUid(msg.sendingUid, Process.myUid())
-        val externalSource = if (isNexo) null else ipc.externalHandoffSource(msg.sendingUid)
-        if (!isNexo && externalSource == null) {
-            if (msg.what == AgentRuntimeWire.MSG_START_RUN) AgentRuntimeWire.closeImageDescriptors(msg.data)
-            return
-        }
-        when (msg.what) {
-            AgentRuntimeWire.MSG_START_RUN -> handleStartRunMessage(msg, externalSource, isNexo)
-            AgentRuntimeWire.MSG_CANCEL -> {
-                val runId = msg.data?.let(AgentRuntimeWire::runIdFromBundle).orEmpty()
-                if (runId.isNotBlank()) dispatchRuntimeIngress("runtime_cancel_ingress_failed") {
-                    runs.get(runId)?.takeIf {
-                        AgentRuntimeCallerPolicy.mayAccessRun(externalSource, it.request.handoff?.source)
-                    }?.let { run ->
-                        runApplicationApi.cancel(NexoRunMapper.fromLegacy(run.request).request.runId, "user_request")
-                    }
-                }
-            }
-            AgentRuntimeWire.MSG_ACK_RESULT -> {
-                val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
-                ipc.dispatchResultIoSuspend {
-                    val live = runs.get(runId)
-                    if (AgentRuntimeCallerPolicy.mayAccessRun(externalSource, live?.request?.handoff?.source)) {
-                        AgentRuntimeResultStore.remove(this@AgentRuntimeService, runId)
-                    } else {
-                        AgentRuntimeResultStore.remove(this@AgentRuntimeService, runId, externalSource)
-                    }
-                }
-            }
-            AgentRuntimeWire.MSG_READ_CONTEXT_RESULT -> {
-                val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
-                val owner = msg.data.getString("context_owner").orEmpty()
-                val replyTo = msg.replyTo
-                ipc.dispatchResultIoSuspend {
-                    val target = AgentRuntimeResultStore.readOwned(this@AgentRuntimeService, runId, owner)
-                        ?.takeIf { AgentRuntimeCallerPolicy.mayAccessRun(externalSource, it.handoff.source) }
-                    ipc.sendResultNow(
-                        replyTo,
-                        target?.result ?: AgentRuntimeWire.RunResult(runId, false, "", "完整运行结果不可用", contextSnapshotRef = runId),
-                    )
-                }
-            }
-            AgentRuntimeWire.MSG_DRAIN_RESULTS -> ipc.sendDrainedResults(
-                msg.replyTo,
-                msg.data?.getBoolean("complete_result_refs") == true,
-                externalSource ?: msg.data?.getString("handoff_source"),
-                msg.data?.getLong(AgentRuntimeWire.KEY_RESULT_AFTER_CREATED_AT, Long.MIN_VALUE) ?: Long.MIN_VALUE,
-                msg.data?.getString(AgentRuntimeWire.KEY_RESULT_AFTER_RUN_ID).orEmpty(),
-            )
-            AgentRuntimeWire.MSG_QUERY_ACTIVE_RUN -> ipc.sendActiveRun(msg.replyTo, externalSource)
-            AgentRuntimeWire.MSG_QUERY_ACTIVE_RUNS -> ipc.sendActiveRuns(msg.replyTo, externalSource)
-            AgentRuntimeWire.MSG_SUPPLEMENT -> if (isNexo) handleSupplementMessage(msg)
-            AgentRuntimeWire.MSG_RUN_CONTROL -> if (isNexo) handleRunControlMessage(msg)
-            AgentRuntimeWire.MSG_SAVE_OWNER_GOAL -> if (isNexo) {
-                val data = msg.data ?: return
-                val replyTo = msg.replyTo ?: return
-                ipc.saveOwnerGoal(data, replyTo)
-            }
-            AgentRuntimeWire.MSG_APPROVAL_DECISION -> if (isNexo) {
-                val payload = msg.data?.let(AgentRuntimeWire::approvalDecisionFromBundle) ?: return
-                val replyTo = msg.replyTo
-                serviceScope.launch(Dispatchers.IO) {
-                    val accepted = handleApprovalDecision(payload)
-                    runCatching {
-                        replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_APPROVAL_DECISION_RESPONSE).apply {
-                            data = AgentRuntimeWire.ackBundle(payload.runId).apply { putBoolean("accepted", accepted) }
-                        })
-                    }
-                }
-            }
-            AgentRuntimeWire.MSG_ATTACH_RUN -> {
-                val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
-                val replyTo = msg.replyTo
-                dispatchRuntimeIngress(
-                    operation = "runtime_attach_ingress_failed",
-                    onRejected = { ipc.sendAttachRunResponse(runId, replyTo, attached = false) },
-                ) {
-                    if (!AgentRuntimeCallerPolicy.mayAccessRun(externalSource, runs.get(runId)?.request?.handoff?.source)) {
-                        ipc.sendAttachRunResponse(runId, replyTo, attached = false)
-                    } else ipc.attachRun(runId = runId, replyTo = replyTo)
-                }
-            }
-        }
-    }
-
-    private fun handleStartRunMessage(msg: Message, externalSource: String?, isNexo: Boolean) {
-        val data = msg.data ?: run {
-            ipc.finishWithFailure("Agent Runtime 请求缺少消息体", msg.replyTo)
-            return
-        }
-        val incoming = runCatching { AgentRuntimeWire.incomingRunRequestFromBundle(data) }.getOrElse { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_invalid_start_request") {
-                "Agent runtime rejected invalid start request: type=${throwable.safeLogType()}"
-            }
-            ipc.finishWithFailure("Agent Runtime 请求格式无效", msg.replyTo)
-            return
-        }
-        val request = incoming.request
-        if (request.runId.isBlank() || (request.operation != AgentRuntimeWire.OP_COMPACT && !request.resumeFromApproval &&
-                request.prompt.isBlank() && incoming.images.isEmpty() && !incoming.hasDeferredPrompt)) {
-            incoming.close()
-            ipc.finishWithFailure("Agent Runtime 请求缺少 runId 或用户输入", msg.replyTo)
-            return
-        }
-        if (!AgentRuntimeCallerPolicy.mayStartRun(externalSource, request.handoff?.source, request.operation)) {
-            incoming.close()
-            ipc.finishWithFailure("Agent Runtime 请求来源不匹配", msg.replyTo)
-            return
-        }
-        submitStartRun(incoming, msg.replyTo, isNexo)
-    }
-
-    private fun handleRunControlMessage(msg: Message) {
-        val data = msg.data ?: return
-        val runId = AgentRuntimeWire.runIdFromBundle(data)
-        val run = runs.get(runId)
-        val accepted = run != null && !run.preparing && !run.session.isTerminal && when (data.getString("command")) {
-            "pause" -> { run.session.controller.pause(); true }
-            "resume" -> { run.session.controller.resume(); true }
-            else -> false
-        }
-        runCatching { msg.replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_RUN_CONTROL_RESPONSE).apply {
-            this.data = AgentRuntimeWire.ackBundle(runId).apply { putBoolean("accepted", accepted) }
-        }) }
-    }
-
-    private fun handleSupplementMessage(msg: Message) {
-        val id = AgentRuntimeWire.runIdFromBundle(msg.data)
-        val text = msg.data.getString("supplement_text").orEmpty().trim()
-        val queueId = msg.data.getString("queue_id")
-        val sourcePluginIds = msg.data.getStringArrayList("source_plugin_ids").orEmpty().toSet()
-        val sourcePluginRequests = msg.data.getStringArrayList("source_plugin_request_ids").orEmpty().toSet()
-        val replyTo = msg.replyTo
-        dispatchRuntimeIngress(
-            operation = "runtime_supplement_ingress_failed",
-            onRejected = {
-                runCatching {
-                    replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_SUPPLEMENT_RESPONSE).apply {
-                        data = AgentRuntimeWire.ackBundle(id).apply { putBoolean("accepted", false) }
-                    })
-                }
-            },
-        ) {
-            val run = runs.get(id)
-            val receipt = run?.takeIf { text.length in 1..12_000 }
-                ?.supplement(text, queueId, sourcePluginIds, sourcePluginRequests)
-            val accepted = receipt != null
-            if (receipt != null) {
-                PluginChatAudit.linkRun(
-                    applicationContext, NexoRunMapper.canonicalRunId(id).value, sourcePluginRequests, "supplement", receipt.index,
-                )
-            }
-            if (accepted) mainHandler.post(::publishExecutionState)
-            runCatching {
-                replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_SUPPLEMENT_RESPONSE).apply {
-                    data = AgentRuntimeWire.ackBundle(id).apply { putBoolean("accepted", accepted) }
-                })
-            }
-        }
-    }
-
-    private suspend fun handleApprovalDecision(payload: AgentRuntimeWire.ApprovalDecisionPayload): Boolean =
-        RuntimeServiceApprovalAndPrep.handleApprovalDecision(
-            context = this,
-            payload = payload,
-            suspendedRequests = suspendedRequests,
-            startResumedRun = { resumed ->
-                startRun(resumed, RuntimeServiceApprovalAndPrep.takeSuspendedReply(suspendedReplyMessengers, payload.runId, resumed.resumedFromRunId))
-            },
-        ).also { if (!payload.approved) RuntimeServiceApprovalAndPrep.clearSuspendedReply(suspendedReplyMessengers, payload.runId) }
-
-    private fun submitStartRun(incoming: AgentRuntimeWire.IncomingRunRequest, replyTo: Messenger?, isNexoProcess: Boolean) {
-        ingress.submitStart(
-            closeRequest = incoming::close,
-            onStopped = { point ->
-                if (point == RuntimeIngressQueue.StopPoint.AFTER_ENQUEUE) ipc.sendRequestIngestedTo(replyTo, incoming.request.runId)
-                ipc.sendResultNow(replyTo, AgentRuntimeWire.RunResult(incoming.request.runId, false, "", "Agent Runtime 服务已停止"))
-            },
-            onFailed = { failure ->
-                AndroidAgentLogger.warnThrottled("runtime_ingress_failed") {
-                    "Agent runtime ingress failed: type=${failure.safeLogType()}"
-                }
-                if (destroyed) ipc.sendResultNow(replyTo, AgentRuntimeWire.RunResult(incoming.request.runId, false, "", "Agent Runtime 服务已停止"))
-                else ipc.sendResultTo(replyTo, AgentRuntimeWire.RunResult(incoming.request.runId, false, "", "Agent Runtime 无法受理请求"))
-            },
-        ) { ingestRunRequest(incoming, replyTo, isNexoProcess) }
-    }
-
-    private fun dispatchRuntimeIngress(operation: String, onRejected: () -> Unit = {}, block: () -> Unit) = ingress.dispatch(
-        onRejected = onRejected,
-        onDispatchRejected = { AndroidAgentLogger.info("Agent runtime ingress deferred after service stop") },
-        onFailed = { failure ->
-            AndroidAgentLogger.warnThrottled(operation) { "Agent runtime ingress operation failed: type=${failure.safeLogType()}" }
-        },
-        operation = block,
-    )
+    private suspend fun handleApprovalDecision(payload: AgentRuntimeWire.ApprovalDecisionPayload, recovering: Boolean = false): Boolean =
+        approvals.dispatchDecision(this, payload, ingress, ::admitPreparedRun, recovering)
 
     private fun ingestRunRequest(incoming: AgentRuntimeWire.IncomingRunRequest, replyTo: Messenger?, isNexoProcess: Boolean) {
         val entry = incoming.request
@@ -452,21 +271,25 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
     }
 
     private fun startRun(request: AgentRuntimeWire.RunRequest, replyTo: Messenger? = null) {
-        dispatchRuntimeIngress(
+        ingress.dispatchRuntimeIngress(
             operation = "runtime_start_ingress_failed",
             onRejected = { ipc.sendResultNow(replyTo, AgentRuntimeWire.RunResult(request.runId, false, "", "Agent Runtime 服务已停止")) },
         ) {
-            val run = admitRun(request, replyTo) ?: return@dispatchRuntimeIngress
-            run.prepared(request)
-            executePreparedRun(run)
+            admitPreparedRun(request, replyTo)
         }
+    }
+
+    private fun admitPreparedRun(request: AgentRuntimeWire.RunRequest, replyTo: Messenger?): Boolean {
+        val run = admitRun(request, replyTo) ?: return false
+        run.prepared(request)
+        return executePreparedRun(run)
     }
 
     private fun admitRun(
         request: AgentRuntimeWire.RunRequest,
         replyTo: Messenger?,
         incoming: AgentRuntimeWire.IncomingRunRequest? = null,
-    ): RuntimeRunRegistry.Run? {
+    ): RuntimeServiceRun? {
         if (destroyed) {
             incoming?.close()
             ipc.sendRequestIngestedTo(replyTo, request.runId)
@@ -575,7 +398,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         if (runs.all().isEmpty() && displayedRun == null && !guiControl.state.value.userPaused) stopSelf()
     }
 
-    private fun failBeforeExecution(run: RuntimeRunRegistry.Run, message: String) {
+    private fun failBeforeExecution(run: RuntimeServiceRun, message: String) {
         if (!run.claimExecution()) return
         run.releaseIncoming()
         val result = AgentRuntimeWire.RunResult(
@@ -592,25 +415,17 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         }
     }
 
-    private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
-        if (!runs.contains(run) || !run.claimExecution()) return
-        val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                if (destroyed) run.session.controller.cancel()
-                executeRun(run)
-            } catch (cancelled: CancellationException) {
-                run.session.cancel("已停止")
-            } catch (failure: Exception) {
-                AndroidAgentLogger.error("Runtime execution failed: type=${failure.safeLogType()}")
-                run.session.cancel("执行意外中止，请核对运行记录")
-            } finally {
-                screenOnBinding.close()
-            }
+    private fun executePreparedRun(run: RuntimeServiceRun): Boolean {
+        if (!runs.contains(run) || !run.claimExecution()) return false
+        return serviceScope.launchClaimedRun(
+            run, run.session.controller.register { mainHandler.post(::updateKeepScreenOn) },
+        ) {
+            if (destroyed) run.session.controller.cancel()
+            executeRun(run)
         }
     }
 
-    private suspend fun executeRun(run: RuntimeRunRegistry.Run) {
+    private suspend fun executeRun(run: RuntimeServiceRun) {
         val outcome = AgentRuntimeRunExecutor(
             context = this,
             guiControl = guiControl,
@@ -621,16 +436,10 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         ).execute(run.session, run.request)
 
         if (outcome.suspendedForApproval) {
-            val snap = run.snapshotRequest()
-            val canonicalId = NexoRunMapper.canonicalRunId(run.runId).value
-            suspendedRequests[run.runId] = snap
-            suspendedRequests[canonicalId] = snap
-            SuspendedRunRequestStore.save(this, snap)
-            liveReplyMessengers.remove(run.runId)?.let { liveReply ->
-                suspendedReplyMessengers[run.runId] = liveReply
-                suspendedReplyMessengers[canonicalId] = liveReply
-                snap.resumedFromRunId?.takeIf(String::isNotBlank)?.let { suspendedReplyMessengers[it] = liveReply }
-            }
+            approvals.publish(
+                this, run.approvalSnapshot(), outcome.result.pause?.pendingCallId,
+                liveReplyMessengers.remove(run.runId), isStopped = { destroyed }, dispatch = { handleApprovalDecision(it) },
+            )
             mainHandler.post {
                 if (destroyed) return@post
                 if (displayedRun === run) {
@@ -652,13 +461,13 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
             result = outcome.result,
             completedContext = outcome.response?.let { completedResponse ->
                 outcome.completedRequest?.let { completedRequest ->
-                    RuntimeRunRegistry.CompletedContext(request = completedRequest, response = completedResponse)
+                    CompletedRunContext(request = completedRequest, response = completedResponse)
                 }
             },
         )
     }
 
-    private fun handleAcceptedRunEvent(run: RuntimeRunRegistry.Run, event: AgentEvent) {
+    private fun handleAcceptedRunEvent(run: RuntimeServiceRun, event: AgentEvent) {
         if (event is AgentEvent.GuiControlChanged) {
             run.guiStatus = event.status
             if (event.status == GuiControlStatus.Acquired) lastGuiOwnerRunId = run.runId
@@ -690,9 +499,9 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
     }
 
     private fun postTerminalOverlay(
-        run: RuntimeRunRegistry.Run,
+        run: RuntimeServiceRun,
         result: AgentRuntimeWire.RunResult,
-        completedContext: RuntimeRunRegistry.CompletedContext? = null,
+        completedContext: CompletedRunContext? = null,
     ) {
         mainHandler.post {
             if (destroyed) return@post
@@ -737,7 +546,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
             }
             return
         }
-        dispatchRuntimeIngress("runtime_stop_ingress_failed") {
+        ingress.dispatchRuntimeIngress("runtime_stop_ingress_failed") {
             val exists = runs.get(runId) != null
             mainHandler.post {
                 if (exists) cancelRun(runId)
@@ -803,16 +612,16 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         startRun(AgentContinuationBuilder.build(completed.request, completed.response, supplementText))
     }
 
-    private fun suppressQuietProgressOverlay(run: RuntimeRunRegistry.Run?): Boolean {
+    private fun suppressQuietProgressOverlay(run: RuntimeServiceRun?): Boolean {
         val control = guiControl.state.value
-        return RunProgressPresentation.hideAmbientOverlay(
+        return AgentRunProgressPolicy.hideAmbientOverlay(
             quiet = run?.request?.quietProgress == true,
             needsUserControl = control.userPaused || control.accessibilityWaiting || virtualDisplayState.value.visible ||
                 (control.ownerRunId == run?.runId && !AgentExecutionService.hasVisibleControlNotification()),
         )
     }
 
-    private fun syncActiveRunOverlayVisibility(run: RuntimeRunRegistry.Run?) {
+    private fun syncActiveRunOverlayVisibility(run: RuntimeServiceRun?) {
         val suppressInUi = AgentOverlayVisibilityPolicy.shouldSuppressOverlayInNexoUi(
             handoffSource = run?.request?.handoff?.source,
             nexoUiInForeground = NexoUiPresence.isForeground,
@@ -901,7 +710,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         publishExecutionState()
     }
 
-    private fun bindDisplayedRun(run: RuntimeRunRegistry.Run) {
+    private fun bindDisplayedRun(run: RuntimeServiceRun) {
         if (displayedRun === run) return
         displayedRun?.completedContext = null
         displayedRun = run
@@ -911,7 +720,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
     private fun publishExecutionState() {
         val guiState = guiControl.state.value
         val activeRuns = runs.all().filterNot { it.session.isTerminal }
-        val visibleRun = RunProgressPresentation.visibleRun(activeRuns, guiState.ownerRunId, id = { it.runId }, quiet = { it.request.quietProgress })
+        val visibleRun = AgentRunProgressPolicy.visibleRun(activeRuns, guiState.ownerRunId, id = { it.runId }, quiet = { it.request.quietProgress })
         val status = if (visibleRun != null && visibleRun.runId == guiState.ownerRunId && guiState.userPaused) {
             AgentOverlayStatus.Paused
         } else visibleRun?.overlayState?.status
@@ -923,7 +732,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         )
     }
 
-    private fun dismissResult(run: RuntimeRunRegistry.Run?) {
+    private fun dismissResult(run: RuntimeServiceRun?) {
         if (run != null && displayedRun === run && lastGuiOwnerRunId == run.runId &&
             guiControl.state.value.ownerRunId == null && !guiControl.state.value.userPaused) {
             dismissAndStop()
@@ -942,30 +751,42 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         }
     }
 
-    companion object {
-        private val processRuns = RuntimeRunRegistry()
-        private val suspendedRequests = ConcurrentHashMap<String, AgentRuntimeWire.RunRequest>()
+    companion object : AndroidRunGateway.LiveService {
+        private val processRuns = RuntimeRunRegistry<RuntimeServiceRun>()
+        override val approvals by lazy { RuntimeApprovalSuspensions(RuntimeConfigRepository::oauthRuntimeConfigFor) }
         private val liveReplyMessengers = ConcurrentHashMap<String, Messenger>()
-        private val suspendedReplyMessengers = ConcurrentHashMap<String, Messenger>()
 
-        internal fun submitFromGateway(request: AgentRuntimeWire.RunRequest): Boolean =
+        override fun submitFromGateway(request: AgentRuntimeWire.RunRequest): Boolean =
             activeInstance?.takeIf { !it.destroyed }?.also { it.startRun(request) } != null
 
-        internal fun reconcileLedger(context: Context) = processRuns.reconcileLedger { activeRoots ->
+        // The service is exported. An external bind may reconcile abandoned work, but it must
+        // never initiate a replay. Only Nexo's initial in-process recovery calls this entry.
+        internal suspend fun reconcileLedger(context: Context) {
+            reconcileAbandoned(context)
+            RuntimeApprovalRecovery.restoreBound(context) { binder, payload ->
+                val service = activeInstance ?: return@restoreBound false
+                if (service.serviceMessenger.binder != binder) return@restoreBound false
+                // Wait behind onCreate's reconciliation, outside its single-thread executor.
+                if (!service.ingress.awaitAdmission { !service.destroyed }) return@restoreBound false
+                service.handleApprovalDecision(payload, recovering = true)
+            }
+        }
+
+        private fun reconcileAbandoned(context: Context) = processRuns.reconcileLedger { activeRoots ->
             NexoExecutionStore.get(context).reconcileAbandonedRuns(System.currentTimeMillis(), activeRoots)
         }
 
-        internal fun findLiveRun(canonicalId: RunId, rawRunId: String): RuntimeRunRegistry.Run? =
+        override fun findLiveRun(canonicalId: RunId, rawRunId: String): RuntimeServiceRun? =
             processRuns.get(rawRunId) ?: processRuns.all().firstOrNull {
                 NexoRunMapper.canonicalRunId(it.runId) == canonicalId
             }
 
-        internal fun cancelLiveRun(runId: String) {
+        override fun cancelLiveRun(runId: String) {
             val instance = activeInstance ?: return
             instance.mainHandler.post { instance.cancelRun(runId) }
         }
 
-        internal suspend fun dispatchApprovalDecisionIfActive(payload: AgentRuntimeWire.ApprovalDecisionPayload): Boolean {
+        override suspend fun dispatchApprovalDecisionIfActive(payload: AgentRuntimeWire.ApprovalDecisionPayload): Boolean {
             val instance = activeInstance ?: return false
             return instance.handleApprovalDecision(payload)
         }

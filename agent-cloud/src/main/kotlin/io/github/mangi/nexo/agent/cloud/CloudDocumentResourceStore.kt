@@ -47,8 +47,9 @@ class CloudDocumentResourceStore(context: Context, scopeKey: String, accountIden
     private fun read(): JSONObject {
         if (!file.baseFile.exists()) return JSONObject()
         return try {
+            if (file.baseFile.length() > MAX_BYTES) throw CloudApiException("cloud_resource_store_too_large")
             val bytes = file.readFully()
-            if (bytes.size > 2 * 1024 * 1024) throw CloudApiException("cloud_resource_store_too_large")
+            if (bytes.size > MAX_BYTES) throw CloudApiException("cloud_resource_store_too_large")
             JSONObject(bytes.toString(Charsets.UTF_8))
         } catch (failure: CloudApiException) { throw failure }
         catch (_: Exception) { throw CloudApiException("cloud_resource_store_unavailable") }
@@ -56,12 +57,13 @@ class CloudDocumentResourceStore(context: Context, scopeKey: String, accountIden
 
     private fun write(value: JSONObject) {
         check(directory.isDirectory || directory.mkdirs()) { "云文件恢复索引无法保存" }
-        val stream = file.startWrite()
-        try { stream.write(value.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-        catch (failure: Exception) { file.failWrite(stream); throw failure }
+        val bytes = value.toString().toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_BYTES) throw CloudApiException("cloud_resource_store_too_large", outcomeUnknown = true)
+        file.commitRecord(bytes, "cloud_resource_write_failed")
     }
 
     private companion object {
+        const val MAX_BYTES = 2 * 1024 * 1024
         val lock = Any()
         fun digest(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }

@@ -52,7 +52,7 @@ class ModelTurn(
         PromptRuntimeHooks.applyLoopRoundReminder(messages, initialRound, promptInjection)
         val projected = projectRole(messages, promptInjection.composition != null)
         return ProviderRequest(
-            roundConfig, AgentModelAssistantScreenContextProjection.project(projected), tools, sessionId, purpose,
+            roundConfig, AssistantScreenContextProjection.project(projected), tools, sessionId, purpose,
             contextOutputTokenCeiling = if (purpose.acceptsSteering) null else
                 AgentModelContextBudgetPolicy.outputReserveTokens(roundConfig.knownContextWindow),
         )

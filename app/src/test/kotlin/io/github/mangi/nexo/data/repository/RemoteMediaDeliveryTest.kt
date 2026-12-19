@@ -4,8 +4,8 @@ import android.app.Application
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
-import io.github.mangi.nexo.agent.mcp.McpRunSnapshot
-import io.github.mangi.nexo.agent.mcp.McpToolExecutor
+import io.github.mangi.nexo.agent.mcp.McpRunDirectory
+import io.github.mangi.nexo.agent.mcp.mcpRuntime
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
@@ -139,8 +139,8 @@ class RemoteMediaDeliveryTest {
         }
         try {
             val setting = McpServerSetting("media-mcp", "Media", "http://127.0.0.1:${server.address.port}/mcp", lastProtocolVersion = McpProtocolMode.LATEST)
-            val reader = McpRunSnapshot.resourceReader(setting, null)
-            McpToolExecutor(McpRunSnapshot(listOf(reader)), available = { true }).use { executor ->
+            val reader = McpRunDirectory.resourceReader(setting, null)
+            mcpRuntime.executor(McpRunDirectory(listOf(reader)), available = { true }).use { executor ->
                 val call = AgentToolProtocol.ToolCall("resource", reader.modelName, "{\"uri\":\"memory://generated/clip\"}")
                 val result = RuntimeInvocationScope.withControllerSuspend(owner()) {
                     RunArtifactCapture.externalResult(context, call, executor.execute(call), "meeting", "room")

@@ -6,12 +6,12 @@ import io.github.mangi.nexo.agent.browser.BrowserToolResult
 import io.github.mangi.nexo.agent.capability.A2APolicyAdapter
 import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
 import io.github.mangi.nexo.agent.control.NexoControlDanger
-import io.github.mangi.nexo.agent.control.NexoControlPolicyAdapter
+import io.github.mangi.nexo.agent.control.NexoControlPolicy
 import io.github.mangi.nexo.agent.control.SettingsControlOrigin
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.device.RootShellDeviceController
 import io.github.mangi.nexo.agent.plugin2.MiniAppPermissions
-import io.github.mangi.nexo.agent.plugin2.MiniAppPolicyAdapter
+import io.github.mangi.nexo.agent.plugin2.MiniAppMethodPolicy
 import io.github.mangi.nexo.agent.tool.AgentBrowserToolHandler
 import io.github.mangi.nexo.agent.tool.AgentDeviceInteractionHandler
 import io.github.mangi.nexo.agent.tool.AgentStructuredDeviceTools
@@ -51,7 +51,7 @@ class UnifiedPolicyAdaptersTest {
             parameters = JSONObject(),
             canRead = true,
         )
-        val denied = NexoControlPolicyAdapter.evaluateAppControl(
+        val denied = NexoControlPolicy.evaluateAppControl(
             info = permInfo,
             parameters = JSONObject().put("mode", "full_access"),
             permissionMode = AgentPermissionMode.FULL_ACCESS,
@@ -70,14 +70,14 @@ class UnifiedPolicyAdaptersTest {
             canRead = true,
         )
         // Generic "budget"/"amount" never triggers RL1 financial red line.
-        val smartWrite = NexoControlPolicyAdapter.evaluateAppControl(
+        val smartWrite = NexoControlPolicy.evaluateAppControl(
             info = budgetWrite,
             parameters = JSONObject().put("amount", 100),
             permissionMode = AgentPermissionMode.SMART_APPROVAL,
             hasActiveAgentController = false,
         )
         assertTrue(smartWrite is PolicyDecision.Allow)
-        val manualWrite = NexoControlPolicyAdapter.evaluateAppControl(
+        val manualWrite = NexoControlPolicy.evaluateAppControl(
             info = budgetWrite,
             parameters = JSONObject().put("amount", 100),
             permissionMode = AgentPermissionMode.MANUAL_APPROVAL,
@@ -88,7 +88,7 @@ class UnifiedPolicyAdaptersTest {
 
     @Test
     fun miniAppPolicyAdapterBlocksHostEscapesUnapprovedPermissionsAndRedLines() {
-        val hostEscape = MiniAppPolicyAdapter.evaluate(
+        val hostEscape = MiniAppMethodPolicy.evaluate(
             pluginId = "demo.app",
             appName = "Demo",
             method = "root.exec",
@@ -101,7 +101,7 @@ class UnifiedPolicyAdaptersTest {
         assertEquals("PLUGIN2_HOST_PRIVILEGE_DENIED", hostEscape.reasonCode)
         assertEquals("plugin2/demo.app", hostEscape.settingsRoute)
 
-        val missingPerm = MiniAppPolicyAdapter.evaluate(
+        val missingPerm = MiniAppMethodPolicy.evaluate(
             pluginId = "demo.app",
             appName = "Demo",
             method = "storage.set",
@@ -114,7 +114,7 @@ class UnifiedPolicyAdaptersTest {
         assertEquals("PLUGIN2_PERMISSION_NOT_GRANTED", missingPerm.reasonCode)
         assertEquals("plugin2/demo.app", missingPerm.settingsRoute)
 
-        val redLineEgress = MiniAppPolicyAdapter.evaluate(
+        val redLineEgress = MiniAppMethodPolicy.evaluate(
             pluginId = "demo.app",
             appName = "Demo",
             method = "network.getResource",

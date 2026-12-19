@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.gateway
 
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,13 +19,6 @@ import io.github.mangi.nexo.agent.model.completeSuspend
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore
 import io.github.mangi.nexo.core.AndroidAgentLogger
-import io.github.mangi.nexo.data.model.Model
-import io.github.mangi.nexo.data.model.ProviderSetting
-import io.github.mangi.nexo.data.model.chatSelectionIssue
-import io.github.mangi.nexo.data.model.hasUsableConnection
-import io.github.mangi.nexo.data.model.isChatModel
-import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
-import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
@@ -46,8 +40,8 @@ internal class NexoGatewayForegroundService : Service() {
         NexoGatewayHttpServer(
             authorized = NexoGatewayHost::authorized,
             onFailure = { scope.launch { stopGateway("本地模型网关连接已中断") } },
-            modelCatalog = { runBlocking { loadChatRoutes() } },
-            mediaCatalog = { runBlocking { loadMediaRoutes() } },
+            modelCatalog = { runBlocking { NexoGatewayModelCatalog.chatRoutes(ProviderRepository.allProviders()) } },
+            mediaCatalog = { runBlocking { NexoGatewayModelCatalog.mediaRoutes(ProviderRepository.allProviders()) } },
             requestBuilder = NexoGatewayRequest(::resolveModelConfig),
             completeProvider = { request, controller, onEvent ->
                 val runController = toRunController(controller)
@@ -84,6 +78,7 @@ internal class NexoGatewayForegroundService : Service() {
             createCallControl = { AgentRunController() },
             recordRequest = { route, protocol, usage, durationMs, succeeded ->
                 AgentRunMetricsStore.recordUtilityModelUsage(
+                    prices = ::AgentTokenPriceStore,
                     operation = "gateway_${protocol.name.lowercase()}",
                     providerId = route.providerId,
                     modelId = route.modelId,
@@ -162,47 +157,6 @@ internal class NexoGatewayForegroundService : Service() {
         NexoGatewayHost.stopped(NexoGatewayHost.state.value.error)
         super.onDestroy()
     }
-
-    private suspend fun loadChatRoutes(): List<GatewayModelRoute> = ProviderRepository.allProviders()
-        .asSequence()
-        .filter(ProviderSetting::hasUsableConnection)
-        .flatMap { provider ->
-            provider.models.asSequence()
-                .filter { it.isEnabled && it.isChatModel() }
-                .filter { provider.chatSelectionIssue(it) == null }
-                .map { model -> toRoute(provider, model) }
-        }
-        .distinctBy(GatewayModelRoute::id)
-        .toList()
-
-    private suspend fun loadMediaRoutes(): List<GatewayModelRoute> = ProviderRepository.allProviders()
-        .asSequence()
-        .filter(ProviderSetting::hasUsableConnection)
-        .flatMap { provider ->
-            provider.models.asSequence()
-                .filter {
-                    it.isEnabled && (
-                        it.outputModalities.any { modality -> modality.equals(Model.IMAGE_MODALITY, true) } ||
-                            it.modelId.contains("image", true) ||
-                            it.modelId.contains("seedream", true)
-                        )
-                }
-                .map { model -> toRoute(provider, model) }
-        }
-        .distinctBy(GatewayModelRoute::id)
-        .toList()
-
-    private fun toRoute(provider: ProviderSetting, model: Model): GatewayModelRoute = GatewayModelRoute(
-        id = NexoGatewayModelCatalog.externalId(provider.id, model.modelId),
-        name = model.displayName.ifBlank { model.modelId },
-        providerId = provider.id,
-        providerName = provider.name,
-        modelId = model.modelId,
-        createdAt = model.createdAt,
-        supportsTools = model.supportsTools,
-        supportsTemperature = model.supportsTemperature,
-        rejectsGenerationOverrides = provider.usesEmbeddedMagpie || provider.usesMagpieGateway,
-    )
 
     private fun resolveModelConfig(route: GatewayModelRoute): ModelConfig = runBlocking {
         val provider = ProviderRepository.allProviders().firstOrNull { it.id == route.providerId }

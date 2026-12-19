@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -42,7 +43,7 @@ class AgentMetricsMigrationTest {
 
     @Test
     fun metricsV1PersistsRunsModelsTracePricesAndClearCompletedPreservesPrices() = runBlocking(Dispatchers.IO) {
-        val db = AgentMetricsDatabase.get(context)
+        val db = NexoMetricsDatabase.get(context)
         assertEquals(DatabaseRegistry.METRICS_DB_VERSION, db.openHelper.readableDatabase.version)
         val usage = AgentRunMetrics(
             rounds = 1,

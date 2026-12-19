@@ -12,16 +12,40 @@ class AppControlCapabilityCatalog<Entry : Any>(private val keyOf: (Entry) -> Key
     fun registerProvider(id: String, load: () -> List<Entry>) {
         require(id.matches(PROVIDER_ID)) { "Invalid app control provider id: $id" }
         synchronized(lock) { if (!providerIds.add(id)) return }
-        // Loading definitions can call the catalog; never hold the lock across host loading.
-        load().forEach(::register)
+        // Load outside the catalog lock. Publish the whole provider only after every id passes.
+        var committed = false
+        try {
+            val batch = load().map(::index)
+            val ids = mutableSetOf<String>()
+            batch.forEach { item ->
+                check(ids.add(item.key.id)) { "Duplicate app control capability: ${item.key.id}" }
+            }
+            synchronized(lock) {
+                batch.forEach { checkAvailable(it.key.id) }
+                batch.forEach { entries[it.key.id] = it }
+                committed = true
+            }
+        } finally {
+            if (!committed) synchronized(lock) { providerIds.remove(id) }
+        }
     }
 
     fun register(entry: Entry) {
+        val item = index(entry)
+        synchronized(lock) {
+            checkAvailable(item.key.id)
+            entries[item.key.id] = item
+        }
+    }
+
+    private fun index(entry: Entry): Indexed<Entry> {
         val key = keyOf(entry)
         require(key.id.matches(CAPABILITY_ID)) { "Invalid app control capability id: ${key.id}" }
-        synchronized(lock) {
-            check(entries.put(key.id, Indexed(key, entry)) == null) { "Duplicate app control capability: ${key.id}" }
-        }
+        return Indexed(key, entry)
+    }
+
+    private fun checkAvailable(id: String) {
+        check(id !in entries) { "Duplicate app control capability: $id" }
     }
 
     fun find(id: String): Entry? = synchronized(lock) { entries[id.trim()]?.entry }

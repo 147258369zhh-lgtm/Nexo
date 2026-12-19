@@ -1,24 +1,12 @@
 package io.github.mangi.nexo.agent.accessibility
 
-import android.content.ComponentName
 import android.content.Context
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import io.github.mangi.nexo.core.AndroidAgentLogger
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.launch
 
-internal enum class AccessibilityConnectionStatus { CONNECTED, DISCONNECTED, DISABLED, UNKNOWN }
 internal enum class AccessibilityDisconnectReason { UNBOUND, DESTROYED, PROCESS_EXIT_UNREPORTED }
 
 internal data class AccessibilityConnectionHistory(
@@ -38,6 +26,10 @@ internal data class AccessibilityHealthSnapshot(
 
 /** 系统授权与实际连接是两种状态。读取与订阅均不申请 Root、不写系统设置、不轮询。 */
 internal object AgentAccessibilityHealth {
+    private val monitor = AccessibilityHealthMonitor(AgentAccessibilityService::class.java) { context ->
+        AgentAccessibilityBridge.stateUri(context)
+    }
+
     private val mutableHistory = MutableStateFlow(AccessibilityConnectionHistory())
     val history = mutableHistory.asStateFlow()
     private const val PREFS = "nexo_accessibility_connection_health"
@@ -121,7 +113,7 @@ internal object AgentAccessibilityHealth {
             AgentAccessibilityBridge.healthHistory(context) ?: history.value
         }
         return AccessibilityHealthSnapshot(
-            status = classify(connected, configured(context)),
+            status = monitor.classify(connected, configured(context)),
             history = resolvedHistory,
         )
     }
@@ -173,45 +165,7 @@ internal object AgentAccessibilityHealth {
         Settings.Global.getInt(context.contentResolver, "boot_count").takeIf { it >= 0 }
     }.getOrNull()
 
-    fun configured(context: Context): Boolean? = try {
-        val resolver = context.contentResolver
-        val enabled = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
-        enabled && containsService(
-            Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-            ComponentName(context, io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService::class.java),
-        )
-    } catch (_: RuntimeException) {
-        null
-    }
+    fun configured(context: Context): Boolean? = monitor.configured(context)
 
-    internal fun containsService(services: String?, expected: ComponentName): Boolean =
-        services.orEmpty().split(':').any { ComponentName.unflattenFromString(it.trim()) == expected }
-
-    internal fun classify(connected: Boolean, configured: Boolean?): AccessibilityConnectionStatus = when {
-        connected -> AccessibilityConnectionStatus.CONNECTED
-        configured == true -> AccessibilityConnectionStatus.DISCONNECTED
-        configured == false -> AccessibilityConnectionStatus.DISABLED
-        else -> AccessibilityConnectionStatus.UNKNOWN
-    }
-
-    fun observeChanges(context: Context) = callbackFlow {
-        val resolver = context.applicationContext.contentResolver
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { trySend(Unit) }
-        }
-        // 某些 ROM 拒绝订阅时仍保留生命周期和页面 ON_RESUME 刷新。
-        try {
-            listOf(Settings.Secure.ACCESSIBILITY_ENABLED, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                .forEach { resolver.registerContentObserver(Settings.Secure.getUriFor(it), false, observer) }
-            resolver.registerContentObserver(AgentAccessibilityBridge.stateUri(context), false, observer)
-        } catch (_: RuntimeException) {
-            runCatching { resolver.unregisterContentObserver(observer) }
-        }
-        val historyJob = launch { history.collect { trySend(Unit) } }
-        trySend(Unit)
-        awaitClose {
-            historyJob.cancel()
-            runCatching { resolver.unregisterContentObserver(observer) }
-        }
-    }.conflate().flowOn(Dispatchers.IO)
+    fun observeChanges(context: Context) = monitor.observeChanges(context, history)
 }

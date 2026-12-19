@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -318,6 +319,32 @@ class ApiToolExecutorTest {
             val result = JSONObject(executor.execute(AgentToolProtocol.ToolCall("deleted", "anonymous_read", "{}")).content)
             assertEquals("API_CREDENTIAL_REVOKED", result.getString("code"))
             assertEquals(null, request.get())
+        }
+    }
+
+    @Test fun accountReplacementDuring401NeverRefreshesOrRetriesWithTheNewGrant() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val action = ApiConnectorAction("read", "Read", ApiHttpMethod.GET, "/read", "{}", enabled = true, destructive = false)
+        val connector = ApiConnectorDefinition("oauth-switch", "OAuth", baseUrl = "https://example.org",
+            authType = ApiConnectorAuthType.OAUTH2, actions = listOf(action),
+            oauth = ApiOAuth2Configuration("https://auth.example.org/start", "https://auth.example.org/token", "client"))
+        val frozen = ApiConnectorStore(context).upsert(connector).single()
+        val key = apiConnectorSecretKey(frozen.id)
+        val secrets = McpSecretStore(context) { SecretKeySpec(ByteArray(32) { 8 }, "AES") }
+        secrets.setBearerToken(key, JSONObject().put("accessToken", "first").put("refreshToken", "a").toString())
+        val requests = CopyOnWriteArrayList<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request().url.host
+            secrets.setBearerToken(key, JSONObject().put("accessToken", "second").put("refreshToken", "b").toString())
+            okhttp3.Response.Builder().protocol(okhttp3.Protocol.HTTP_1_1).request(chain.request())
+                .message("Unauthorized").code(401).body("{}".toResponseBody()).build()
+        }.build()
+        val tool = ApiConnectorRunTool("oauth_switch", frozen, frozen.actions.single())
+        ApiToolExecutor(context, ApiConnectorSnapshot(listOf(tool)), baseClient = client, secretStore = secrets).use { executor ->
+            val receipt = JSONObject(executor.execute(AgentToolProtocol.ToolCall("switch", tool.modelName, "{}")).content)
+            assertEquals("API_CREDENTIAL_REVOKED", receipt.getString("code"))
+            assertEquals(listOf("example.org"), requests)
+            assertEquals("second", JSONObject(requireNotNull(secrets.bearerToken(key))).getString("accessToken"))
         }
     }
 

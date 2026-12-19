@@ -10,15 +10,17 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock as withMutexLock
 
 /**
  * Cross-operation & cross-process lock + atomic control state machine in `dataDir/nexo_restore_control/`.
  *
- * Combines an in-process [ReentrantLock] (preventing JVM `OverlappingFileLockException`) with an
+ * Combines a shared in-process [Mutex] (preventing JVM `OverlappingFileLockException`) with an
  * OS-level [FileChannel.lock] so staging and startup apply can never interleave.
  */
 object NexoRestoreLock {
@@ -27,7 +29,7 @@ object NexoRestoreLock {
     const val STATE_APPLYING: String = "applying"
     const val STATE_COMMITTED: String = "committed"
 
-    @PublishedApi internal const val LOCK_FILE_NAME = ".restore.lock"
+    private const val LOCK_FILE_NAME = ".restore.lock"
     private const val STATE_FILE_NAME = "state"
     private const val RESULT_FILE_NAME = "result"
     private const val STAGED_DIR_NAME = "staged"
@@ -35,7 +37,6 @@ object NexoRestoreLock {
     private const val STAGED_SECRETS_FILE_NAME = "secrets.enc"
     private const val PENDING_SETTINGS_FILE_NAME = "pending_settings.json"
 
-    @PublishedApi internal val processLocks = ConcurrentHashMap<String, ReentrantLock>()
     private val processMutexes = ConcurrentHashMap<String, Mutex>()
 
     fun controlDir(context: Context): File = File(context.applicationContext.dataDir, CONTROL_DIR_NAME)
@@ -52,22 +53,10 @@ object NexoRestoreLock {
 
     fun pendingSettingsFile(context: Context): File = File(controlDir(context), PENDING_SETTINGS_FILE_NAME)
 
-    inline fun <T> withExclusiveLock(context: Context, block: () -> T): T {
-        val control = controlDir(context)
-        control.mkdirs()
-        val lockFile = File(control, LOCK_FILE_NAME)
-        val key = runCatching { lockFile.canonicalPath }.getOrElse { lockFile.absolutePath }
-        val threadLock = processLocks.computeIfAbsent(key) { ReentrantLock() }
-        return threadLock.withLock {
-            RandomAccessFile(lockFile, "rw").use { raf ->
-                raf.channel.lock().use {
-                    block()
-                }
-            }
-        }
-    }
+    /** Startup is synchronous. Acquire the same coroutine gate before touching the file lock. */
+    fun <T> withExclusiveLock(context: Context, block: () -> T): T =
+        runBlocking { withExclusiveLockSuspend(context) { block() } }
 
-    /** Coroutine-safe exclusive lock for suspend callers so thread hops never trip [ReentrantLock.unlock]. */
     suspend fun <T> withExclusiveLockSuspend(context: Context, block: suspend () -> T): T {
         val control = controlDir(context)
         control.mkdirs()
@@ -76,7 +65,8 @@ object NexoRestoreLock {
         val mutex = processMutexes.computeIfAbsent(key) { Mutex() }
         return mutex.withMutexLock {
             RandomAccessFile(lockFile, "rw").use { raf ->
-                raf.channel.lock().use {
+                runInterruptible { raf.channel.lock() }.use {
+                    currentCoroutineContext().ensureActive()
                     block()
                 }
             }

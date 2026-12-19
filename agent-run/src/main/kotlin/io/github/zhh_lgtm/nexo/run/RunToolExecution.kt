@@ -56,6 +56,7 @@ class RunToolExecution<Call, Receipt : Any>(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                if (failure is RunStopSignal || failure is InterruptedException) throw failure
                 if (host.cancelled) host.cancelled(call, subagents) else host.failed(call, failure)
             }
         }

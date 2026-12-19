@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
+import io.github.mangi.nexo.agent.mcp.mcpWorkshop
+import io.github.mangi.nexo.agent.mcp.StdioPreset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.mcp.McpExecutionProcess
-import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentSettingsRepository
-import io.github.mangi.nexo.data.model.McpCredential
-import io.github.mangi.nexo.data.repository.McpServerRepository
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoFieldCaption
@@ -36,9 +35,7 @@ import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference
 import io.github.mangi.nexo.ui.components.NexoTextField
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -57,17 +54,9 @@ internal fun StdioSetupDialog(entry: ConnectorCatalogEntry, onDismiss: () -> Uni
     val fields = remember(entry.id) { mutableStateMapOf<String, String>() }
     LaunchedEffect(entry.id) {
         try {
-            val existing = withContext(Dispatchers.IO) {
-                McpPresetServerIds.installedStdio(McpServerRepository.servers(), entry.id)
-            }
+            val existing = mcpWorkshop.installedStdio(entry.id)
             if (existing != null) { onSaved(existing.id); return@LaunchedEffect }
-            val (loaded, activeBackend) = withContext(Dispatchers.IO) {
-                val recipe = requireNotNull(StdioPresets.read(context)[entry.id])
-                val backend = runCatching {
-                    LinuxEnvironmentSettingsRepository.executionSelection(context).backend.wireName
-                }.getOrElse { McpExecutionProcess.activeLinuxBackendWireName(context) }
-                recipe to backend
-            }
+            val (loaded, activeBackend) = mcpWorkshop.loadStdio(context, entry.id)
             linuxBackend = activeBackend
             if (loaded.needsConnectionString && connectionString.isBlank()) {
                 connectionString = loaded.defaultConnectionString
@@ -156,21 +145,11 @@ internal fun StdioSetupDialog(entry: ConnectorCatalogEntry, onDismiss: () -> Uni
                         offlineOnly = offlineOnly,
                         connectionString = connectionString,
                     )
-                    val values = recipe.environmentNames.associateWith { fields[it] ?: recipe.defaults[it].orEmpty() }
-                        .filterValues(String::isNotEmpty)
+                    val credential = recipe.credential(fields)
                     saving = true
                     scope.launch {
                         try {
-                            val saved = withContext(Dispatchers.IO) {
-                                McpPresetServerIds.installedStdio(McpServerRepository.servers(), entry.id) ?: try {
-                                    if (recipe.environmentNames.isEmpty()) McpServerRepository.addUnconfigured(draft)
-                                    else McpServerRepository.addWithCredential(draft, McpCredential.StdioEnvironment(values))
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    McpPresetServerIds.installedStdio(McpServerRepository.servers(), entry.id) ?: throw failure
-                                }
-                            }
+                            val saved = mcpWorkshop.installStdio(entry.id, draft, credential)
                             onSaved(saved.id)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { error = "无法保存连接，请检查配置" }

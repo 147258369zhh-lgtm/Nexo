@@ -34,6 +34,17 @@ class RuntimeIngressQueue(private val executor: ExecutorService) {
         }
     }
 
+    /** Callers retain the suspension until admission actually completes, including on shutdown. */
+    suspend fun awaitAdmission(admit: () -> Boolean): Boolean {
+        val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        submitStart(
+            closeRequest = {},
+            onStopped = { result.complete(false) },
+            onFailed = { result.completeExceptionally(it) },
+        ) { result.complete(admit()) }
+        return result.await()
+    }
+
     fun dispatch(
         onRejected: () -> Unit,
         onDispatchRejected: () -> Unit,

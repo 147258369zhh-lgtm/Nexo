@@ -28,18 +28,36 @@ class SkillProvenanceStore(
     private val file = File(context.applicationContext.filesDir, "capability-center/skill-provenance.json")
 
     @Synchronized
-    fun readAll(): Map<String, SkillProvenance> {
-        if (!file.isFile) return emptyMap()
-        return runCatching {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            require(root.optInt("version", 0) == VERSION)
-            val records = root.getJSONObject("skills")
-            buildMap {
-                records.keys().forEach { key ->
-                    parse(records.optJSONObject(key), key)?.let { put(it.skillId, it) }
-                }
+    fun readAll(): Map<String, SkillProvenance> = try {
+        readAllStrict()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    @Synchronized
+    internal fun readAllStrict(): Map<String, SkillProvenance> {
+        if (Files.notExists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return emptyMap()
+        check(Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        val root = JSONObject(file.readBytes().decodeToString(throwOnInvalidSequence = true))
+        require(root.optInt("version", 0) == VERSION)
+        val records = root.getJSONObject("skills")
+        return buildMap {
+            records.keys().forEach { key ->
+                val record = requireNotNull(parse(records.optJSONObject(key), key))
+                require(record.skillId == key)
+                put(key, record)
             }
-        }.getOrDefault(emptyMap())
+        }
+    }
+
+    @Synchronized
+    internal fun restore(entries: Map<String, SkillProvenance?>) {
+        if (entries.isEmpty()) return
+        val updated = readAllStrict().toMutableMap()
+        entries.forEach { (id, value) ->
+            if (value == null) updated.remove(id) else updated[id] = value
+        }
+        write(updated)
     }
 
     @Synchronized
@@ -90,40 +108,39 @@ class SkillProvenanceStore(
         }
     }
 
-    private fun encode(value: SkillProvenance): JSONObject = JSONObject()
-        .put("skillId", value.skillId)
-        .put("sourceId", value.sourceId)
-        .put("sourceName", value.sourceName)
-        .put("sourceType", value.sourceType)
-        .put("repository", value.repository ?: JSONObject.NULL)
-        .put("ref", value.ref ?: JSONObject.NULL)
-        .put("path", value.path ?: JSONObject.NULL)
-        .put("archiveSha256", value.archiveSha256 ?: JSONObject.NULL)
-        .put("version", value.version ?: JSONObject.NULL)
-        .put("installedAt", value.installedAt)
+    internal companion object {
+        internal fun encode(value: SkillProvenance): JSONObject = JSONObject()
+            .put("skillId", value.skillId)
+            .put("sourceId", value.sourceId)
+            .put("sourceName", value.sourceName)
+            .put("sourceType", value.sourceType)
+            .put("repository", value.repository ?: JSONObject.NULL)
+            .put("ref", value.ref ?: JSONObject.NULL)
+            .put("path", value.path ?: JSONObject.NULL)
+            .put("archiveSha256", value.archiveSha256 ?: JSONObject.NULL)
+            .put("version", value.version ?: JSONObject.NULL)
+            .put("installedAt", value.installedAt)
 
-    private fun parse(value: JSONObject?, fallbackId: String): SkillProvenance? {
-        value ?: return null
-        val skillId = value.optString("skillId").ifBlank { fallbackId }
-        if (!SKILL_ID.matches(skillId)) return null
-        return SkillProvenance(
-            skillId = skillId,
-            sourceId = value.optString("sourceId").take(128),
-            sourceName = value.optString("sourceName").take(160),
-            sourceType = value.optString("sourceType").take(40),
-            repository = value.optionalString("repository"),
-            ref = value.optionalString("ref"),
-            path = value.optionalString("path"),
-            archiveSha256 = value.optionalString("archiveSha256")?.takeIf { SHA256.matches(it) },
-            version = value.optionalString("version"),
-            installedAt = value.optLong("installedAt", 0L).coerceAtLeast(0L),
-        )
-    }
+        internal fun parse(value: JSONObject?, fallbackId: String): SkillProvenance? {
+            value ?: return null
+            val skillId = value.optString("skillId").ifBlank { fallbackId }
+            if (!SKILL_ID.matches(skillId)) return null
+            return SkillProvenance(
+                skillId = skillId,
+                sourceId = value.optString("sourceId").take(128),
+                sourceName = value.optString("sourceName").take(160),
+                sourceType = value.optString("sourceType").take(40),
+                repository = value.optionalString("repository"),
+                ref = value.optionalString("ref"),
+                path = value.optionalString("path"),
+                archiveSha256 = value.optionalString("archiveSha256")?.takeIf { SHA256.matches(it) },
+                version = value.optionalString("version"),
+                installedAt = value.optLong("installedAt", 0L).coerceAtLeast(0L),
+            )
+        }
 
-    private fun JSONObject.optionalString(key: String): String? =
-        optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
-
-    private companion object {
+        private fun JSONObject.optionalString(key: String): String? =
+            optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
         const val VERSION = 1
         val SKILL_ID = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
         val SHA256 = Regex("[a-f0-9]{64}")

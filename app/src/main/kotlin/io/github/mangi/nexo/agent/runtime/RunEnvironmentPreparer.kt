@@ -13,6 +13,7 @@ import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.MemoryExtractionApplier
 import io.github.mangi.nexo.agent.memory.MemorySearchTool
+import io.github.mangi.nexo.agent.memory.createMemorySearchTool
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
 import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
 import io.github.mangi.nexo.agent.model.AgentHttpClient
@@ -40,6 +41,9 @@ import io.github.mangi.nexo.agent.tool.PendingSkillConflictCapabilityParser
 import io.github.mangi.nexo.agent.workflow.AgentWorkflowAutoEscalationStore
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
+import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicyEngine
+import io.github.mangi.nexo.agent.workflow.WorkflowIntent
+import io.github.mangi.nexo.application.diagnostics.WorkflowTrace
 import io.github.mangi.nexo.agent.workflow.goalRevisionKey
 import io.github.mangi.nexo.application.model.BackgroundLightSubtask
 import io.github.mangi.nexo.application.model.NexoModelCatalog
@@ -55,8 +59,6 @@ import io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
 import io.github.mangi.nexo.fork.tasks.AutomationSpec
-import io.github.zhh_lgtm.nexo.approval.ActiveRunPolicies
-import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.RunMode
 import io.github.zhh_lgtm.nexo.kernel.api.RunRequest
@@ -91,7 +93,7 @@ internal class PreparedRunEnvironment(
     val workflowScopeId: String?,
     var recoveredInput: RecoveredRunInputStore.Prepared?,
     val safeInputReplay: Boolean,
-    val workflowPolicy: WorkflowRunPolicy?,
+    val workflowPolicy: WorkflowRunPolicyEngine?,
     val simpleChatMode: Boolean,
     val workflowModeInstruction: String?,
     val roleplayContext: RoleplayRunContext?,
@@ -161,30 +163,17 @@ internal object RunEnvironmentPreparer {
         }
 
         val approvalStore = ApprovalLearningStore(appContext)
-        val permissionState = SettingsDataStore.agentPermissionState()
-        val savedPolicy = approvalStore.rememberedPolicy(canonicalRun.runId.value)
-            ?: recoveredInput?.originalRunId?.let(approvalStore::rememberedPolicy)
-        val savedTools = savedPolicy?.let { stored ->
-            fun strings(name: String): List<String>? = stored.optJSONArray(name)?.let { list ->
-                (0 until list.length()).map(list::getString)
-            }
-            AgentToolPolicy(strings("allowed_tools"), strings("denied_tools").orEmpty())
-        } ?: request.toolPolicy
-        val capturedMode = savedPolicy?.optString("mode")?.let(AgentPermissionMode::fromWireValue) ?: permissionState.mode
-        val approvalPolicy = RunPolicySnapshot(
-            canonicalRun.runId.value, savedPolicy?.optLong("captured_at") ?: System.currentTimeMillis(),
-            savedPolicy?.optLong("captured_revision") ?: permissionState.revision,
-            capturedMode, request.toolPolicy.intersect(savedTools).intersect(AgentBoundaryStore.load()),
-            rememberedRestriction = savedPolicy?.optString("effective_mode")?.takeIf(String::isNotBlank)
-                ?.let(AgentPermissionMode::fromWireValue) ?: capturedMode,
+        val approvalPolicy = approvalStore.activatePolicy(
+            runId = canonicalRun.runId.value,
+            requested = request.toolPolicy,
+            boundary = AgentBoundaryStore.load(),
+            permissions = SettingsDataStore.agentPermissionState(),
+            recoveredRunId = recoveredInput?.originalRunId,
+            resumed = request.resumedFromRunId != null,
         )
-        approvalPolicy.effectiveMode(permissionState)
-        approvalPolicy.persistRestriction = { approvalStore.rememberPolicy(approvalPolicy) }
-        approvalStore.rememberPolicy(approvalPolicy)
-        ActiveRunPolicies.register(approvalPolicy)
 
         val approvalSession = RunApprovalSession(
-            appContext,
+            ApprovalLearningStore(appContext),
             recoveredInput?.messages?.lastOrNull { it.role == "user" }?.content ?: request.prompt,
             canonicalRun.projectId ?: "conversation:${AgentConversationIdentity.fromHandoff(request.handoff, request.runId)}",
         )
@@ -240,7 +229,7 @@ internal object RunEnvironmentPreparer {
                 GoalPlanNotepadStore.get(appContext).executionSnapshot(conversationId)) == canonicalRun.mode &&
             canonicalRun.mode in setOf(RunMode.PLAN, RunMode.GOAL))
         val workflowReviewOnly = recoveredInput?.workflowReviewOnly == true ||
-            uiPayload?.reviewRequested == true || WorkflowRunPolicy.reviewOnly(request.prompt)
+            uiPayload?.reviewRequested == true || WorkflowIntent.reviewOnly(request.prompt)
         val workflowPolicy = conversationId?.takeIf { request.operation == AgentRuntimeWire.OP_CHAT || safeInputReplay }
             ?.let { scope ->
                 val store = GoalPlanNotepadStore.get(appContext)
@@ -297,7 +286,7 @@ internal object RunEnvironmentPreparer {
         runController.workflowPolicy = workflowPolicy
         if (workflowPolicy != null && workflowPolicy.mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) {
             io.github.mangi.nexo.agent.workflow.WorkflowCoordinator(appContext, runController, workflowPolicy,
-                request.prompt, request.config.supportsTools).prepare(command, safeInputReplay || approvalResume)
+                request.prompt, request.config.supportsTools, WorkflowTrace::record).prepare(command, safeInputReplay || approvalResume)
         }
         val simpleChatMode = canonicalRun.mode == RunMode.SIMPLE
         val workflowModeInstruction = buildWorkflowInstruction(simpleChatMode, uiPayload, meetingId, recoveredInput, safeInputReplay, workflowPolicy)
@@ -419,7 +408,7 @@ internal object RunEnvironmentPreparer {
                 AgentMemoryContextBuilder.empty(request.config.contextWindow)
             }
         }
-        val memorySearch = MemorySearchTool(appContext, memoryScopes)
+        val memorySearch = createMemorySearchTool(appContext, memoryScopes)
         if (request.config.terminalTools) {
             val settled = withTimeoutOrNull(2_000L) {
                 while (RootAccess.state.value.isChecking) {
@@ -500,11 +489,11 @@ internal object RunEnvironmentPreparer {
         meetingId: String?,
         recoveredInput: RecoveredRunInputStore.Prepared?,
         safeInputReplay: Boolean,
-        workflowPolicy: WorkflowRunPolicy?,
+        workflowPolicy: WorkflowRunPolicyEngine?,
     ): String? {
         if (simpleChatMode) return null
         if (recoveredInput != null && !safeInputReplay) return "旧记录无法可靠恢复，仅核对现有结果，不重做之前的操作。"
-        return workflowPolicy?.coordinator?.instruction()
+        return workflowPolicy?.instruction()
             ?: "缺少必要的用户决定时单独调用 request_user_input，普通回答不能作为权限审批。"
                 .takeIf { uiPayload != null || meetingId != null }
     }

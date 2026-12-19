@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
+import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues

@@ -20,6 +20,11 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-store"))
+    api(project(":agent-a2a"))
+    implementation(project(":agent-approval"))
+    api(project(":agent-run"))
+    implementation(project(":core-runtime"))
     api(project(":agent-automation"))
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.core)

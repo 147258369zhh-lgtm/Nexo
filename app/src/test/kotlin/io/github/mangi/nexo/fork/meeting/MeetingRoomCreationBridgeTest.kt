@@ -7,6 +7,19 @@ import org.junit.Test
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 
 class MeetingRoomCreationBridgeTest {
+    @Test fun generatedRemoteProfileCannotOverwriteALocalOrUniqueRemoteName() {
+        val first = remote("peer", "one")
+        val second = remote("peer", "two")
+        val suffix = MeetingRoomCreationBridge.mergeMeetingProfiles(emptyList(), listOf(first, second)).first().name
+        val local = MeetingProfileOption(suffix, "local", builtIn = false)
+        val reserved = remote("$suffix-2", "three")
+        val merged = MeetingRoomCreationBridge.mergeMeetingProfiles(listOf(local), listOf(first, second, reserved))
+        assertEquals(4, merged.map { it.name }.distinct().size)
+        assertEquals(suffix, merged.first().name)
+        assertEquals(reserved, merged.last())
+        assertEquals("$suffix-3", merged[1].name)
+    }
+
     @Test fun everyMeetingPurposeCanStartWithOnlyAHostAndStillResolvesItsModel() {
         val host = MeetingProfileOption("meeting-host", "主持", true)
         val model = MeetingModelOption("p", "Provider", "m", "model", "Model", supportsTools = true)

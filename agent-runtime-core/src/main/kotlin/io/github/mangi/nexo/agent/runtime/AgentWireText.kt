@@ -47,6 +47,16 @@ object AgentWireText {
 
     fun hasDescriptor(bundle: Bundle, key: String): Boolean = bundle.containsKey(key + FD_SUFFIX)
 
+    /** Never flatten a live file descriptor just to estimate the size of a transport envelope.
+     * Reserve more than the flat Binder object and its parcelable class name together.
+     */
+    internal fun measureEnvelopeBytes(bundle: Bundle, key: String): Int {
+        if (!hasDescriptor(bundle, key)) return AgentRuntimeWire.measureBundleBytes(bundle)
+        val envelope = Bundle(bundle)
+        envelope.putByteArray(key + FD_SUFFIX, ByteArray(256))
+        return AgentRuntimeWire.measureBundleBytes(envelope)
+    }
+
     fun read(bundle: Bundle, key: String): String? {
         val descriptor = bundle.getParcelable(key + FD_SUFFIX, ParcelFileDescriptor::class.java)
             ?: return bundle.getString(key)
@@ -76,11 +86,12 @@ object AgentWireText {
     }
 
     /** 同进程 Messenger 不经过 Parcel；必须显式复制接收端的描述符所有权。 */
-    fun send(target: Messenger?, message: Message) {
+    fun send(target: Messenger?, message: Message, beforeSend: () -> Unit = {}) {
         val original = message.data
         var localCopy: Bundle? = null
         try {
             if (target == null) return
+            beforeSend()
             if (target.binder is Binder) {
                 val copy = Bundle(original)
                 localCopy = copy

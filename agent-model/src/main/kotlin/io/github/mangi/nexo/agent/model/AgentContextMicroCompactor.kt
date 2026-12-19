@@ -46,7 +46,7 @@ object AgentContextMicroCompactor {
         headChars: Int = DEFAULT_HEAD_CHARS,
         tailChars: Int = DEFAULT_TAIL_CHARS,
     ): Result {
-        val tokensBefore = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(messages))
+        val tokensBefore = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(messages))
         if (systemCount !in 0..messages.length() || SignedToolContext.hasPendingResponse(messages)) {
             return Result(messages, 0, 0, tokensBefore, tokensBefore)
         }
@@ -97,7 +97,7 @@ object AgentContextMicroCompactor {
             val msg = out.getJSONObject(index)
             normalized.put(if (index < systemCount) msg else stripEphemeralState(msg))
         }
-        val tokensAfter = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(normalized))
+        val tokensAfter = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(normalized))
         return Result(normalized, folded, 0, tokensBefore, tokensAfter)
     }
 
@@ -113,7 +113,7 @@ object AgentContextMicroCompactor {
         runtime: AgentContextCompactor.Runtime,
         operationId: String,
     ): Result {
-        val tokensBefore = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(messages))
+        val tokensBefore = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(messages))
         if (systemCount !in 0..messages.length() || SignedToolContext.hasPendingResponse(messages)) {
             return Result(messages, 0, 0, tokensBefore, tokensBefore)
         }
@@ -151,7 +151,7 @@ object AgentContextMicroCompactor {
         for (split in splitCandidates) {
             val tailArray = JSONArray()
             history.drop(split).forEach { tailArray.put(it) }
-            if (AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(tailArray)) <= budgetForTail) {
+            if (AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(tailArray)) <= budgetForTail) {
                 chosenSplit = split
                 break
             }
@@ -199,7 +199,7 @@ object AgentContextMicroCompactor {
         protectedUser?.let { result.put(stripEphemeralState(it)) }
         history.drop(chosenSplit).forEach { result.put(stripEphemeralState(it)) }
 
-        val tokensAfter = AgentModelContextBudgetPolicy.estimateMessages(AgentModelAssistantScreenContextProjection.project(result))
+        val tokensAfter = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(result))
         return Result(
             messages = result,
             foldedToolResults = aggressive.foldedToolResults,

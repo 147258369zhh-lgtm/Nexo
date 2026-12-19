@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.memory
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.AgentRunCheckpointStore
@@ -182,7 +183,7 @@ class MemoryV2BenchmarkTest {
         assertTrue(routed.coreContent.contains("跨项目关联"))
         assertTrue(routed.coreContent.contains("kv-cache"))
 
-        val searchTool = MemorySearchTool(context, listOf(AgentMemoryScope.GLOBAL, nexus))
+        val searchTool = createMemorySearchTool(context, listOf(AgentMemoryScope.GLOBAL, nexus))
         val searchJson = JSONObject(searchTool.execute(AgentToolProtocol.ToolCall("c1", "memory_search", """{"query":"Strata","include_cross_project":true}""")).content)
         assertTrue(searchJson.getBoolean("ok"))
         assertTrue(searchJson.getJSONArray("cross_project_relations").length() >= 1)
@@ -198,7 +199,7 @@ class MemoryV2BenchmarkTest {
         clockNow += 10_000L
         val v2 = requireNotNull(repo.writeActive(scope, "project", "构建目标", "目标平台升级为 Android API 37", "目标平台升级为 Android API 37", "conversation:c2/msg:9", MemoryWriteOrigin.USER, sourceRef = "conversation:c2/msg:9"))
 
-        val searchTool = MemorySearchTool(context, listOf(scope))
+        val searchTool = createMemorySearchTool(context, listOf(scope))
         val out = JSONObject(
             searchTool.execute(
                 AgentToolProtocol.ToolCall("c2", "memory_search", """{"query":"Android API","include_history":true,"include_cross_project":false}"""),
@@ -211,6 +212,29 @@ class MemoryV2BenchmarkTest {
         assertEquals(1, history.length())
         assertEquals(v1.id, history.getJSONObject(0).getString("id"))
         assertEquals("conversation:c1/msg:1", history.getJSONObject(0).getString("source_ref"))
+    }
+
+    @Test fun historyCannotBypassTheSearchContentBudget() = runBlocking(Dispatchers.IO) {
+        val scope = AgentMemoryScope.project("history-budget")
+        val dao = LearningDatabase.get(context).memoryDao()
+        val old = MemoryEntry(
+            id = "old-history", scope = scope.key, layer = "project", topic = "release", content = "x".repeat(8_100),
+            evidence = "", source = "conversation:history", fingerprint = "original", status = "archived",
+            createdAt = clockNow, updatedAt = clockNow,
+        )
+        dao.insert(old)
+        dao.insert(old.copy(
+            id = "new-history", content = "release summary", fingerprint = "current",
+            status = "active", supersedes = old.id,
+        ))
+        val tool = createMemorySearchTool(context, listOf(scope))
+        val args = """{"query":"release","include_history":true,"include_cross_project":false}"""
+        val result = JSONObject(tool.execute(AgentToolProtocol.ToolCall("budget", "memory_search", args)).content)
+        assertTrue(result.getBoolean("ok"))
+        assertTrue(result.getBoolean("budget_limited"))
+        val entry = result.getJSONArray("entries").getJSONObject(0)
+        assertEquals("new-history", entry.getString("id"))
+        assertEquals(0, entry.getJSONArray("history_versions").length())
     }
 
     /** Benchmark 7: Checkpoint and Memory stay decoupled and recover cleanly together. */
@@ -234,7 +258,7 @@ class MemoryV2BenchmarkTest {
                 updatedAt = clockNow,
             ),
         )
-        val checkpoints = AgentRunCheckpointStore.list(context)
+        val checkpoints = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict)
         assertTrue(checkpoints.any { it.runId == runId })
         val memCtx = TaskMemoryContextLoader.build(context, listOf(scope), "继续发布验证", 16_000)
         assertTrue(memCtx.coreContent.contains("checkNexoArchitecture"))
@@ -289,6 +313,13 @@ class MemoryV2BenchmarkTest {
         assertTrue("Naive=$totalNaiveChars should exceed routed=${routed.coreContent.length}", routed.coreContent.length < totalNaiveChars / 3)
         assertTrue(routed.coreContent.length <= 1_200)
         assertTrue(routed.headingIndex.isNotBlank())
+        assertTrue(routed.coreTruncated)
+        assertTrue(routed.coreContent.isNotBlank())
+        assertTrue(routed.coreContent.length <= io.github.zhh_lgtm.nexo.memory.TaskMemorySelector.budget(16_000))
+        assertEquals(25, routed.selectedEntries.size)
+        assertEquals(25, routed.selectedTrace.map { it.id }.distinct().size)
+        assertEquals("", routed.composedHeadingIndex)
+        assertTrue(routed.selectedEntries.any { it !in routed.coreContent })
     }
 
     /** Benchmark 10: Fully offline operation (rule capture, SQLite Int8 vector search, Obsidian graph, lifecycle). */
@@ -318,7 +349,7 @@ class MemoryV2BenchmarkTest {
         assertEquals(stored.id, hybrid.entries.single().entry.id)
 
         // Obsidian graph snapshot builds deterministically offline
-        val snapshot = MemoryGraphRepository(db).buildGraphSnapshot(mapOf(scope.key to "离线项目"))
+        val snapshot = MemoryGraphRepository(db, db.memoryDao()).buildGraphSnapshot(mapOf(scope.key to "离线项目"))
         assertTrue(snapshot.nodes.size >= 3)
         assertTrue(snapshot.edges.isNotEmpty())
         assertEquals(snapshot.nodes.size, snapshot.positions.size)

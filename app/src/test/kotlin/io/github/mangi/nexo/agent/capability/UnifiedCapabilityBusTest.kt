@@ -243,7 +243,7 @@ class UnifiedCapabilityBusTest {
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
         MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "secret-auth-code")
         val sentRequests = CopyOnWriteArrayList<MailSendRequest>()
-        val snapshot = MailRunSnapshot.load(context, custodian)
+        val snapshot = MailRunSnapshot.load(custodian)
         assertEquals(listOf("qq_mail"), snapshot.configuredPresetIds)
 
         val registrations = MailCapabilityBusAdapter.registrations(custodian)
@@ -255,6 +255,7 @@ class UnifiedCapabilityBusTest {
         val bindings = snapshot.bindings(
             context = context,
             custodian = custodian,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
             inboxChecker = { MailCheck(inboxCount = 17, outgoingAuthenticated = true) },
             mailSender = { _, _, req -> sentRequests += req },
         )
@@ -427,12 +428,12 @@ class UnifiedCapabilityBusTest {
 
         val drive115 = CloudDrive115(http = fakeClient, now = { fixedNow })
         val drive123 = CloudDrive123(http = fakeClient, now = { fixedNow })
-        val snapshot = CloudDriveRunSnapshot.load(context, custodian)
+        val snapshot = CloudDriveRunSnapshot.load(custodian)
         assertEquals(2, snapshot.configuredProviders.size)
 
         val bindings = snapshot.bindings(
-            context = context,
             custodian = custodian,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
             drive115 = drive115,
             drive123 = drive123,
             now = { fixedNow },
@@ -566,7 +567,7 @@ class UnifiedCapabilityBusTest {
             manifest = pluginManifest,
         )
 
-        val registry = UnifiedCapabilityBusRegistry(
+        val registry = appCapabilityBus(
             context = context,
             custodian = custodian,
             mcpServersProvider = { listOf(mcpHttp, mcpStdio) },
@@ -595,8 +596,8 @@ class UnifiedCapabilityBusTest {
         assertNull(directory.describe(CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER))
 
         // Single NexoRunHosts + NexoExecutionGate accepts native directory + Mail + CloudDrive bindings with zero HOST_BINDING_CONFLICT
-        val combinedBindings = MailRunSnapshot.load(context, custodian).bindings(context, custodian) +
-            CloudDriveRunSnapshot.load(context, custodian).bindings(context, custodian)
+        val combinedBindings = MailRunSnapshot.load(custodian).bindings(context, custodian, RuntimeInvocationScope::isEgressRecipientCurrent) +
+            CloudDriveRunSnapshot.load(custodian).bindings(custodian, RuntimeInvocationScope::isEgressRecipientCurrent)
         NexoRunHosts(directory, combinedBindings).use { hosts ->
             assertTrue(hosts.contains(MailCapabilityBusAdapter.TOOL_LIST_ACCOUNTS))
             assertTrue(hosts.contains(CloudDriveCapabilityBusAdapter.TOOL_STATUS))

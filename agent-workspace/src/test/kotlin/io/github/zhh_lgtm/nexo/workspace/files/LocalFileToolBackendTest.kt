@@ -15,6 +15,29 @@ internal val testTransferLimits = object : FileTransferLimits {
 class LocalFileToolBackendTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun boundedAppendIsAtomicAndKeepsOldContentWhenTheLimitWouldBeExceeded() {
+        val limits = object : FileTransferLimits {
+            override val readBytes = 2
+            override val writeBytes = 4
+        }
+        val backend = LocalFileToolBackend(limits, temporary.root, confinedRoot = temporary.root.canonicalFile)
+        val parent = temporary.newFolder("nested").toPath()
+        val target = parent.resolve("file").toFile()
+        assertThrows(IllegalArgumentException::class.java) {
+            backend.writeChild(parent, "../outside", byteArrayOf(1), false)
+        }
+        assertThrows(FileToolException::class.java) {
+            backend.writeChild(parent.parent.parent, "outside", byteArrayOf(1), false)
+        }
+        backend.writeChild(parent, "file", byteArrayOf(1, 2, 3), true)
+        assertEquals(true, backend.writeChild(parent, "file", byteArrayOf(4), true).atomic)
+        val failure = assertThrows(FileToolException::class.java) {
+            backend.writeChild(parent, "file", byteArrayOf(5), true)
+        }
+        assertEquals("CONTENT_TOO_LARGE", failure.code)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), target.readBytes())
+    }
+
     @Test fun readsAndWritesRespectChangesToTheActiveLimits() {
         val limits = object : FileTransferLimits {
             override var readBytes = 4

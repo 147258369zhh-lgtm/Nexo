@@ -18,9 +18,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class RoomJobKernelStore(
@@ -172,25 +176,40 @@ class NexoJobKernel(
         jobId: String,
         leaseDurationMs: Long = DEFAULT_LEASE_DURATION_MS,
         handle: JobCancellationHandle? = null,
-    ): Boolean {
-        val now = clock()
-        val lease = store.acquireLease(jobId, ownerId, now, leaseDurationMs) ?: return false
-        val current = store.get(jobId) ?: return false
-        val moved = when (current.state) {
-            JobState.LEASED -> store.transitionState(
-                jobId = jobId,
-                expectedState = JobState.LEASED,
-                nextState = JobState.RUNNING,
-                ownerId = lease.ownerId,
-                nowMs = now,
-            )
-            JobState.RUNNING -> current.ownerId == lease.ownerId
-            else -> false
+    ): Boolean = lifecycleLock(jobId).withLock {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        if (handleRegistry.containsKey(jobId)) return@withLock false
+        withContext(NonCancellable) {
+            val now = clock()
+            val lease = store.acquireLease(jobId, ownerId, now, leaseDurationMs) ?: return@withContext false
+            var installed = false
+            var started = false
+            try {
+                caller.ensureActive()
+                if (handle != null) {
+                    if (handleRegistry.putIfAbsent(jobId, handle) != null) return@withContext false
+                    installed = true
+                }
+                started = store.transitionState(jobId, JobState.LEASED, JobState.RUNNING, lease.ownerId, clock())
+                started
+            } finally {
+                if (!started) {
+                    if (installed && handle != null) removeIfCurrent(jobId, handle)
+                    releaseOwnedLease(jobId)
+                }
+            }
         }
-        if (moved && handle != null) {
-            handleRegistry[jobId] = handle
+    }
+
+    private suspend fun releaseOwnedLease(jobId: String) {
+        try {
+            store.releaseLease(jobId, ownerId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            reportFailure("JobKernel lease release failed", error)
         }
-        return moved
     }
 
     suspend fun <T> runWithLeaseHeartbeat(
@@ -208,20 +227,32 @@ class NexoJobKernel(
         val heartbeat = launch(Dispatchers.IO) {
             while (isActive) {
                 delay(heartbeatInterval)
-                val renewed = store.renewLease(jobId, ownerId, clock(), leaseDurationMs)
-                if (!renewed) {
-                    executionJob?.cancel(CancellationException("Job lease lost: $jobId"))
-                    return@launch
+                val keepAlive = lifecycleLock(jobId).withLock {
+                    if (handleRegistry[jobId] !== handle) return@withLock false
+                    if (store.renewLease(jobId, ownerId, clock(), leaseDurationMs)) return@withLock true
+                    val state = store.get(jobId)?.state
+                    if (handleRegistry[jobId] === handle && state != JobState.WAITING &&
+                        state != JobState.SUCCEEDED && state != JobState.FAILED
+                    ) {
+                        executionJob?.cancel(CancellationException("Job lease lost: $jobId"))
+                    }
+                    false
                 }
+                if (!keepAlive) return@launch
             }
         }
         try {
+            currentCoroutineContext().ensureActive()
             block(handle)
         } finally {
-            heartbeat.cancelAndJoin()
-            handleRegistry.remove(jobId, handle)
             withContext(NonCancellable) {
-                runCatching { store.releaseLease(jobId, ownerId) }
+                try {
+                    heartbeat.cancelAndJoin()
+                } finally {
+                    lifecycleLock(jobId).withLock {
+                        if (removeIfCurrent(jobId, handle)) releaseOwnedLease(jobId)
+                    }
+                }
             }
         }
     }
@@ -234,42 +265,57 @@ class NexoJobKernel(
         if (handle == null) {
             handleRegistry.remove(jobId)
         } else {
-            handleRegistry.remove(jobId, handle)
+            removeIfCurrent(jobId, handle)
         }
+    }
+
+    private fun removeIfCurrent(jobId: String, handle: JobCancellationHandle): Boolean {
+        var removed = false
+        handleRegistry.computeIfPresent(jobId) { _, current ->
+            if (current === handle) {
+                removed = true
+                null
+            } else current
+        }
+        return removed
     }
 
     fun attachRuntimeRunId(jobId: String, runtimeRunId: String) {
         if (runtimeRunId.isBlank()) return
-        handleRegistry[jobId]?.let {
+        handleRegistry.computeIfPresent(jobId) { _, it ->
             it.runtimeRunId = runtimeRunId
             it.runtimeRunIds.add(runtimeRunId)
+            it
         }
     }
 
     fun detachRuntimeRunId(jobId: String, runtimeRunId: String) {
-        handleRegistry[jobId]?.let {
+        handleRegistry.computeIfPresent(jobId) { _, it ->
             it.runtimeRunIds.remove(runtimeRunId)
             if (it.runtimeRunId == runtimeRunId) it.runtimeRunId = it.runtimeRunIds.firstOrNull()
+            it
         }
     }
 
     fun attachRemoteBinding(jobId: String, agentId: String, remoteTaskId: String) {
         if (agentId.isBlank() || remoteTaskId.isBlank()) return
-        handleRegistry[jobId]?.let {
+        handleRegistry.computeIfPresent(jobId) { _, it ->
             it.remoteAgentId = agentId
             it.remoteTaskId = remoteTaskId
             it.remoteBindings.add(agentId to remoteTaskId)
+            it
         }
     }
 
     fun detachRemoteBinding(jobId: String, agentId: String, remoteTaskId: String) {
-        handleRegistry[jobId]?.let {
+        handleRegistry.computeIfPresent(jobId) { _, it ->
             it.remoteBindings.remove(agentId to remoteTaskId)
             if (it.remoteAgentId == agentId && it.remoteTaskId == remoteTaskId) {
                 val next = it.remoteBindings.firstOrNull()
                 it.remoteAgentId = next?.first
                 it.remoteTaskId = next?.second
             }
+            it
         }
     }
 
@@ -278,23 +324,21 @@ class NexoJobKernel(
     suspend fun markFailed(jobId: String, errorCode: String, errorMessage: String): Boolean =
         finishActive(jobId, JobState.FAILED, errorCode, errorMessage)
 
-    suspend fun markWaiting(jobId: String): Boolean {
+    suspend fun markWaiting(jobId: String): Boolean = lifecycleLock(jobId).withLock {
         val current = store.get(jobId) ?: return false
         if (current.state.isTerminal || current.state == JobState.WAITING) return current.state == JobState.WAITING
-        return store.transitionState(
-            jobId = jobId,
-            expectedState = current.state,
-            nextState = JobState.WAITING,
-            ownerId = ownerId,
-            nowMs = clock(),
-        )
+        val handle = handleRegistry[jobId]
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            val moved = store.transitionState(jobId, current.state, JobState.WAITING, ownerId, clock())
+            if (moved && handle != null) removeIfCurrent(jobId, handle)
+            moved
+        }
     }
 
     suspend fun cancelTree(rootJobId: String, reason: String = "canceled"): JobCancelReport {
         val report = store.cancelTree(rootJobId, reason, clock())
-        report.canceledJobIds.forEach { canceledId ->
-            cancelLiveHandle(canceledId, reason)
-        }
+        cancelLiveHandles(report.canceledJobIds, reason)
         return report
     }
 
@@ -307,8 +351,11 @@ class NexoJobKernel(
         return active.map { record -> cancelTree(record.id, reason) }
     }
 
-    suspend fun recoverStaleLeases(domain: JobDomain? = null): JobRecoveryReport =
-        store.recoverStaleLeases(clock(), domain, activeOwnerId = ownerId)
+    suspend fun recoverStaleLeases(domain: JobDomain? = null): JobRecoveryReport {
+        val report = store.recoverStaleLeases(clock(), domain, activeOwnerId = ownerId)
+        cancelLiveHandles(report.recoveredJobIds, "lease_expired")
+        return report
+    }
 
     private suspend fun finishActive(
         jobId: String,
@@ -322,7 +369,7 @@ class NexoJobKernel(
             jobId = jobId,
             expectedState = current.state,
             nextState = terminal,
-            ownerId = if (current.ownerId == ownerId) ownerId else null,
+            ownerId = ownerId,
             nowMs = clock(),
             errorCode = errorCode,
             errorMessage = errorMessage,
@@ -333,51 +380,48 @@ class NexoJobKernel(
         return ok
     }
 
-    private suspend fun cancelLiveHandle(jobId: String, reason: String) {
-        val handle = handleRegistry.remove(jobId) ?: return
-        handle.coroutineJob?.cancel(CancellationException(reason))
-        val runtimeIds = linkedSetOf<String>().apply {
-            handle.runtimeRunId?.takeIf(String::isNotBlank)?.let(::add)
-            handle.runtimeRunIds.filterTo(this, String::isNotBlank)
-        }
-        runtimeIds.forEach { runtimeId ->
-            try {
-                runtimeCanceller(runtimeId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                reportFailure("JobKernel runtime cancel failed", error)
-            }
-        }
-        val remotes = linkedSetOf<Pair<String, String>>().apply {
+    private suspend fun cancelLiveHandles(jobIds: List<String>, reason: String) {
+        // Detach the entire committed tree before canceling a parent can run a child's finally.
+        // Removal serializes with attach/detach and freezes the backend IDs for this attempt.
+        val handles = jobIds.mapNotNull { handleRegistry.remove(it) }
+        val runtimeIds = linkedSetOf<String>()
+        val remotes = linkedSetOf<Pair<String, String>>()
+        for (handle in handles) {
+            handle.runtimeRunId?.takeIf(String::isNotBlank)?.let(runtimeIds::add)
+            handle.runtimeRunIds.filterTo(runtimeIds, String::isNotBlank)
             val agentId = handle.remoteAgentId
             val remoteTaskId = handle.remoteTaskId
-            if (!agentId.isNullOrBlank() && !remoteTaskId.isNullOrBlank()) add(agentId to remoteTaskId)
-            handle.remoteBindings.filterTo(this) { (a, t) -> a.isNotBlank() && t.isNotBlank() }
+            if (!agentId.isNullOrBlank() && !remoteTaskId.isNullOrBlank()) remotes.add(agentId to remoteTaskId)
+            handle.remoteBindings.filterTo(remotes) { (a, t) -> a.isNotBlank() && t.isNotBlank() }
         }
-        remotes.forEach { (agentId, remoteTaskId) ->
-            try {
-                remoteCanceller(agentId, remoteTaskId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                reportFailure("JobKernel remote cancel failed", error)
-            }
+        handles.forEach { it.coroutineJob?.cancel(CancellationException(reason)) }
+        for (id in runtimeIds) {
+            cancelBackend("JobKernel runtime cancel failed") { runtimeCanceller(id) }
         }
-        handle.onCancel?.let { hook ->
-            try {
-                hook()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                reportFailure("JobKernel custom cancel hook failed", error)
-            }
+        for ((agent, task) in remotes) {
+            cancelBackend("JobKernel remote cancel failed") { remoteCanceller(agent, task) }
+        }
+        for (handle in handles) {
+            handle.onCancel?.let { cancelBackend("JobKernel custom cancel hook failed", it) }
+        }
+    }
+
+    private suspend fun cancelBackend(action: String, cancel: suspend () -> Unit) {
+        try {
+            cancel()
+        } catch (error: Exception) {
+            // A single backend timing out must not orphan the remaining committed cancellations.
+            currentCoroutineContext().ensureActive()
+            reportFailure(action, error)
         }
     }
 
     companion object {
         const val DEFAULT_LEASE_DURATION_MS: Long = 10L * 60L * 1_000L
         private val DEFAULT_PROCESS_OWNER_ID: String = "nexo-kernel-${UUID.randomUUID()}"
+        // Coordinators share a process owner. Serialize lease acquisition with WAITING handoff.
+        private val lifecycleLocks = Array(64) { Mutex() }
+        private fun lifecycleLock(id: String) = lifecycleLocks[id.hashCode() and (lifecycleLocks.size - 1)]
         private val liveHandles = ConcurrentHashMap<String, JobCancellationHandle>()
 
         fun cancelLiveHandleSync(jobId: String, reason: String = "canceled"): Boolean {

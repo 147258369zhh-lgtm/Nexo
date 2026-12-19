@@ -1,17 +1,20 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.capability.appSecretCustodian
 import android.content.Context
+import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
 import io.github.mangi.nexo.agent.control.NexoControlPolicyAdapter
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
+import io.github.mangi.nexo.data.repository.CredentialVaultRepository
 import org.json.JSONObject
 
 internal object ConnectorTool {
     suspend fun execute(
         context: Context,
         raw: JSONObject,
-        custodian: UnifiedSecretCustodian = UnifiedSecretCustodian(context),
+        custodian: UnifiedSecretCustodian = appSecretCustodian(context),
     ): JSONObject {
         val configStore = custodian.connectorConfigStore()
         val saved = raw.optString("connection_id").takeIf(String::isNotBlank)?.let { id ->
@@ -20,41 +23,18 @@ internal object ConnectorTool {
         val protocol = (saved?.protocol ?: raw.optString("protocol")).lowercase()
         val security = ConnectorSecurityManager()
         val savedToken = saved?.let(custodian::readConnectorToken)
-        val requestedVaultId = raw.optString("vault_entry_id").takeIf(String::isNotBlank)
-        val adHocVaultHeaders: (String) -> () -> Map<String, String> = { url ->
-            { resolveConnectorVaultHeaders(context, url, requestedVaultId) }
-        }
         val transport = if (saved != null) createSavedConnector(context, saved, savedToken, security) else when (protocol) {
-            "rest" -> {
-                val url = required(raw, "endpoint")
-                RestConnectorTransport(url, savedToken, security, baseClient = io.github.mangi.nexo.agent.model.AgentHttpClient.client, extraHeadersProvider = adHocVaultHeaders(url))
-            }
-            "websocket" -> {
-                val url = required(raw, "endpoint")
-                WebSocketConnectorTransport(
-                    url,
-                    security,
-                    raw.optString("token").takeIf(String::isNotBlank) ?: savedToken,
-                    extraHeadersProvider = adHocVaultHeaders(url),
-                )
-            }
-            "jsonrpc" -> {
-                val url = required(raw, "endpoint")
-                JsonRpcConnectorTransport(url, raw.optString("token").takeIf(String::isNotBlank) ?: savedToken, security, extraHeadersProvider = adHocVaultHeaders(url))
-            }
-            "graphql" -> {
-                val url = required(raw, "endpoint")
-                GraphQlConnectorTransport(url, raw.optString("token").takeIf(String::isNotBlank) ?: savedToken, security, extraHeadersProvider = adHocVaultHeaders(url))
-            }
-            "sse" -> {
-                val url = required(raw, "endpoint")
-                SseConnectorTransport(url, raw.optString("token").takeIf(String::isNotBlank) ?: savedToken, security, extraHeadersProvider = adHocVaultHeaders(url))
-            }
+            in SavedConnectorConfig.NETWORK_PROTOCOLS -> createNetworkConnector(
+                protocol, required(raw, "endpoint"),
+                if (protocol == "rest") null else raw.optString("token").takeIf(String::isNotBlank),
+                security, CredentialVaultRepository(context),
+                if (raw.isNull("vault_entry_id")) null else raw.getString("vault_entry_id"),
+            )
             "unix_socket" -> UnixSocketConnectorTransport(saved?.socketPath ?: required(raw, "socket_path"), security)
             "shell", "stdio" -> ShellConnectorTransport(context, security)
             "broadcast" -> BroadcastConnectorTransport(context, security)
             "mediastore" -> MediaStoreConnectorTransport(context, security)
-            "sqlite" -> SqliteConnectorTransport(context, security)
+            "sqlite" -> SqliteConnectorTransport(context.applicationContext.getDatabasePath(DatabaseRegistry.CORE_DB_NAME), security)
             "intent", "deep_link", "content_provider", "saf", "package" -> AndroidLocalConnectorTransport(context, security)
             else -> throw IllegalArgumentException("不支持的连接协议：$protocol")
         }

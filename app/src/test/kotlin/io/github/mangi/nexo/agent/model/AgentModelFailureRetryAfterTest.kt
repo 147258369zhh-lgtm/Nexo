@@ -42,7 +42,16 @@ class AgentModelFailureRetryAfterTest {
 
         assertFalse(quota.retryable)
         assertNull(quota.retryAfterMs)
-        assertNull(AgentModelFailure.http(503, "{}", retryAfter = "1").retryAfterMs)
+        // A service outage can carry Retry-After without becoming a rate-limit error.
+        val unavailable = AgentModelFailure.http(503, "{}", retryAfter = "1")
+        assertEquals("HTTP_503", unavailable.code)
+        assertTrue(unavailable.retryable)
+        assertEquals(1_000L, unavailable.retryAfterMs)
+        assertNull(AgentModelFailure.http(503, "{}", retryAfter = "invalid").retryAfterMs)
+        assertNull(AgentModelFailure.http(502, "{}", retryAfter = "1").retryAfterMs)
+        val permanent = AgentModelFailure.http(503, """{"error":{"code":"insufficient_quota"}}""", retryAfter = "1")
+        assertFalse(permanent.retryable)
+        assertNull(permanent.retryAfterMs)
     }
 
     @Test

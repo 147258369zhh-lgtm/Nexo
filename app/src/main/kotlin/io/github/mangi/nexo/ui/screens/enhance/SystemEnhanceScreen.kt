@@ -47,6 +47,8 @@ import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.device.NexoSoftReboot
 import io.github.mangi.nexo.agent.device.NexoSoftRebootResult
+import io.github.mangi.nexo.config.HookPreferences
+import io.github.mangi.nexo.hook.HookModuleControlStore
 import io.github.mangi.nexo.core.AuxiliaryHookTelemetryStore
 import io.github.mangi.nexo.core.HookTelemetryStore
 import io.github.mangi.nexo.ui.AssistantAndGestureEmbeddedContent
@@ -93,7 +95,15 @@ fun SystemEnhanceScreen(
     val accessScroll = rememberLazyListState()
     val featuresScroll = rememberLazyListState()
     val assistantScroll = rememberLazyListState()
-    val hookStore = remember(context) { HookModuleControlStore(context, scope) }
+    val hookStore = remember(context) {
+        HookModuleControlStore(
+            context, scope,
+            serviceProvider = { NexoApp.serviceInstance },
+            remotePrefsProvider = {
+                NexoApp.settingsPreferences.value ?: HookPreferences.remotePreferencesForUi(NexoApp.serviceInstance)
+            },
+        )
+    }
     val hookBarState by hookStore.state.collectAsStateWithLifecycle()
     val remotePrefs by NexoApp.settingsPreferences.collectAsStateWithLifecycle()
     val telemetryMap by HookTelemetryStore.telemetryByModule.collectAsStateWithLifecycle()

@@ -116,19 +116,6 @@ class McpLocalServerTest {
         }
     }
 
-    @Test fun localConfirmationsExpireAndCannotBeReused() = runBlocking {
-        val app = RuntimeEnvironment.getApplication()
-        McpServerHost.configure(app) { it.copy(notes = true) }
-        McpServerHost.listening("fixture")
-        try {
-            assertFalse(McpServerHost.ask("fixture", "fixture", timeout = 1))
-            assertNull(McpServerHost.confirmation.value)
-        } finally {
-            McpServerHost.stopped()
-            McpServerHost.configure(app) { it.copy(notes = false) }
-        }
-    }
-
     @Test fun inboundKeyIsEncryptedAtRestAndOldTokenStopsWorkingAfterRotation() {
         val app = RuntimeEnvironment.getApplication()
         val key = KeyGenerator.getInstance("AES").generateKey()

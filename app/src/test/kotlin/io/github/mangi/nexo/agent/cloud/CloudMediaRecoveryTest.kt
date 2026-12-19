@@ -54,6 +54,42 @@ class CloudMediaRecoveryTest {
     private val config get() = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true,
         bailian = CloudBailianConfig(workspaceId = "fixture")), CloudToolsCredentials(bailianApiKey = "fixture-key"))
 
+    @Test fun duplicateImageTaskCannotReplaceAnExistingVideoFromAnotherAccount() {
+        val store = CloudMediaTaskStore(context("task-conflict-${UUID.randomUUID()}"))
+        val id = "collision"
+        store.create(id, "video", "https://fixture.example", "original", "video-model", pending(id))
+        val failure = assertThrows(CloudApiException::class.java) {
+            store.create(id, "image", "https://other.example", "second", "image-model", pending(id))
+        }
+        assertTrue(failure.outcomeUnknown)
+        assertEquals("media_task_id_conflict", failure.code)
+        assertEquals("original", store.load(id).getString("account"))
+        assertEquals("video", store.load(id).getString("kind"))
+    }
+
+    @Test fun failedSpeechSaveCannotProduceSuccessOrASecondBillableRequest() = runBlocking {
+        val scope = "speech-${UUID.randomUUID()}"
+        val ctx = CloudToolContext(app, context(scope).controller, { error("No input") },
+            { _, _, _ -> JSONObject().put("ok", false) }, scope)
+        val args = JSONObject().put("operation", "speech_synthesize").put("text", "fixture")
+            .put("request_id", "speech-${UUID.randomUUID()}")
+        val runtime = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true),
+            CloudToolsCredentials(deepSeekApiKey = "fixture-key"))
+        val requests = AtomicInteger()
+        val wire = CloudApiTransport(OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("RIFF1234WAVE".toResponseBody("audio/wav".toMediaType())).build()
+        }.build())
+        val first = CloudMediaTools.executeConfigured(ctx, args, runtime, wire)
+        assertFalse(first.getBoolean("ok"))
+        assertFalse(first.getBoolean("retry_safe"))
+        assertEquals("media_result_save_failed", first.getString("error"))
+        val retry = CloudMediaTools.executeConfigured(ctx, args, runtime, wire)
+        assertEquals("request_outcome_unknown", retry.getString("error"))
+        assertEquals(1, requests.get())
+    }
+
     @Test fun restartedRunCanFindItsOwnTaskButAnotherSubjectOrProjectCannot() {
         val scope = "subject-${UUID.randomUUID()}"
         val first = context(scope, "project-a")

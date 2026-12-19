@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentTerminalModuleTest {
+    @Test fun fileReadersShareTheSameDefaultLimits() {
+        val defaults = io.github.mangi.nexo.data.repository.AgentRuntimeLimits.DEFAULT
+        assertEquals(defaults.fileReadMaxKb * 1024, FileToolTextReader.maxReadLimitBytes())
+        assertEquals(defaults.fileWriteMaxKb * 1024, RuntimeFileTransferLimits.writeBytes)
+    }
+
     @Test
     fun shellQuoteAndGlobContractsWorkCleanly() {
         assertEquals("'hello'\\''world'", shellQuote("hello'world"))

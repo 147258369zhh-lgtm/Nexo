@@ -21,6 +21,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class VirtualDisplayDualModeTest {
+    @org.junit.Before
+    fun bindDisplayHost() {
+        VirtualDisplayController.bind(AppVirtualDisplayHost)
+    }
+
 
     @Suppress("UNCHECKED_CAST")
     private fun primarySnapshots(): MutableStateFlow<VirtualDisplaySnapshot> =

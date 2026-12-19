@@ -19,8 +19,7 @@ import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.mangi.nexo.agent.terminal.runOneShotShell
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceFileAccess
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,14 +56,7 @@ internal class WorkspaceFileStore(
     private val boundary: File
         get() {
             val workspace = root
-            val portable = boundaryPath.replace('\\', '/').trim()
-            require(!portable.startsWith('/') && !portable.matches(Regex("^[A-Za-z]:/.*")) &&
-                portable.split('/').none { it == "." || it == ".." || '\u0000' in it }) { "WORKSPACE_PATH_OUTSIDE_ROOT" }
-            val selected = if (portable.isEmpty()) workspace else File(workspace, portable)
-            val canonical = selected.canonicalFile
-            require(canonical.toPath().startsWith(workspace.toPath()) &&
-                canonical.toPath() == selected.absoluteFile.toPath().normalize()) { "WORKSPACE_PATH_OUTSIDE_ROOT" }
-            return canonical
+            return WorkspaceFileAccess.boundary(workspace, boundaryPath)
         }
 
     suspend fun list(path: String): List<WorkspaceEntry> = withContext(Dispatchers.IO) {
@@ -129,27 +121,8 @@ internal class WorkspaceFileStore(
         val output = appContext.contentResolver.openOutputStream(destination, "wt")
             ?: throw java.io.IOException("EXPORT_UNAVAILABLE")
         output.use {
-            val file = File(source)
-            if (file.canRead()) {
-                file.inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                }
-            } else {
-                var offset = 0L
-                while (offset < stat.sizeBytes) {
-                    currentCoroutineContext().ensureActive()
-                    val bytes = backend.readBytes(source, offset, 16 * 1024)
-                    check(bytes.isNotEmpty()) { "WORKSPACE_FILE_CHANGED" }
-                    output.write(bytes)
-                    offset += bytes.size
-                }
-            }
+            val caller = currentCoroutineContext()
+            WorkspaceFileAccess.copy(backend, source, stat, output) { caller.ensureActive() }
         }
     }
 
@@ -191,35 +164,9 @@ internal class WorkspaceFileStore(
         val source = resolve(backend, path)
         val stat = backend.stat(source)
         check(stat.kind == FileToolKind.FILE) { "WORKSPACE_NOT_FILE" }
-        val bytes = java.io.ByteArrayOutputStream(minOf(stat.sizeBytes, maxBytes.toLong()).toInt())
-        var offset = 0L
-        while (offset < stat.sizeBytes && bytes.size() < maxBytes) {
-            currentCoroutineContext().ensureActive()
-            val chunk = backend.readBytes(source, offset, minOf(16 * 1024, maxBytes - bytes.size()))
-            check(chunk.isNotEmpty()) { "WORKSPACE_FILE_CHANGED" }
-            bytes.write(chunk)
-            offset += chunk.size
-        }
-        val content = bytes.toByteArray()
-        val binary = content.any { it == 0.toByte() } || content.count { byte ->
-            val value = byte.toInt() and 0xff
-            value < 0x20 && value !in setOf(0x09, 0x0a, 0x0d)
-        } > (content.size / 10).coerceAtLeast(1)
-        val text = if (binary) "" else try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(content))
-                .toString()
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            ""
-        }
-        WorkspacePreview(
-            text = text,
-            sizeBytes = stat.sizeBytes,
-            truncated = offset < stat.sizeBytes,
-            binary = binary || (text.isEmpty() && content.isNotEmpty()),
-        )
+        val caller = currentCoroutineContext()
+        val preview = WorkspaceFileAccess.preview(backend, source, stat, maxBytes) { caller.ensureActive() }
+        WorkspacePreview(preview.text, stat.sizeBytes, preview.truncated, preview.binary)
     }
 
     suspend fun createDirectory(parentPath: String, name: String) = withContext(Dispatchers.IO) {
@@ -282,8 +229,16 @@ internal class WorkspaceFileStore(
             ?.forEach { it.deleteRecursively() }
         val safeName = File(source).name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
         val target = File(shareDirectory, "${UUID.randomUUID()}-$safeName")
-        target.outputStream().use { output -> copyBackendBytes(backend, source, stat, output) }
-        FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", target)
+        val caller = currentCoroutineContext()
+        try {
+            target.outputStream().use { output ->
+                WorkspaceFileAccess.copy(backend, source, stat, output) { caller.ensureActive() }
+            }
+            FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", target)
+        } catch (failure: Exception) {
+            if (!target.delete() && target.exists()) failure.addSuppressed(IOException("WORKSPACE_SHARE_CLEANUP_FAILED"))
+            throw failure
+        }
     }
 
     suspend fun resolveLocalFile(path: String): File? = withContext(Dispatchers.IO) {
@@ -301,21 +256,11 @@ internal class WorkspaceFileStore(
             ?: "application/octet-stream"
 
     private fun resolve(backend: FileToolBackend, path: String): String {
-        val portable = path.replace('\\', '/').trim()
-        require(!portable.startsWith('/') && !portable.matches(Regex("^[A-Za-z]:/.*"))) { "WORKSPACE_PATH_OUTSIDE_ROOT" }
-        require(portable.split('/').none { it == ".." || it == "." || '\u0000' in it }) { "WORKSPACE_PATH_OUTSIDE_ROOT" }
-        return File(backend.resolve(portable)).canonicalFile.path.also {
-            require(File(it).toPath().startsWith(boundary.toPath())) { "WORKSPACE_PATH_OUTSIDE_ROOT" }
-        }
+        return WorkspaceFileAccess.resolve(backend, boundary, path)
     }
 
     private fun validateName(name: String): String {
-        val normalized = name.trim()
-        require(normalized.isNotEmpty() && normalized != "." && normalized != "..") { "WORKSPACE_NAME_INVALID" }
-        require(normalized.length <= MAX_NAME_LENGTH) { "WORKSPACE_NAME_TOO_LONG" }
-        require('/' !in normalized && '\\' !in normalized && '\u0000' !in normalized) { "WORKSPACE_NAME_INVALID" }
-        require(normalized.none(Char::isISOControl)) { "WORKSPACE_NAME_INVALID" }
-        return normalized
+        return WorkspaceFileAccess.validateName(name)
     }
 
     private fun absoluteUnder(parent: String, name: String): String {
@@ -332,38 +277,8 @@ internal class WorkspaceFileStore(
         require(File(path).canonicalFile != boundary) { "WORKSPACE_ROOT_PROTECTED" }
     }
 
-    private suspend fun copyBackendBytes(
-        backend: FileToolBackend,
-        source: String,
-        stat: io.github.zhh_lgtm.nexo.workspace.files.FileToolStat,
-        output: java.io.OutputStream,
-    ) {
-        val file = File(source)
-        if (file.canRead()) {
-            file.inputStream().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                }
-            }
-            return
-        }
-        var offset = 0L
-        while (offset < stat.sizeBytes) {
-            currentCoroutineContext().ensureActive()
-            val bytes = backend.readBytes(source, offset, 16 * 1024)
-            check(bytes.isNotEmpty()) { "WORKSPACE_FILE_CHANGED" }
-            output.write(bytes)
-            offset += bytes.size
-        }
-    }
-
     private companion object {
         const val PREVIEW_LIMIT = 256 * 1024
-        const val MAX_NAME_LENGTH = 255
         const val MAX_SHARE_CACHE_FILES = 12
     }
 }

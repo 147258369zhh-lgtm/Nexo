@@ -58,7 +58,7 @@ class SkillRunQualityTest {
     }
 
     @Test fun receiptRequiresExplicitSettledSuccess() {
-        fun confirmed(content: String) = SkillRunQuality.confirmedResult(AgentToolProtocol.ToolResult(content))
+        fun confirmed(content: String) = io.github.mangi.nexo.agent.model.ToolReceiptEvidence.confirmedResult(AgentToolProtocol.ToolResult(content))
         assertTrue(confirmed("""{"ok":true,"exit_code":0}"""))
         for (content in listOf("done", "{}", """{"ok":false}""", """{"ok":true,"running":true}""",
             """{"ok":true,"status":"submitted"}""", """{"ok":true,"status":"failed"}""",

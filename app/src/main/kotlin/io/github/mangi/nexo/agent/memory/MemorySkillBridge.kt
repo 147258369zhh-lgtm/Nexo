@@ -30,8 +30,8 @@ internal object MemorySkillBridge {
         val now = System.currentTimeMillis()
         val entries = db.memoryDao().entries().filter { row ->
             row.status == "active" &&
-                (row.expiresAt == null || row.expiresAt > now) &&
-                (row.validTo == null || row.validTo > now) &&
+                row.expiresAt?.let { end -> end > now } != false &&
+                row.validTo?.let { end -> end > now } != false &&
                 row.resolvedDomain() == MemoryDomain.EXPERIENCE &&
                 row.accessCount >= minAccessCount &&
                 row.confidence >= minConfidence

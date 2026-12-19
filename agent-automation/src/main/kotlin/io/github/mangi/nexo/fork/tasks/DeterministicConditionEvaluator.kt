@@ -46,6 +46,7 @@ object DeterministicConditionEvaluator {
         triggerPayload: JSONObject = JSONObject(),
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
+        localPayloadMatches: Set<String> = emptySet(),
     ): DeterministicConditionEvaluation {
         val startNanos = System.nanoTime()
         val counter = IntArray(1)
@@ -57,6 +58,7 @@ object DeterministicConditionEvaluator {
             zoneId = zoneId,
             depth = 0,
             clauseCounter = counter,
+            localPayloadMatches = localPayloadMatches,
         )
         val elapsedNanos = (System.nanoTime() - startNanos).coerceAtLeast(0L)
         return DeterministicConditionEvaluation(
@@ -78,6 +80,7 @@ object DeterministicConditionEvaluator {
         zoneId: ZoneId,
         depth: Int,
         clauseCounter: IntArray,
+        localPayloadMatches: Set<String>,
     ): AutomationConditionResult {
         require(depth <= MAX_DEPTH) { "条件最多嵌套 $MAX_DEPTH 层" }
         val parts = ArrayList<Pair<Boolean, String>>(6)
@@ -144,7 +147,7 @@ object DeterministicConditionEvaluator {
             clause((node.weekdaysMask and bit) != 0, "当前星期不在允许执行范围内")
         }
         node.payloadContains?.takeIf(String::isNotBlank)?.let { needle ->
-            val matchedPayload = payloadContainsText(triggerPayload, needle)
+            val matchedPayload = needle in localPayloadMatches || payloadContainsText(triggerPayload, needle)
             clause(matchedPayload, "触发载荷未包含指定关键字")
         }
 
@@ -157,6 +160,7 @@ object DeterministicConditionEvaluator {
                 zoneId = zoneId,
                 depth = depth + 1,
                 clauseCounter = clauseCounter,
+                localPayloadMatches = localPayloadMatches,
             )
             clause(childResult.matched, "子条件 ${index + 1}：${childResult.reason ?: "未满足"}")
         }

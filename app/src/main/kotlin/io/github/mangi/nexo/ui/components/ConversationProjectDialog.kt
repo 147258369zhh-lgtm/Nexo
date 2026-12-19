@@ -87,7 +87,8 @@ internal fun ConversationProjectDialog(conversationId: String, onDismiss: () -> 
         val target = selected ?: return
         WindowDialog(show = true, title = stringResource(R.string.project_add_conversation), onDismissRequest = { if (!busy) selected = null }) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (subject?.projectName != null) stringResource(R.string.project_move_confirmation, subject.projectName, target.name)
+                val projectName = subject?.projectName
+                Text(if (projectName != null) stringResource(R.string.project_move_confirmation, projectName, target.name)
                     else stringResource(R.string.project_bind_confirmation, target.name))
                 error?.let { Text(it, color = MiuixTheme.colorScheme.error) }
                 MiuixDialogActions(confirmText = stringResource(R.string.projects_bind), confirmEnabled = !busy && subject != null,

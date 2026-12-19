@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.data.model
 
 import io.github.mangi.nexo.agent.model.EmbeddedMagpieProcess
-import io.github.mangi.nexo.data.repository.RemoteModelFetcher
+import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
+import io.github.mangi.nexo.data.repository.RemoteModelCatalogFilter
+import io.github.mangi.nexo.data.repository.RemoteModelCatalogParser
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,9 +35,9 @@ class EmbeddedMagpieConnectionTest {
 
     @Test fun mediaCatalogIsVisibleButCannotBecomeChatFallback() {
         val provider = OpenAiCompatibleProviderSetting("p", "Provider", "https://provider.example/v1", apiKey = "fixture")
-        val models = RemoteModelFetcher.parseOpenAiModels("""{"data":[{"id":"whisper-1"},{"id":"qwen-tts"},
+        val models = RemoteModelCatalogParser.parseOpenAiModels("""{"data":[{"id":"whisper-1"},{"id":"qwen-tts"},
             {"id":"wan2.6-t2v"},{"id":"music-2.5"},{"id":"text-embedding-3"},{"id":"standard-chat"}]}""")
-        val catalog = RemoteModelFetcher.catalogModels(provider, models)
+        val catalog = RemoteModelCatalogFilter.catalogModels(provider, models, OnlineImageGeneration.supportsOpenAiImageCatalog(provider))
         assertEquals(listOf("whisper-1", "qwen-tts", "wan2.6-t2v", "music-2.5", "standard-chat"), catalog.map(Model::modelId))
         assertEquals(listOf(CatalogCapability.ASR), catalog[0].catalogCapabilities())
         assertEquals(listOf(CatalogCapability.TTS), catalog[1].catalogCapabilities())

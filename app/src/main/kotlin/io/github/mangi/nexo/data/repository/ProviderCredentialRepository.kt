@@ -1,10 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
 import android.content.Context
-import io.github.mangi.nexo.agent.auth.EncryptedProviderCredentialStorage
-import io.github.mangi.nexo.agent.auth.LiveProviderOAuthClient
 import io.github.mangi.nexo.data.model.ProviderAccountSummary
-import io.github.mangi.nexo.agent.auth.ProviderAuthException
+import io.github.mangi.nexo.data.model.ProviderAuthException
 import io.github.mangi.nexo.agent.auth.ProviderCredentialSessions
 import io.github.mangi.nexo.data.model.ProviderCredentialBinding
 import io.github.mangi.nexo.data.model.ProviderLoginPrompt
@@ -19,7 +17,7 @@ internal object ProviderCredentialRepository {
     fun init(context: Context) {
         if (sessions != null) return
         appContext = context.applicationContext
-        sessions = ProviderCredentialSessions(EncryptedProviderCredentialStorage(context), LiveProviderOAuthClient())
+        sessions = ProviderCredentialSessions(context)
     }
 
     fun account(providerId: String, authMode: String): ProviderAccountSummary? =
@@ -31,11 +29,11 @@ internal object ProviderCredentialRepository {
 
     fun login(providerId: String, authMode: String, controller: AgentRunController,
         onPrompt: (ProviderLoginPrompt) -> Unit): ProviderAccountSummary =
-        sessions().login(providerId, authMode, controller, onPrompt).also { clearConnectionEvidence(providerId) }
+        sessions().login(providerId, authMode, controller, controller::awaitRetryDelay, onPrompt).also { clearConnectionEvidence(providerId) }
 
-    fun accessToken(providerId: String, authMode: String, controller: AgentRunController,
+    fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController,
         rejectedAccessToken: String? = null): String =
-        sessions().accessToken(providerId, authMode, controller, rejectedAccessToken)
+        sessions().accessToken(binding, controller, rejectedAccessToken)
 
     fun disconnect(providerId: String, authMode: String, controller: AgentRunController): Boolean? = try {
         sessions().disconnect(providerId, authMode, controller)

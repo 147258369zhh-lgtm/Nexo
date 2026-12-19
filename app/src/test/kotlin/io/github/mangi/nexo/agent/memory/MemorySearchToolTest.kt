@@ -25,7 +25,7 @@ class MemorySearchToolTest {
 
     @Test fun failedSourcesReturnOtherAllowedDocumentsAndReportFailure() = runBlocking {
         val visited = mutableListOf<String>()
-        val tool = MemorySearchTool(RuntimeEnvironment.getApplication(), listOf(AgentMemoryScope.GLOBAL, project, project),
+        val tool = createMemorySearchTool(RuntimeEnvironment.getApplication(), listOf(AgentMemoryScope.GLOBAL, project, project),
             searchReviewed = { _, _, _ -> error("database unavailable") },
             readDocument = { scope, _, _ ->
                 visited += scope.key
@@ -42,16 +42,26 @@ class MemorySearchToolTest {
 
     @Test fun cancellationIsPropagatedAndDisabledMemoryIsNotRead() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val cancelled = MemorySearchTool(context, listOf(project), searchReviewed = { _, _, _ -> throw CancellationException() },
+        val cancelled = createMemorySearchTool(context, listOf(project), searchReviewed = { _, _, _ -> throw CancellationException() },
             isEnabled = { true })
         assertThrows(CancellationException::class.java) { runBlocking { cancelled.execute(call) } }
-        val disabled = MemorySearchTool(context, listOf(project), searchReviewed = { _, _, _ -> error("must not read") },
+        val disabled = createMemorySearchTool(context, listOf(project), searchReviewed = { _, _, _ -> error("must not read") },
             isEnabled = { false })
         assertFalse(JSONObject(disabled.execute(call).content).getBoolean("ok"))
     }
 
+    @Test fun runStopAndInterruptionNeverBecomePartialResults() {
+        for (signal in listOf(io.github.mangi.nexo.agent.runtime.AgentRunCancelledException(), InterruptedException())) {
+            val tool = createMemorySearchTool(RuntimeEnvironment.getApplication(), listOf(project),
+                searchReviewed = { _, _, _ -> throw signal }, isEnabled = { true },
+                includeArchivedDocuments = true, readDocument = { _, _, _ -> error("must stop") })
+            val failure = runCatching { runBlocking { tool.execute(call) } }.exceptionOrNull()
+            assertSame(signal, failure)
+        }
+    }
+
     @Test fun allSourcesFailIsNotReportedAsSuccess() = runBlocking {
-        val tool = MemorySearchTool(RuntimeEnvironment.getApplication(), listOf(project),
+        val tool = createMemorySearchTool(RuntimeEnvironment.getApplication(), listOf(project),
             searchReviewed = { _, _, _ -> error("database unavailable") },
             readDocument = { _, _, _ -> error("document unavailable") }, isEnabled = { true }, includeArchivedDocuments = true)
         val result = JSONObject(tool.execute(call).content)

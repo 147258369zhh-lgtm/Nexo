@@ -34,15 +34,18 @@ fun timeDomainWaveform(bytes: ByteArray): FloatArray {
     }
 }
 
-fun pcmToWav(pcm: ByteArray, sampleRate: Int = SpeechCaptureFormat.RATE): ByteArray {
-    require(sampleRate > 0) { "Sample rate must be positive" }
-    return ByteBuffer.allocate(44 + pcm.size)
-        .order(ByteOrder.LITTLE_ENDIAN).apply {
-        put("RIFF".toByteArray()); putInt(36 + pcm.size); put("WAVEfmt ".toByteArray())
+fun pcmToWav(pcm: ByteArray, sampleRate: Int = SpeechCaptureFormat.RATE): ByteArray =
+    pcmWavHeader(pcm.size, sampleRate) + pcm
+
+fun pcmWavHeader(byteCount: Int, sampleRate: Int): ByteArray {
+    require(sampleRate in 1..Int.MAX_VALUE / 2) { "Sample rate must be positive" }
+    require(byteCount in 0..Int.MAX_VALUE - 44)
+    return ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray()); putInt(36 + byteCount); put("WAVEfmt ".toByteArray())
         putInt(16); putShort(1); putShort(1); putInt(sampleRate)
         putInt(sampleRate * 2); putShort(2); putShort(16)
-        put("data".toByteArray()); putInt(pcm.size); put(pcm)
-        }.array()
+        put("data".toByteArray()); putInt(byteCount)
+    }.array()
 }
 
 suspend fun collectSpeechAudio(frames: kotlinx.coroutines.channels.ReceiveChannel<ByteArray>): ByteArray {

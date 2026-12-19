@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.device.wirelessadb
 
-import io.github.mangi.nexo.agent.runtime.DeviceExecutionChannel
-import io.github.mangi.nexo.agent.runtime.DeviceExecutionStage
-import io.github.mangi.nexo.agent.runtime.DeviceExecutionTrace
+import io.github.zhh_lgtm.nexo.run.DeviceExecutionChannel
+import io.github.zhh_lgtm.nexo.run.DeviceExecutionStage
+import io.github.zhh_lgtm.nexo.run.DeviceExecutionTrace
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

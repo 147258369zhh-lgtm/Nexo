@@ -122,6 +122,28 @@ class RootlessDeviceToolsTest {
         }
     }
 
+    @Test
+    fun invalidClockArgumentsCannotDispatchFallbackIntents() {
+        rejectingRootExecutor().use { root ->
+            val tools = AgentStructuredDeviceTools(
+                RuntimeEnvironment.getApplication(), NoOpLogger, root, rootAvailable = { false },
+                foregroundAction = { _, _ -> error("Invalid arguments must be rejected before dispatch") },
+            )
+            for ((name, arguments) in listOf(
+                "set_alarm" to JSONObject().put("hour", 24).put("minute", 5),
+                "set_alarm" to JSONObject().put("hour", 5).put("minute", 3.5),
+                "set_alarm" to JSONObject().put("hour", 5).put("minute", 0).put("repeat_days", "wed"),
+                "set_alarm" to JSONObject().put("hour", 5).put("minute", 0).put("vibrate", "yes"),
+                "set_timer" to JSONObject().put("duration_seconds", 0),
+                "set_timer" to JSONObject().put("duration_seconds", 86_401),
+            )) {
+                val result = JSONObject(requireNotNull(tools.execute(name, arguments)).content)
+                assertFalse(result.getBoolean("ok"))
+                assertEquals("INVALID_ARGUMENT", result.getString("code"))
+            }
+        }
+    }
+
     private fun rejectingRootExecutor() = BoundedRootCommandExecutor(NoOpLogger) {
         error("普通实现不应尝试调用 Root")
     }

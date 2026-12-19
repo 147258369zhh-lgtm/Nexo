@@ -42,15 +42,21 @@ internal open class AgentTaskWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            val eventPayload = inputData.getString("eventPayload")
-                ?.let { raw -> runCatching { org.json.JSONObject(raw) }.getOrNull() }
-                ?: org.json.JSONObject()
+            val eventType = inputData.getString("eventType")
+            val eventPayload = if (eventType == null) org.json.JSONObject() else {
+                val payload = AutomationEventRouter.decodePayload(eventType, inputData.getString("eventPayload"))
+                if (payload == null) {
+                    AndroidAgentLogger.warn("Rejected malformed automation event")
+                    return@withContext Result.failure()
+                }
+                payload
+            }
             val readyDispatch = inputData.getBoolean(READY_DISPATCH, false)
             // Promote within WorkManager's background/expedited grace window when work is ready
             // so non-root scheduled tasks have a valid foreground host while executing.
             if (readyDispatch) promoteForegroundSafely()
             // Explicit manual/calendar dispatch must not wait on state probes (e.g. location).
-            if (!readyDispatch) AutomationTriggers.poll(applicationContext, inputData.getString("eventType"), inputData.getString("eventKey").orEmpty(), eventPayload, inputData.getLong("eventAt", 0).takeIf { it > 0 })
+            if (!readyDispatch) AutomationTriggers.poll(applicationContext, eventType, inputData.getString("eventKey").orEmpty(), eventPayload, inputData.getLong("eventAt", 0).takeIf { it > 0 })
             val dao = AgentTaskDatabase.get(applicationContext).agentTaskDao()
             val now = System.currentTimeMillis()
             val hasPendingWork = readyDispatch ||
@@ -75,6 +81,7 @@ internal open class AgentTaskWorker(
                 },
                 maxConcurrentRuns = maxConcurrentRuns,
                 resultStore = AgentTaskResultStore(applicationContext),
+                diagnostics = AppTaskSchedulerDiagnostics,
                 jobKernel = jobKernelForContext(applicationContext) { agentId, remoteTaskId ->
                     cancelRemoteA2ATask(applicationContext, agentId, remoteTaskId)
                 },
@@ -95,7 +102,7 @@ internal open class AgentTaskWorker(
             }
             // Keep queue draining independent of completion-event probes, too.
             if (summary.executedRuns > 0 && dao.executingCount() < maxConcurrentRuns &&
-                dao.nextClaimableRunId(System.currentTimeMillis()) != null) {
+                (dao.nextClaimableRunId(System.currentTimeMillis()) != null || dao.waitingStepIds().isNotEmpty())) {
                 AgentTaskWorkScheduler.dispatchReady(applicationContext, "drain-$id")
             }
             AutomationTriggers.poll(applicationContext)

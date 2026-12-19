@@ -13,7 +13,11 @@ class ScrollEventObservationGate(
         val windowId: Int,
         val startedAtUptimeMs: Long,
         val expiresAtUptimeMs: Long,
-    )
+    ) {
+        // A previous scroll can finish resolving its event after another scroll starts in the same window.
+        internal fun matches(eventToken: Long, eventPackage: String, eventWindowId: Int): Boolean =
+            eventToken == token && eventPackage == packageName && eventWindowId == windowId
+    }
 
     private val nextToken = AtomicLong(0L)
     private val active = AtomicReference<Observation?>(null)

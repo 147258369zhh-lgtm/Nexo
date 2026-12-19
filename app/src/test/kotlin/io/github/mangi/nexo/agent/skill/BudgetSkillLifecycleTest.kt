@@ -9,6 +9,7 @@ import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeRunExecutor
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeSession
+import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.agent.runtime.GuiControlCoordinator
@@ -216,7 +217,7 @@ class BudgetSkillLifecycleTest {
                 handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
                     AgentUiHandoffPayload(session).toJson()),
                 toolPolicy = AgentToolPolicy(allowedTools = listOf("stat_file", "read_file", "skills_read", "skills_list")))
-            val result = runtime.execute(AgentRuntimeSession(runId), request).result
+            val result = runtime.execute(AgentRuntimeSession(runId, AgentRunController()), request).result
             assertTrue("$runId: ${result.error}", result.ok)
             assertEquals("$runId did not finish the scripted rounds", "Fixture complete", result.content)
             assertEquals(script.size + 1, requests.size)

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,16 +39,13 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.mcp.McpHttpClient
 import io.github.mangi.nexo.agent.mcp.McpClient
-import io.github.mangi.nexo.agent.mcp.inspectMcp
-import io.github.mangi.nexo.data.repository.McpServerRepository
+import io.github.mangi.nexo.agent.mcp.McpServerManager
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
@@ -103,12 +101,10 @@ internal fun McpCatalogScreen(serverId: String, onBack: () -> Unit) {
         loading = true
         error = null
         try {
-            val connection = withContext(Dispatchers.IO) { requireNotNull(McpServerRepository.connectionSnapshot(server.id)) }
-            require(connection.server.sameConnectionAs(server)) { "MCP 连接已变化，请刷新" }
-            val loaded = inspectMcp(connection) { it.discoverCatalog() }
+            val loaded = McpServerManager.loadCatalog(server)
             if (generation == catalogGeneration) {
-                catalogCredentialRevision = connection.credentialRevision
-                catalog = loaded
+                catalogCredentialRevision = loaded.credentialRevision
+                catalog = loaded.catalog
             }
         } catch (failure: TimeoutCancellationException) {
             if (generation == catalogGeneration) error = resources.getString(R.string.mcp_catalog_timeout)
@@ -134,10 +130,7 @@ internal fun McpCatalogScreen(serverId: String, onBack: () -> Unit) {
         reading = true
         readJob = scope.launch {
             try {
-                val connection = withContext(Dispatchers.IO) { requireNotNull(McpServerRepository.connectionSnapshot(current.id)) }
-                require(connection.server.sameConnectionAs(current)) { "MCP 连接已变化，请刷新" }
-                require(connection.credentialRevision == catalogCredentialRevision) { "MCP 凭据已变化，请刷新目录" }
-                val content = inspectMcp(connection, operation = operation)
+                val content = McpServerManager.previewCatalog(current, { catalogCredentialRevision }, operation)
                 if (generation == readGeneration) preview = content
             } catch (failure: TimeoutCancellationException) {
                 if (generation == readGeneration) previewError = resources.getString(R.string.mcp_catalog_timeout)

@@ -61,8 +61,8 @@ class McpRunContextTest {
                 tools = listOf(definition),
                 enabledToolNames = setOf(definition.name),
             )
-            val executor = McpToolExecutor(
-                McpRunSnapshot(
+            val executor = mcpRuntime.executor(
+                McpRunDirectory(
                     listOf(McpRunTool("mcp_server_search", setting, definition, "run-token"))
                 ), available = { true }
             )
@@ -100,8 +100,8 @@ class McpRunContextTest {
                 url = server.url(),
                 lastProtocolVersion = McpProtocolMode.LATEST,
             )
-            val executor = McpToolExecutor(
-                McpRunSnapshot(
+            val executor = mcpRuntime.executor(
+                McpRunDirectory(
                     listOf(McpRunTool("mcp_server_search", setting, definition, null))
                 )
             )
@@ -132,7 +132,7 @@ class McpRunContextTest {
             val definition = McpToolDefinition("write_fixture", inputSchemaJson = """{"type":"object"}""")
             val setting = McpServerSetting("fixture", "Fixture", server.url(), protocolMode = McpProtocolMode.LATEST)
             val tool = McpRunTool("mcp_fixture_write", setting, definition, null)
-            McpToolExecutor(McpRunSnapshot(listOf(tool)), available = { true }).use { executor ->
+            mcpRuntime.executor(McpRunDirectory(listOf(tool)), available = { true }).use { executor ->
                 val result = executor.execute(AgentToolProtocol.ToolCall("call", tool.modelName, "{}"))
                 val receipt = JSONObject(result.content)
                 assertEquals("ACTION_OUTCOME_UNKNOWN", receipt.getString("code"))

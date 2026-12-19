@@ -12,6 +12,7 @@ import io.github.mangi.nexo.agent.terminal.RootShellTerminalController
 import io.github.mangi.nexo.agent.terminal.SharedFolderMounts
 import io.github.mangi.nexo.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.nexo.agent.terminal.TerminalExecutionContext
+import io.github.mangi.nexo.agent.terminal.AppTerminalHost
 import io.github.mangi.nexo.agent.terminal.TerminalRuntime
 import io.github.mangi.nexo.agent.terminal.terminalEnvironment
 import io.github.mangi.nexo.core.AgentLogger
@@ -57,7 +58,7 @@ internal class AgentRunTerminal(
         processSupervisor = shellSupervisor,
         linuxMemoryPressure = { LinuxExecutionSettings.memoryPressure(context) },
         executionContext = terminalExecutionContext,
-        backgroundJobs = TerminalRuntime.backgroundJobs(context),
+        backgroundJobs = AppTerminalHost.backgroundJobs(context),
         detachedSupervisor = DetachedTaskSupervisor(
             logger = logger,
             recordsFile = DetachedTaskSupervisor.defaultRecordsFile(context),

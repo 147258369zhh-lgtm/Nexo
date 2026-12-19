@@ -7,7 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentContextSessionStateTest {
-    private class Host(private val failCheckpoint: Boolean = false) : AgentContextSession.Host {
+    private class Host(private val failCheckpoint: Boolean = false, private val estimateFailure: Exception? = null) : AgentContextSession.Host {
         override val budget = AgentModelContextBudgetPolicy.forCompaction(8192, 80)
         override val operationId = "run-session"
         override val embeddedProvider = false
@@ -24,7 +24,10 @@ class AgentContextSessionStateTest {
             if (failCheckpoint) error("checkpoint failed")
             snapshots += snapshot
         }
-        override fun estimateProviderInputTokens(messages: JSONArray, tools: JSONArray) = null
+        override fun estimateProviderInputTokens(messages: JSONArray, tools: JSONArray): Int? {
+            estimateFailure?.let { throw it }
+            return null
+        }
         override fun emit(update: ContextCompactionUpdate) { updates += update }
         override fun createCompactor() = AgentContextCompactor(8192, operationId, this) { _ ->
             object : AgentContextCompactor.Summarizer {
@@ -45,6 +48,15 @@ class AgentContextSessionStateTest {
         .put(JSONObject().put("role", "user").put("content", "第二项请求"))
         .put(JSONObject().put("role", "assistant").put("content", "第二项已完成".repeat(300)))
         .put(JSONObject().put("role", "user").put("content", "当前待完成请求"))
+
+    @Test fun stopDuringTokenCountDoesNotFallBackToLocalEstimation() {
+        val stop = io.github.mangi.nexo.agent.runtime.AgentRunCancelledException()
+        val host = Host(estimateFailure = stop)
+        val session = AgentContextSession(model(), history(), 0, host)
+        assertThrows(stop.javaClass) { kotlinx.coroutines.runBlocking { session.compact() } }
+        assertTrue(host.snapshots.isEmpty())
+        assertTrue(host.updates.isEmpty())
+    }
 
     @Test fun checkpointPublishesBeforeReplacingMessagesAndKeepsCurrentRequest() {
         kotlinx.coroutines.runBlocking {

@@ -14,6 +14,40 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class NexoExecutionRecorderTest {
+    @Test fun onlyOwnedApprovalCanSealAndLateWritesCannotEraseItsCheckpoint() {
+        NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
+            val request = RunRequest(RunId("seal"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))
+            val pending = PendingApprovalRequest(
+                approvalId = "apr-owned", runId = request.runId, toolName = "write_file", origin = "local",
+                riskClass = "WRITE", summaryJson = "{}", createdAtMs = 1L, expiresAtMs = 100L,
+            )
+            var released = 0
+            lateinit var recorder: NexoExecutionRecorder
+            var reentrantWrite: Throwable? = null
+            recorder = NexoExecutionRecorder(store, request,
+                listener = io.github.zhh_lgtm.nexo.application.api.RunEventListener {
+                    if (it.type == RunEventType.APPROVAL_SUSPENDED) {
+                        reentrantWrite = runCatching { recorder.saveCheckpoint(emptyList(), null) }.exceptionOrNull()
+                    }
+                }, onTerminal = { released++ })
+            recorder.start()
+            assertThrows(IllegalStateException::class.java) {
+                recorder.suspendForApproval(pending.copy(runId = RunId("foreign")), emptyList(), null)
+            }
+            assertNull(store.checkpoint(request.runId))
+            recorder.suspendForApproval(pending, emptyList(), null)
+            assertTrue(reentrantWrite is IllegalStateException)
+            val checkpoint = checkNotNull(store.checkpoint(request.runId))
+            assertTrue(checkpoint.payload.contains("apr-owned"))
+            assertThrows(IllegalStateException::class.java) { recorder.prepareInput(emptyList(), "late", 0) }
+            assertThrows(IllegalStateException::class.java) { recorder.saveCheckpoint(emptyList(), null) }
+            recorder.finish(AgentRuntimeWire.RunResult("seal", true, ""), cancelled = false)
+            assertEquals(checkpoint, store.checkpoint(request.runId))
+            assertEquals(RunState.WAITING_FOR_APPROVAL, store.find(request.runId)?.state)
+            assertEquals(1, released)
+        }
+    }
+
     @Test fun unknownReceiptAndExecutorFailureLatchWritesButKnownDenialDoesNot() {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             for (failure in listOf("PERMISSION_DENIED", "TOOL_ERROR", "lost-reply")) {
@@ -46,7 +80,7 @@ class NexoExecutionRecorderTest {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             val request=RunRequest(RunId("checkpoint-run"),RunSource.MEETING_PARTICIPANT,RunMode.MEETING_PARTICIPANT,HostId("native-android"))
             val recorder=NexoExecutionRecorder(store,request)
-            val session=AgentRuntimeSession("checkpoint-run",executionStartRecorder=recorder::start,
+            val session=AgentRuntimeSession("checkpoint-run", AgentRunController(),executionStartRecorder=recorder::start,
                 checkpointRecorder=recorder::saveCheckpoint,eventRecorder=recorder::record,inputRecorder=recorder::prepareInput)
             session.beginExecution()
             session.prepareInput(AgentRuntimeWire.RunRequest("checkpoint-run","original task",
@@ -73,7 +107,7 @@ class NexoExecutionRecorderTest {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             val request=RunRequest(RunId("compact"),RunSource.CHAT,RunMode.TASK,HostId("native-android"))
             val recorder=NexoExecutionRecorder(store,request)
-            val session=AgentRuntimeSession("compact",operation=AgentRuntimeWire.OP_COMPACT,
+            val session=AgentRuntimeSession("compact", AgentRunController(),operation=AgentRuntimeWire.OP_COMPACT,
                 executionStartRecorder=recorder::start,terminalRecorder={recorder.finish(it,false)})
             session.beginExecution()
             session.complete(AgentRuntimeWire.RunResult("compact",true,"",operation=AgentRuntimeWire.OP_COMPACT))
@@ -87,7 +121,7 @@ class NexoExecutionRecorderTest {
             val request = RunRequest(RunId("accessibility-event"), RunSource.CHAT, RunMode.CHAT,
                 HostId("native-android"))
             val recorder = NexoExecutionRecorder(store, request)
-            val session = AgentRuntimeSession("accessibility-event", executionStartRecorder = recorder::start,
+            val session = AgentRuntimeSession("accessibility-event", AgentRunController(), executionStartRecorder = recorder::start,
                 eventRecorder = recorder::record, terminalRecorder = { recorder.finish(it, cancelled = false) })
             session.beginExecution()
             assertTrue(session.emit(AgentEvent.AccessibilityWaiting(1, AccessibilityWaitPhase.WAITING)))
@@ -118,7 +152,7 @@ class NexoExecutionRecorderTest {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             val request = RunRequest(RunId("recorded"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))
             val recorder = NexoExecutionRecorder(store, request)
-            val session = AgentRuntimeSession("recorded", eventRecorder = recorder::record,
+            val session = AgentRuntimeSession("recorded", AgentRunController(), eventRecorder = recorder::record,
                 terminalRecorder = { recorder.finish(it, cancelled = false) })
             session.emit(AgentEvent.RunStarted(0,0,1,false))
             session.emit(AgentEvent.RoundStarted(1,1))
@@ -138,7 +172,7 @@ class NexoExecutionRecorderTest {
 
     @Test fun failureToRecordToolBoundaryPreventsExecutionPastTheSession() {
         var enteredTool = false
-        val session = AgentRuntimeSession("failed-boundary", eventRecorder = {
+        val session = AgentRuntimeSession("failed-boundary", AgentRunController(), eventRecorder = {
             if (it is AgentEvent.ToolStarted) throw IllegalStateException("fixture storage failure")
         })
         assertThrows(IllegalStateException::class.java) {

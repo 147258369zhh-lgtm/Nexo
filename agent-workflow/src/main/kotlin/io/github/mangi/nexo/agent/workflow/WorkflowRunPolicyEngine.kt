@@ -19,7 +19,7 @@ import org.json.JSONObject
  * Single authoritative per-run workflow policy shared by tool visibility, lazy discovery,
  * subagent sandboxing, and execution authorization.
  */
-open class WorkflowRunPolicyEngine(
+class WorkflowRunPolicyEngine(
     mode: RunMode,
     val runId: String,
     val scope: String,
@@ -37,8 +37,7 @@ open class WorkflowRunPolicyEngine(
         private set
 
     @Volatile
-    protected var policyCoordinator: WorkflowPolicyCoordinator? = null
-        private set
+    private var policyCoordinator: WorkflowPolicyCoordinator? = null
 
     @Volatile
     private var escalatedFromChat: Boolean = false
@@ -67,7 +66,13 @@ open class WorkflowRunPolicyEngine(
         policyCoordinator = owner
     }
 
+    val finalNote: String? get() = policyCoordinator?.finalNote
+
     fun hasBoundCoordinator(): Boolean = policyCoordinator != null
+
+    fun instruction(): String? = policyCoordinator?.instruction()
+
+    suspend fun onGoalCreated(): JSONObject? = policyCoordinator?.onGoalCreated()
 
     fun escalateFromChat(target: RunMode): Boolean {
         if (!allowAutoEscalation || mode != RunMode.CHAT || reviewOnly) return false

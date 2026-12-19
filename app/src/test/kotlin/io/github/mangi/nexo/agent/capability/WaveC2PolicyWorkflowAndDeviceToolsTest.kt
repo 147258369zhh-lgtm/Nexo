@@ -2,12 +2,12 @@ package io.github.mangi.nexo.agent.capability
 
 import android.app.Application
 import android.graphics.Rect
-import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService
-import io.github.mangi.nexo.agent.approval.ActionScope
+import io.github.mangi.nexo.agent.accessibility.UiNode as AccessibilityUiNode
+import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunApprovalSession
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
@@ -24,6 +24,7 @@ import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.tool.AgentStructuredDeviceTools
+import io.github.mangi.nexo.agent.tool.GuiTargetInspector
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.core.AgentLogger
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -40,7 +41,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.CapabilityAuthMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityBusKind
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.HardRedLine
-import io.github.zhh_lgtm.nexo.kernel.api.HostId
 import io.github.zhh_lgtm.nexo.kernel.api.HostKind
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalItem
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalStatus
@@ -91,7 +91,6 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
-        DeterministicStepExecutor.clearConsumedApprovalsForTests()
     }
 
     @After
@@ -101,7 +100,6 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
-        DeterministicStepExecutor.clearConsumedApprovalsForTests()
         NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
         AgentPermissionPolicy.setMode(AgentPermissionMode.SMART_APPROVAL)
         NexoRunDatabase.closeForTests()
@@ -120,9 +118,32 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
     )
 
     @Test
+    fun inspectionRetainsOnlyTheRequestedObservationAndDisplay() {
+        val node = io.github.mangi.nexo.agent.device.RootShellDeviceController.UiNode(
+            index = 4, text = "立即支付", desc = "", className = "android.widget.Button",
+            packageName = "com.example", viewId = "confirm", bounds = Rect(1, 1, 10, 10),
+            clickable = true, longClickable = false, scrollable = false, focused = false,
+            editable = false, password = false, enabled = true,
+        )
+        val snapshot = io.github.mangi.nexo.agent.tool.PublishedObservation(
+            elements = io.github.mangi.nexo.agent.device.RootShellDeviceController.ElementObservation(
+                "original", io.github.mangi.nexo.agent.device.RootShellDeviceController.ElementSource.ACCESSIBILITY,
+                "com.example", 1, listOf(node), 120, false,
+            ),
+        )
+        val args = JSONObject().put("observation_id", "original").put("index", 4)
+        val actual = GuiTargetInspector.inspect(null, args, snapshot.forInspection(0))
+        assertEquals("立即支付", actual?.targetNodeLabel)
+        assertEquals("com.example", actual?.targetNodePackage)
+        assertEquals(null, GuiTargetInspector.inspect(null, args, snapshot.forInspection(11)))
+        args.put("observation_id", "stale")
+        assertEquals(null, GuiTargetInspector.inspect(null, args, snapshot.forInspection(0)))
+    }
+
+    @Test
     fun guiRedLinesInspectLiveForegroundTargetNodeAndProtectedPackagesEvenWithCoordinateOnlyArgs() = runBlocking {
         // 1. Verify coordinate hit-testing picks innermost labeled node and resolves label cleanly.
-        val container = AgentAccessibilityService.UiNode(
+        val container = AccessibilityUiNode(
             index = 0, text = "", desc = "", className = "android.widget.FrameLayout",
             packageName = "com.eg.android.AlipayGphone", viewId = "", bounds = Rect(0, 0, 1080, 2400),
             clickable = false, longClickable = false, scrollable = false, focused = false,
@@ -132,9 +153,11 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             index = 4, text = "立即支付", className = "android.widget.Button",
             bounds = Rect(100, 1800, 980, 1960), clickable = true,
         )
-        val hit = NexoExecutionGate.findNodeAtPoint(listOf(container, payButton), 500, 1880)
+        val hit = GuiTargetInspector.findNodeAtPoint(listOf(container, payButton), 500, 1880)
         assertEquals(4, hit?.index)
-        assertEquals("立即支付", NexoExecutionGate.resolveNodeLabel(requireNotNull(hit)))
+        assertEquals(0, GuiTargetInspector.findNodeAtPoint(listOf(container, payButton), 980, 1880)?.index)
+        assertEquals(0, GuiTargetInspector.findNodeAtPoint(listOf(container, payButton), 500, 1960)?.index)
+        assertEquals("立即支付", GuiTargetInspector.resolveNodeLabel(requireNotNull(hit)))
 
         // 2. Even in FULL_ACCESS with coordinate-only tap(x, y), live GUI inspection triggers RL1 on Alipay/pay button.
         AgentPermissionPolicy.setMode(AgentPermissionMode.FULL_ACCESS)
@@ -144,7 +167,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt: String,
             toolName: String,
             args: JSONObject,
-            guiContext: NexoExecutionGate.LiveGuiContext,
+            guiContext: GuiTargetInspector.LiveGuiContext,
             expectedRedLine: HardRedLine,
         ) {
             NexoExecutionGate.guiContextInspectorForTests = { _, _, _ -> guiContext }
@@ -152,7 +175,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             val controller = AgentRunController().apply {
                 bindApprovalPolicy(
                     RunPolicySnapshot(runId, System.currentTimeMillis(), fullState.revision, AgentPermissionMode.FULL_ACCESS, req.toolPolicy),
-                    session = RunApprovalSession(context, prompt, "project:gui"),
+                    session = RunApprovalSession(ApprovalLearningStore(context), prompt, "project:gui"),
                 )
             }
             val execution = async(Dispatchers.Default) {
@@ -177,7 +200,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt = "帮我看一下订单页面",
             toolName = "tap",
             args = JSONObject().put("x", 500).put("y", 1880).put("coordinate_space", "screen"),
-            guiContext = NexoExecutionGate.LiveGuiContext(
+            guiContext = GuiTargetInspector.LiveGuiContext(
                 foregroundPackage = "com.eg.android.AlipayGphone",
                 targetNodeLabel = "立即支付",
                 targetNodePackage = "com.eg.android.AlipayGphone",
@@ -192,7 +215,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt = "点一下这个按钮",
             toolName = "tap_element",
             args = JSONObject().put("index", 2).put("observation_id", "obs-1"),
-            guiContext = NexoExecutionGate.LiveGuiContext(
+            guiContext = GuiTargetInspector.LiveGuiContext(
                 foregroundPackage = "com.custom.broker",
                 targetNodeLabel = "提交",
                 targetNodePackage = "com.custom.broker",
@@ -207,7 +230,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt = "帮我总结微信群聊记录，不要回复",
             toolName = "tap_element",
             args = JSONObject().put("index", 7).put("observation_id", "obs-2"),
-            guiContext = NexoExecutionGate.LiveGuiContext(
+            guiContext = GuiTargetInspector.LiveGuiContext(
                 foregroundPackage = "com.tencent.mm",
                 targetNodeLabel = "发送",
                 targetNodePackage = "com.tencent.mm",
@@ -421,7 +444,9 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         assertEquals(approvalId, resumedApprovalId)
         assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find(approvalId)?.status)
 
-        // 3. Resumed DeterministicStepExecutor consumes the granted approval and executes the step!
+        assertFalse(RunSessionApprovalGrants.consumeOnce(persisted.runId, persisted.toolName, persisted.argumentsDigest))
+        NexoRunDatabase.closeForTests()
+        // 3. Reopen the inbox and consume the durable decision without a process-local ticket.
         val second = executor.execute(
             step = step,
             runId = "runtime-2",
@@ -430,9 +455,16 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         )
         assertTrue("Expected Succeeded on resume, got ${second.result}", second.result is AgentTaskExecutionResult.Succeeded)
         assertEquals(listOf("dev.sync:sync"), invokedPlugins)
+        NexoRunDatabase.closeForTests()
+        val replay = executor.execute(
+            step = step, runId = "runtime-3", taskRunId = "task-run-42", pendingApprovalId = approvalId,
+        )
+        assertTrue(replay.result is AgentTaskExecutionResult.Failed)
+        assertEquals(listOf("dev.sync:sync"), invokedPlugins)
+        assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find(approvalId)?.status)
 
         // 4. Learnable non-red-line inbox item records real-user learningScope via PendingApprovalInboxService.learningScopeFor.
-        val learnScope = ActionScope(
+        val learnScope = ApprovalActionScope(
             tool = "write_file",
             hostIdentity = "native-android",
             schemaDigest = "sha-test",
@@ -464,6 +496,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         repo.enqueue(learnItem)
         val parsedScope = requireNotNull(PendingApprovalInboxService.learningScopeFor(learnItem))
         assertEquals(learnScope.key, parsedScope.key)
+        PendingApprovalInboxService.bindRunGatewayProvider { io.github.mangi.nexo.agent.runtime.InlineApprovalTestGateway }
         val learnApprove = PendingApprovalInboxService.approve(
             context = context,
             approvalId = learnItem.approvalId,
@@ -489,15 +522,16 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             toolIds = listOf("mcp_demo_ping"),
         )
         val dispatched = mutableListOf<String>()
+        var closed = 0
         val binding = RunHostBinding(
-            id = HostId("mcp:demo-server"),
+            id = RunHostIdentity.of("mcp", "demo-server"),
             tools = listOf(
                 ToolDescriptor(
                     id = "mcp_demo_ping",
                     namespace = "mcp",
                     shortDescription = "Ping",
                     modelDescription = "Ping",
-                    inputSchemaRef = "mcp://demo/ping",
+                    inputSchemaRef = "mcp://demo-server/ping",
                     effectClass = EffectClass.READ,
                     replayPolicy = ReplayPolicy.AUTOMATIC,
                     timeoutMs = 5_000L,
@@ -520,7 +554,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
                     dispatched += "${toolCall.name}:${toolCall.argumentsJson}"
                     return AgentToolProtocol.ToolResult("""{"ok":true,"pong":true}""")
                 }
-                override fun close() = Unit
+                override fun close() { closed++ }
             },
         )
 
@@ -543,12 +577,32 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         assertTrue(okOutcome.result is AgentTaskExecutionResult.Succeeded)
         assertTrue((okOutcome.result as AgentTaskExecutionResult.Succeeded).output.contains("pong"))
         assertEquals(1, dispatched.size)
+        assertEquals(1, closed)
 
         // Unsupported capability action MUST fail explicitly (never fake Succeeded with metadata!)
         val unsupportedStep = okStep.copy(id = "cap-2", cliAction = "nonexistent_action")
         val failOutcome = executor.execute(unsupportedStep, runId = "run-cap-2")
         assertTrue(failOutcome.result is AgentTaskExecutionResult.Failed)
         assertEquals("UNSUPPORTED_CAPABILITY_EXECUTION", (failOutcome.result as AgentTaskExecutionResult.Failed).code)
+        assertEquals(2, closed)
+        assertEquals(1, dispatched.size)
+
+        val redirected = okStep.copy(cliAction = "call", actionArgsJson = """{"server_id":"other","tool":"ping"}""")
+        val blocked = executor.execute(redirected, "redirect")
+        assertEquals("CAPABILITY_TARGET_MISMATCH", (blocked.result as AgentTaskExecutionResult.Failed).code)
+        assertEquals(1, dispatched.size)
+
+        val other = reg.copy(registrationId = "mcp:other")
+        val wrongHost = DeterministicStepExecutor(
+            context = context,
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
+            capabilityRegistrationsProvider = { listOf(other) },
+            runHostBindingsProvider = { listOf(binding) },
+        )
+        val mismatch = wrongHost.execute(okStep.copy(capabilityId = other.registrationId), "wrong-host")
+        assertEquals("UNSUPPORTED_CAPABILITY_EXECUTION", (mismatch.result as AgentTaskExecutionResult.Failed).code)
+        assertEquals(1, dispatched.size)
+        assertEquals(3, closed)
     }
 
     @Test

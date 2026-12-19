@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
@@ -35,7 +36,7 @@ class AgentRunCheckpointStoreTest {
         AgentRunCheckpointStore.append(context, request.runId, 0, event)
         recorder.accept(textDelta("正文与引用"))
         recorder.seal()
-        val restored = AgentRunCheckpointStore.list(context).single()
+        val restored = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single()
         assertEquals(listOf(textDelta("正文与引用")), restored.events)
     }
 
@@ -83,7 +84,7 @@ class AgentRunCheckpointStoreTest {
         )
 
         recorder.flush()
-        val restored = AgentRunCheckpointStore.list(context).single()
+        val restored = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single()
         val delta = restored.events.filterIsInstance<AgentEvent.AssistantBlockDelta>().single()
         assertEquals("你好", delta.delta)
         assertEquals(2, delta.deltaChars)
@@ -100,11 +101,11 @@ class AgentRunCheckpointStoreTest {
         recorder.seal()
         assertEquals(
             "run-1",
-            AgentRunCheckpointStore.list(context).single().runId,
+            AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().runId,
         )
         AgentRunCheckpointStore.remove(context, "run-1")
         assertTrue(
-            AgentRunCheckpointStore.list(context).isEmpty()
+            AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty()
         )
     }
 
@@ -127,7 +128,7 @@ class AgentRunCheckpointStoreTest {
 
         assertEquals(
             "run-2",
-            AgentRunCheckpointStore.list(context).single().runId,
+            AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().runId,
         )
     }
 
@@ -143,7 +144,7 @@ class AgentRunCheckpointStoreTest {
         recorder.discard()
 
         assertTrue(
-            AgentRunCheckpointStore.list(context).isEmpty()
+            AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty()
         )
     }
 

@@ -5,7 +5,9 @@ import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettings
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
+import io.github.mangi.nexo.agent.memory.MemoryMaintenanceScheduler
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
+import io.github.mangi.nexo.agent.memory.consumeRunFeedback
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentPromptBuilder
@@ -172,7 +174,7 @@ class PromptInjectionBatchATest {
 
         try {
             val scope = AgentMemoryScope.conversation("batch_a_mem_gate")
-            MemoryAutomationSettingsStore.save(
+            MemoryMaintenanceScheduler.saveSettings(
                 app,
                 MemoryAutomationSettings(
                     extractMemory = true,
@@ -217,7 +219,7 @@ class PromptInjectionBatchATest {
             NexoMemoryWorkspace.consumeRunFeedback(app, "run-exp-off", scope, "检查日志", terminalFailureEvents, completed = true)
             assertTrue(db.memoryDao().entries().isEmpty())
         } finally {
-            MemoryAutomationSettingsStore.save(app, previous)
+            MemoryMaintenanceScheduler.saveSettings(app, previous)
             LearningDatabase.closeForTests()
         }
     }

@@ -1,20 +1,13 @@
 package io.github.mangi.nexo.agent.accessibility
 
 import android.app.Application
-import android.content.ContentProviderOperation
-import android.content.ContentProviderResult
-import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
-import android.net.Uri
-import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootAccessState
 import io.github.mangi.nexo.agent.device.RootAccessStatus
-import io.github.mangi.nexo.agent.phone.PhoneProviderAccess
-import io.github.mangi.nexo.ui.screens.enhance.HookModuleControlStore
+import io.github.mangi.nexo.hook.HookModuleControlStore
 import io.github.zhh_lgtm.nexo.kernel.api.HookModuleId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -133,33 +126,6 @@ class AccessibilityRecoveryFixTest {
     }
 
     @Test
-    fun colorOsRiskCloseExemptionInitializesAbsentKeyOnColorOs() {
-        val access = FakeProviderAccess()
-        val colorOsSettings = RootAccessibilitySettingsAccess(access, 0, isColorOs = { true })
-
-        assertEquals(
-            VendorRiskCloseExemptionOutcome.APPLIED,
-            colorOsSettings.ensureVendorRiskCloseExemption("io.github.zhh_lgtm.nexo"),
-        )
-        assertEquals(
-            "io.github.zhh_lgtm.nexo",
-            access.values[RootAccessibilitySettingsAccess.VENDOR_RISK_SKIP_PACKAGE],
-        )
-        assertEquals(
-            VendorRiskCloseExemptionOutcome.ALREADY_EXEMPT,
-            colorOsSettings.ensureVendorRiskCloseExemption("io.github.zhh_lgtm.nexo"),
-        )
-
-        val nonColorOsAccess = FakeProviderAccess()
-        val nonColorOsSettings = RootAccessibilitySettingsAccess(nonColorOsAccess, 0, isColorOs = { false })
-        assertEquals(
-            VendorRiskCloseExemptionOutcome.UNSUPPORTED,
-            nonColorOsSettings.ensureVendorRiskCloseExemption("io.github.zhh_lgtm.nexo"),
-        )
-        assertTrue(nonColorOsAccess.writtenKeys.isEmpty())
-    }
-
-    @Test
     fun rootRecoveryAutoEnablesWhenRootAndUserAuthorizedAndRespectsExplicitOptOut() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("nexo_root_accessibility_recovery", Context.MODE_PRIVATE)
@@ -260,31 +226,5 @@ class AccessibilityRecoveryFixTest {
             this.enabled = enabled
             masterWrites += enabled
         }
-    }
-
-    private class FakeProviderAccess : PhoneProviderAccess {
-        override val callerPackage = "root"
-        val values = mutableMapOf<String, String?>(
-            "accessibility_enabled" to "1",
-            "enabled_accessibility_services" to "",
-        )
-        val writtenKeys = mutableListOf<String>()
-
-        override fun call(uri: Uri, method: String, arg: String?, extras: Bundle): Bundle? = when (method) {
-            "GET_secure" -> Bundle().apply {
-                if (values.containsKey(arg)) putString("value", values[arg])
-            }
-            "PUT_secure" -> {
-                writtenKeys += requireNotNull(arg)
-                values[arg] = extras.getString("value")
-                null
-            }
-            else -> error("unexpected method $method")
-        }
-
-        override fun query(uri: Uri, columns: Array<String>, selection: String?, args: Array<String>?, sort: String?): Cursor? = error("unused")
-        override fun insert(uri: Uri, values: ContentValues): Uri? = error("unused")
-        override fun delete(uri: Uri, selection: String?, args: Array<String>?): Int = error("unused")
-        override fun applyBatch(authority: String, operations: ArrayList<ContentProviderOperation>): Array<ContentProviderResult> = error("unused")
     }
 }

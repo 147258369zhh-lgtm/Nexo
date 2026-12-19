@@ -11,12 +11,13 @@ const val A2A_CONTINUATION_FALLBACK_PROMPT =
 suspend fun A2ADao.inboundHistory(
     task: A2AInboundTaskEntity,
     followingUp: Boolean,
-): List<ConversationMessage> =
-    if (followingUp) historyFor(task) + continuationHistory(task) else historyFor(task)
-
-private suspend fun A2ADao.historyFor(task: A2AInboundTaskEntity): List<ConversationMessage> =
-    inboundTasksByContext(task.contextId)
-        .filter { it.taskId != task.taskId && it.state == A2ATaskState.COMPLETED.name }
+    requireOwner: (A2AInboundTaskEntity) -> Unit,
+): List<ConversationMessage> {
+    // Independent first messages can both observe an empty context before either
+    // is persisted. Validate this actual snapshot before building model history.
+    val rows = inboundTasksByContext(task.contextId).filter { it.taskId != task.taskId }
+    rows.forEach(requireOwner)
+    val history = rows.filter { it.state == A2ATaskState.COMPLETED.name }
         .filter { !it.answer.isNullOrBlank() }
         .takeLast(MAX_HISTORY_TASKS)
         .flatMap { previous ->
@@ -28,6 +29,9 @@ private suspend fun A2ADao.historyFor(task: A2AInboundTaskEntity): List<Conversa
                 ),
             )
         }
+
+    return if (followingUp) history + continuationHistory(task) else history
+}
 
 /** Rebuilds the earlier user turns of the task; the newest continuation becomes the prompt. */
 private suspend fun A2ADao.continuationHistory(

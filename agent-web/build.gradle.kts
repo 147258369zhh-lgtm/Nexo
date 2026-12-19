@@ -21,6 +21,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":agent-run"))
     api(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)

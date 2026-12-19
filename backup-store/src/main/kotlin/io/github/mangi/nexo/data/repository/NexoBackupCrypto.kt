@@ -135,10 +135,13 @@ class NexoBackupEncryptedOutputStream(
     }
 }
 
-class NexoBackupEncryptedInputStream(
+class NexoBackupEncryptedInputStream private constructor(
     input: InputStream,
     password: String,
+    expectedMagic: ByteArray,
 ) : InputStream() {
+    constructor(input: InputStream, password: String) : this(input, password, NEXO_ENCRYPTED_MAGIC)
+
     private val source = input
     private val key: ByteArray
     private val noncePrefix: ByteArray
@@ -149,8 +152,8 @@ class NexoBackupEncryptedInputStream(
     private var ended = false
 
     init {
-        val magic = source.readBackupExact(MAGIC.size)
-        if (!hasMagic(magic)) throw NexoBackupException("加密备份文件头无效")
+        val magic = source.readBackupExact(expectedMagic.size)
+        if (!magic.contentEquals(expectedMagic)) throw NexoBackupException("加密备份文件头无效")
         val version = source.readBackupInt()
         val iterations: Int
         val salt: ByteArray
@@ -249,6 +252,9 @@ class NexoBackupEncryptedInputStream(
         private const val END_MARKER = -1
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
+        internal fun retired(input: InputStream, password: String): NexoBackupEncryptedInputStream =
+            NexoBackupEncryptedInputStream(input, password, RETIRED_ENCRYPTED_MAGIC)
+
         fun hasMagic(prefix: ByteArray): Boolean = prefix.size >= MAGIC.size &&
             MAGIC.indices.all { prefix[it] == MAGIC[it] }
     }
@@ -269,7 +275,7 @@ private fun InputStream.readBackupExact(size: Int): ByteArray {
     var offset = 0
     while (offset < size) {
         val count = read(output, offset, size - offset)
-        if (count < 0) throw NexoBackupException("加密备份不完整")
+        if (count <= 0) throw NexoBackupException("加密备份不完整")
         offset += count
     }
     return output

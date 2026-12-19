@@ -20,7 +20,7 @@ class WorkflowRunPolicyTest {
     private var state = WorkflowSnapshot("scope")
     private fun policy(mode: RunMode, review: Boolean = false, resume: Boolean = false) =
         WorkflowRunPolicy(mode, "run", "scope", review, resume, requirePlanReview = mode == RunMode.PLAN && !resume) { state }
-    private fun allowsWrite(policy: WorkflowRunPolicy) =
+    private fun allowsWrite(policy: WorkflowRunPolicyEngine) =
         policy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject())
     private fun transition(name: String) = JSONObject().put("action", "transition").put("transition", name).put("goal_id", id.value)
     private fun result(call: String, unknown: Boolean = false) = AgentEvent.ToolFinished(1, call,
@@ -226,8 +226,8 @@ class WorkflowRunPolicyTest {
         state = state.copy(checklist = plan)
         assertFalse(allowsWrite(p))
         assertTrue(p.allows("read_file", EffectClass.READ, JSONObject()))
-        assertTrue(WorkflowRunPolicy.reviewOnly("只看方案"))
-        assertTrue(WorkflowRunPolicy.requiresReview("先做计划，然后直接执行"))
+        assertTrue(WorkflowIntent.reviewOnly("只看方案"))
+        assertTrue(WorkflowIntent.requiresReview("先做计划，然后直接执行"))
     }
 
     @Test fun hardRecoveryRequiresVerificationEvenWithoutAChecklist() {
@@ -260,7 +260,7 @@ class WorkflowRunPolicyTest {
 
     @Test fun explicitReviewPhrasingsDoNotStartExecution() {
         listOf("只给我个方案，别动", "先别执行，等我看完", "等我看完以后才能改", "Plan only, please.", "先列清单，不要先执行", "先不干活我们先把计划做扎实")
-            .forEach { assertTrue(it, WorkflowRunPolicy.reviewOnly(it)) }
-        assertFalse(WorkflowRunPolicy.reviewOnly("先列清单，然后直接执行"))
+            .forEach { assertTrue(it, WorkflowIntent.reviewOnly(it)) }
+        assertFalse(WorkflowIntent.reviewOnly("先列清单，然后直接执行"))
     }
 }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.Instant
@@ -70,7 +71,7 @@ private const val maxCloudDriveResponseBytes = 4L * 1024 * 1024
 
 suspend fun OkHttpClient.cloudDriveJson(request: Request): JSONObject = suspendCancellableCoroutine { cont ->
     val call = newCall(request)
-    val controllerBinding = io.github.mangi.nexo.agent.web.WebHttpCancellationBridge.registerCancel?.invoke(call::cancel)
+    val controllerBinding = RunExecutionScope.current()?.registerCancel(call::cancel)
     fun finish() { controllerBinding?.close() }
     cont.invokeOnCancellation {
         call.cancel()

@@ -44,7 +44,7 @@ class RuntimeVoiceSupplementTest {
                 val queue = AgentRuntimeService::class.java.getDeclaredField("ingress").apply { isAccessible = true }.get(service)
                 queue.javaClass.getDeclaredField("executor").apply { isAccessible = true }.get(queue) as java.util.concurrent.ExecutorService
             }
-            val registry = AgentRuntimeService::class.java.getDeclaredField("runs").apply { isAccessible = true }.get(service) as RuntimeRunRegistry
+            val registry = AgentRuntimeService::class.java.getDeclaredField("runs").apply { isAccessible = true }.get(service) as RuntimeRunRegistry<RuntimeServiceRun>
             val handlerType = Class.forName("io.github.mangi.nexo.agent.runtime.AgentRuntimeService\$IncomingHandler")
             val handler = handlerType.getDeclaredConstructor(AgentRuntimeService::class.java).apply { isAccessible = true }.newInstance(service) as Handler
             NexoExecutionStore(context).use { store ->
@@ -57,7 +57,7 @@ class RuntimeVoiceSupplementTest {
                 val events = mutableListOf<AgentEvent>()
                 val session = AgentRuntimeSession(request.runId, controller, eventSink = { events += it }, eventRecorder = recorder::record,
                     terminalRecorder = { recorder.finish(it, controller.isUserCancelled) })
-                val run = (registry.admit(request) { RuntimeRunRegistry.Run(request, session) } as RuntimeRunRegistry.Admission.Accepted).run
+                val run = (registry.admit(request) { RuntimeServiceRun(request, session) } as RuntimeRunRegistry.Admission.Accepted).run
                 run.prepared(request)
                 val entered = CountDownLatch(1); val release = CountDownLatch(1)
                 var calls = 0

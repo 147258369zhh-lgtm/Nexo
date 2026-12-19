@@ -24,6 +24,116 @@ import kotlinx.coroutines.flow.first
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class RunModelBudgetCoordinatorTest {
+    @Test fun ownerApprovalPausesOnlyItsFamilyAndChildSharesTheCommittedIncrease() = runBlocking {
+        NexoExecutionStore(context).use { store ->
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
+            api.configureModelPrices { price() }
+            fun startRoot(id: String, controller: AgentRunController): NexoExecutionRecorder {
+                lateinit var root: NexoExecutionRecorder
+                val wire = AgentRuntimeWire.RunRequest(id, "test", config, emptyList())
+                val admission = api.admit(wire, resolveContext = {
+                    NexoRunContext(interactiveBudget = RunBudget(hardRounds = 2))
+                }) { recorder ->
+                    root = recorder
+                    recorder.bindController(controller)
+                    RuntimeServiceRun(wire, AgentRuntimeSession(id, controller))
+                }
+                assertTrue(admission is RuntimeRunRegistry.Admission.Accepted)
+                root.start()
+                return root
+            }
+            val parent = AgentRunController()
+            val child = AgentRunController()
+            val independent = AgentRunController()
+            val first = startRoot("approval-family", parent)
+            val other = startRoot("independent-family", independent)
+            val member = api.openChild(first.request.runId, "child", "child", RunBudget(hardRounds = 2), child)
+            member.start()
+            fun spend(owner: AgentRunController) {
+                val port = checkNotNull(owner.modelBudget)
+                val ticket = port.reserve(request, false)
+                port.settle(ticket, AgentTokenUsage(inputTokens = 1, outputTokens = 1,
+                    billingBasis = AgentBillingTokens.OPENAI), true)
+            }
+            repeat(2) { spend(parent) }
+            val workers = java.util.concurrent.Executors.newFixedThreadPool(3)
+            try {
+                val renewal = workers.submit { spend(parent) }
+                val pending = withTimeout(3_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+                val started = java.util.concurrent.CountDownLatch(1)
+                val sibling = workers.submit { started.countDown(); spend(child) }
+                assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                    sibling.get(150, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+                workers.submit { spend(independent) }.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals(1L, store.modelBudgetTotals(other.request.runId).requests)
+                assertEquals(2L, store.modelBudgetTotals(first.request.runId).requests)
+                assertFalse(renewal.isDone)
+                NexoAppControlConfirmation.approve(pending.id)
+                renewal.get(3, java.util.concurrent.TimeUnit.SECONDS)
+                sibling.get(3, java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals(4L, store.modelBudgetTotals(first.request.runId).requests)
+                assertEquals(1, store.modelBudgetRequests(member.request.runId).size)
+                assertEquals(2, store.find(member.request.runId)!!.request.budget.hardRounds)
+                assertEquals(1, store.timeline(first.request.runId).count { it.event.type == RunEventType.BUDGET_INCREASED })
+            } finally {
+                parent.cancel()
+                child.cancel()
+                independent.cancel()
+                workers.shutdownNow()
+                workers.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            member.finish(AgentRuntimeWire.RunResult("child", true, "done"), false)
+            first.finish(AgentRuntimeWire.RunResult("approval-family", true, "done"), false)
+            other.finish(AgentRuntimeWire.RunResult("independent-family", true, "done"), false)
+        }
+    }
+
+    @Test fun interruptionDuringPendingSettlementDoesNotAbortUnrelatedFamilyMembers() {
+        NexoExecutionStore(context).use { store ->
+            val run = start(store, RunBudget(hardRounds = 4, costLimitMicros = 1_000))
+            val first = AgentRunController()
+            val second = AgentRunController()
+            val interruptible = object : io.github.zhh_lgtm.nexo.application.api.ModelBudgetStore by store {
+                override fun reserveModelRequest(
+                    request: io.github.zhh_lgtm.nexo.application.api.ModelBudgetRequest,
+                    now: Long,
+                ): io.github.zhh_lgtm.nexo.application.api.ModelBudgetRecord {
+                    return try {
+                        store.reserveModelRequest(request, now)
+                    } catch (pending: io.github.zhh_lgtm.nexo.application.api.ModelBudgetDenied) {
+                        if (pending.code == "MODEL_COST_PENDING") Thread.currentThread().interrupt()
+                        throw pending
+                    }
+                }
+            }
+            val coordinator = RunModelBudgetCoordinator(interruptible, { price() }) { _, failure ->
+                first.abort(failure)
+                second.abort(failure)
+            }
+            coordinator.bind(first, run)
+            coordinator.bind(second, run)
+            val ticket = first.modelBudget!!.reserve(request, false)
+            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val waiting = worker.submit<Pair<Throwable?, Boolean>> {
+                    val failure = runCatching { second.modelBudget!!.reserve(request, false) }.exceptionOrNull()
+                    failure to Thread.currentThread().isInterrupted
+                }
+                val (failure, interrupted) = waiting.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(failure is AgentRunCancelledException)
+                assertTrue(interrupted)
+                assertFalse(first.isCancelled)
+                assertEquals(1L, store.modelBudgetTotals(run).requests)
+                first.modelBudget!!.settle(ticket, AgentTokenUsage(inputTokens = 1, outputTokens = 1,
+                    billingBasis = AgentBillingTokens.OPENAI), true)
+            } finally {
+                worker.shutdownNow()
+            }
+        }
+    }
+
     @Test fun exhaustedModelRequestAllowanceCanBeExtendedTwiceWithoutResettingUsageOrRunIdentity() = runBlocking {
         NexoExecutionStore(context).use { store ->
             val run = RunRequest(RunId("renewable-model-run"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"),

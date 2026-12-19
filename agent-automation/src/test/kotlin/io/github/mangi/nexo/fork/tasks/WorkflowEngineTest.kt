@@ -75,6 +75,27 @@ class WorkflowEngineTest {
         assertEquals(listOf("{{zzz}}"), notifications)
     }
 
+    @Test fun localNotificationMatchesSelectBranchWithoutPassingTextToAgent() = runBlocking {
+        val calls = mutableListOf<String>()
+        val engine = WorkflowEngine(
+            { ready },
+            { s, input, _ ->
+                assertFalse(input.contains("社保"))
+                calls += s.id
+                AgentTaskExecutionResult.Succeeded(s.id)
+            },
+            { _, _ -> }, { _, _ -> },
+            triggerPayload = JSONObject().put("packageName", "com.test.sms"),
+            localPayloadMatches = setOf("社保"),
+        )
+        val branch = step("condition", WorkflowStepKind.CONDITION).copy(
+            conditions = AutomationCondition(payloadContains = "社保"), skipOnFalse = 1,
+        )
+        val spec = AutomationSpec(listOf(branch, step("matched"), step("end")))
+        assertTrue(engine.run(spec, "", "run") is AgentTaskExecutionResult.Succeeded)
+        assertEquals(listOf("matched", "end"), calls)
+    }
+
     @Test fun falseBranchSkipsConfiguredStepsAndRepeatsAreBounded() = runBlocking {
         val calls = mutableListOf<String>()
         val engine = WorkflowEngine({ ready.copy(charging = false) }, { s, _, _ -> calls += s.id; AgentTaskExecutionResult.Succeeded(s.id) }, { _, _ -> }, { _, _ -> })
@@ -210,6 +231,32 @@ class WorkflowEngineTest {
         )
         assertEquals("WORKFLOW_STEP_UNCONFIRMED", (result as AgentTaskExecutionResult.Failed).code)
         assertEquals(0, calls)
+    }
+
+    @Test fun changedWhileConditionDiscardsTheOldDecisionBeforeAdvancing() = runBlocking {
+        val plugin = WorkflowStep("first", WorkflowStepKind.PLUGIN2, "插件操作", pluginId = "dev.p", cliAction = "run")
+        val spec = AutomationSpec(listOf(
+            plugin.copy(loopMode = WorkflowLoopMode.WHILE, conditions = AutomationCondition(charging = true)),
+            plugin.copy(id = "second"),
+        ))
+        var checkpoint = WorkflowCheckpoint(pendingApprovalId = "auto-appr-first")
+        val calls = mutableListOf<String>()
+        val engine = WorkflowEngine(
+            state = { ready.copy(charging = false) },
+            agent = { _, _, _ -> error("Unexpected agent call") },
+            notify = { _, _ -> }, journal = { _, _ -> },
+            persistCheckpoint = {
+                if (it.nextStepIndex > 0) assertNull(it.pendingApprovalId)
+                checkpoint = it
+            },
+            deterministicExecutor = { step, _, _, _ ->
+                calls += step.id
+                assertNull(checkpoint.pendingApprovalId)
+                DeterministicStepOutcome(AgentTaskExecutionResult.Succeeded("done"), elapsedMs = 1L)
+            },
+        )
+        assertTrue(engine.run(spec, "", "run", checkpoint) is AgentTaskExecutionResult.Succeeded)
+        assertEquals(listOf("second"), calls)
     }
 
     @Test fun deterministicAuthRequiredResetsStepStartedAndResumesCleanlyAfterApproval() = runBlocking {

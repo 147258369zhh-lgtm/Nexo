@@ -240,7 +240,7 @@ class SkillDependencyAdmissionTest {
         val skillsRoot = temporaryFolder.newFolder("skills")
         writeSkill(File(skillsRoot, "shared-dep"), "shared-dep")
         writeSkill(File(skillsRoot, "owner-skill"), "owner-skill")
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
         val entries = service.listSkillsForManagement(forceRefresh = true)
         assertTrue(entries.any { it.id == "shared-dep" && it.installed })
         assertTrue(entries.any { it.id == "owner-skill" && it.installed })
@@ -263,7 +263,7 @@ class SkillDependencyAdmissionTest {
     @Test
     fun archiveChecksumIsEnforcedInsideInstallTransaction() {
         val skillsRoot = temporaryFolder.newFolder("checksum-skills")
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
         val installer = SkillPackageInstaller(skillsRoot, service)
         val archive = zip(
             "SKILL.md" to (

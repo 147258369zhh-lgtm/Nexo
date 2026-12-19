@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
 import android.app.Application
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -84,6 +84,13 @@ class MiniAppToolExportTest {
         assertEquals(0, invocationCount)
         permissions.setGrant(caller.id, MiniAppPermissions.TOOLS_INVOKE, true)
 
+        assertDenied("PLUGIN2_SESSION_CHANGED") {
+            broker.dispatch(caller.id, "tools.invoke", call, approveToolCall = {
+                broker.clearPluginSessionState(caller.id)
+                true
+            })
+        }
+        assertEquals(0, invocationCount)
         var requestId = ""
         val result = broker.dispatch(caller.id, "tools.invoke", call, approveToolCall = { request ->
             assertEquals(caller.id, request.requesterId)
@@ -97,7 +104,7 @@ class MiniAppToolExportTest {
         assertEquals("answer", result.getString("label"))
         assertFalse(result.has("internal"))
         assertFalse(result.has("nested"))
-        val audit = ApprovalAuditJournal.forPluginBridge(context).records().filter { it.optString("request_id") == requestId }
+        val audit = pluginBridgeAudit(context).records().filter { it.optString("request_id") == requestId }
         assertEquals(listOf("admitted", "result_ready"), audit.map { it.getString("stage") })
         assertTrue(audit.all { it.getString("target_plugin_id") == provider.id && !it.has("parameters") })
         assertDenied("PLUGIN2_TOOL_APPROVAL_REQUIRED") { broker.dispatch(caller.id, "tools.invoke", call) }
@@ -146,8 +153,8 @@ class MiniAppToolExportTest {
             })
         }
         assertEquals(1, invocations)
-        val journal = ApprovalAuditJournal.forPluginBridge(context)
-        journal.close()
+        val journal = pluginBridgeAudit(context)
+        io.github.mangi.nexo.storage.NexoRunDatabase.closeForTests()
         val events = journal.records()
         val pending = events.single { it.optString("request_id") == pendingId }
         assertEquals("denied", pending.getString("stage"))
@@ -190,7 +197,7 @@ class MiniAppToolExportTest {
         withTimeout(5_000) { pending.await() }
         assertTrue(closed.isCompleted)
         assertEquals(0, invoked)
-        val row = ApprovalAuditJournal.forPluginBridge(context).records().single { it.optString("request_id") == requestId }
+        val row = pluginBridgeAudit(context).records().single { it.optString("request_id") == requestId }
         assertEquals("denied", row.getString("stage"))
         assertEquals("PLUGIN2_PERMISSION_NOT_GRANTED", row.getString("reason"))
     }

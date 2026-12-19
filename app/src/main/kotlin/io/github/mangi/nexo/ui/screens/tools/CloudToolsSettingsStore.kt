@@ -5,15 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.data.model.CloudCapabilities
 import io.github.mangi.nexo.data.model.CloudCapabilityRoute
 import io.github.mangi.nexo.data.model.CloudToolsCredentials
 import io.github.mangi.nexo.data.model.CloudToolsSettings
+import io.github.mangi.nexo.data.repository.CloudSettingsIssue
+import io.github.mangi.nexo.data.repository.CloudSettingsValidationFailure
 import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository
+import io.github.mangi.nexo.data.repository.providerCredential
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class CloudToolsSettingsStore(context: Context, private val scope: CoroutineScope) {
     private val context = context.applicationContext
@@ -135,26 +136,33 @@ internal class CloudToolsSettingsStore(context: Context, private val scope: Coro
         scope.launch {
             var credentialsWritten = false
             try {
-                validateCloudSettings(config)
-                if (credentialsChanged) {
-                    validateSecrets(secrets)
-                    val current = CloudToolsSettingsRepository.credentials(context)
-                    check(current == savedCredentials) {
-                        context.getString(R.string.cloud_tools_credentials_changed_elsewhere)
-                    }
-                    CloudToolsSettingsRepository.saveCredentials(context, secrets)
-                    savedCredentials = secrets
-                    credentialsWritten = true
-                }
-                if (settingsChanged) {
-                    CloudToolsSettingsRepository.save(config)
-                    savedSettings = config
-                }
+                CloudToolsSettingsRepository.saveDraft(
+                    context, config, settingsChanged,
+                    changedCredentials = secrets.takeIf { credentialsChanged },
+                    expectedCredentials = { savedCredentials },
+                    conflictMessage = { context.getString(R.string.cloud_tools_credentials_changed_elsewhere) },
+                    onCredentialsSaved = {
+                        savedCredentials = secrets
+                        credentialsWritten = true
+                    },
+                )
+                if (settingsChanged) savedSettings = config
                 message = context.getString(R.string.cloud_tools_saved)
                 messageIsError = false
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                val validation = (error as? CloudSettingsValidationFailure)?.message
+                val validation = (error as? CloudSettingsValidationFailure)?.issue?.let { issue ->
+                    context.getString(when (issue) {
+                        CloudSettingsIssue.ENDPOINT -> R.string.cloud_tools_invalid_endpoint
+                        CloudSettingsIssue.WORKSPACE -> R.string.cloud_tools_invalid_workspace
+                        CloudSettingsIssue.REGION -> R.string.cloud_tools_invalid_region
+                        CloudSettingsIssue.MODEL -> R.string.cloud_tools_invalid_model
+                        CloudSettingsIssue.BIZ_TYPE -> R.string.cloud_tools_invalid_biz_type
+                        CloudSettingsIssue.LIMITS -> R.string.cloud_tools_invalid_limits
+                        CloudSettingsIssue.ROUTE -> R.string.cloud_tools_invalid_route
+                        CloudSettingsIssue.CREDENTIALS -> R.string.cloud_tools_invalid_credentials
+                    })
+                }
                 message = when {
                     validation != null -> validation
                     credentialsWritten -> context.getString(R.string.cloud_tools_settings_save_partial)
@@ -167,61 +175,4 @@ internal class CloudToolsSettingsStore(context: Context, private val scope: Coro
             }
         }
     }
-
-    private fun validateCloudSettings(value: CloudToolsSettings) {
-        fun invalid(resource: Int): Nothing = throw CloudSettingsValidationFailure(context.getString(resource))
-        fun endpoint(raw: String, optional: Boolean = false, rootOnly: Boolean = false) {
-            if (raw.isBlank() && optional) return
-            val url = raw.toHttpUrlOrNull() ?: invalid(R.string.cloud_tools_invalid_endpoint)
-            if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-                url.query != null || url.fragment != null || (rootOnly && url.encodedPath != "/")) {
-                invalid(R.string.cloud_tools_invalid_endpoint)
-            }
-        }
-        endpoint(value.deepSeek.baseUrl)
-        endpoint(value.bailian.baseUrl, optional = true)
-        endpoint(value.baidu.baseUrl, rootOnly = true)
-        endpoint(value.tencent.baseUrl, rootOnly = true)
-        val workspace = value.bailian.workspaceId
-        if (workspace.isNotEmpty() && !workspace.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]{0,127}"))) {
-            invalid(R.string.cloud_tools_invalid_workspace)
-        }
-        if (!value.bailian.region.matches(Regex("[a-z][a-z0-9-]{1,40}")) ||
-            !value.tencent.region.matches(Regex("[a-z][a-z0-9-]{1,40}"))) {
-            invalid(R.string.cloud_tools_invalid_region)
-        }
-        // Legacy media models stay stored for old jobs but are no longer edited in this screen.
-        val models = with(value.bailian) { listOf(embeddingModel, rerankModel, translationModel) } + value.deepSeek.model
-        if (models.any { !it.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")) }) {
-            invalid(R.string.cloud_tools_invalid_model)
-        }
-        if (value.tencent.bizType.length > 128) invalid(R.string.cloud_tools_invalid_biz_type)
-        if (value.routes.values.any { it.timeoutSeconds !in 1..600 || it.maxFileMiB !in 1..100 }) {
-            invalid(R.string.cloud_tools_invalid_limits)
-        }
-        for (definition in CloudCapabilities.definitions) {
-            val route = value.routes[definition.operation] ?: continue
-            if (route.primary !in definition.providers ||
-                (route.backup.isNotEmpty() && route.backup !in definition.providers)) {
-                invalid(R.string.cloud_tools_invalid_route)
-            }
-        }
-    }
-
-    private fun validateSecrets(value: CloudToolsCredentials) {
-        if (listOf(value.deepSeekApiKey, value.bailianApiKey, value.baiduApiKey, value.baiduSecretKey,
-                value.tencentSecretId, value.tencentSecretKey).any { secret ->
-                secret.length > 8192 || secret.any { it == '\r' || it == '\n' }
-            }) throw CloudSettingsValidationFailure(context.getString(R.string.cloud_tools_invalid_credentials))
-    }
-}
-
-private class CloudSettingsValidationFailure(message: String) : IllegalArgumentException(message)
-
-internal fun providerCredential(value: CloudToolsCredentials, provider: String): List<String> = when (provider) {
-    "deepseek" -> listOf(value.deepSeekApiKey)
-    "bailian" -> listOf(value.bailianApiKey)
-    "baidu" -> listOf(value.baiduApiKey, value.baiduSecretKey)
-    "tencent" -> listOf(value.tencentSecretId, value.tencentSecretKey)
-    else -> emptyList()
 }

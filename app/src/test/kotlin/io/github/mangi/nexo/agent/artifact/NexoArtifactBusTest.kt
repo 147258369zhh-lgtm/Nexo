@@ -107,7 +107,7 @@ class NexoArtifactBusTest {
         assertTrue(pluginRoute.actionHint.contains("plugin(action=inspect"))
 
         // 6. VIRTUAL_DISPLAY -> observe_screen
-        val vdHandle = ArtifactBusEndpointBridges.projectActiveVirtualDisplay(
+        val vdHandle = projectActiveVirtualDisplay(
             bus = bus,
             snapshot = VirtualDisplaySnapshot(active = true, displayId = 7, appName = "Notes", packageName = "com.example.notes"),
         )

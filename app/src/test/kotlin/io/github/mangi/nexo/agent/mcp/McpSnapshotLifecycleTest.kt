@@ -42,7 +42,7 @@ class McpSnapshotLifecycleTest {
         val remoteTool = tool.copy(name = "nexo_read_resource")
         McpServerRepository.addUnconfigured(McpServerSetting("same-name", "Same name", "https://same.invalid/mcp",
             tools = listOf(remoteTool), enabledToolNames = setOf(remoteTool.name), lastProtocolVersion = McpProtocolMode.LEGACY))
-        val snapshot = McpRunSnapshot.load()
+        val snapshot = mcpRuntime.load()
         assertEquals(2, snapshot.tools.size)
         val remote = snapshot.tools.single { !it.resourceReader }
         val local = snapshot.tools.single { it.resourceReader }
@@ -53,7 +53,7 @@ class McpSnapshotLifecycleTest {
         assertTrue(local.modelName.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         val longPrefix = "sameprefix" + "x".repeat(200)
         val longNames = listOf("one", "two").map { suffix ->
-            McpRunSnapshot.resourceReader(local.server.copy(id = longPrefix + suffix), null).modelName
+            McpRunDirectory.resourceReader(local.server.copy(id = longPrefix + suffix), null).modelName
         }
         assertEquals(2, longNames.distinct().size)
         assertTrue(longNames.all { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
@@ -67,7 +67,7 @@ class McpSnapshotLifecycleTest {
         val laterTools = (1..79).map { tool.copy(name = "read_$it") }
         McpServerRepository.addUnconfigured(McpServerSetting("later", "Later", "https://later.invalid/mcp",
             tools = laterTools, enabledToolNames = laterTools.map { it.name }.toSet(), lastProtocolVersion = McpProtocolMode.LEGACY))
-        val snapshot = McpRunSnapshot.load()
+        val snapshot = mcpRuntime.load()
         assertEquals(82, snapshot.tools.size)
         assertEquals(setOf("early", "later"), snapshot.tools.filter { it.resourceReader }.map { it.server.id }.toSet())
         assertEquals((laterTools + tool).map { it.name }.toSet(), snapshot.tools.filterNot { it.resourceReader }.map { it.definition.name }.toSet())
@@ -107,11 +107,11 @@ class McpSnapshotLifecycleTest {
             McpServerRepository.addUnconfigured(McpServerSetting("lazy", "Lazy", "http://127.0.0.1:${http.address.port}/mcp",
                 tools = listOf(tool), enabledToolNames = setOf(tool.name), protocolMode = McpProtocolMode.LATEST,
                 lastProtocolVersion = McpProtocolMode.LATEST, toolsExpireAt = Long.MAX_VALUE))
-            val snapshot = McpRunSnapshot.load()
+            val snapshot = mcpRuntime.load()
             assertTrue(methods.isEmpty())
             val reader = snapshot.tools.single { it.resourceReader }
             val remote = snapshot.tools.single { !it.resourceReader }
-            McpToolExecutor(snapshot).use { executor ->
+            mcpRuntime.executor(snapshot).use { executor ->
                 val readCall = AgentToolProtocol.ToolCall("resource", reader.modelName, """{"uri":"memory://result"}""")
                 val unsupported = executor.execute(readCall)
                 assertFalse(JSONObject(unsupported.content).getBoolean("ok"))
@@ -147,15 +147,15 @@ class McpSnapshotLifecycleTest {
     @Test fun cancelledPreparationExitsBeforeDiscoveryAndProtocolChangeRevokesFrozenBinding() = runBlocking(Dispatchers.IO) {
         val configured = McpServerRepository.addUnconfigured(McpServerSetting("two", "Two", "https://two.invalid/mcp",
             tools = listOf(tool), enabledToolNames = setOf(tool.name), lastProtocolVersion = McpProtocolMode.LEGACY))
-        val snapshot = McpRunSnapshot.load()
-        val binding = snapshot.bindings().single()
+        val snapshot = mcpRuntime.load()
+        val binding = mcpRuntime.bindings(snapshot).single()
         val name = snapshot.tools.single { !it.resourceReader }.modelName
         assertTrue(binding.available(name))
         McpServerRepository.update(configured, configured.copy(protocolMode = McpProtocolMode.LATEST))
         assertFalse(binding.available(name))
         val controller = AgentRunController().apply { cancel() }
         val failure = RuntimeInvocationScope.withControllerSuspend(controller) {
-            runCatching { McpRunSnapshot.load() }.exceptionOrNull()
+            runCatching { mcpRuntime.load() }.exceptionOrNull()
         }
         assertTrue(failure is AgentRunCancelledException)
         binding.executor.close()
@@ -175,8 +175,8 @@ class McpSnapshotLifecycleTest {
             val configured = McpServerRepository.addUnconfigured(McpServerSetting("duplicates", "Test",
                 "http://127.0.0.1:${http.address.port}/mcp", tools = listOf(tool),
                 enabledToolNames = setOf(tool.name), lastProtocolVersion = McpProtocolMode.LEGACY))
-            val snapshot = McpRunSnapshot.load()
-            val binding = snapshot.bindings().single()
+            val snapshot = mcpRuntime.load()
+            val binding = mcpRuntime.bindings(snapshot).single()
             val name = snapshot.tools.single { !it.resourceReader }.modelName
             val duplicate = tool.copy(description = "A different tool with the same name")
             val merged = McpServerRepository.saveDiscovery(configured, configured.copy(tools = listOf(tool, duplicate)), null)!!
@@ -202,12 +202,12 @@ class McpSnapshotLifecycleTest {
         val configured = McpServerRepository.addUnconfigured(McpServerSetting("old", "Old", "https://old.invalid/mcp",
             tools = listOf(tool, duplicate), enabledToolNames = setOf(tool.name), lastProtocolVersion = McpProtocolMode.LEGACY))
         assertTrue(configured.activeTools.isEmpty())
-        val snapshot = McpRunSnapshot.load()
+        val snapshot = mcpRuntime.load()
         assertTrue(snapshot.tools.none { !it.resourceReader })
         assertTrue(snapshot.tools.single().resourceReader)
         val recovered = McpServerRepository.saveDiscovery(configured, configured.copy(tools = listOf(tool)), null)!!
         assertTrue(recovered.enabledToolNames.isEmpty())
-        val collision = McpRunSnapshot(listOf(McpRunTool("same", configured, tool, null),
+        val collision = McpRunDirectory(listOf(McpRunTool("same", configured, tool, null),
             McpRunTool("same", configured, duplicate, null)))
         assertTrue(collision.tools.isEmpty())
         assertNull(collision.resolve("same"))

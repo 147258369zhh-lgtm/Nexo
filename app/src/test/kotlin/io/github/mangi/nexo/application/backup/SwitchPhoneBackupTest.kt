@@ -86,12 +86,19 @@ import org.robolectric.annotation.SQLiteMode
 @Config(sdk = [36], application = Application::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SwitchPhoneBackupTest {
+    private val sourcePluginKey = SecretKeySpec(ByteArray(32) { 61 }, "AES")
+    private val destinationPluginKey = SecretKeySpec(ByteArray(32) { 62 }, "AES")
+    private fun pluginStore(destination: Boolean = false) =
+        Plugin2SecretStore(context) { if (destination) destinationPluginKey else sourcePluginKey }
+
+    private fun pluginStores(cipher: ProviderApiKeyCipher, destination: Boolean = false) =
+        BackupSecretStores.default(context, cipher, pluginStore(destination))
+
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val stagingKey = SecretKeySpec(ByteArray(32) { (it + 11).toByte() }, "AES")
 
     @Before
     fun setUp() {
-        RestoreSecretsKeystoreWrapper.testKeyProvider = { stagingKey }
         SwitchPhoneRestoreRollback.beforeSnapshotUnitCopy = null
         DatabaseRegistry.deleteAllForTests(context)
         File(context.filesDir, MediaArtifactStore.MEDIA_DIR_NAME).deleteRecursively()
@@ -116,7 +123,6 @@ class SwitchPhoneBackupTest {
     @After
     fun tearDown() {
         SwitchPhoneRestoreRollback.beforeSnapshotUnitCopy = null
-        RestoreSecretsKeystoreWrapper.testKeyProvider = null
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         File(context.noBackupFilesDir, SwitchPhoneModuleLayout.MCP_OAUTH_DIR_NAME).deleteRecursively()
         listOf(
@@ -137,7 +143,7 @@ class SwitchPhoneBackupTest {
             listOf(ConversationEntity("scan-conv", "Scan chat", false, createdAt = 1L, updatedAt = 2L)),
         )
         AgentMemoryRepository.replaceAll("# Core memory\nSwitch-phone scan fixture")
-        Plugin2SecretStore(context).set("demo.plugin", "api_token", "plugin-secret-token")
+        assertTrue(pluginStore().set("demo.plugin", "api_token", "plugin-secret-token"))
 
         val linuxImg = File(context.filesDir, "terminal-user/proot/ubuntu/usr/lib/libc.so").apply {
             parentFile!!.mkdirs()
@@ -227,7 +233,7 @@ class SwitchPhoneBackupTest {
             OpenAiCompatibleProviderSetting(id = "enc-prov", name = "Encrypted", baseUrl = "https://example.invalid/v1"),
         )
         NexoDatabase.get(context).providerDao().setApiKeyCiphertext("enc-prov", sourceCipher.encrypt("enc-prov", secretKey))
-        Plugin2SecretStore(context).set("com.demo.p", "token", pluginSecret)
+        assertTrue(pluginStore().set("com.demo.p", "token", pluginSecret))
         File(TerminalPrivateStorage.workspace(context.filesDir), "public.txt").apply {
             parentFile!!.mkdirs()
             writeText("non-secret workspace")
@@ -238,7 +244,7 @@ class SwitchPhoneBackupTest {
         val denied = runCatching {
             SwitchPhoneBackupExporter.export(
                 context, deniedOut, selectedModules = setOf(BackupModuleId.MODELS_AND_CREDENTIALS),
-                password = null, providerKeyCipher = sourceCipher,
+                password = null, providerKeyCipher = sourceCipher, secretStores = pluginStores(sourceCipher),
             )
         }.exceptionOrNull()
         assertTrue(denied is NexoBackupException)
@@ -247,7 +253,7 @@ class SwitchPhoneBackupTest {
         val deniedPlugin = runCatching {
             SwitchPhoneBackupExporter.export(
                 context, ByteArrayOutputStream(), selectedModules = setOf(BackupModuleId.NEXO_PLUGINS),
-                password = null, providerKeyCipher = sourceCipher,
+                password = null, providerKeyCipher = sourceCipher, secretStores = pluginStores(sourceCipher),
             )
         }.exceptionOrNull()
         assertTrue(deniedPlugin is NexoBackupException)
@@ -273,7 +279,7 @@ class SwitchPhoneBackupTest {
             context, encryptedArchive,
             selectedModules = setOf(BackupModuleId.MODELS_AND_CREDENTIALS, BackupModuleId.NEXO_PLUGINS),
             password = "strong-switch-password",
-            providerKeyCipher = sourceCipher,
+            providerKeyCipher = sourceCipher, secretStores = pluginStores(sourceCipher),
         )
         val rawArchiveStr = String(encryptedArchive.toByteArray(), Charsets.ISO_8859_1)
         assertFalse("Plaintext provider key must never appear in encrypted archive", rawArchiveStr.contains(secretKey))
@@ -304,7 +310,7 @@ class SwitchPhoneBackupTest {
         val miniAppEngine = MiniAppStorageEngine(File(context.filesDir, "plugin2/data"))
         miniAppEngine.kvSet("com.nexo.test", "k1", "saved-miniapp-val")
         miniAppEngine.closeAll()
-        Plugin2SecretStore(context).set("com.nexo.test", "api", pluginSecretVal)
+        assertTrue(pluginStore().set("com.nexo.test", "api", pluginSecretVal))
 
         // Seed unselected modules + heavy excluded files
         AgentMemoryRepository.replaceAll("OLD MEMORY")
@@ -326,7 +332,7 @@ class SwitchPhoneBackupTest {
         )
         val archive = ByteArrayOutputStream()
         SwitchPhoneBackupExporter.export(
-            context, archive, selectedModules = selected, password = "switch-pass", providerKeyCipher = sourceCipher,
+            context, archive, selectedModules = selected, password = "switch-pass", providerKeyCipher = sourceCipher, secretStores = pluginStores(sourceCipher),
         )
 
         // Mutate BOTH selected and unselected modules on destination device
@@ -337,7 +343,8 @@ class SwitchPhoneBackupTest {
         val dirtyMini = MiniAppStorageEngine(File(context.filesDir, "plugin2/data"))
         dirtyMini.kvSet("com.nexo.test", "k1", "dirty-val")
         dirtyMini.closeAll()
-        Plugin2SecretStore(context).set("com.nexo.test", "api", "dirty-secret")
+        assertTrue(pluginStore().set("com.nexo.test", "api", "dirty-secret"))
+        assertEquals("dirty-secret", pluginStore().get("com.nexo.test", "api"))
 
         // Mutate unselected modules on destination — these MUST survive restore!
         AgentMemoryRepository.replaceAll("PRESERVED LIVE MEMORY")
@@ -348,7 +355,7 @@ class SwitchPhoneBackupTest {
             context = context,
             input = ByteArrayInputStream(archive.toByteArray()),
             password = "switch-pass",
-            providerKeyCipher = targetCipher,
+            providerKeyCipher = targetCipher, secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey },
         )
         assertTrue(stagedSummary.restartRequired)
         assertEquals(selected, stagedSummary.selectedModules)
@@ -363,7 +370,7 @@ class SwitchPhoneBackupTest {
         // Apply on startup + re-encrypt secrets to destination Keystore
         DatabaseRegistry.closeAllForTests(context)
         assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
-        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, providerKeyCipher = targetCipher)
+        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey }, secretStores = pluginStores(targetCipher, destination = true))
 
         // Selected modules restored!
         val restoredProvider = requireNotNull(NexoCoreDatabase.get(context).providerDao().providerById("mig-prov")).provider
@@ -375,7 +382,7 @@ class SwitchPhoneBackupTest {
         val restoredMini = MiniAppStorageEngine(File(context.filesDir, "plugin2/data"))
         assertEquals("saved-miniapp-val", restoredMini.kvGet("com.nexo.test", "k1"))
         restoredMini.closeAll()
-        assertEquals(pluginSecretVal, Plugin2SecretStore(context).get("com.nexo.test", "api"))
+        assertEquals(pluginSecretVal, pluginStore(destination = true).get("com.nexo.test", "api"))
         assertFalse("secrets.enc must be deleted after startup restore", secretsEnc.exists())
 
         // Unselected modules + Linux rootfs + local LLM weights preserved untouched!
@@ -439,14 +446,14 @@ class SwitchPhoneBackupTest {
             parentFile!!.mkdirs(); writeText("pre-crash-original")
         }
         workspaceFile.writeText("half-applied-garbage")
-        val journal = SwitchPhoneRestoreRollback.RollbackJournal(
+        val journal = SwitchPhoneRollbackFiles.RollbackJournal(
             touchedDatabases = emptyList(),
             originalDatabases = emptyList(),
             resourceUnits = listOf(SwitchPhoneModuleLayout.workspaceRelativePath(context.filesDir)),
             originalResourceUnits = listOf(SwitchPhoneModuleLayout.workspaceRelativePath(context.filesDir)),
         )
         NexoRestoreLock.writeControl(
-            File(control, SwitchPhoneRestoreRollback.ROLLBACK_JOURNAL_NAME),
+            File(control, SwitchPhoneRollbackFiles.ROLLBACK_JOURNAL_NAME),
             NexoBackupJsonStreams.json.encodeToString(journal),
         )
         NexoRestoreLock.writeState(context, NexoRestoreLock.STATE_APPLYING)
@@ -454,6 +461,68 @@ class SwitchPhoneBackupTest {
         assertEquals("pre-crash-original", workspaceFile.readText())
         assertFalse(rollbackCopy.exists())
         assertFalse(NexoFullBackupArchive.hasPendingRestore(context))
+    }
+
+    @Test
+    fun failedReplacementImportPreservesPreviousDeferredRetry() = runBlocking {
+        val previousSecrets = NexoRestoreLock.stagedSecretsFile(context)
+        previousSecrets.parentFile!!.mkdirs()
+        previousSecrets.writeText("previous retry")
+        val previousSettings = NexoRestoreLock.pendingSettingsFile(context)
+        NexoRestoreLock.writeControl(previousSettings, "previous settings")
+        File(TerminalPrivateStorage.workspace(context.filesDir), "file.txt").apply {
+            parentFile!!.mkdirs()
+            writeText("workspace")
+        }
+        val archive = ByteArrayOutputStream()
+        SwitchPhoneBackupExporter.export(context, archive, selectedModules = setOf(BackupModuleId.WORKSPACE_FILES))
+        assertTrue(NexoFullBackupArchive.import(context, archive.toByteArray().inputStream()).restartRequired)
+        File(NexoRestoreLock.stagedDir(context), SWITCH_MANIFEST_ENTRY).writeText("invalid")
+        assertFalse(NexoFullBackupArchive.applyPendingRestore(context))
+        assertEquals("previous retry", previousSecrets.readText())
+        assertEquals("previous settings", NexoRestoreLock.readControl(previousSettings))
+    }
+
+    @Test
+    fun interruptedRestoreCannotApplyDeferredSecretsToThePreviousDatabase() = runBlocking {
+        val secrets = NexoRestoreLock.stagedSecretsFile(context)
+        secrets.parentFile!!.mkdirs()
+        val staged = NexoRestoreLock.stagedDir(context)
+        staged.mkdirs()
+        secrets.writeText("must remain unread")
+        val wrapper = RestoreSecretsKeystoreWrapper { error("uncommitted secrets must not be opened") }
+        for (state in listOf(null, NexoRestoreLock.STATE_PENDING, NexoRestoreLock.STATE_APPLYING)) {
+            if (state != null) {
+                staged.delete()
+                NexoRestoreLock.writeState(context, state)
+            }
+            NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretsWrapper = wrapper)
+            assertEquals("must remain unread", secrets.readText())
+        }
+        assertFalse(NexoFullBackupArchive.applyPendingRestore(context))
+        assertEquals(NexoRestoreLock.STATE_APPLYING, NexoRestoreLock.readState(context))
+        assertEquals("must remain unread", secrets.readText())
+    }
+
+    @Test
+    fun incompleteRollbackSnapshotNeverDeletesTheLiveDatabase() {
+        val control = NexoRestoreLock.controlDir(context)
+        val dbName = DatabaseRegistry.A2A_DB_NAME
+        val db = context.getDatabasePath(dbName)
+        db.parentFile!!.mkdirs()
+        db.writeText("live")
+        val journal = SwitchPhoneRollbackFiles.RollbackJournal(
+            touchedDatabases = listOf(dbName), originalDatabases = listOf(dbName),
+            resourceUnits = emptyList(), originalResourceUnits = emptyList(),
+        )
+        NexoRestoreLock.writeControl(
+            File(control, SwitchPhoneRollbackFiles.ROLLBACK_JOURNAL_NAME),
+            NexoBackupJsonStreams.json.encodeToString(journal),
+        )
+        NexoRestoreLock.writeState(context, NexoRestoreLock.STATE_APPLYING)
+        assertFalse(NexoFullBackupArchive.applyPendingRestore(context))
+        assertEquals("live", db.readText())
+        assertEquals(NexoRestoreLock.STATE_APPLYING, NexoRestoreLock.readState(context))
     }
 
     @Test
@@ -523,14 +592,14 @@ class SwitchPhoneBackupTest {
         }
         workspaceFile.delete()
         assertFalse(workspaceFile.exists())
-        val pendingJournal = SwitchPhoneRestoreRollback.RollbackJournal(
+        val pendingJournal = SwitchPhoneRollbackFiles.RollbackJournal(
             touchedDatabases = emptyList(),
             originalDatabases = emptyList(),
             resourceUnits = listOf(workspaceRel),
             originalResourceUnits = listOf(workspaceRel),
         )
         NexoRestoreLock.writeControl(
-            File(control, SwitchPhoneRestoreRollback.ROLLBACK_JOURNAL_NAME),
+            File(control, SwitchPhoneRollbackFiles.ROLLBACK_JOURNAL_NAME),
             NexoBackupJsonStreams.json.encodeToString(pendingJournal),
         )
         NexoRestoreLock.writeState(context, NexoRestoreLock.STATE_PENDING)
@@ -557,12 +626,14 @@ class SwitchPhoneBackupTest {
             mcpSecretStore = McpSecretStore(context) { sourceKey2 },
             mcpOAuthStore = McpOAuthCredentialStore(oauthDir) { sourceKey3 },
             a2aSecretStore = A2ASecretStore(context) { sourceKey4 },
+            plugin2SecretStore = pluginStore(),
         )
         val destStores = BackupSecretStores(
             providerKeyCipher = ProviderApiKeyCipher { destKey1 },
             mcpSecretStore = McpSecretStore(context) { destKey2 },
             mcpOAuthStore = McpOAuthCredentialStore(oauthDir) { destKey3 },
             a2aSecretStore = A2ASecretStore(context) { destKey4 },
+            plugin2SecretStore = pluginStore(destination = true),
         )
 
         val connectorSecret = "SAVED_CONNECTOR_TOKEN_P016"
@@ -712,12 +783,13 @@ class SwitchPhoneBackupTest {
                 input = ByteArrayInputStream(archive.toByteArray()),
                 password = "p016-switch-password",
                 secretStores = destStores,
+                secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey },
             ).restartRequired,
         )
         DatabaseRegistry.closeAllForTests(context)
         assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
-        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretStores = destStores)
-        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretStores = destStores)
+        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey }, secretStores = destStores)
+        NexoFullBackupArchive.restorePortableSecretsAfterStartup(context, secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey }, secretStores = destStores)
 
         // Verify Saved Connector round-tripped with destination Keystore
         val destConnectorStore = destStores.connectorConfigStore(context)
@@ -1016,17 +1088,17 @@ class SwitchPhoneBackupTest {
                     val manifest = json.decodeFromString<SwitchPhoneBackupManifest>(body.decodeToString())
                     val entries = manifest.entries.map { entry ->
                         changes[entry.path]?.let {
-                            entry.copy(size = it.size.toLong(), sha256 = SwitchPhoneModuleLayout.sha256Hex(it))
+                            entry.copy(size = it.size.toLong(), sha256 = SwitchPhoneModuleLayout.archive.sha256Hex(it))
                         } ?: entry
                     }
                     val summaries = manifest.moduleSummaries.map { summary ->
                         val members = entries.filter { it.moduleId == summary.moduleId }
-                        summary.copy(bytes = members.sumOf { it.size }, sha256 = SwitchPhoneModuleLayout.moduleSha256(members))
+                        summary.copy(bytes = members.sumOf { it.size }, sha256 = SwitchPhoneModuleLayout.archive.moduleSha256(members))
                     }
                     path to json.encodeToString(manifest.copy(schemaVersion = version, entries = entries,
                         moduleSummaries = summaries, totalBytes = entries.sumOf { it.size })).toByteArray()
                 }
-                in modules.map(SwitchPhoneModuleLayout::modulePayloadEntry) -> {
+                in modules.map(SwitchPhoneModuleLayout.archive::modulePayloadEntry) -> {
                     val payload = json.decodeFromString<SwitchPhoneModulePayload>(body.decodeToString())
                     val legacy = payload.copy(tables = payload.tables.filterNot { it.table.startsWith("kb_") })
                     val data = JSONObject(json.encodeToString(legacy)).apply { remove("browserBookmarks") }

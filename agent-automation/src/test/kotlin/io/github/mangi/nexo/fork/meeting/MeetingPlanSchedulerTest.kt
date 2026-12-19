@@ -8,6 +8,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MeetingPlanSchedulerTest {
+    @Test fun cancelledNodeReleasesWaitingSiblingsAndDependants() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val cancelled = kotlinx.coroutines.CancellationException("cancelled worker")
+        val result = kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            try {
+                MeetingPlanScheduler.execute<String>(
+                    linkedMapOf("slow" to emptyList(), "stop" to emptyList(), "next" to listOf("stop")), 2,
+                ) { name, _ ->
+                    when (name) {
+                        "slow" -> try {
+                            started.complete(Unit)
+                            kotlinx.coroutines.awaitCancellation()
+                        } finally {
+                            stopped.complete(Unit)
+                        }
+                        "stop" -> { started.await(); throw cancelled }
+                        else -> error("A cancelled dependency cannot supply inputs")
+                    }
+                }
+                error("Expected worker cancellation")
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                failure.message
+            }
+        }
+        assertEquals("cancelled worker", result)
+        assertTrue(stopped.isCompleted)
+    }
+
     @Test fun dependentStartsAsSoonAsItsInputsFinishWhileIndependentTaskIsStillRunning() = runBlocking {
         val slowStarted = CompletableDeferred<Unit>()
         val releaseSlow = CompletableDeferred<Unit>()

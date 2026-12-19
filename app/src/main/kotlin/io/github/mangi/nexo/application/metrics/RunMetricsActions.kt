@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.application.metrics
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import io.github.zhh_lgtm.nexo.metrics.MetricBudgetSpend
 import kotlinx.coroutines.flow.Flow
 import io.github.zhh_lgtm.nexo.metrics.MetricsBudget
@@ -9,7 +10,6 @@ import io.github.zhh_lgtm.nexo.metrics.MetricExchange
 import io.github.mangi.nexo.agent.runtime.AgentCnyExchangeStore
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import kotlinx.coroutines.flow.map
-import io.github.mangi.nexo.agent.runtime.AgentMetricsDatabase
 import io.github.mangi.nexo.agent.runtime.RoomRunMetricsQueries
 import android.content.Context
 import android.net.Uri
@@ -28,14 +28,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 
-/** Android composition boundary for run metrics. Room and SAF remain host adapters. */
+/** Android composition boundary for run metrics. Room and SAF are provided by the data module. */
 internal object RunMetricsActions {
     fun queries(context: Context): RunMetricsQueries = room(context.applicationContext)
 
     private fun room(app: Context) = RoomRunMetricsQueries(
-        dao = { AgentMetricsDatabase.get(app).dao() },
+        dao = { NexoMetricsDatabase.get(app).dao() },
         withHistory = {
-            val database = AgentMetricsDatabase.get(app)
+            val database = NexoMetricsDatabase.get(app)
             AgentRunMetricsStore.migrateLegacy(app, database)
             database.dao()
         },

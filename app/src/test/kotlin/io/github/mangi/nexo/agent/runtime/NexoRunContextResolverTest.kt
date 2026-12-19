@@ -50,7 +50,7 @@ class NexoRunContextResolverTest {
         val directory = java.io.File(context.filesDir, "workflow-state")
         directory.listFiles()!!.single().writeText("{broken", Charsets.UTF_8)
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             assertThrows(Exception::class.java) {
                 api.admit(legacy(), resolveContext = NexoRunContextResolver(context)::resolve) { error("must not execute") }
             }
@@ -85,12 +85,12 @@ class NexoRunContextResolverTest {
         val goalId = GoalId(goal.getJSONObject("goal").getString("goal_id"))
         runBlocking(Dispatchers.IO) { ProjectRepository.bindSubject(context, oldProject, ProjectSubjectType.CONVERSATION, "context-chat") }
         NexoExecutionStore(context).use { store ->
-            val registry = RuntimeRunRegistry()
+            val registry = RuntimeRunRegistry<RuntimeServiceRun>()
             val api = NexoRunApplicationApi(store, registry) {}
             val resolver = NexoRunContextResolver(context)
             var resolutions = 0
             val admitted = api.admit(legacy, resolveContext = { resolutions++; resolver.resolve(it) }) { recorder ->
-                RuntimeRunRegistry.Run(legacy, AgentRuntimeSession(legacy.runId, executionRequest = recorder.request,
+                RuntimeServiceRun(legacy, AgentRuntimeSession(legacy.runId, AgentRunController(), executionRequest = recorder.request,
                     executionStartRecorder = recorder::start))
             } as RuntimeRunRegistry.Admission.Accepted
             val canonical = admitted.run.session.executionRequest!!
@@ -118,10 +118,10 @@ class NexoRunContextResolverTest {
 
     @Test fun busyAdmissionDoesNotInitializeOrResolveTheRejectedContext() {
         NexoExecutionStore(context).use { store ->
-            val registry = RuntimeRunRegistry()
+            val registry = RuntimeRunRegistry<RuntimeServiceRun>()
             val api = NexoRunApplicationApi(store, registry) {}
             val first = legacy()
-            api.admit(first) { recorder -> RuntimeRunRegistry.Run(first, AgentRuntimeSession(first.runId, executionRequest = recorder.request)) }
+            api.admit(first) { recorder -> RuntimeServiceRun(first, AgentRuntimeSession(first.runId, AgentRunController(), executionRequest = recorder.request)) }
             val rejected = api.admit(legacy("other-run"), resolveContext = { error("must not initialize busy run") }) {
                 error("must not execute busy run")
             } as RuntimeRunRegistry.Admission.Rejected

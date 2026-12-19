@@ -40,7 +40,7 @@ class NexoSettingsControlPlaneTest {
         // Model an existing directory setting whose system grant has been revoked.
         prefs.edit().putString("tree", "content://com.android.externalstorage.documents/tree/primary%3APrivate")
             .putBoolean("enabled", true).commit()
-        suspend fun tool(action: String, enabled: Boolean? = null) = JSONObject(NexoAppControlTool.execute(context,
+        suspend fun tool(action: String, enabled: Boolean? = null) = JSONObject(NexoAppControlRegistry.tool.execute(context,
             JSONObject().put("action", action).put("id", id).apply {
                 if (enabled != null) put("parameters", JSONObject().put("enabled", enabled))
             }))
@@ -103,15 +103,15 @@ class NexoSettingsControlPlaneTest {
             val recorder = NexoExecutionRecorder(store, request); val controller = AgentRunController()
             recorder.bindController(controller); recorder.start()
             val changed = RuntimeInvocationScope.withControllerSuspend(controller) {
-                JSONObject(NexoAppControlTool.execute(context, JSONObject().put("action", "execute")
+                JSONObject(NexoAppControlRegistry.tool.execute(context, JSONObject().put("action", "execute")
                     .put("id", "settings.memory.enabled").put("parameters", JSONObject().put("enabled", false))))
             }
             assertTrue(changed.toString(), changed.getBoolean("ok"))
             val audit = NexoAppControlAuditStore(context).find(changed.getString("auditId"))!!
             val args = JSONObject().put("action", "execute").put("id", "settings.memory.enabled")
-            val receipt = NexoAppControlTool.settingsReceipt(args.toString(), changed.toString())
+            val receipt = io.github.mangi.nexo.agent.model.ToolReceiptEvidence.settingsReceipt(args.toString(), changed.toString())
             assertEquals(changed.getString("auditId"), receipt)
-            assertNull(NexoAppControlTool.settingsReceipt(args.put("action", "get").toString(), changed.toString()))
+            assertNull(io.github.mangi.nexo.agent.model.ToolReceiptEvidence.settingsReceipt(args.put("action", "get").toString(), changed.toString()))
             val event = AgentEvent.ToolFinished(1, "call", "nexo_control", "truncated", 0, 0, success = true, settingsAuditId = receipt)
             val received = AgentEventBundleCodec.eventFromBundle(AgentEventBundleCodec.eventToBundle(event)) as AgentEvent.ToolFinished
             assertEquals(receipt, received.settingsAuditId)
@@ -121,7 +121,7 @@ class NexoSettingsControlPlaneTest {
             assertEquals("settings-agent", audit.getString("sourceRunId"))
             assertEquals(SettingsActorKind.LOCAL_AGENT.name, audit.getString("actor"))
             val undo = RuntimeInvocationScope.withControllerSuspend(controller) {
-                JSONObject(NexoAppControlTool.execute(context, JSONObject().put("action", "undo").put("auditId", changed.getString("auditId"))))
+                JSONObject(NexoAppControlRegistry.tool.execute(context, JSONObject().put("action", "undo").put("auditId", changed.getString("auditId"))))
             }
             assertTrue(undo.toString(), undo.getBoolean("ok"))
             recorder.finish(AgentRuntimeWire.RunResult("settings-agent", true, "fixture"), false)

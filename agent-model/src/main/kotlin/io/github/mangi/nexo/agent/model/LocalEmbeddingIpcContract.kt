@@ -3,6 +3,12 @@ package io.github.mangi.nexo.agent.model
 import android.content.Context
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import java.util.UUID
 import org.json.JSONArray
@@ -126,20 +132,34 @@ class EmbeddingRequestLedger(
         } }.toString()
         persistence?.write(json)
     }
-    private fun decode(raw: String?): List<EmbeddingRequestRecord> = runCatching {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index ->
-            val row = array.optJSONObject(index) ?: return@mapNotNull null
-            val outcome = runCatching { EmbeddingRequestOutcome.valueOf(row.getString("outcome")) }.getOrNull() ?: return@mapNotNull null
-            EmbeddingRequestRecord(row.getString("requestId"), row.getString("modelId"), row.getString("payloadDigest"), outcome)
+    private fun decode(raw: String?): List<EmbeddingRequestRecord> {
+        if (raw == null) return emptyList()
+        val ids = hashSetOf<String>()
+        val digestPattern = Regex("[a-fA-F0-9]{64}")
+        return Json.parseToJsonElement(raw).jsonArray.map { element ->
+            val row = element.jsonObject
+            fun field(key: String): String {
+                val value = row.getValue(key).jsonPrimitive
+                require(value.isString && value.content.isNotBlank()) { "EMBEDDING_JOURNAL_INVALID" }
+                return value.content
+            }
+            val id = field("requestId")
+            val digest = field("payloadDigest")
+            require(ids.add(id) && digestPattern.matches(digest)) { "EMBEDDING_JOURNAL_INVALID" }
+            EmbeddingRequestRecord(id, field("modelId"), digest, EmbeddingRequestOutcome.valueOf(field("outcome")))
         }
-    }.getOrDefault(emptyList())
+    }
 }
 
 class EmbeddingRequestFilePersistence(context: Context) : EmbeddingRequestPersistence {
     private val atomicFile = AtomicFile(File(context.applicationContext.noBackupFilesDir, "embedding-request-journal-v1.json"))
-    override fun read(): String? = runCatching { atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+    override fun read(): String? = try {
+        atomicFile.openRead().use { it.readBytes().decodeToString(throwOnInvalidSequence = true) }
+    } catch (failure: FileNotFoundException) {
+        val file = atomicFile.baseFile
+        if (!Files.notExists(file.toPath()) || !Files.notExists(File(file.path + ".bak").toPath())) throw failure
+        null
+    }
     override fun write(value: String) {
         val stream = atomicFile.startWrite()
         try {

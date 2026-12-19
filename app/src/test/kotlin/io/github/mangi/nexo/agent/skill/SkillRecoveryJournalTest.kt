@@ -363,7 +363,7 @@ class SkillRecoveryJournalTest {
         assertFalse(parent.operationDirectory.exists())
     }
 
-    private fun service(skillsRoot: File): SkillIndexService = SkillIndexService(
+    private fun service(skillsRoot: File): SkillIndexService = SkillRuntime.createIndexService(
         context = RuntimeEnvironment.getApplication(),
         skillsRoot = skillsRoot,
     )

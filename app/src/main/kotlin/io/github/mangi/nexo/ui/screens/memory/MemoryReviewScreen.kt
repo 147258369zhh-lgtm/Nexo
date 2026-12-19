@@ -139,7 +139,7 @@ internal fun AgentMemoryScreen(
     }
     val names = state.scopeNames + projects + localProjects
     val entries = rows?.getOrNull().orEmpty()
-    val active = remember(entries) { entries.filter { it.status == "active" && (it.expiresAt == null || it.expiresAt > System.currentTimeMillis()) } }
+    val active = remember(entries) { entries.filter { it.status == "active" && it.expiresAt?.let { end -> end > System.currentTimeMillis() } != false } }
     val skillRecommendationCount by produceState(0, context, active.size) {
         value = readMemoryWorkspace { MemorySkillBridge.recommendations(context).size }.getOrDefault(0)
     }

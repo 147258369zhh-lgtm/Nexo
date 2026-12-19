@@ -51,8 +51,9 @@ class RuntimeDirectMediaActionsTest {
         assertEquals("image_edit", args.getString("operation"))
         assertEquals(requestId, args.getString("request_id"))
         assertEquals("artifact-1", args.getJSONArray("image_paths").getString(0))
-        assertFalse(restored.handoff!!.payload.contains(prompt))
-        assertFalse(restored.handoff.payload.contains("artifact-1"))
+        val payload = requireNotNull(restored.handoff).payload
+        assertFalse(payload.contains(prompt))
+        assertFalse(payload.contains("artifact-1"))
         assertTrue(restored.config.apiKey.isEmpty())
         assertTrue(restored.config.model.isEmpty())
         assertFalse(AgentRuntimeRequestConfigResolver.requiresRuntimeConfig(restored))
@@ -93,7 +94,7 @@ class RuntimeDirectMediaActionsTest {
     }
 
     @Test
-    fun speechCommandUsesExistingVoiceGateAndReturnsAPlayableArtifactWithoutChat() {
+    fun speechCommandUsesExistingVoiceGateAndReturnsAPlayableArtifactWithoutChat() = runBlocking {
         val text = "A line to narrate"
         val request = RuntimeDirectMediaActions.request(RuntimeDirectMediaActions.Action.Speech(TtsProvider.MINIMAX),
             text, subject, requestId)
@@ -114,7 +115,7 @@ class RuntimeDirectMediaActionsTest {
         }
         val ref = RunArtifactReference("artifact-voice", "speech.wav", "audio/wav")
         val events = mutableListOf<AgentEvent>()
-        val result = RuntimeDirectMediaActions.execute(restored, command, authorize = { call ->
+        val result = RuntimeDirectMediaActions.executeSuspend(restored, command, authorize = { call ->
             assertEquals("voice_synthesize", call.name)
             CapabilityAuthorization.Allowed
         }, dispatch = {
@@ -153,9 +154,9 @@ class RuntimeDirectMediaActionsTest {
     @Test
     fun activeDuplicateCanAttachButCannotChangeThePinnedSelection() {
         val request = request()
-        val registry = RuntimeRunRegistry()
-        val session = AgentRuntimeSession(request.runId, operation = request.operation)
-        val run = RuntimeRunRegistry.Run(request, session)
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
+        val session = AgentRuntimeSession(request.runId, AgentRunController(), operation = request.operation)
+        val run = RuntimeServiceRun(request, session)
         assertEquals(RuntimeRunRegistry.Admission.Accepted(run), registry.admit(request) { run })
         assertEquals(RuntimeRunRegistry.Admission.Duplicate(run), registry.admit(request) { error("duplicate execution") })
         val changed = RuntimeDirectMediaActions.request(ImageModelBinding("other-provider", selection.modelId),
@@ -165,9 +166,9 @@ class RuntimeDirectMediaActionsTest {
     }
 
     @Test
-    fun gateDenialCannotDispatch() {
+    fun gateDenialCannotDispatch() = runBlocking {
         val request = request()
-        val result = RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
+        val result = RuntimeDirectMediaActions.executeSuspend(request, RuntimeDirectMediaActions.command(request),
             authorize = { CapabilityAuthorization.Denied("LOCAL_CONFIRMATION_DENIED", "denied") },
             dispatch = { error("Denied command reached cloud") }, checkActive = {},
             event = { error("Denied command reported a dispatch") })
@@ -176,13 +177,13 @@ class RuntimeDirectMediaActionsTest {
     }
 
     @Test
-    fun normalToolReceiptPublishesArtifactsWithoutModelTelemetry() {
+    fun normalToolReceiptPublishesArtifactsWithoutModelTelemetry() = runBlocking {
         val request = request()
         val events = mutableListOf<AgentEvent>()
         val telemetry = AgentRunTelemetry(request, priceResolver = { _, _ -> error("No model price lookup") })
         val ref = RunArtifactReference("artifact-1", "image.png", "image/png")
         val calls = mutableListOf<AgentToolProtocol.ToolCall>()
-        val result = RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
+        val result = RuntimeDirectMediaActions.executeSuspend(request, RuntimeDirectMediaActions.command(request),
             authorize = { calls += it; CapabilityAuthorization.Allowed }, dispatch = {
                 calls += it.call
                 AgentToolProtocol.ToolResult("""{"ok":true,"files":[{"artifact_id":"artifact-1"}]}""", artifacts = listOf(ref))
@@ -206,19 +207,21 @@ class RuntimeDirectMediaActionsTest {
         val request = request()
         var approved = false
         assertThrows(IllegalStateException::class.java) {
-            RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
-                authorize = { approved = true; CapabilityAuthorization.Allowed },
-                dispatch = { error("Cancelled command reached cloud") },
-                checkActive = { check(!approved) }, event = { error("Cancelled command reported a dispatch") })
+            runBlocking {
+                RuntimeDirectMediaActions.executeSuspend(request, RuntimeDirectMediaActions.command(request),
+                    authorize = { approved = true; CapabilityAuthorization.Allowed },
+                    dispatch = { error("Cancelled command reached cloud") },
+                    checkActive = { check(!approved) }, event = { error("Cancelled command reported a dispatch") })
+            }
         }
     }
 
     @Test
-    fun uncertainSettlementIsNotReplayed() {
+    fun uncertainSettlementIsNotReplayed() = runBlocking {
         val request = request()
         val events = mutableListOf<AgentEvent>()
         var dispatched = 0
-        val result = RuntimeDirectMediaActions.execute(request, RuntimeDirectMediaActions.command(request),
+        val result = RuntimeDirectMediaActions.executeSuspend(request, RuntimeDirectMediaActions.command(request),
             authorize = { CapabilityAuthorization.Allowed }, dispatch = {
                 dispatched++
                 AgentToolProtocol.ToolResult("""{"ok":false,"error":"request_outcome_unknown","outcome_unknown":true,"retry_safe":false}""")
@@ -230,7 +233,7 @@ class RuntimeDirectMediaActionsTest {
     }
 
     @Test
-    fun meetingVideoAndStatusRemainDistinctBoundedCommands() {
+    fun meetingVideoAndStatusRemainDistinctBoundedCommands() = runBlocking {
         val media = RuntimeDirectMediaActions
         val meeting = ConversationSubject.meeting(subject.id)
         val video = media.request(RuntimeDirectMediaActions.Action.Video("wan2.6-i2v-flash", "artifact-in"),
@@ -259,7 +262,7 @@ class RuntimeDirectMediaActionsTest {
         assertEquals(setOf("operation", "task_id", "request_id"), query.keys().asSequence().toSet())
         assertEquals(media.VIDEO_STATUS, query.getString("operation"))
         assertFalse(status.prompt.contains("unused draft"))
-        val rejected = media.execute(status, media.command(status),
+        val rejected = media.executeSuspend(status, media.command(status),
             authorize = { CapabilityAuthorization.Denied("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "denied") },
             dispatch = { error("Denied status call reached host") }, checkActive = {}, event = {})
         assertFalse(rejected.ok)
@@ -316,11 +319,11 @@ class RuntimeDirectMediaActionsTest {
     }
 
     @Test
-    fun receiptWithTaskIdSurvivesStopAfterDispatchAndDoesNotExposePaths() {
+    fun receiptWithTaskIdSurvivesStopAfterDispatchAndDoesNotExposePaths() = runBlocking {
         val media = RuntimeDirectMediaActions
         val request = media.request(RuntimeDirectMediaActions.Action.Video("wan2.7-t2v"), prompt, subject)
         var dispatchReturned = false
-        val result = media.execute(request, media.command(request), authorize = { CapabilityAuthorization.Allowed },
+        val result = media.executeSuspend(request, media.command(request), authorize = { CapabilityAuthorization.Allowed },
             dispatch = {
                 dispatchReturned = true
                 AgentToolProtocol.ToolResult("""{"ok":true,"pending":true,"task_id":"task-video","path":"/app/private/device"}""")
@@ -331,13 +334,20 @@ class RuntimeDirectMediaActionsTest {
         assertTrue(media.displayResult(result).contains("不要重新提交"))
     }
     @Test
-    fun unexpectedStatusReceiptDoesNotPublishAnotherTaskOrClaimSuccess() {
+    fun unexpectedStatusReceiptDoesNotPublishAnotherTaskOrClaimSuccess() = runBlocking {
         val media = RuntimeDirectMediaActions
         val status = media.request(RuntimeDirectMediaActions.Action.Status(true, "expected-task"), "", subject)
-        val result = media.execute(status, media.command(status), authorize = { CapabilityAuthorization.Allowed },
-            dispatch = { AgentToolProtocol.ToolResult("""{"ok":true,"pending":true,"task_id":"other-task"}""") },
-            checkActive = {}, event = {})
+        val result = media.executeSuspend(status, media.command(status), authorize = { CapabilityAuthorization.Allowed },
+            dispatch = {
+                AgentToolProtocol.ToolResult(
+                    """{"ok":true,"pending":true,"task_id":"other-task"}""",
+                    artifacts = listOf(RunArtifactReference("wrong-file", "other.mp4", "video/mp4")),
+                )
+            },
+            checkActive = {}, event = { if (it is AgentEvent.ToolFinished) assertTrue(it.artifacts.isEmpty()) })
         assertFalse(result.ok)
+        assertTrue(media.resultArtifacts(result).isEmpty())
+        assertFalse(result.content.contains("wrong-file"))
         assertFalse(result.content.contains("other-task"))
         assertTrue(JSONObject(result.content).getBoolean("outcome_unknown"))
     }

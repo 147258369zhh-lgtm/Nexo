@@ -205,6 +205,21 @@ class NexoGoalEditLedgerTest {
         assertTrue(receipts.toString(), receipts.any { "SEARCH" in it && "execution_events_successful_tool_receipt" in it })
     }
 
+    @Test fun ambiguousReceiptFromAnotherSessionDoesNotAuthorizeEditing() {
+        val owner = start("owner")
+        val first = startTool(owner)
+        finishTool(owner, first, true)
+        cancel(owner)
+        val other = start("other", SessionId("outside"))
+        store.append(other, first)
+        finishTool(other, first, false)
+        cancel(other)
+        val failure = assertThrows(IllegalStateException::class.java) {
+            store.requireGoalEditSettled(session, listOf(owner), requiredToolReceipts = setOf(first.itemId!!.value))
+        }
+        assertEquals("GOAL_EDIT_EFFECT_REVIEW_REQUIRED", failure.message)
+    }
+
     @Test fun receiptMustBeExactSuccessfulAndFromTerminalFamilyButNotExcludedRoot() {
         val history = start("history")
         val child = start("child", SessionId("child-session"), history)

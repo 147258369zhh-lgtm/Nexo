@@ -30,7 +30,7 @@ internal object MemoryGraphReads {
         includeArchived: Boolean = false,
     ): MemoryGraphSnapshot = withContext(Dispatchers.IO) {
         val db = LearningDatabase.get(context)
-        val graphRepo = MemoryGraphRepository(db)
+        val graphRepo = MemoryGraphRepository(db, db.memoryDao())
         graphRepo.backfillMissingGraphData(scopeNames)
         graphRepo.buildGraphSnapshot(scopeNames = scopeNames, includeArchived = includeArchived)
     }
@@ -42,7 +42,7 @@ internal object MemoryGraphReads {
     ): MemoryGraphSnapshot = withContext(Dispatchers.IO) {
         val db = LearningDatabase.get(context)
         val reviewRepo = MemoryReviewRepository(db)
-        val graphRepo = MemoryGraphRepository(db)
+        val graphRepo = MemoryGraphRepository(db, db.memoryDao())
         val settings = io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore.read(context)
         reviewRepo.runLifecyclePass(retentionDays = settings.retentionDays, scopeNames = scopeNames)
         val active = db.memoryDao().entries().filter { it.status == "active" }

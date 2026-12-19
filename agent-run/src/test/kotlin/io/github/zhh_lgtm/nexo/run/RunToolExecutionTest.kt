@@ -75,6 +75,19 @@ class RunToolExecutionTest {
         assertEquals(0, global.waitingCount())
     }
 
+    @Test fun stopSignalsAndInterruptionsAreNeverConvertedToToolReceipts() {
+        class Stop : RuntimeException(), RunStopSignal
+        host.execute = { throw Stop() }
+        assertThrows(Stop::class.java) {
+            runBlocking { runner.executeParallel(listOf("a"), true) { fail("unexpected receipt") } }
+        }
+        host.execute = { throw InterruptedException() }
+        assertThrows(InterruptedException::class.java) {
+            runBlocking { runner.executeParallel(listOf("b"), false) { fail("unexpected receipt") } }
+        }
+        assertTrue(host.completed.isEmpty())
+    }
+
     @Test fun readerFailureOrCancelledInputNeverAcquiresChildPermits() = runBlocking {
         host.execute = {
             assertEquals(2, global.availablePermits())

@@ -13,7 +13,8 @@ import io.github.mangi.nexo.agent.model.AgentWorkflowToolCatalog
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.NexoExecutionRecorder
-import io.github.mangi.nexo.agent.runtime.RunToolRouter
+import io.github.mangi.nexo.agent.runtime.RunToolSelection
+import io.github.mangi.nexo.agent.runtime.RunToolArguments
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
@@ -46,6 +47,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class PlanGoalAutoEscalationAuditTest {
+    @org.junit.Before fun initializePolicyStorage() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
     private val scope = "audit-workflow-scope"
 
@@ -78,7 +83,7 @@ class PlanGoalAutoEscalationAuditTest {
     fun initialToolIdsExposeWorkflowUserInputAndCodeAuditToolsInPlanGoalAndAutoChatModes() {
         val req = baseWireRequest()
 
-        val planTools = RunToolRouter.computeInitialToolIds(
+        val planTools = RunToolSelection.computeInitialToolIds(
             request = req,
             mode = RunMode.PLAN,
             hasWorkflowPolicy = true,
@@ -103,7 +108,7 @@ class PlanGoalAutoEscalationAuditTest {
         assertTrue("glob_files" in planTools)
         assertTrue("stat_file" in planTools)
 
-        val goalTools = RunToolRouter.computeInitialToolIds(
+        val goalTools = RunToolSelection.computeInitialToolIds(
             request = req,
             mode = RunMode.GOAL,
             hasWorkflowPolicy = true,
@@ -124,7 +129,7 @@ class PlanGoalAutoEscalationAuditTest {
         assertTrue("request_user_input" in goalTools)
         assertTrue("read_file" in goalTools)
 
-        val chatAutoTools = RunToolRouter.computeInitialToolIds(
+        val chatAutoTools = RunToolSelection.computeInitialToolIds(
             request = req,
             mode = RunMode.CHAT,
             hasWorkflowPolicy = true,
@@ -144,7 +149,7 @@ class PlanGoalAutoEscalationAuditTest {
         assertTrue("goal_manage" in chatAutoTools)
         assertTrue("request_user_input" in chatAutoTools)
 
-        val simpleTools = RunToolRouter.computeInitialToolIds(
+        val simpleTools = RunToolSelection.computeInitialToolIds(
             request = req,
             mode = RunMode.SIMPLE,
             hasWorkflowPolicy = false,
@@ -201,7 +206,7 @@ class PlanGoalAutoEscalationAuditTest {
                     ),
                 ).toString(),
         )
-        val normalized = RunToolRouter.normalizeWorkflowToolCall(rawCall)
+        val normalized = RunToolArguments.normalizeWorkflowToolCall(rawCall)
         val normalizedArgs = JSONObject(normalized.argumentsJson)
         assertFalse(normalizedArgs.has("goal_id"))
         assertFalse(normalizedArgs.has("plan_id"))
@@ -214,7 +219,7 @@ class PlanGoalAutoEscalationAuditTest {
             name = "write_file",
             argumentsJson = JSONObject().put("path", "/tmp/a.txt").put("content", JSONObject.NULL).toString(),
         )
-        assertEquals(writeCall.argumentsJson, RunToolRouter.normalizeWorkflowToolCall(writeCall).argumentsJson)
+        assertEquals(writeCall.argumentsJson, RunToolArguments.normalizeWorkflowToolCall(writeCall).argumentsJson)
     }
 
     @Test
@@ -328,7 +333,7 @@ class PlanGoalAutoEscalationAuditTest {
     @Test
     fun lazyCatalogInPlanModeExposesResearchBeforeAndDuringReadStepsWithoutGrantingWrites() {
         val directory = NexoCapabilityDirectory.get(context)
-        val initialIds = RunToolRouter.computeInitialToolIds(
+        val initialIds = RunToolSelection.computeInitialToolIds(
             request = baseWireRequest(),
             mode = RunMode.PLAN,
             hasWorkflowPolicy = true,

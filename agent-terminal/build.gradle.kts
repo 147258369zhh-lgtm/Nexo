@@ -20,9 +20,13 @@ android {
 }
 
 dependencies {
+    implementation(project(":agent-network"))
+    api(project(":agent-device"))
     api(project(":agent-workspace"))
     api(project(":core-runtime"))
     api(project(":agent-model"))
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

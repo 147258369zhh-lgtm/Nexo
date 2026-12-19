@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.data.db.NexoDatabase
@@ -34,16 +35,16 @@ class AgentRuntimePreparationFailureTest {
                 images = emptyList(),
                 handoff = AgentRuntimeWire.EntryHandoff("preparation-failed", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
             )
-            val run = RuntimeRunRegistry.Run(request, AgentRuntimeSession(request.runId, resultSink = {
+            val run = RuntimeServiceRun(request, AgentRuntimeSession(request.runId, AgentRunController(), resultSink = {
                 storedBeforeDelivery = runBlocking { AgentRuntimeResultStore.list(context) }.any { it.result.runId == request.runId }
                 delivered.countDown()
             }))
-            AgentRuntimeService::class.java.getDeclaredMethod("failBeforeExecution", RuntimeRunRegistry.Run::class.java, String::class.java).apply {
+            AgentRuntimeService::class.java.getDeclaredMethod("failBeforeExecution", RuntimeServiceRun::class.java, String::class.java).apply {
                 isAccessible = true
             }.invoke(serviceController.get(), run, "无法准备请求")
             assertTrue(delivered.await(10, TimeUnit.SECONDS))
             assertTrue(storedBeforeDelivery)
-            assertTrue(AgentRunCheckpointStore.list(context).isEmpty())
+            assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty())
             assertEquals("无法准备请求", AgentRuntimeResultStore.list(context).single().result.error)
             AgentRuntimeResultStore.remove(context, request.runId)
             assertTrue(AgentRuntimeResultStore.list(context).isEmpty())

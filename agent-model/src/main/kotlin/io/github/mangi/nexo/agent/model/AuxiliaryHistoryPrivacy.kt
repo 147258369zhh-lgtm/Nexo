@@ -22,5 +22,5 @@ object AuxiliaryHistoryPrivacy {
         }.getOrDefault(true)
 
     private fun restrictedText(text: String) = text.isNotBlank() &&
-        AgentModelLongMessagePromptOptimization.requiresLocalProcessing(AgentModelFileReferencePromptCodec.parse(text).request)
+        LongMessagePromptOptimization.requiresLocalProcessing(AgentFileReferencePromptCodec.parse(text).request)
 }

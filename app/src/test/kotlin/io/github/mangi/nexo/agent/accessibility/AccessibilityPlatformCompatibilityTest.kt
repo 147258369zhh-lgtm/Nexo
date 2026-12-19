@@ -65,7 +65,7 @@ class AccessibilityPlatformCompatibilityTest {
             val submissions = AtomicInteger()
             val executor = Executors.newSingleThreadExecutor()
             try {
-                val capture = executor.submit<AgentAccessibilityService.ScreenshotCaptureResult> {
+                val capture = executor.submit<ScreenshotCaptureResult> {
                     service.captureScreenshotExcludingOverlays(setOf("entry.app")) {
                         submissions.incrementAndGet()
                     }

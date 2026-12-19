@@ -75,17 +75,17 @@ class MemoryLeakClosureTest {
             domain = "project",
         )
         // With only GLOBAL available, unbound project memory is dropped (returns null)
-        assertNull(MemoryExtractionApplier.resolveDecisionTarget(projDecision, listOf("global"), emptyMap()))
+        assertNull(MemoryExtractionRouting.resolveDecisionTarget(projDecision, listOf("global"), emptyMap()))
         // With conversation scope available, falls back to conversation scope (never GLOBAL)
         val convFallback = requireNotNull(
-            MemoryExtractionApplier.resolveDecisionTarget(projDecision, listOf("global", "conversation:c-9"), emptyMap()),
+            MemoryExtractionRouting.resolveDecisionTarget(projDecision, listOf("global", "conversation:c-9"), emptyMap()),
         )
         assertEquals("conversation:c-9", convFallback.scope.key)
 
         // inferProjectIdByName ignores short <3 substrings and noisy contextText
         val noisyContext = "刚提到一下 Alpha 项目，但当前聊的是另一回事"
         val shortNameProjects = mapOf("p-ai" to "AI", "p-alpha" to "Alpha")
-        val noCrossMatch = MemoryExtractionApplier.resolveDecisionTarget(
+        val noCrossMatch = MemoryExtractionRouting.resolveDecisionTarget(
             decision = projDecision.copy(
                 item = projDecision.item.copy(topic = "RAIL 调试", content = "检查 rail 路径配置"),
             ),
@@ -126,10 +126,11 @@ class MemoryLeakClosureTest {
         val settings = MemoryAutomationSettings(capturePreferences = true, captureDecisions = true, captureProcedures = true)
         val applied = requireNotNull(
             db.withTransaction {
-                MemoryExtractionApplier.applyDecisionInTx(
-                    db = db,
+                MemoryDecisionWriter.applyDecisionInTx(
+                    db = db, dao = db.memoryDao(),
                     repo = repo,
                     decision = projectUpdate,
+                    presentedTarget = globalEntry,
                     settings = settings,
                     scopeKeys = listOf("global", "project:p-nexo", "conversation:c-1"),
                     knownProjects = emptyMap(),
@@ -177,6 +178,30 @@ class MemoryLeakClosureTest {
                 domain = "project",
             ),
         )
+    }
+
+    @Test
+    fun notebookAdditionsKeepTheirSectionScopeAndRejectStaleAnchors() = runBlocking(Dispatchers.IO) {
+        val global = requireNotNull(repo.writeActive(
+            AgentMemoryScope.GLOBAL, "long_term", "回复偏好", "回复保持简洁清晰",
+            "回复保持简洁清晰", "user", MemoryWriteOrigin.USER,
+        ))
+        val project = requireNotNull(repo.writeActive(
+            AgentMemoryScope.project("p-two"), "project", "开发计划", "计划周三完成接口迁移",
+            "计划周三完成接口迁移", "user", MemoryWriteOrigin.USER, expiresAt = now + 86_400_000L,
+        ))
+        val original = listOf(global, project)
+        val text = MemoryNotebookDocument.render(original)
+        assertNull(repo.saveNotebook(original, text + "\n\n## 项目进展\n\n目前已经完成接口联调"))
+        val dao = db.memoryDao()
+        val added = dao.entries().single { it.topic == "项目进展" }
+        assertEquals(project.scope, added.scope)
+        assertEquals(project.layer, added.layer)
+        assertEquals(project.expiresAt, added.expiresAt)
+
+        dao.update(project.copy(updatedAt = project.updatedAt + 1))
+        assertNotNull(repo.saveNotebook(original, text + "\n\n## 后续安排\n\n计划周五复核迁移结果"))
+        assertTrue(dao.entries().none { it.topic == "后续安排" })
     }
 
     @Test

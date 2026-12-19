@@ -1,6 +1,18 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.control.ControlAuthorization
+import io.github.mangi.nexo.agent.control.ControlModelCatalog
+import io.github.mangi.nexo.agent.control.CurrentModelControlProvider
+import io.github.mangi.nexo.agent.control.ModelCatalogControlProvider
+import io.github.mangi.nexo.agent.control.NexoAppControlAuditStore
+import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
+import io.github.mangi.nexo.agent.control.SettingsControlOrigin
+import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
+import io.github.mangi.nexo.agent.control.NexoControlRegistry
+import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
+import io.github.zhh_lgtm.nexo.application.api.SettingsActorKind
+import org.json.JSONObject
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidatePurpose
@@ -59,6 +71,135 @@ class ModelCandidateRoutingTest {
                 )),
             ))
         }
+    }
+
+    @Test
+    fun catalogPersistsFirstUsableSelectionAndOrderInOneRevisionAndRejectsStaleWrites() = runBlocking {
+        val initial = SettingsDataStore.modelOrderSnapshot()
+        val requested = listOf(ModelCandidateBinding("missing", "unknown"), ModelCandidateBinding(ROUTE_PROVIDER, ROUTE_MODEL))
+        RuntimeConfigRepository.setModelCandidateSettings(ModelCandidateSettings(candidates = requested))
+        val written = SettingsDataStore.modelOrderSnapshot()
+        assertEquals(initial.revision + 1L, written.revision)
+        assertEquals(requested.map { it.modelId }, written.order.candidates.map { it.modelId })
+        assertEquals(ROUTE_PROVIDER, written.selectedProviderId)
+        assertEquals(ROUTE_MODEL, written.selectedModelId)
+        assertEquals(ROUTE_MODEL, SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+        SettingsDataStore.setSelection(PRIMARY_PROVIDER, PRIMARY_MODEL)
+        val intervening = SettingsDataStore.modelOrderSnapshot()
+        assertNull(SettingsDataStore.commitModelOrder(
+            written, initial.order, initial.selectedProviderId, initial.selectedModelId,
+        ))
+        assertEquals(intervening, SettingsDataStore.modelOrderSnapshot())
+    }
+
+    @Test
+    fun undoCurrentModelRestoresSelectionAndRejectsAnInterveningSelectionOnlyChange() = runBlocking {
+        val first = ModelCandidateBinding(PRIMARY_PROVIDER, PRIMARY_MODEL)
+        val second = ModelCandidateBinding(ROUTE_PROVIDER, ROUTE_MODEL)
+        RuntimeConfigRepository.setModelCandidateSettings(ModelCandidateSettings(candidates = listOf(first, second)))
+        val plane = NexoSettingsControlPlane.get(context)
+        suspend fun selectRoute() = plane.applyJson(
+            "settings.current_model", JSONObject().put("providerId", ROUTE_PROVIDER).put("modelId", ROUTE_MODEL),
+            SettingsActorKind.LOCAL_USER,
+        ).getString("auditId")
+        SettingsDataStore.clearSelectedModelIdForProvider(ROUTE_PROVIDER)
+        val receipt = selectRoute()
+        assertEquals(ROUTE_MODEL, SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+        assertEquals(ROUTE_MODEL, SettingsDataStore.settings().selectedModelId)
+        plane.rollbackJson(receipt, SettingsActorKind.LOCAL_USER)
+        assertEquals(PRIMARY_MODEL, SettingsDataStore.settings().selectedModelId)
+        assertEquals(PRIMARY_MODEL, SettingsDataStore.modelCandidateSettings().candidates.first().modelId)
+        assertNull(SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+        val secondReceipt = selectRoute()
+        SettingsDataStore.setSelection(PRIMARY_PROVIDER, PRIMARY_MODEL)
+        val newer = SettingsDataStore.modelOrderSnapshot()
+        assertEquals("SETTINGS_CHANGED_SINCE_AUDIT", runCatching {
+            plane.rollbackJson(secondReceipt, SettingsActorKind.LOCAL_USER)
+        }.exceptionOrNull()?.message)
+        assertEquals(newer, SettingsDataStore.modelOrderSnapshot())
+    }
+
+    @Test
+    fun undoGlobalOrderRestoresPriorProviderMemoryAndRejectsClearedKeys() = runBlocking {
+        SettingsDataStore.setSelection(ROUTE_PROVIDER, "previous-route")
+        SettingsDataStore.setSelection(PRIMARY_PROVIDER, PRIMARY_MODEL)
+        val plane = NexoSettingsControlPlane.get(context)
+        suspend fun changeOrder() = plane.applyJson(
+            "settings.model_candidates", JSONObject().put("candidates", org.json.JSONArray().put(
+                JSONObject().put("providerId", ROUTE_PROVIDER).put("modelId", ROUTE_MODEL),
+            )), SettingsActorKind.LOCAL_USER,
+        ).getString("auditId")
+        val receipt = changeOrder()
+        assertEquals(ROUTE_MODEL, SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+        plane.rollbackJson(receipt, SettingsActorKind.LOCAL_USER)
+        assertEquals("previous-route", SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+        val newer = changeOrder()
+        SettingsDataStore.clearSelectedModelIdForProvider(ROUTE_PROVIDER)
+        assertEquals("SETTINGS_CHANGED_SINCE_AUDIT", runCatching {
+            plane.rollbackJson(newer, SettingsActorKind.LOCAL_USER)
+        }.exceptionOrNull()?.message)
+        assertNull(SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
+    }
+
+    @Test
+    fun modelWritesUseOriginalRevisionEvenWhenPendingIsFollowedByAnIdenticalRepair() = runBlocking {
+        val catalog = ControlModelCatalog(
+            ensureBuiltInsMerged = {}, allProviders = ProviderRepository::allProviders,
+            providerByModelId = ProviderRepository::providerByModelId, providerById = ProviderRepository::providerById,
+            currentRuntimeConfig = { error("unexpected read after commit") }, primaryRuntimeConfig = { null },
+            credentialReady = { true }, configFor = RuntimeConfigRepository::buildRuntimeConfig,
+        )
+        val target = JSONObject().put("providerId", ROUTE_PROVIDER).put("modelId", ROUTE_MODEL)
+        for ((key, args) in listOf(
+            "settings.current_model" to target,
+            "settings.model_candidates" to JSONObject().put("candidates", org.json.JSONArray().put(target)),
+        )) {
+            SettingsDataStore.setSelection(PRIMARY_PROVIDER, PRIMARY_MODEL)
+            val initial = SettingsDataStore.modelOrderSnapshot()
+            var checks = 0
+            val auth = object : ControlAuthorization {
+                override fun hasActiveController() = false
+                override suspend fun authorizeAppControl(
+                    context: android.content.Context, info: NexoControlCapabilityInfo, parameters: JSONObject,
+                    permissionMode: AgentPermissionMode, settingsOrigin: SettingsControlOrigin?, isUndo: Boolean,
+                ) = true
+                override suspend fun effectiveMode(): AgentPermissionMode {
+                    if (++checks == 2) {
+                        val pending = NexoAppControlAuditStore(context).list(1).single()
+                        assertEquals("PENDING", pending.getString("phase"))
+                        assertEquals(key, pending.getString("capabilityId"))
+                        SettingsDataStore.setSelection(PRIMARY_PROVIDER, PRIMARY_MODEL)
+                    }
+                    return AgentPermissionMode.SMART_APPROVAL
+                }
+            }
+            val registry = object : NexoControlRegistry(auth) {}
+            registry.registerProvider(CurrentModelControlProvider(SettingsDataStore, catalog))
+            registry.registerProvider(ModelCatalogControlProvider(SettingsDataStore, catalog))
+            assertEquals("SETTINGS_CHANGED_SINCE_AUDIT", runCatching {
+                registry.execute(context, key, args)
+            }.exceptionOrNull()?.message)
+            assertEquals(initial.copy(revision = initial.revision + 1L), SettingsDataStore.modelOrderSnapshot())
+        }
+    }
+
+    @Test
+    fun legacyOrderReceiptWithoutProviderMemoryRemainsUndoable() = runBlocking {
+        val plane = NexoSettingsControlPlane.get(context)
+        val first = ModelCandidateBinding(PRIMARY_PROVIDER, PRIMARY_MODEL)
+        val second = ModelCandidateBinding(ROUTE_PROVIDER, ROUTE_MODEL)
+        RuntimeConfigRepository.setModelCandidateSettings(ModelCandidateSettings(candidates = listOf(first, second)))
+        val request = JSONObject().put("providerId", ROUTE_PROVIDER).put("modelId", ROUTE_MODEL)
+        val receipt = plane.applyJson("settings.current_model", request, SettingsActorKind.LOCAL_USER)
+        val oldBefore = receipt.getJSONObject("before").also { it.remove("providerSelections") }
+        val oldAfter = receipt.getJSONObject("after").also { it.remove("providerSelections") }
+        val id = NexoAppControlAuditStore(context).append(
+            "execute", "settings.current_model", request, true, durationMs = 1L,
+            before = oldBefore, after = oldAfter, phase = "APPLIED",
+        ).getString("id")
+        plane.rollbackJson(id, SettingsActorKind.LOCAL_USER)
+        assertEquals(PRIMARY_MODEL, SettingsDataStore.modelOrderSnapshot().selectedModelId)
+        assertEquals(ROUTE_MODEL, SettingsDataStore.selectedModelIdForProvider(ROUTE_PROVIDER))
     }
 
     @Test

@@ -2,7 +2,6 @@ package io.github.mangi.nexo.fork.a2a
 
 import android.app.Application
 import android.content.Context
-import io.github.mangi.nexo.AppProcessPolicy
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.approval.PolicyEngine
@@ -41,7 +40,6 @@ class A2AProtectivePolishTest {
 
     @Before
     fun setUp() {
-        AppProcessPolicy.processNameOverrideForTests = null
         context = RuntimeEnvironment.getApplication()
         DatabaseRegistry.deleteAllForTests(context)
         context.getSharedPreferences("nexo_a2a_inbound", Context.MODE_PRIVATE).edit().clear().commit()
@@ -52,7 +50,6 @@ class A2AProtectivePolishTest {
 
     @After
     fun tearDown() {
-        AppProcessPolicy.processNameOverrideForTests = null
         DatabaseRegistry.deleteAllForTests(context)
     }
 
@@ -178,12 +175,12 @@ class A2AProtectivePolishTest {
             ),
         )
 
-        val allowedGrant = A2AAccessRuntimeGuard.resolveGrant(context, "inbound-task-1", "device_status")
+        val allowedGrant = A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), "inbound-task-1", "device_status")
         assertTrue(allowedGrant.allowed)
         assertEquals(peerId, allowedGrant.peerId)
         assertEquals(A2AToolTier.RESTRICTED, allowedGrant.tier)
 
-        val deniedGrant = A2AAccessRuntimeGuard.resolveGrant(context, "inbound-task-1", "terminal_exec")
+        val deniedGrant = A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), "inbound-task-1", "terminal_exec")
         assertFalse(deniedGrant.allowed)
         assertEquals(peerId, deniedGrant.peerId)
 

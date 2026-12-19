@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.data.repository.providerCredential
 import io.github.mangi.nexo.data.model.CloudCapabilities
 import io.github.mangi.nexo.data.model.CloudCapabilityDefinition
 import io.github.mangi.nexo.data.model.CloudCapabilityRoute

@@ -48,6 +48,7 @@ import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.application.diagnostics.StorageDbHealthSnapshot
 import io.github.mangi.nexo.application.diagnostics.StorageDiagnosticsService
 import io.github.mangi.nexo.config.Prefs
+import io.github.mangi.nexo.config.HookPreferences.putBooleanSync
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.fork.diagnostics.RuntimeDebugTrace
 import io.github.mangi.nexo.ui.app.EnhancementSettingsHistory
@@ -572,25 +573,3 @@ internal fun SwitchPref(
         enabled = enabled && !saving,
     )
 }
-
-/**
- * 同步写入布尔值。RemotePreferences 的 [commit] 先更新本进程 map 再同步等待 binder 提交，
- * 失败（binder RemoteException）返回 false 但本进程 map 已被改写——此时 hook 进程收不到新值。
- * 返回是否提交成功，供调用方决定是否更新 UI。
- */
-internal fun putBooleanSync(prefs: SharedPreferences, key: String, value: Boolean): Boolean =
-    runCatching { prefs.edit().putBoolean(key, value).commit() }.getOrDefault(false)
-
-internal fun putStringSync(prefs: SharedPreferences, key: String, value: String): Boolean =
-    runCatching {
-        prefs.edit().putString(key, value).apply {
-            if (key == Prefs.Keys.POWER_KEY_ASSISTANT_TARGET) {
-                // Re-selecting the same target is still an explicit request. Persist
-                // its id with the target so a delayed callback cannot apply an old choice.
-                putString(
-                    io.github.mangi.nexo.hook.system.AssistantManager.SELECTION_REQUEST_KEY,
-                    "${android.os.Process.myUserHandle().hashCode()}:${java.util.UUID.randomUUID()}",
-                )
-            }
-        }.commit()
-    }.getOrDefault(false)

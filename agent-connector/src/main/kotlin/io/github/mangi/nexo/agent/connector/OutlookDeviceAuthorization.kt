@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.Instant
@@ -136,7 +137,7 @@ class OutlookDeviceAuthorization(
         suspendCancellableCoroutine { continuation ->
             val form = FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
             val call = http.newCall(Request.Builder().url("$authority/$endpoint").post(form).build())
-            val controllerBinding = io.github.mangi.nexo.agent.web.WebHttpCancellationBridge.registerCancel?.invoke(call::cancel)
+            val controllerBinding = RunExecutionScope.current()?.registerCancel(call::cancel)
             fun finish() { controllerBinding?.close() }
             continuation.invokeOnCancellation {
                 call.cancel()

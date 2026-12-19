@@ -94,4 +94,11 @@ class SettingsGrantPolicyTest {
         val result = SettingsGrantPolicy.evaluate(listOf(broad, exact), remote, "settings.learning", 1, 1_500)
         assertEquals("exact", result.grant?.id)
     }
+
+    @Test fun unrelatedExactPatternCannotRaiseThePriorityOfAWildcardGrant() {
+        val broad = grant(id = "z-broad", scope = listOf("settings.*", "settings.other"), singleUse = true)
+        val exact = grant(id = "a-exact", scope = listOf("settings.learning"))
+        val result = SettingsGrantPolicy.evaluate(listOf(broad, exact), remote, "settings.learning", 1, 1_500)
+        assertEquals("a-exact", result.grant?.id)
+    }
 }

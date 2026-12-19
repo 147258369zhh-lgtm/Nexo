@@ -33,6 +33,8 @@ android {
 }
 
 dependencies {
+    api(project(":application-api"))
+    api(project(":core-runtime"))
     api(libs.room.runtime)
     api(libs.room.ktx)
     implementation(libs.kotlinx.serialization.json)

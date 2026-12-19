@@ -1,12 +1,13 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.content.Context
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.memory.ConversationMemoryPins
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
+import io.github.mangi.nexo.agent.memory.consumeRunFeedback
 import io.github.mangi.nexo.agent.model.AgentContextLink
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.ConversationMessage
@@ -17,6 +18,8 @@ import io.github.mangi.nexo.agent.model.AgentModelExecutionException
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentModelFallbackPolicy
 import io.github.mangi.nexo.agent.model.AgentProviderClient
+import io.github.mangi.nexo.agent.model.AgentTraceFormatter
+import io.github.mangi.nexo.agent.model.BudgetedAgentProvider
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
 import io.github.mangi.nexo.agent.model.AgentRunExtensions
 import io.github.mangi.nexo.agent.model.AuxiliaryHistoryPrivacy
@@ -105,11 +108,13 @@ internal class AgentRuntimeRunExecutor(
             ).execute(session, request)
         }
         if (request.operation == AgentRuntimeWire.OP_MODEL_TASK) {
-            return ModelTaskRunExecutor(
-                modelTaskProvider = modelTaskProvider,
-                acceptEvent = { s, e -> acceptEvent(s, e, null, null, null) },
+            val task = ModelTaskRunExecutor<AgentRunController>(
+                modelTaskProvider = { BudgetedAgentProvider.wrap(modelTaskProvider(it)) },
+                traceFormatter = ::AgentTraceFormatter,
+                acceptEvent = { event -> acceptEvent(session, event, null, null, null) },
                 persistArtifacts = persistArtifacts,
             ).execute(session, request)
+            return Outcome(task.result, null, task.completedRequest, task.response, task.shouldUpdateHost)
         }
 
         val runController = session.controller
@@ -143,7 +148,7 @@ internal class AgentRuntimeRunExecutor(
         var experienceTruncated = false
         var entrySurfaceGuard: EntrySurfaceGuard? = null
         var toolExecutor: AutoCloseable? = null
-        var toolsBinding: AgentRunController.ResourceBinding? = null
+        var toolsBinding: AutoCloseable? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
         var response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null
@@ -442,7 +447,7 @@ internal class AgentRuntimeRunExecutor(
         } catch (suspended: RunSuspendedForApprovalException) {
             val suspendedResult = session.suspendForApproval(suspended.request) { checkpointRecorder?.seal() }
             suspendedForApproval = true
-            val gateway = AndroidRunGateway.get(appContext)
+            val gateway = runtimeGateway(appContext)
             gateway.onApprovalSuspended(canonicalRun.runId, suspended.request)
             originCanonical?.let { origin ->
                 gateway.onApprovalSuspended(origin, suspended.request)
@@ -568,7 +573,7 @@ internal class AgentRuntimeRunExecutor(
             RunState.SUCCEEDED -> RunEventType.RUN_SUCCEEDED
             else -> RunEventType.RUN_FAILED
         }
-        val gateway = AndroidRunGateway.get(appContext)
+        val gateway = runtimeGateway(appContext)
         gateway.onLiveEvent(canonicalRun.runId, finalState, finalType)
         originCanonical?.let { origin ->
             runCatching {
@@ -603,7 +608,7 @@ internal class AgentRuntimeRunExecutor(
         AgentRunArchiveStore.record(archivedEvents, event)
         if (canonicalRunId != null || originCanonicalRunId != null) {
             runCatching {
-                val gateway = AndroidRunGateway.get(appContext)
+                val gateway = runtimeGateway(appContext)
                 canonicalRunId?.let { gateway.onAgentEvent(it, event) }
                 originCanonicalRunId?.let { gateway.onAgentEvent(it, event) }
             }

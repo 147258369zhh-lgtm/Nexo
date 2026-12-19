@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import android.app.Application
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -17,7 +18,7 @@ class MetricsTestApplicationShadow : ShadowApplication() {
         try {
             Shadow.directlyOn<Void, Application>(application, Application::class.java, "onTerminate")
         } finally {
-            AgentMetricsDatabase.closeForTests(terminatedApplication = application)
+            NexoMetricsDatabase.closeForTests(terminatedApplication = application)
         }
     }
 }

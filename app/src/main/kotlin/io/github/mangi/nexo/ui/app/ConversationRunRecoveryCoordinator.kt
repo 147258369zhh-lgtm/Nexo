@@ -6,13 +6,15 @@ import io.github.mangi.nexo.agent.model.AgentContextRestore
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.nexo.agent.model.LongMessagePromptOptimization
 import io.github.mangi.nexo.agent.runtime.AgentEvent
+import io.github.mangi.nexo.agent.runtime.AgentRunCheckpoint
 import io.github.mangi.nexo.agent.runtime.AgentRunCheckpointStore
+import io.github.mangi.nexo.agent.runtime.AgentRunRecoveryCoordinator
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeService
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.agent.runtime.RecoveredRunInputStore
-import io.github.mangi.nexo.agent.runtime.RunInputForms
+import io.github.zhh_lgtm.nexo.run.input.RunInputForms
 import io.github.mangi.nexo.agent.runtime.RunInputRequest
 import io.github.mangi.nexo.agent.runtime.RunUserInput
 import io.github.mangi.nexo.agent.runtime.RuntimeDirectMediaActions
@@ -24,9 +26,10 @@ import io.github.mangi.nexo.fork.meeting.MeetingRunCoordinator
 import io.github.mangi.nexo.ui.model.SystemNoticeCode
 import io.github.mangi.nexo.ui.model.SystemNoticeMessageUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
+import io.github.zhh_lgtm.nexo.application.api.ReplayVerdict
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.kernel.api.RunSource
-import io.github.zhh_lgtm.nexo.ui.chat.ChatRunRecovery
+import io.github.mangi.nexo.agent.runtime.ChatRunRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,6 +49,7 @@ internal class ConversationRunRecoveryCoordinator(
     private val streamStore: ConversationStreamStore,
     private val searchArchiveStore: ConversationSearchArchiveStore,
     private val runLauncher: ConversationRunLauncher,
+    private val verdictFor: (String) -> ReplayVerdict,
 ) {
     fun startInitialRecovery() {
         streamStore.setRuntimeRecoveryInProgress(true)
@@ -87,7 +91,7 @@ internal class ConversationRunRecoveryCoordinator(
     /** 用 checkpoint、终态 outbox 与 active session 一次性对账，避免用进程存活推断 run 状态。 */
     suspend fun recoverRuntimeRuns() {
         val client = AgentRuntimeClient(appContext, AndroidAgentLogger)
-        val checkpoints = withContext(Dispatchers.IO) { AgentRunCheckpointStore.list(appContext) }
+        val checkpoints = withContext(Dispatchers.IO) { AgentRunCheckpointStore.list(appContext, verdictFor) }
         val snapshot = ChatRunRecovery.snapshot(
             readResults = {
                 val queries = listOf(AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, RuntimeDirectMediaActions.SOURCE)
@@ -245,7 +249,7 @@ internal class ConversationRunRecoveryCoordinator(
 
     /** 把安全事件恢复为 UI 轨迹；半截回复不进入模型 history，设备工具也不会重放。 */
     private fun restoreCheckpointTrace(
-        checkpoint: AgentRunCheckpointStore.Checkpoint,
+        checkpoint: AgentRunCheckpoint,
         interrupted: Boolean,
     ): Boolean {
         val runId = checkpoint.runId

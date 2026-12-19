@@ -127,6 +127,7 @@ class WebSocketConnectorTransport(
     private val endpoint: String,
     private val security: ConnectorSecurityManager,
     private val bearerToken: String? = null,
+    private val recheckBoundSession: Boolean = false,
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
 ) : ConnectorTransport {
     private val eventChannel = Channel<ConnectorEvent>(32)
@@ -134,6 +135,9 @@ class WebSocketConnectorTransport(
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
+        .apply {
+            if (recheckBoundSession) followRedirects(false).followSslRedirects(false)
+        }
         .build()
     private var socket: WebSocket? = null
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -179,7 +183,7 @@ class WebSocketConnectorTransport(
             if (closed.get()) { socket?.cancel(); error("连接已关闭") }
             val ok = withTimeout(10_000) { connected.await() }
             ConnectorHealth(ok, if (ok) "WebSocket 已连接" else "WebSocket 握手失败")
-        }.getOrElse { ConnectorHealth(false, it.message ?: "WebSocket 连接失败") }
+        }.getOrElse { it.connectorProbeFailure("WebSocket 连接失败") }
     }
 
     override suspend fun invoke(request: ConnectorInvocation): ConnectorResult {
@@ -188,6 +192,8 @@ class WebSocketConnectorTransport(
         val current = socket ?: throw IOException("WebSocket 尚未连接")
         val id = request.arguments.optString("id").ifBlank { UUID.randomUUID().toString() }
         val payload = JSONObject(request.arguments.toString()).apply { remove("confirmed") }.put("id", id)
+        // The handshake may predate a confirmation dialog. Never send on a replaced login.
+        if (recheckBoundSession) withContext(Dispatchers.IO) { extraHeadersProvider() }
         val response = CompletableDeferred<JSONObject>()
         pending[id] = response
         if (!current.send(payload.toString())) {

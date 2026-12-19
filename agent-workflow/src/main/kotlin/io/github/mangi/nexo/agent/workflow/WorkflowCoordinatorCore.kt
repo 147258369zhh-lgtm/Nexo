@@ -53,7 +53,7 @@ open class WorkflowCoordinatorCore(
     private var approved: PlanDocument? = null
     private var stopped = false
     private var waitingFor: String? = null
-    var finalNote: String? = null
+    final override var finalNote: String? = null
         private set
 
     suspend fun prepareCore(command: WorkflowCommandMatcher?, recovery: Boolean) {
@@ -144,7 +144,7 @@ open class WorkflowCoordinatorCore(
         }
     }
 
-    suspend fun onGoalCreated(): JSONObject {
+    override suspend fun onGoalCreated(): JSONObject {
         val goal = state().goal ?: changed()
         if (goal.state == GoalState.RUNNING) {
             policy.activateGoal(goal.goalId, goal.revision)
@@ -188,7 +188,7 @@ open class WorkflowCoordinatorCore(
         return result
     }
 
-    fun instruction(): String = WorkflowInstructions.forRun(
+    override fun instruction(): String = WorkflowInstructions.forRun(
         policy = policy,
         state = state(),
         approved = approved,

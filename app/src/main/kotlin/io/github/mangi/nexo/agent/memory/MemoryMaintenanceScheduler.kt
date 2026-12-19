@@ -23,6 +23,11 @@ internal object MemoryMaintenanceScheduler {
     private const val MANUAL_WORK_NAME = "nexo-memory-manual"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    fun saveSettings(context: Context, settings: MemoryAutomationSettings) {
+        MemoryAutomationSettingsStore.persist(context, settings)
+        sync(context)
+    }
+
     fun sync(context: Context) {
         val appContext = context.applicationContext
         val settings = MemoryAutomationSettingsStore.read(appContext)

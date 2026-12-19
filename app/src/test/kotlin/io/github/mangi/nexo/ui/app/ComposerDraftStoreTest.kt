@@ -17,7 +17,7 @@ import io.github.mangi.nexo.ui.model.MessageEditUiState
 import io.github.mangi.nexo.ui.model.PendingImageUi
 import io.github.mangi.nexo.ui.model.QueuedMessageUi
 import io.github.zhh_lgtm.nexo.ui.chat.ChatAttachmentIntake
-import io.github.zhh_lgtm.nexo.ui.chat.ChatSubmissionDelivery
+import io.github.zhh_lgtm.nexo.run.ChatSubmissionDelivery
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred

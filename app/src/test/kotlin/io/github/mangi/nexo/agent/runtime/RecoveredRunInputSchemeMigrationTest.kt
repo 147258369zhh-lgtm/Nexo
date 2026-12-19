@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.runtime
 import android.app.Application
 import io.github.mangi.nexo.agent.workflow.WorkflowRevisionStore
 import io.github.mangi.nexo.storage.DatabaseRegistry
+import io.github.mangi.nexo.storage.NexoRunDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -31,7 +32,7 @@ class RecoveredRunInputSchemeMigrationTest {
 
     @Test
     fun runV1OutboxPersistsNexoWorkflowReferenceAcrossReopen() {
-        RecoveredRunInputStore(context).use { store ->
+        NexoRunDatabase.get(context).openHelper.let { store ->
             store.writableDatabase.execSQL(
                 "INSERT INTO input_outbox (request_id, original_run_id, run_id, answer_digest, payload_ref, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any?>("request", "original", "run", "digest", "nexo-workflow://scope/input/hash", "claimed", 10),
@@ -39,7 +40,7 @@ class RecoveredRunInputSchemeMigrationTest {
         }
         DatabaseRegistry.closeAllForTests(context)
 
-        RecoveredRunInputStore(context).use { store ->
+        NexoRunDatabase.get(context).openHelper.let { store ->
             store.readableDatabase.query("SELECT payload_ref, state FROM input_outbox WHERE request_id='request'").use { row ->
                 assertTrue(row.moveToFirst())
                 assertEquals("nexo-workflow://scope/input/hash", row.getString(0))

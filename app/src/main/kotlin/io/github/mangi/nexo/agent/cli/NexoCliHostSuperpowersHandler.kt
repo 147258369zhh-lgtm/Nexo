@@ -12,8 +12,6 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.webkit.MimeTypeMap
@@ -33,9 +31,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRisk
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -51,18 +46,58 @@ internal object NexoCliHostSuperpowers {
         artifactBus: ArtifactBus = NexoArtifactBus.shared,
     ) {
         val app = context.applicationContext
-        if (registry.resolve("llm") == null) registry.register(LlmCliBridgeHandler(context = app))
-        if (registry.resolve("embed") == null) registry.register(EmbedCliBridgeHandler(context = app))
-        if (registry.resolve("speech") == null) registry.register(SpeechCliBridgeHandler(context = app, artifactBus = artifactBus))
-        if (registry.resolve("vision") == null) registry.register(VisionCliBridgeHandler(context = app))
+        if (registry.resolve("llm") == null) {
+            registry.register(
+                LlmCliBridgeHandler(
+                    completer = { NexoCliModelBridge.complete(app, it) },
+                    modelLister = { NexoCliModelBridge.listModels(app, it) },
+                ),
+            )
+        }
+        if (registry.resolve("embed") == null) {
+            registry.register(
+                EmbedCliBridgeHandler(
+                    embedder = { text, localOnly, id -> NexoCliModelBridge.embed(app, text, localOnly, id) },
+                    workspaceFile = { NexoCliWorkspacePathResolver.resolveExistingWorkspaceFile(app, it) },
+                ),
+            )
+        }
+        val media = CliMediaHost(app, artifactBus)
+        if (registry.resolve("speech") == null) {
+            registry.register(SpeechCliBridgeHandler(media::runHostAsr, media::runHostTts))
+        }
+        if (registry.resolve("vision") == null) {
+            registry.register(VisionCliBridgeHandler(media::runHostOcr, media::runHostVisionAsk))
+        }
         if (registry.resolve("bus") == null) registry.register(BusCliBridgeHandler(context = app))
         if (registry.resolve("device") == null) registry.register(DeviceCliBridgeHandler(context = app))
         if (registry.resolve("clipboard") == null) registry.register(ClipboardCliBridgeHandler(context = app))
         if (registry.resolve("share") == null) registry.register(ShareCliBridgeHandler(context = app, artifactBus = artifactBus))
-        if (registry.resolve("schedule") == null) registry.register(ScheduleCliBridgeHandler(context = app))
+        if (registry.resolve("schedule") == null) {
+            registry.register(ScheduleCliBridgeHandler { activeOnly -> loadSchedules(app, activeOnly) })
+        }
         if (registry.resolve("app") == null) registry.register(AppCliBridgeHandler(context = app))
         if (registry.resolve("intent") == null) registry.register(IntentCliBridgeHandler(context = app))
         NexoCliExpandedHandlers.registerAll(context = app, registry = registry)
+    }
+
+    private suspend fun loadSchedules(ctx: Context, activeOnly: Boolean): JSONArray = withContext(Dispatchers.IO) {
+        val dao = AgentTaskDatabase.get(ctx).agentTaskDao()
+        val definitions = dao.definitionsNow().associateBy { it.id }
+        val schedules = dao.schedulesNow().filter { !activeOnly || !it.paused }
+        JSONArray().apply {
+            schedules.forEach { schedule ->
+                put(
+                    JSONObject()
+                        .put("schedule_id", schedule.id)
+                        .put("definition_id", schedule.definitionId)
+                        .put("title", definitions[schedule.definitionId]?.title.orEmpty())
+                        .put("kind", schedule.kind.name)
+                        .put("paused", schedule.paused)
+                        .put("next_run_at", schedule.nextRunAt ?: JSONObject.NULL),
+                )
+            }
+        }
     }
 
     fun wrapMcpHandlerWithCall(
@@ -113,7 +148,7 @@ internal class DeviceCliBridgeHandler(
         CliBridgeCommand("device", "set-timer", "Start a device countdown timer", EffectClass.REVERSIBLE_WRITE),
     )
 
-    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse = runCatching {
+    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse = cliResult {
         when (request.action) {
             "status" -> CliBridgeResponse.ok((statusProvider?.invoke() ?: readStatus()).toString())
             "network" -> CliBridgeResponse.ok((networkProvider?.invoke() ?: readNetwork()).toString())
@@ -214,14 +249,14 @@ internal class DeviceCliBridgeHandler(
                 CliBridgeResponse.EXIT_NOT_FOUND,
             )
         }
-    }.getOrElse { err ->
-        CliBridgeResponse.error("DEVICE_INFO_FAILED", err.message ?: "Device info unavailable")
+    }.getOrElse {
+        CliBridgeResponse.error("DEVICE_INFO_FAILED", "Device info unavailable")
     }
 
     private suspend fun runStructured(toolName: String, args: JSONObject, runId: String?): CliBridgeResponse {
         val payload = structuredRunner?.invoke(toolName, args)
             ?: CliStructuredDeviceHost.execute(requireNotNull(context) { "Device context unavailable" }, toolName, args, runId)
-        return CliStructuredDeviceHost.toCliResponse(payload, "DEVICE_ACTION_FAILED")
+        return CliDeviceResponse.toCliResponse(payload, "DEVICE_ACTION_FAILED")
     }
 
     private fun readStatus(): JSONObject {
@@ -268,7 +303,7 @@ internal class DeviceCliBridgeHandler(
     private fun readBattery(): JSONObject {
         val ctx = requireNotNull(context) { "Device context unavailable" }
         val battery = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val sticky = runCatching { ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+        val sticky = cliResult { ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
         val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val percent = if (level >= 0 && scale > 0) (level * 100) / scale else battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -311,15 +346,15 @@ internal class ClipboardCliBridgeHandler(
     )
 
     override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse = when (request.action) {
-        "get" -> runCatching {
+        "get" -> cliResult {
             val text = if (reader != null) reader.invoke() else readHostClipboard()
             val payload = JSONObject()
                 .put("has_text", !text.isNullOrEmpty())
                 .put("text", text.orEmpty())
                 .put("data_sensitivity", DataSensitivity.PRIVATE_READ_ONLY.wireValue)
             CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("CLIPBOARD_READ_FAILED", err.message ?: "Clipboard read unavailable")
+        }.getOrElse {
+            CliBridgeResponse.error("CLIPBOARD_READ_FAILED", "Clipboard read unavailable")
         }
 
         "set" -> {
@@ -330,19 +365,19 @@ internal class ClipboardCliBridgeHandler(
             if (text.length > MAX_CLIPBOARD_CHARS) {
                 return CliBridgeResponse.error("CLIPBOARD_TOO_LARGE", "Clipboard text exceeds 256 KiB limit")
             }
-            runCatching {
+            cliResult {
                 val ok = writer?.invoke(text) ?: writeHostClipboard(text)
                 if (!ok) return CliBridgeResponse.error("CLIPBOARD_WRITE_FAILED", "Unable to write system clipboard")
                 CliBridgeResponse.ok(JSONObject().put("written", true).put("length", text.length).toString())
-            }.getOrElse { err ->
-                CliBridgeResponse.error("CLIPBOARD_WRITE_FAILED", err.message ?: "Clipboard write failed")
+            }.getOrElse {
+                CliBridgeResponse.error("CLIPBOARD_WRITE_FAILED", "Clipboard write failed")
             }
         }
 
         else -> CliBridgeResponse.error("UNKNOWN_ACTION", "Unsupported clipboard action: ${request.action}", CliBridgeResponse.EXIT_NOT_FOUND)
     }
 
-    private fun readHostClipboard(): String? = runOnMainSync {
+    private suspend fun readHostClipboard(): String? = runOnMainSync {
         val ctx = requireNotNull(context) { "Clipboard context unavailable" }
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runOnMainSync null
         val clip = cm.primaryClip ?: return@runOnMainSync null
@@ -350,23 +385,19 @@ internal class ClipboardCliBridgeHandler(
         clip.getItemAt(0).coerceToText(ctx)?.toString()
     }
 
-    private fun writeHostClipboard(text: String): Boolean = runOnMainSync {
+    private suspend fun writeHostClipboard(text: String): Boolean = runOnMainSync {
         val ctx = requireNotNull(context) { "Clipboard context unavailable" }
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runOnMainSync false
         cm.setPrimaryClip(ClipData.newPlainText("Nexo CLI", text))
         true
-    } ?: false
+    }
 
-    private fun <T> runOnMainSync(block: () -> T): T? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val ref = AtomicReference<Result<T>>()
-        val latch = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
-            ref.set(runCatching(block))
-            latch.countDown()
-        }
-        check(latch.await(2, TimeUnit.SECONDS)) { "Clipboard main thread timed out" }
-        return ref.get()?.getOrThrow()
+    // Cancellation before the main dispatcher resumes must also remove a pending clipboard write.
+    private suspend fun <T> runOnMainSync(block: () -> T): T {
+        val completed = kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+            withContext(Dispatchers.Main.immediate) { Result.success(block()) }
+        } ?: error("Clipboard main thread timed out")
+        return completed.getOrThrow()
     }
 
     private companion object {
@@ -395,12 +426,12 @@ internal class ShareCliBridgeHandler(
         }
         val label = request.args["label"]?.trim()?.takeIf(String::isNotEmpty)
         val launchIntent = request.args["intent"].equals("true", ignoreCase = true)
-        return runCatching {
+        return cliResult {
             val payload = shareExecutor?.invoke(target, label, launchIntent, request.runId)
                 ?: executeHostShare(target, label, launchIntent, request.runId)
             CliBridgeResponse.ok(payload.toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("SHARE_FAILED", err.message ?: "Share delivery failed")
+        }.getOrElse {
+            CliBridgeResponse.error("SHARE_FAILED", "Share delivery failed")
         }
     }
 
@@ -424,12 +455,12 @@ internal class ShareCliBridgeHandler(
                 metadata = mapOf("source" to "nexo_cli_share"),
                 workspaceRoot = NexoCliWorkspacePathResolver.workspaceRoot(ctx).absolutePath,
             )
-            val contentUri = runCatching {
+            val contentUri = cliResult {
                 FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", existingFile)
             }.getOrNull()
             var intentLaunched = false
             if (launchIntent && contentUri != null) {
-                intentLaunched = runCatching {
+                intentLaunched = cliResult {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = mime
                         putExtra(Intent.EXTRA_STREAM, contentUri)
@@ -471,7 +502,7 @@ internal class ShareCliBridgeHandler(
         )
         var intentLaunched = false
         if (launchIntent) {
-            intentLaunched = runCatching {
+            intentLaunched = cliResult {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, target)
@@ -488,50 +519,5 @@ internal class ShareCliBridgeHandler(
             .put("guest_path", guestPath)
             .put("text_length", target.length)
             .put("shared_via_intent", intentLaunched)
-    }
-}
-
-internal class ScheduleCliBridgeHandler(
-    private val context: Context? = null,
-    private val lister: (suspend (activeOnly: Boolean) -> JSONArray)? = null,
-) : CliBridgeHandler {
-    override val namespace: String = "schedule"
-
-    override fun commands(): List<CliBridgeCommand> = listOf(
-        CliBridgeCommand("schedule", "list", "List scheduled automation tasks configured in Nexo", EffectClass.READ),
-    )
-
-    override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
-        if (request.action != "list") {
-            return CliBridgeResponse.error("UNKNOWN_ACTION", "Unsupported schedule action: ${request.action}", CliBridgeResponse.EXIT_NOT_FOUND)
-        }
-        val activeOnly = request.args["active_only"].equals("true", ignoreCase = true) ||
-            request.args["active-only"].equals("true", ignoreCase = true)
-        return runCatching {
-            val rows = lister?.invoke(activeOnly) ?: loadSchedules(activeOnly)
-            CliBridgeResponse.ok(JSONObject().put("count", rows.length()).put("schedules", rows).toString())
-        }.getOrElse { err ->
-            CliBridgeResponse.error("SCHEDULE_LIST_FAILED", err.message ?: "Schedule repository unavailable")
-        }
-    }
-
-    private suspend fun loadSchedules(activeOnly: Boolean): JSONArray = withContext(Dispatchers.IO) {
-        val ctx = requireNotNull(context) { "Schedule context unavailable" }
-        val dao = AgentTaskDatabase.get(ctx).agentTaskDao()
-        val definitions = dao.definitionsNow().associateBy { it.id }
-        val schedules = dao.schedulesNow().filter { !activeOnly || !it.paused }
-        JSONArray().apply {
-            schedules.forEach { schedule ->
-                put(
-                    JSONObject()
-                        .put("schedule_id", schedule.id)
-                        .put("definition_id", schedule.definitionId)
-                        .put("title", definitions[schedule.definitionId]?.title.orEmpty())
-                        .put("kind", schedule.kind.name)
-                        .put("paused", schedule.paused)
-                        .put("next_run_at", schedule.nextRunAt ?: JSONObject.NULL),
-                )
-            }
-        }
     }
 }

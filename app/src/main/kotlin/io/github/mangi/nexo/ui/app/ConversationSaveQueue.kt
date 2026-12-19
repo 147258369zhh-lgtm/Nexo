@@ -6,7 +6,7 @@ import io.github.mangi.nexo.application.conversation.AgentConversationPersistenc
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
-import io.github.zhh_lgtm.nexo.ui.chat.ChatSnapshotQueue
+import io.github.mangi.nexo.application.conversation.ChatSnapshotQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers

@@ -1,8 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.mangi.nexo.agent.runtime.AgentBillingTokens
 import io.github.mangi.nexo.agent.runtime.AgentRunController
-import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -37,7 +35,9 @@ internal class BudgetedAgentProvider private constructor(private val delegate: A
                     NexoLocalEngines.arbiter.acquireForInference(localKind, recordId)
                 }
                 try {
-                    completeAccounted(request, runController, onEvent, local = true)
+                    accountModelRequest(request, runController.modelBudget, local = true, onEvent) { bounded, emit ->
+                        delegate.complete(bounded, runController, emit)
+                    }
                 } finally {
                     val wasInterrupted = Thread.interrupted()
                     try {
@@ -50,7 +50,9 @@ internal class BudgetedAgentProvider private constructor(private val delegate: A
                 }
             }
         } else {
-            completeAccounted(request, runController, onEvent, local = false)
+            accountModelRequest(request, runController.modelBudget, local = false, onEvent) { bounded, emit ->
+                delegate.complete(bounded, runController, emit)
+            }
         }
     }
 
@@ -68,7 +70,9 @@ internal class BudgetedAgentProvider private constructor(private val delegate: A
             io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.executeSuspend(runController, recordId) {
                 NexoLocalEngines.arbiter.acquireForInference(localKind, recordId)
                 try {
-                    completeAccountedSuspend(request, runController, onEvent, local = true)
+                    accountModelRequest(request, runController.modelBudget, local = true, onEvent) { bounded, emit ->
+                        delegate.completeSuspend(bounded, runController, emit)
+                    }
                 } finally {
                     withContext(NonCancellable) {
                         NexoLocalEngines.arbiter.releaseAfterInference(localKind, recordId)
@@ -76,103 +80,11 @@ internal class BudgetedAgentProvider private constructor(private val delegate: A
                 }
             }
         } else {
-            completeAccountedSuspend(request, runController, onEvent, local = false)
-        }
-    }
-
-    private fun completeAccounted(
-        request: ProviderRequest,
-        runController: AgentRunController,
-        onEvent: (ProviderEvent) -> Unit,
-        local: Boolean,
-    ): ProviderResponse {
-        val budget = runController.modelBudget ?: return delegate.complete(request, runController, onEvent)
-        var ticket = budget.reserve(request, local)
-        var usage: AgentTokenUsage? = null
-        var started = false
-        var successful = false
-        var ticketOpen = true
-        try {
-            val ceiling = listOfNotNull(request.budgetOutputTokenCeiling, ticket.outputTokenCeiling).minOrNull()
-            val response = delegate.complete(request.copy(budgetOutputTokenCeiling = ceiling), runController) { event ->
-                if (event == ProviderEvent.RequestStarted) {
-                    if (started) {
-                        budget.settle(ticket, usage, false)
-                        ticketOpen = false
-                        ticket = budget.reserve(request, local)
-                        ticketOpen = true
-                        usage = null
-                    }
-                    started = true
-                }
-                if (event is ProviderEvent.Usage) usage = merge(usage, event.usage)
-                onEvent(event)
-            }
-            successful = true
-            return response
-        } finally {
-            if (ticketOpen) {
-                budget.settle(
-                    ticket,
-                    if (started) usage else AgentTokenUsage(inputTokens = 0, outputTokens = 0, billingBasis = AgentBillingTokens.OPENAI),
-                    successful,
-                )
+            accountModelRequest(request, runController.modelBudget, local = false, onEvent) { bounded, emit ->
+                delegate.completeSuspend(bounded, runController, emit)
             }
         }
     }
-
-    private suspend fun completeAccountedSuspend(
-        request: ProviderRequest,
-        runController: AgentRunController,
-        onEvent: (ProviderEvent) -> Unit,
-        local: Boolean,
-    ): ProviderResponse {
-        val budget = runController.modelBudget ?: return delegate.completeSuspend(request, runController, onEvent)
-        var ticket = budget.reserve(request, local)
-        var usage: AgentTokenUsage? = null
-        var started = false
-        var successful = false
-        var ticketOpen = true
-        try {
-            val ceiling = listOfNotNull(request.budgetOutputTokenCeiling, ticket.outputTokenCeiling).minOrNull()
-            val response = delegate.completeSuspend(request.copy(budgetOutputTokenCeiling = ceiling), runController) { event ->
-                if (event == ProviderEvent.RequestStarted) {
-                    if (started) {
-                        budget.settle(ticket, usage, false)
-                        ticketOpen = false
-                        ticket = budget.reserve(request, local)
-                        ticketOpen = true
-                        usage = null
-                    }
-                    started = true
-                }
-                if (event is ProviderEvent.Usage) usage = merge(usage, event.usage)
-                onEvent(event)
-            }
-            successful = true
-            return response
-        } finally {
-            if (ticketOpen) {
-                budget.settle(
-                    ticket,
-                    if (started) usage else AgentTokenUsage(inputTokens = 0, outputTokens = 0, billingBasis = AgentBillingTokens.OPENAI),
-                    successful,
-                )
-            }
-        }
-    }
-
-    private fun merge(previous: AgentTokenUsage?, next: AgentTokenUsage): AgentTokenUsage = if (previous == null) next else AgentTokenUsage(
-        contextTokens = next.contextTokens ?: previous.contextTokens,
-        inputTokens = next.inputTokens ?: previous.inputTokens,
-        outputTokens = next.outputTokens ?: previous.outputTokens,
-        reasoningTokens = next.reasoningTokens ?: previous.reasoningTokens,
-        cachedTokens = next.cachedTokens ?: previous.cachedTokens,
-        billingBasis = next.billingBasis.takeUnless { it == AgentBillingTokens.UNKNOWN } ?: previous.billingBasis,
-        cacheWriteTokens = next.cacheWriteTokens ?: previous.cacheWriteTokens,
-        toolUseTokens = next.toolUseTokens ?: previous.toolUseTokens,
-        localRuntime = next.localRuntime ?: previous.localRuntime,
-    )
 
     companion object {
         fun wrap(provider: AgentProviderClient): AgentProviderClient =

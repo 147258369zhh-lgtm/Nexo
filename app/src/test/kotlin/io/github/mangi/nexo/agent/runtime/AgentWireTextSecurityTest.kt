@@ -109,4 +109,41 @@ class AgentWireTextSecurityTest {
             directory.delete()
         }
     }
+
+    @Test fun unexpectedDescriptorsCloseOnValidIgnoredAndIncompleteCommandPaths() {
+        Prefs.initLocal(context)
+        SettingsDataStore.init(context)
+        val controller = Robolectric.buildService(AgentRuntimeService::class.java).create()
+        val file = File.createTempFile("wire-extra-", ".txt", context.cacheDir)
+        try {
+            val type = Class.forName("io.github.mangi.nexo.agent.runtime.AgentRuntimeService\$IncomingHandler")
+            val handler = type.getDeclaredConstructor(AgentRuntimeService::class.java)
+                .apply { isAccessible = true }.newInstance(controller.get()) as Handler
+            for (code in listOf(
+                AgentRuntimeWire.MSG_QUERY_ACTIVE_RUN,
+                AgentRuntimeWire.MSG_QUERY_ACTIVE_RUNS,
+                AgentRuntimeWire.MSG_RUN_CONTROL,
+                AgentRuntimeWire.MSG_SAVE_OWNER_GOAL,
+                -1,
+            )) {
+                val command = AgentRuntimeWire.ackBundle("missing")
+                AgentWireText.put(command, "extra", "x".repeat(20_000), context.cacheDir)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    command.putParcelableArrayList("images", arrayListOf(Bundle().apply {
+                        putParcelable("image_fd", fd)
+                    }))
+                    handler.handleMessage(Message.obtain().apply {
+                        what = code
+                        sendingUid = Process.myUid()
+                        data = command
+                    })
+                    assertFalse("Unexpected text descriptor on command $code", AgentWireText.hasDescriptor(command, "extra"))
+                    assertFalse("Unexpected image descriptor on command $code", fd.fileDescriptor.valid())
+                }
+            }
+        } finally {
+            file.delete()
+            controller.destroy()
+        }
+    }
 }

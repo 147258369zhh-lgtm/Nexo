@@ -53,4 +53,38 @@ class AgentMemoryScopeTest {
         assertThrows(IllegalArgumentException::class.java) { AgentMemoryScope.project("../outside") }
         assertThrows(IllegalArgumentException::class.java) { AgentMemoryScope.conversation("a/b") }
     }
+
+    @Test fun clearingScopesKeepsGlobalAndRemovesOnlyEnumeratedScopeMemory() {
+        AgentMemoryRepository.resetForTests(context)
+        val first = AgentMemoryScope.project("alpha")
+        val second = AgentMemoryScope.conversation("beta")
+        AgentMemoryRepository.replaceAll("global")
+        AgentMemoryRepository.replaceAll(first, "project")
+        AgentMemoryRepository.replaceAll(second, "conversation")
+        assertEquals(setOf(first, second), AgentMemoryRepository.listScopes().toSet())
+        AgentMemoryRepository.clearScopedScopes()
+        assertEquals(emptyList<AgentMemoryScope>(), AgentMemoryRepository.listScopes())
+        assertEquals("", AgentMemoryRepository.snapshot(second).content)
+        assertEquals("global", AgentMemoryRepository.snapshot().content)
+    }
+
+    @Test fun linkedScopeDirectoryCannotRedirectClearOrSnapshot() {
+        AgentMemoryRepository.resetForTests(context)
+        val external = temporaryFolder.newFolder()
+        val sentinel = File(external, "keep").also { it.writeText("private") }
+        val memory = File(context.filesDir, "memory").apply { mkdirs() }
+        val link = File(memory, "scopes").toPath()
+        try {
+            java.nio.file.Files.createSymbolicLink(link, external.toPath())
+        } catch (unavailable: Exception) {
+            org.junit.Assume.assumeNoException(unavailable)
+        }
+        try {
+            assertThrows(AgentMemoryException::class.java) { AgentMemoryRepository.clearScopedScopes() }
+            assertThrows(AgentMemoryException::class.java) { AgentMemoryRepository.snapshot(AgentMemoryScope.project("id")) }
+            assertEquals("private", sentinel.readText())
+        } finally {
+            java.nio.file.Files.deleteIfExists(link)
+        }
+    }
 }

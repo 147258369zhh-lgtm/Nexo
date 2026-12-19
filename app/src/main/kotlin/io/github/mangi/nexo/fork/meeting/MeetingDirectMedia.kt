@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.meeting
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.AgentExecutionPort
 import io.github.mangi.nexo.agent.runtime.AgentRunCheckpointStore
@@ -65,7 +66,8 @@ internal object MeetingDirectMedia {
         try {
             var unavailable = 0
             while (subject.id !in localRuns.value) {
-                val checkpoints = AgentRunCheckpointStore.list(context).filter { owns(subject, it.handoff, it.operation) }
+                val checkpoints = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict)
+                    .filter { owns(subject, it.handoff, it.operation) }
                 val active = client.queryActiveRuns() as? AgentRuntimeClient.ActiveRunsQuery.Known
                 // Read terminal items AFTER active state to avoid mistaking a committing run for an interruption.
                 val terminal = client.queryCompletedRuns(RuntimeDirectMediaActions.SOURCE) as? AgentRuntimeClient.CompletedRunsQuery.Known

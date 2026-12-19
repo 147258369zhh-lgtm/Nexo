@@ -72,7 +72,7 @@ class PersistentSubjectMemoryTest {
         suspend fun prompt(owner: SubjectMemory.Access) = TaskMemoryContextLoader.build(context, owner.readable, "unrelated", 32000).coreContent
         suspend fun find(owner: SubjectMemory.Access): List<JSONObject> {
             val call = AgentToolProtocol.ToolCall("search", "memory_search", JSONObject().put("query", topic).toString())
-            val result = JSONObject(MemorySearchTool(context, owner.readable).execute(call).content)
+            val result = JSONObject(createMemorySearchTool(context, owner.readable).execute(call).content)
             assertTrue(result.toString(), result.getBoolean("ok"))
             assertFalse(result.getBoolean("partial"))
             assertEquals(0, result.getJSONArray("documents").length())

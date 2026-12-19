@@ -2,7 +2,6 @@ package io.github.mangi.nexo.fork.meeting
 
 import android.app.Application
 import android.content.Context
-import io.github.mangi.nexo.agent.runtime.AgentExecutionService
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -96,5 +95,66 @@ class MeetingRunCoordinatorQueueTest {
         val context: Context = RuntimeEnvironment.getApplication()
         assertFalse(MeetingRunCoordinator.start(context, "", ""))
         assertFalse(MeetingRunCoordinator.enqueue(context, "", ""))
+    }
+
+    @Test fun delayedStopForReleasedLeaseCannotCancelAReplacementRoom() = runBlocking {
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val stops = ConcurrentLinkedQueue<() -> Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        val retained = AtomicInteger()
+        val scheduler = MeetingTurnScheduler(owner, { _, _, stop -> stops.add(stop); true }, {},
+            execute = { _, _, turn ->
+                if (turn.text == "second") {
+                    entered.complete(Unit)
+                    proceed.await()
+                }
+                true
+            }, retain = { _, _, _ -> retained.incrementAndGet() })
+        try {
+            val app: Context = RuntimeEnvironment.getApplication()
+            assertTrue(scheduler.start(app, "room", "first", empty))
+            withTimeout(3_000) { while (scheduler.isRunning("room")) delay(5) }
+            assertTrue(scheduler.start(app, "room", "second", empty, turnId = "second"))
+            withTimeout(3_000) { entered.await() }
+            stops.remove().invoke()
+            assertFalse(scheduler.enqueue("room", "duplicate", empty, turnId = "second"))
+            assertTrue(scheduler.enqueue("room", "third", empty, turnId = "third"))
+            assertFalse(scheduler.enqueue("room", "duplicate", empty, turnId = "third"))
+            proceed.complete(Unit)
+            withTimeout(3_000) { while (scheduler.isRunning("room")) delay(5) }
+            assertEquals(0, retained.get())
+        } finally { owner.cancel() }
+    }
+
+    @Test fun roomRemainsOwnedThroughRetentionEvenWhenReleaseFails() = runBlocking {
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val retaining = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val scheduler = MeetingTurnScheduler(owner, { _, _, _ -> true }, { error("release failed") },
+            execute = { _, _, _ -> false },
+            retain = { _, _, _ -> retaining.complete(Unit); finish.await() })
+        try {
+            val app: Context = RuntimeEnvironment.getApplication()
+            assertTrue(scheduler.start(app, "room", "first", empty))
+            withTimeout(3_000) { retaining.await() }
+            assertEquals(setOf("room"), scheduler.activeRoomIds.value)
+            assertFalse(scheduler.start(app, "room", "second", empty))
+            finish.complete(Unit)
+            withTimeout(3_000) { while (scheduler.isRunning("room")) delay(5) }
+            assertTrue(scheduler.activeRoomIds.value.isEmpty())
+        } finally {
+            finish.complete(Unit)
+            owner.cancel()
+        }
+    }
+
+    @Test fun cancelledOwnerDoesNotAcquireOrAdvertiseARoom() {
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        owner.cancel()
+        val scheduler = MeetingTurnScheduler(owner, { _, _, _ -> error("lease requested") }, {},
+            execute = { _, _, _ -> error("executed") }, retain = { _, _, _ -> error("retained") })
+        assertFalse(scheduler.start(RuntimeEnvironment.getApplication(), "room", "a", empty))
+        assertTrue(scheduler.activeRoomIds.value.isEmpty())
     }
 }

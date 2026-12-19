@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.conversations
 
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentProviderClient
@@ -154,6 +155,7 @@ internal class SemanticConversationArchiveClassifier(
             }
             val elapsedMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(1L)
             AgentRunMetricsStore.recordUtilityModelUsage(
+                prices = ::AgentTokenPriceStore,
                 operation = "archive_classification",
                 providerId = config.providerId,
                 modelId = config.model,

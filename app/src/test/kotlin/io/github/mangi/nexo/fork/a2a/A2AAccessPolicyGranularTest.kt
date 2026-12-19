@@ -36,12 +36,12 @@ class A2AAccessPolicyGranularTest {
         dao.upsertInboundTask(A2AInboundTaskEntity(taskId = id, requestMessageId = "message-$id", contextId = id,
             prompt = "fixture", state = A2ATaskState.WORKING.name, statusMessage = null, answer = null,
             createdAt = 1, updatedAt = 1, accessJson = A2A_JSON.encodeToString(original)))
-        assertTrue(A2AAccessRuntimeGuard.isAllowed(context, id, "write_file"))
+        assertTrue(A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), id, "write_file").allowed)
         store.setCustomTools(peer, setOf("read_file", "cloud_media"))
-        assertFalse(A2AAccessRuntimeGuard.isAllowed(context, id, "write_file"))
-        assertFalse(A2AAccessRuntimeGuard.isAllowed(context, id, "cloud_media"))
-        assertTrue(A2AAccessRuntimeGuard.isAllowed(context, id, "read_file"))
-        assertFalse(A2AAccessRuntimeGuard.isAllowed(context, "missing-task", "read_file"))
+        assertFalse(A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), id, "write_file").allowed)
+        assertFalse(A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), id, "cloud_media").allowed)
+        assertTrue(A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), id, "read_file").allowed)
+        assertFalse(A2AAccessRuntimeGuard.resolveGrant(context, A2ADatabase.get(context).dao(), "missing-task", "read_file").allowed)
     }
 
     @Test fun callerCannotGrantWildcardOrPrivilegeControlThroughEditorStore() {

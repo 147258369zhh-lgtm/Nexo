@@ -57,10 +57,11 @@ class AgentAccessibilityHealthTest {
 
     @Test
     fun fullAndShortComponentsAreEquivalentButClassNamesAreCaseSensitive() {
+        val monitor = AccessibilityHealthMonitor(AgentAccessibilityService::class.java, AgentAccessibilityBridge::stateUri)
         val expected = ComponentName("sample.app", "sample.app.Service")
-        assertTrue(AgentAccessibilityHealth.containsService("other.app/.Service:sample.app/.Service", expected))
-        assertTrue(AgentAccessibilityHealth.containsService("sample.app/sample.app.Service", expected))
-        assertFalse(AgentAccessibilityHealth.containsService("sample.app/.service", expected))
+        assertTrue(monitor.containsService("other.app/.Service:sample.app/.Service", expected))
+        assertTrue(monitor.containsService("sample.app/sample.app.Service", expected))
+        assertFalse(monitor.containsService("sample.app/.service", expected))
     }
 
     @Test

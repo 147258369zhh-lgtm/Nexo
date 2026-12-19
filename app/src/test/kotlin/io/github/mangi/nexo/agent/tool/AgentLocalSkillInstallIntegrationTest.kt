@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.agent.tool
 
+import io.github.mangi.nexo.agent.skill.SkillRuntime
+
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.skill.PublicGitHubSkillSource
-import io.github.mangi.nexo.agent.skill.SkillIndexService
 import io.github.mangi.nexo.agent.skill.SkillDirectoryMover
 import io.github.mangi.nexo.agent.skill.SkillLoader
 import io.github.mangi.nexo.agent.skill.SkillPackageInstaller
@@ -51,7 +52,7 @@ class AgentLocalSkillInstallIntegrationTest {
     fun explicitGitHubSelectionInstallsThroughCoreAndBecomesAvailableNextTurn(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication() as Context
         val skillsRoot = temporaryFolder.newFolder("skills")
-        val indexService = SkillIndexService(context, skillsRoot)
+        val indexService = SkillRuntime.createIndexService(context, skillsRoot)
         val requestedUrls = mutableListOf<String>()
         val client = githubClient(requestedUrls)
         val source = PublicGitHubSkillSource(
@@ -202,7 +203,7 @@ class AgentLocalSkillInstallIntegrationTest {
             # Old demo
             """.trimIndent(),
         )
-        val indexService = SkillIndexService(context, skillsRoot)
+        val indexService = SkillRuntime.createIndexService(context, skillsRoot)
         indexService.listSkillsForManagement(forceRefresh = true)
         val source = PublicGitHubSkillSource(
             cacheRoot = temporaryFolder.newFolder("replace-cache"),
@@ -302,7 +303,7 @@ class AgentLocalSkillInstallIntegrationTest {
             parentFile?.mkdirs()
             writeText("baseline guide")
         }
-        val indexService = SkillIndexService(context, skillsRoot)
+        val indexService = SkillRuntime.createIndexService(context, skillsRoot)
         indexService.listSkillsForManagement(forceRefresh = true)
         val source = PublicGitHubSkillSource(
             cacheRoot = temporaryFolder.newFolder("failed-cache"),
@@ -353,6 +354,12 @@ class AgentLocalSkillInstallIntegrationTest {
         assertEquals("COMMIT_FAILED", failure.getString("code"))
 
         listOf(
+            AgentToolProtocol.ToolCall(
+                "retry",
+                "skills_install_from_github",
+                JSONObject().put("repository", "example/skills").put("ref", "main")
+                    .put("paths", JSONArray().put("skills/demo")).toString(),
+            ),
             AgentToolProtocol.ToolCall("list", "skills_list", "{}"),
             AgentToolProtocol.ToolCall(
                 "read",

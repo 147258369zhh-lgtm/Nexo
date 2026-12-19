@@ -31,8 +31,8 @@ class AgentRuntimeServiceRetentionTest {
                 images = emptyList(),
                 history = listOf(ConversationMessage("user", "已完成的历史")),
             )
-            val run = RuntimeRunRegistry.Run(request, AgentRuntimeSession(request.runId)).apply {
-                completedContext = RuntimeRunRegistry.CompletedContext(request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("完成"))
+            val run = RuntimeServiceRun(request, AgentRuntimeSession(request.runId, AgentRunController())).apply {
+                completedContext = CompletedRunContext(request, io.github.mangi.nexo.agent.model.AgentModelResponse.Text("完成"))
             }
             val retainedRun = AgentRuntimeService::class.java.getDeclaredField("displayedRun").apply {
                 isAccessible = true

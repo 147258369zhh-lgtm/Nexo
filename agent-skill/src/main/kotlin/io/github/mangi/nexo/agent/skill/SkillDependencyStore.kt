@@ -9,8 +9,8 @@ import org.json.JSONObject
 /**
  * 记录“哪个已安装 Skill 依赖了哪些 Skill”，用于卸载时保护共享依赖。
  *
- * 这里只保存所有权关系，不复制依赖目录，也不参与安装事务。记录损坏时按“无依赖关系”
- * 处理，与来源记录一致的降级策略；真正的安装/删除仍由 Skill 安装事务负责。
+ * 只保存所有权关系，不复制依赖目录。展示可在读取失败时降级为空，变更必须严格读取；
+ * 安装、删除期间失败由 Skill 事务恢复。
  */
 class SkillDependencyStore(
     context: Context,
@@ -35,7 +35,9 @@ class SkillDependencyStore(
 
     @Synchronized
     fun readAllStrict(): Map<String, Set<String>> {
-        if (!file.isFile) return emptyMap()
+        val path = file.toPath()
+        if (Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return emptyMap()
+        check(Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "Skill 依赖记录不是普通文件" }
         val root = JSONObject(file.readText(Charsets.UTF_8))
         require(root.optInt("version", 0) == VERSION) { "Skill 依赖记录版本无效" }
         val owners = root.optJSONObject("owners")
@@ -55,18 +57,6 @@ class SkillDependencyStore(
                     }
                 }
                 if (dependencies.isNotEmpty()) put(owner, dependencies)
-            }
-        }
-    }
-
-    @Synchronized
-    fun tryCaptureOwners(ownerIds: Collection<String>): List<SkillDependencyRecoverySnapshot> {
-        return try {
-            captureOwners(ownerIds)
-        } catch (failure: Throwable) {
-            ownerIds.distinct().map { owner ->
-                require(SKILL_ID.matches(owner)) { "Skill 依赖 owner 无效" }
-                SkillDependencyRecoverySnapshot(owner, ownerExisted = false, setOf())
             }
         }
     }
@@ -140,7 +130,7 @@ class SkillDependencyStore(
 
     @Synchronized
     fun removeOwner(ownerId: String) {
-        val current = readAll()
+        val current = readAllStrict()
         if (ownerId !in current) return
         write(current - ownerId)
     }

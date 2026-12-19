@@ -32,6 +32,10 @@ android {
 }
 
 dependencies {
+    api(project(":agent-learning"))
+    api(project(":agent-settings"))
+    implementation(project(":core-store"))
+    implementation(project(":application-api"))
     api(project(":kernel-api"))
     api("androidx.sqlite:sqlite:2.6.2")
     implementation(libs.kotlinx.serialization.json)

@@ -1,13 +1,13 @@
 package io.github.mangi.nexo.storage
 
+import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
+import io.github.mangi.nexo.agent.approval.executionAudit
 import android.app.Application
 import android.content.Context
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.mangi.nexo.AppProcessPolicy
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
+import org.robolectric.shadows.ShadowApplication
 import io.github.mangi.nexo.agent.memory.MemoryPromptUsage
-import io.github.mangi.nexo.agent.runtime.AgentMetricsDatabase
-import io.github.mangi.nexo.agent.runtime.LocalModelMetricsDatabase
 import io.github.mangi.nexo.agent.runtime.RecoveredRunInputStore
 import io.github.mangi.nexo.agent.workflow.NotebookDatabase
 import io.github.mangi.nexo.data.db.BranchSetupReceiptEntity
@@ -55,14 +55,14 @@ class DatabaseRegistryAndConsolidationTest {
 
     @Before
     fun setUp() {
-        AppProcessPolicy.processNameOverrideForTests = null
         context = RuntimeEnvironment.getApplication()
+        ShadowApplication.setProcessName(context.packageName)
         DatabaseRegistry.deleteAllForTests(context)
     }
 
     @After
     fun tearDown() {
-        AppProcessPolicy.processNameOverrideForTests = null
+        ShadowApplication.setProcessName(context.packageName)
         DatabaseRegistry.deleteAllForTests(context)
     }
 
@@ -79,15 +79,15 @@ class DatabaseRegistryAndConsolidationTest {
         NexoRunDatabase.get(context).runtimeRunDao().runtimeResults()
         NexoExecutionStore.get(context).recordCount()
         RecoveredRunInputStore(context).use { it.consumed("none") }
-        ApprovalAuditJournal.get(context).append(JSONObject().put("kind", "exec"), null)
-        ApprovalAuditJournal.forPluginBridge(context).append(JSONObject().put("kind", "plugin"), null)
+        executionAudit(context).append(JSONObject().put("kind", "exec"), null)
+        pluginBridgeAudit(context).append(JSONObject().put("kind", "plugin"), null)
 
         AgentTaskDatabase.get(context).agentTaskDao().definitionsNow()
         MeetingDatabase.get(context).meetingDao().recoverableRooms()
         NotificationHistoryRepository(context).record("k1", "com.example.app", "title", "body", null, 1_000L)
 
-        AgentMetricsDatabase.get(context).dao().records()
-        LocalModelMetricsDatabase.get(context).dao().clear()
+        NexoMetricsDatabase.get(context).dao().records()
+        NexoMetricsDatabase.get(context).localModelMetricsDao().clear()
 
         A2ADatabase.get(context).dao().pendingInboundTasks()
 
@@ -232,19 +232,22 @@ class DatabaseRegistryAndConsolidationTest {
     @Test
     fun processOwnershipGuardBlocksUnauthorizedProcesses() {
         val pkg = context.packageName
-        AppProcessPolicy.processNameOverrideForTests = "$pkg:voice"
+        ShadowApplication.setProcessName("$pkg:voice")
+        assertEquals("$pkg:voice", AppProcessPolicy.currentProcessName())
         assertThrows(IllegalStateException::class.java) { NexoCoreDatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { NexoRunDatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { NexoAutomationDatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { NexoMetricsDatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { A2ADatabase.get(context) }
 
-        AppProcessPolicy.processNameOverrideForTests = "$pkg:a2a"
+        ShadowApplication.setProcessName("$pkg:a2a")
+        assertEquals("$pkg:a2a", AppProcessPolicy.currentProcessName())
         assertThrows(IllegalStateException::class.java) { NexoCoreDatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { NexoRunDatabase.get(context) }
         assertNotNull(A2ADatabase.get(context))
 
-        AppProcessPolicy.processNameOverrideForTests = "$pkg:plugin2_sandbox:0"
+        ShadowApplication.setProcessName("$pkg:plugin2_sandbox:0")
+        assertEquals("$pkg:plugin2_sandbox:0", AppProcessPolicy.currentProcessName())
         assertThrows(IllegalStateException::class.java) { A2ADatabase.get(context) }
         assertThrows(IllegalStateException::class.java) { AppProcessPolicy.requireMainProcess(context) }
     }

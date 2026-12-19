@@ -62,12 +62,19 @@ object ControlMutationSettlement {
             } else appendAudit(before, after, null)?.let { addAuditResult(result, it, null) }
             return result
         } catch (failure: Throwable) {
-            if (pendingId != null) withContext(NonCancellable) {
-                runCatching {
-                    settle(DurableRecord(pendingId, if (executionEntered) Phase.UNCERTAIN else Phase.FAILED,
-                        snapshot(), failure))
+            withContext(NonCancellable) {
+                if (pendingId != null) {
+                    val observed = runCatching { snapshot() }
+                        .onFailure { if (it !== failure) failure.addSuppressed(it) }.getOrNull()
+                    runCatching {
+                        settle(DurableRecord(pendingId, if (executionEntered) Phase.UNCERTAIN else Phase.FAILED,
+                            observed, failure))
+                    }.onFailure { if (it !== failure) failure.addSuppressed(it) }
+                } else {
+                    runCatching { appendAudit(null, null, failure) }
+                        .onFailure { if (it !== failure) failure.addSuppressed(it) }
                 }
-            } else appendAudit(null, null, failure)
+            }
             throw failure
         }
     }

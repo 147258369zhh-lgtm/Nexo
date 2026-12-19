@@ -41,14 +41,12 @@ class SubjectFilesObservationTest {
         NexoDatabase.closeForTests()
         MeetingDatabase.closeForTests()
         io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
-        io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
         File(context.filesDir, "workspace-artifacts.json").delete()
     }
 
     @After fun tearDown() {
         NexoDatabase.closeForTests()
         MeetingDatabase.closeForTests()
-        io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
         io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
         File(context.filesDir, "workspace-artifacts.json").delete()
     }
@@ -105,5 +103,28 @@ class SubjectFilesObservationTest {
             )))
 
         assertEquals(listOf("输入图片 2"), SubjectFilesRepository.files(context, "meeting", room).map { it.artifact.label })
+    }
+
+    @Test fun deviceLedgerRejectsRelativeAndTraversingPaths() {
+        val store = WorkspaceArtifactStore(context)
+        for (path in listOf("relative.image", "C:relative.image", "/parent/../escape.image")) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.record(runId = "subject-import", path = path, label = "image", kind = "input",
+                    status = WorkspaceArtifact.STATUS_VERIFIED, id = "invalid", subjectType = "conversation",
+                    subjectId = "chat", location = "device", mediaType = "image/png", sizeBytes = 3L)
+            }
+        }
+        assertTrue(store.forSubject("conversation", "chat").isEmpty())
+    }
+
+    @Test fun simultaneousScansOfAnInlineImagePublishOneIntactFile() = runBlocking(Dispatchers.IO) {
+        val dao = NexoDatabase.get(context).conversationDao()
+        dao.insertConversations(listOf(ConversationEntity("chat", "Chat", false, createdAt = 1, updatedAt = 1)))
+        val images = JSONArray().put("data:image/png;BASE64,AQID").toString()
+        dao.insertMessages(listOf(ConversationMessageEntity("message", "chat", 0, "user", "inspect", imagesJson = images)))
+        val scans = List(6) { async { SubjectFilesRepository.files(context, "conversation", "chat") } }
+        val entries = scans.map { it.await().single() }
+        assertEquals(1, entries.map { it.artifact.id }.distinct().size)
+        assertTrue(File(entries.first().artifact.path).readBytes().contentEquals(byteArrayOf(1, 2, 3)))
     }
 }

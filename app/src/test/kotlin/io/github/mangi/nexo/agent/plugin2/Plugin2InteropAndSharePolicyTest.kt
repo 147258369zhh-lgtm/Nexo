@@ -2,14 +2,11 @@ package io.github.mangi.nexo.agent.plugin2
 
 import android.app.Application
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
-import io.github.mangi.nexo.agent.terminal.DefaultUbuntuSubprocessRunner
-import io.github.mangi.nexo.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityAuthMode
 import io.github.zhh_lgtm.nexo.kernel.api.CapabilityBusKind
 import io.github.zhh_lgtm.nexo.kernel.api.HardRedLine
-import io.github.zhh_lgtm.nexo.kernel.api.PluginTrustTier
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyDecision
 import io.github.zhh_lgtm.nexo.kernel.api.UnifiedCapabilityRegistration
 import java.io.File
@@ -115,7 +112,8 @@ class Plugin2InteropAndSharePolicyTest {
             // PERSONAL_TRUSTED with declared 127.0.0.1 passes fence AND real OkHttp DNS without requirePublicAddresses failure
             val uri = Plugin2RuntimeFenceEnforcer.enforceNetworkUrl(personal, url, perms)
             assertEquals(url, uri.toString())
-            val out = Plugin2PageNetworkProxy.executeNetworkFetch(
+            val out = Plugin2NetworkTransport.executeNetworkFetch(
+                checkCurrent = {},
                 record = personal,
                 permissions = perms,
                 initialUrl = url,
@@ -269,30 +267,4 @@ class Plugin2InteropAndSharePolicyTest {
         }
     }
 
-    @Test
-    fun ubuntuSubprocessCliEnvInjectionIsRestrictedToPersonalTrustedPluginsOnly() {
-        val personalDispatch = DefaultUbuntuSubprocessRunner.SubprocessDispatch(
-            identity = "user",
-            backend = LinuxExecutionBackend.PROOT,
-            rootfsPath = "/tmp/rootfs",
-            shellCommand = "python3 main.py",
-            timeoutSeconds = 10,
-            maxOutputBytes = 4096,
-            env = mapOf("NEXO_PLUGIN_TRUST_TIER" to PluginTrustTier.PERSONAL_TRUSTED.wireValue, "NEXO_PLUGIN_ID" to "dev.ok"),
-            readOnlyMounts = emptyMap(),
-            isolateFromHostStorage = false,
-            restrictDirectNetwork = false,
-        )
-        val thirdPartyDispatch = personalDispatch.copy(
-            env = mapOf("NEXO_PLUGIN_TRUST_TIER" to PluginTrustTier.THIRD_PARTY_IMPORTED.wireValue, "NEXO_PLUGIN_ID" to "third.x"),
-            isolateFromHostStorage = true,
-            restrictDirectNetwork = true,
-        )
-        val isolatedExportDispatch = personalDispatch.copy(
-            env = personalDispatch.env + ("NEXO_PLUGIN_ISOLATED_EXPORT" to "true"),
-        )
-        assertTrue(DefaultUbuntuSubprocessRunner.shouldInjectCliEnv(personalDispatch))
-        assertFalse(DefaultUbuntuSubprocessRunner.shouldInjectCliEnv(thirdPartyDispatch))
-        assertFalse(DefaultUbuntuSubprocessRunner.shouldInjectCliEnv(isolatedExportDispatch))
-    }
 }

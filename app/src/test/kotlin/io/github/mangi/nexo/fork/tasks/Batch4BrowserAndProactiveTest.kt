@@ -3,7 +3,7 @@ package io.github.mangi.nexo.fork.tasks
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.ui.screens.tasks.ProactiveActionPresentation

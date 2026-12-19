@@ -159,16 +159,11 @@ interface JobKernelDao {
         require(leaseDurationMs > 0L) { "leaseDurationMs must be > 0" }
         val row = record(jobId) ?: return null
         val state = JobState.fromWireValue(row.state) ?: return null
-        if (state.isTerminal) return null
-        val existingLease = lease(jobId)
-        if (existingLease != null && existingLease.ownerId != ownerId && existingLease.expiresAt > nowMs) {
-            return null
-        }
-        val nextState = when (state) {
-            JobState.QUEUED, JobState.WAITING -> JobState.LEASED
-            JobState.LEASED, JobState.RUNNING -> state
-            else -> return null
-        }
+        // A process owner is shared by concurrent callers. A heartbeat is the only renewal path.
+        // Interrupted executions go through stale recovery, never through a second dispatch.
+        if (state != JobState.QUEUED && state != JobState.WAITING) return null
+        if (lease(jobId)?.let { it.expiresAt > nowMs } == true) return null
+        val nextState = JobState.LEASED
         val updated = updateStateAndOwner(
             jobId = jobId,
             expectedState = row.state,
@@ -181,7 +176,7 @@ interface JobKernelDao {
         val leaseEntity = JobLeaseEntity(
             jobId = jobId,
             ownerId = ownerId,
-            acquiredAt = existingLease?.takeIf { it.ownerId == ownerId }?.acquiredAt ?: nowMs,
+            acquiredAt = nowMs,
             heartbeatAt = nowMs,
             expiresAt = expiresAt,
         )
@@ -230,6 +225,13 @@ interface JobKernelDao {
         errorMessage: String?,
     ): Boolean {
         if (!expectedState.canTransitionTo(nextState)) return false
+        if (expectedState.isActiveExecution && ownerId == null) return false
+        if (expectedState.isActiveExecution &&
+            (nextState == JobState.RUNNING || nextState == JobState.SUCCEEDED || nextState == JobState.WAITING)
+        ) {
+            val held = lease(jobId) ?: return false
+            if (held.ownerId != ownerId || held.expiresAt <= nowMs) return false
+        }
         val allowUnowned = if (expectedState.isActiveExecution) 0 else 1
         val updated = compareAndSetStateRow(
             jobId = jobId,
@@ -246,7 +248,7 @@ interface JobKernelDao {
             nowMs = nowMs,
         )
         if (updated == 0) return false
-        if (nextState.isTerminal) {
+        if (nextState.isTerminal || nextState == JobState.WAITING) {
             deleteLease(jobId)
         }
         insertEvent(

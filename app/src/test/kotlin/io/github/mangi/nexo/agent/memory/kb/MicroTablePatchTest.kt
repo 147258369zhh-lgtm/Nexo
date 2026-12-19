@@ -15,6 +15,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class MicroTablePatchTest {
+    @Test fun concurrentFirstRowsShareExactlyOneNewTable() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val results = List(4) { n ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                val args = JSONObject().put("table", "parallel-inbox")
+                    .put("values", JSONObject().put("index", n))
+                JSONObject(KnowledgeBaseTools.upsertTableRow(context, args))
+            }
+        }.awaitAll()
+        val table = results.map { it.getString("table_id") }.distinct().single()
+        assertEquals(1, results.count { it.getBoolean("created_table") })
+        val rows = NexoCoreDatabase.get(context).knowledgeBaseDao().rowsForTable(table)
+        assertEquals(4, rows.size)
+    }
+
     @Test fun concurrentEditsAndExplicitClearsPreserveOtherColumns() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val repo = KnowledgeBaseRepository

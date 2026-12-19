@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.agent.model.AgentToolCatalog
 import io.github.zhh_lgtm.nexo.run.ToolBatchSlot
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
@@ -20,6 +21,7 @@ import org.json.JSONObject
  * 不再各自维护重放策略。构建不依赖 Context，恢复路径因此可以在没有 Activity 时判定。
  */
 internal object NexoToolDescriptors {
+    val effects = ToolEffectResolver { id -> NexoAppControlRegistry.isSafeReadOnly(id) }
     private val table: Table by lazy { build() }
 
     val schemas: Map<String, JSONObject> get() = table.schemas

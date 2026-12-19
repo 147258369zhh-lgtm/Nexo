@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.ModelConfig
@@ -52,7 +53,7 @@ class AgentRunCheckpointReplayPolicyTest {
             ),
         )
 
-        val restored = AgentRunCheckpointStore.list(context).single().transcript
+        val restored = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().transcript
 
         assertEquals("真实完成结果", restored.single { it.toolCallId == "done" }.content)
         assertFalse(JSONObject(restored.single { it.toolCallId == "read" }.content).getBoolean("ok"))

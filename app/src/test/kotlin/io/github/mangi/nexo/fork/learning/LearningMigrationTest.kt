@@ -74,7 +74,7 @@ class LearningMigrationTest {
                 updatedAt = 1000L,
             ),
         )
-        val indexed = MemoryGraphRepository(db).backfillMissingGraphData()
+        val indexed = MemoryGraphRepository(db, db.memoryDao()).backfillMissingGraphData()
         assertTrue(indexed >= 1)
 
         DatabaseRegistry.closeAllForTests(context)

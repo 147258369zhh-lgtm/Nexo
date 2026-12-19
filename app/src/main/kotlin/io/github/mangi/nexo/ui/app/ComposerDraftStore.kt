@@ -19,8 +19,8 @@ import io.github.mangi.nexo.ui.model.PendingImageUi
 import io.github.mangi.nexo.ui.model.QueuedMessageUi
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.ui.chat.ChatAttachmentIntake
-import io.github.zhh_lgtm.nexo.ui.chat.ChatSubmission
-import io.github.zhh_lgtm.nexo.ui.chat.ChatSubmissionDelivery
+import io.github.zhh_lgtm.nexo.run.ChatSubmission
+import io.github.zhh_lgtm.nexo.run.ChatSubmissionDelivery
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher

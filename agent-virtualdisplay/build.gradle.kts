@@ -20,9 +20,14 @@ android {
 }
 
 dependencies {
+    implementation(project(":agent-device"))
+    implementation(project(":agent-terminal"))
+    implementation(project(":agent-accessibility"))
+    implementation(project(":agent-run"))
     api(project(":kernel-api"))
     api(project(":core-runtime"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.hidden.api.bypass)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

@@ -19,7 +19,7 @@ class WorkflowCompletionTest {
     private val scope = "completion"
     private fun policy(id: String) = WorkflowRunPolicy(RunMode.GOAL, id, scope, false) { store.executionSnapshot(scope) }
     private fun current() = requireNotNull(store.executionSnapshot(scope).goal)
-    private fun start(): WorkflowRunPolicy {
+    private fun start(): WorkflowRunPolicyEngine {
         val owner = policy("first")
         val result = store.goalManage(scope, JSONObject().put("action", "create")
             .put("objective", "Explain the result").put("start_immediately", true), policy = owner)
@@ -27,7 +27,7 @@ class WorkflowCompletionTest {
         return owner
     }
 
-    private fun finish(owner: WorkflowRunPolicy) = store.goalManage(scope,
+    private fun finish(owner: WorkflowRunPolicyEngine) = store.goalManage(scope,
         JSONObject().put("action", "finish").put("summary", "done"), policy = owner)
 
     @Test fun lateReplyCannotCompleteAPausedGoal() {

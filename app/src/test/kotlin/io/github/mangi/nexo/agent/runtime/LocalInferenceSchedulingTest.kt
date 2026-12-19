@@ -45,38 +45,6 @@ class LocalInferenceSchedulingTest {
         } finally { background.cancel(); foreground.cancel(); work.cancelAndJoin() }
     }
 
-    @Test fun pressureDefersMaintenanceWithoutEnteringNativeCodeButKeepsForegroundUsable() {
-        for (pressure in listOf(ResourcePressure(lowMemory = true), ResourcePressure(batterySaver = true), ResourcePressure(thermalThrottled = true))) {
-            val scheduler = LocalInferenceScheduler { pressure }
-            val blocked = assertThrows(AgentModelFailure::class.java) {
-                scheduler.execute(controller("background", RunSource.NOTE_CONSOLIDATION), WorkloadType.NIGHTLY_CONSOLIDATION) { fail("Native code must not run") }
-            }
-            assertEquals("RESOURCE_YIELD", blocked.code)
-            assertEquals("ready", scheduler.execute(controller("foreground", RunSource.CHAT), WorkloadType.FOREGROUND_CHAT) { "ready" })
-            assertEquals(0, scheduler.snapshot().getJSONArray("queued").length())
-        }
-    }
-
-    @Test fun pressureChangesCancelBackgroundResourcesWithoutAUserCancellation() = runBlocking {
-        var pressure = ResourcePressure()
-        val scheduler = LocalInferenceScheduler { pressure }
-        val entered = CountDownLatch(1); val released = CountDownLatch(1)
-        val background = controller("maintenance", RunSource.NOTE_CONSOLIDATION)
-        val work = async(Dispatchers.IO) { runCatching {
-            scheduler.execute(background, WorkloadType.NIGHTLY_CONSOLIDATION) {
-                val binding = background.register { released.countDown() }
-                try { entered.countDown(); check(released.await(3, TimeUnit.SECONDS)); background.throwIfStopped() }
-                finally { binding.close() }
-            }
-        } }
-        try {
-            assertTrue(entered.await(3, TimeUnit.SECONDS))
-            pressure = ResourcePressure(lowMemory = true); scheduler.pressureChanged()
-            assertTrue(withTimeout(3000) { work.await() }.exceptionOrNull() is AgentModelFailure)
-            assertFalse(background.isUserCancelled)
-        } finally { background.cancel(); work.cancelAndJoin() }
-    }
-
     private fun controller(id: String, source: RunSource) = AgentRunController().also {
         it.bindExecutionIdentity(RunRequest(RunId(id), source, RunMode.TASK, HostId("native-android")))
     }
@@ -128,34 +96,5 @@ class LocalInferenceSchedulingTest {
             assertEquals("RESOURCE_YIELD", (failure as AgentModelFailure).code)
             assertFalse(foreground.isCancelled)
         } finally { warmup.cancelAndJoin() }
-    }
-
-    @Test fun stoppingOneModelCancelsActiveAndQueuedOwnersWithoutStoppingAnotherModel() = runBlocking {
-        val scheduler = LocalInferenceScheduler()
-        val active = controller("active", RunSource.CHAT)
-        val queued = controller("queued", RunSource.CHAT)
-        val other = controller("other", RunSource.CHAT)
-        val entered = CountDownLatch(1); val release = CountDownLatch(1)
-        val running = async(Dispatchers.IO) { runCatching { scheduler.execute(active, WorkloadType.FOREGROUND_CHAT, "one") {
-            val binding = active.register { release.countDown() }
-            try { entered.countDown(); check(release.await(3, TimeUnit.SECONDS)); active.throwIfStopped() }
-            finally { binding.close() }
-        } } }
-        assertTrue(entered.await(2, TimeUnit.SECONDS))
-        val waiting = async(Dispatchers.IO) { runCatching { scheduler.execute(queued, WorkloadType.FOREGROUND_CHAT, "one") { fail("Stopped queue must not execute") } } }
-        val separate = async(Dispatchers.IO) { scheduler.execute(other, WorkloadType.FOREGROUND_CHAT, "two") { "other result" } }
-        try {
-            withTimeout(2_000) { while (scheduler.snapshot().getJSONArray("queued").length() < 2) delay(5) }
-            scheduler.stopModel("one").use {
-                assertTrue(withTimeout(2_000) { running.await() }.isFailure)
-                assertTrue(withTimeout(2_000) { waiting.await() }.isFailure)
-                assertEquals("other result", withTimeout(2_000) { separate.await() })
-                assertFalse(other.isCancelled)
-                assertThrows(IllegalStateException::class.java) {
-                    scheduler.execute(controller("blocked", RunSource.CHAT), WorkloadType.FOREGROUND_CHAT, "one") { fail("Stop barrier must reject") }
-                }
-            }
-            assertEquals("restarted", scheduler.execute(controller("restart", RunSource.CHAT), WorkloadType.FOREGROUND_CHAT, "one") { "restarted" })
-        } finally { release.countDown(); active.cancel(); queued.cancel(); other.cancel(); running.cancelAndJoin(); waiting.cancelAndJoin(); separate.cancelAndJoin() }
     }
 }

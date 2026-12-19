@@ -86,7 +86,7 @@ class SkillManifestCompatibilityTest {
 
     private fun fixture(name: String): Fixture {
         val root = temporaryFolder.newFolder(name, "skills")
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), root)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), root)
         return Fixture(root, SkillPackageInstaller(root, service))
     }
 

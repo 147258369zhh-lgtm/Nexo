@@ -31,7 +31,18 @@ android {
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        variant.hostTests.values.forEach { test ->
+            test.sources.kotlin?.addStaticSourceDirectory(rootProject.file("test-support/provider-auth/kotlin").path)
+        }
+    }
+}
+
 dependencies {
+    implementation(libs.nimbus.jose.jwt)
+    implementation(project(":agent-network"))
+    api(project(":agent-run"))
     // Local-model contracts live below the application shell so future runtime extraction does
     // not need to depend on app/data implementation classes.
     api(project(":application-api"))

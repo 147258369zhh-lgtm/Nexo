@@ -15,6 +15,7 @@ import com.google.ai.edge.litertlm.ModelType
 /** Hosts all LiteRT-LM embedding JNI and model metadata calls in a private same-UID process. */
 class EmbeddingHostService : Service() {
     private val engineLock = Any()
+    private var expectedDimension: Int? = null
     private val requestLock = Any()
     private val requestLedger = EmbeddingRequestLedger()
     @Volatile private var engine: EmbeddingEngine? = null
@@ -43,12 +44,14 @@ class EmbeddingHostService : Service() {
                 // Close any existing engine BEFORE allocating the replacement to avoid 2x peak RAM and JNI UAF.
                 val previous = engine
                 engine = null
+                expectedDimension = null
                 runCatching { previous?.close() }
                 val created = EmbeddingEngine(EmbeddingEngineConfig(modelPath = modelPath, backend = backendConfig, cacheDir = cachePath))
                 try {
                     created.initialize()
                     engine = created
-                    modelDimension ?: 0
+                    expectedDimension = modelDimension?.takeIf { it > 0 }
+                    expectedDimension ?: 0
                 } catch (failure: Throwable) {
                     runCatching { created.close() }
                     throw failure
@@ -72,14 +75,13 @@ class EmbeddingHostService : Service() {
                 check(prior == EmbeddingRequestAdmission.NEW) { "EMBEDDING_REQUEST_NO_REPLAY" }
             }
             return try {
-                val result = synchronized(engineLock) {
-                    requireNotNull(engine) { "EMBEDDING_ENGINE_NOT_INITIALIZED" }
+                synchronized(engineLock) {
+                    val result = requireNotNull(engine) { "EMBEDDING_ENGINE_NOT_INITIALIZED" }
                         .computeEmbedding(listOf(InputData.Text(text)), EmbeddingOptions(normalize = true)).embedding
+                    validateEmbeddingResult(result, expectedDimension)
+                    expectedDimension = result.size
+                    result
                 }
-                check(result.isNotEmpty() && result.size <= MAX_VECTOR_DIMENSION && result.all(Float::isFinite)) {
-                    "EMBEDDING_RESULT_INVALID"
-                }
-                result
             } catch (failure: Throwable) {
                 synchronized(requestLock) { requestLedger.finish(requestId, EmbeddingRequestOutcome.FAILED) }
                 throw failure
@@ -91,6 +93,7 @@ class EmbeddingHostService : Service() {
             synchronized(engineLock) {
                 val current = engine
                 engine = null
+                expectedDimension = null
                 runCatching { current?.close() }
             }
         }
@@ -101,10 +104,9 @@ class EmbeddingHostService : Service() {
         synchronized(engineLock) {
             val current = engine
             engine = null
+            expectedDimension = null
             runCatching { current?.close() }
         }
         super.onDestroy()
     }
-
-    companion object { private const val MAX_VECTOR_DIMENSION = 65_536 }
 }

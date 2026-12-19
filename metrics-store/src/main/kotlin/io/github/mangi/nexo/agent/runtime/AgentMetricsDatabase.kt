@@ -182,10 +182,14 @@ private const val BILLABLE_COLUMNS = "recordId, `index`, providerId, modelId, na
     "price_cacheRead, price_cacheWrite, price_capturedAt, priceCaptured"
 
 @Dao
-interface AgentMetricsDao {
+interface AgentMetricsDao : LocalMetricWrites {
     @Transaction
-    fun saveCheckpoint(snapshot: AgentRunTelemetrySnapshot, ownerSession: String, project: String) {
+    fun saveCheckpoint(snapshot: AgentRunTelemetrySnapshot, ownerSession: String, project: String): Boolean =
         persistCheckpoint(this, snapshot, ownerSession, project)
+
+    @Transaction
+    fun migrateLegacyHistory(raw: String?) {
+        importLegacyHistory(this, raw)
     }
 
     @Transaction
@@ -272,4 +276,3 @@ interface AgentMetricsDao {
     @Query("DELETE FROM metric_runs WHERE status != 'running'") fun clearCompleted()
     @Query("DELETE FROM metric_runs WHERE status != 'running' AND recordId NOT IN (SELECT recordId FROM metric_runs WHERE status != 'running' ORDER BY updatedAt DESC, recordId ASC LIMIT :limit)") fun prune(limit: Int)
 }
-

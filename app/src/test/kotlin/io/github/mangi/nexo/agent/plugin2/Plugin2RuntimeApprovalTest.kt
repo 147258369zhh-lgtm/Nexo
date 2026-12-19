@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
 import android.Manifest
 import android.app.Application
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -124,8 +124,8 @@ class Plugin2RuntimeApprovalTest {
         }.exceptionOrNull()
         assertEquals("PLUGIN2_PERMISSION_UNDECLARED", (failure as? Plugin2InvocationDenied)?.code)
         assertFalse(File(manager.store.dataDirFor(record.id), "proof").exists())
-        val journal = ApprovalAuditJournal.forPluginBridge(RuntimeEnvironment.getApplication())
-        journal.close()
+        val journal = pluginBridgeAudit(RuntimeEnvironment.getApplication())
+        io.github.mangi.nexo.storage.NexoRunDatabase.closeForTests()
         val entry = journal.records().last()
         assertEquals(record.id, entry.getString("source_plugin_id"))
         assertEquals("fs.write", entry.getString("method"))

@@ -228,6 +228,25 @@ class SkillEvolutionEngineTest {
     }
 
     @Test
+    fun staleDraftCannotOverwriteANewerAdoption() = runBlocking {
+        val start = "# Initial\n1. Check the source\n2. Write the report"
+        installUserSkill("parallel-drafts", "并行生成的两份修订", start)
+        fun propose(id: String) = checkNotNull(SkillEvolutionEngine.proposeDiffDraftFromRun(
+            context, id, "parallel-drafts", "报告", start, "$start\n3. Review $id",
+            toolAttempt(1, "read_file", false, "FILE_NOT_FOUND") + toolAttempt(2, "read_file"),
+        ))
+        val first = propose("first")
+        val second = propose("second")
+        assertTrue(SkillEvolutionEngine.adoptDraft(context, first.draftId).ok)
+        val conflict = SkillEvolutionEngine.adoptDraft(context, second.draftId)
+        assertFalse(conflict.ok)
+        assertEquals("SKILL_REVISION_CONFLICT", conflict.errorCode)
+        assertEquals(first.proposedBody, loadInstalledBody("parallel-drafts"))
+        assertEquals(second.draftId, SkillEvolutionEngine.listPendingDrafts(context, "parallel-drafts").single().draftId)
+        assertEquals(2, SkillEvolutionEngine.listVersions(context, "parallel-drafts").size)
+    }
+
+    @Test
     fun adoptDraftArchivesImmutableV1WritesV2AndRollbackRestoresExactV1AsV3() = runBlocking {
         val v1Body = "# Deployment Checklist\n1. Run unit tests\n2. Package build"
         val v2Body = "# Deployment Checklist\n1. Check git status\n2. Run unit tests\n3. Package build"
@@ -357,7 +376,7 @@ class SkillEvolutionEngineTest {
             ),
         )
 
-        val handler = SkillCliBridgeHandler(context)
+        val handler = SkillCliBridgeHandler(context, SkillEvolutionEngine)
         assertEquals("skill", handler.namespace)
         assertEquals(setOf("list", "drafts", "adopt", "rollback"), handler.commands().map { it.action }.toSet())
 

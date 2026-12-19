@@ -34,7 +34,7 @@ internal class SkillWorkerTestDriver(private val app: Context) : AutoCloseable {
     private var connection: ServiceConnection? = null
 
     override fun close() {
-        connection?.onBindingDied(checkNotNull(AgentRuntimeWire.serviceIntent().component))
+        connection?.onBindingDied(checkNotNull(AgentRuntimeWire.serviceIntent(io.github.mangi.nexo.BuildConfig.APPLICATION_ID).component))
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -65,7 +65,7 @@ internal class SkillWorkerTestDriver(private val app: Context) : AutoCloseable {
         return object : ContextWrapper(app) {
             override fun getApplicationContext(): Context = this
             override fun bindService(intent: Intent, conn: ServiceConnection, flags: Int): Boolean {
-                if (intent.component != AgentRuntimeWire.serviceIntent().component) return super.bindService(intent, conn, flags)
+                if (intent.component != AgentRuntimeWire.serviceIntent(io.github.mangi.nexo.BuildConfig.APPLICATION_ID).component) return super.bindService(intent, conn, flags)
                 connection = conn
                 conn.onServiceConnected(checkNotNull(intent.component), service.binder)
                 return true

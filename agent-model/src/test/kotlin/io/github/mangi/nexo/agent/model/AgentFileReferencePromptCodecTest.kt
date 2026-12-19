@@ -10,8 +10,8 @@ class AgentModelFileReferencePromptCodecTest {
     fun importedReferenceKeepsUriAndAndroidMetadataAcrossHistory() {
         val file = AgentFileReference("报告", "/workspace/imports/report.pdf", AgentFileReferenceKind.File,
             "content://documents/report%2F42?revision=2")
-        val prompt = AgentModelFileReferencePromptCodec.format("整理", listOf(file))
-        assertEquals(AgentModelFileReferencePrompt("整理", listOf(file)), AgentModelFileReferencePromptCodec.parse(prompt))
+        val prompt = AgentFileReferencePromptCodec.format("整理", listOf(file))
+        assertEquals(AgentFileReferencePrompt("整理", listOf(file)), AgentFileReferencePromptCodec.parse(prompt))
     }
 
     @Test
@@ -29,7 +29,7 @@ class AgentModelFileReferencePromptCodecTest {
             ),
         )
 
-        val formatted = AgentModelFileReferencePromptCodec.format("总结这些内容", references)
+        val formatted = AgentFileReferencePromptCodec.format("总结这些内容", references)
 
         assertEquals(
             """# Files mentioned by the user:
@@ -43,8 +43,8 @@ class AgentModelFileReferencePromptCodecTest {
             formatted,
         )
         assertEquals(
-            AgentModelFileReferencePrompt(request = "总结这些内容", references = references),
-            AgentModelFileReferencePromptCodec.parse(formatted),
+            AgentFileReferencePrompt(request = "总结这些内容", references = references),
+            AgentFileReferencePromptCodec.parse(formatted),
         )
     }
 
@@ -56,8 +56,8 @@ class AgentModelFileReferencePromptCodecTest {
             kind = AgentFileReferenceKind.File,
         )
 
-        val parsed = AgentModelFileReferencePromptCodec.parse(
-            AgentModelFileReferencePromptCodec.format("", listOf(reference, reference.copy(displayName = "重复")))
+        val parsed = AgentFileReferencePromptCodec.parse(
+            AgentFileReferencePromptCodec.format("", listOf(reference, reference.copy(displayName = "重复")))
         )
 
         assertEquals("", parsed.request)
@@ -69,10 +69,10 @@ class AgentModelFileReferencePromptCodecTest {
         val ordinary = "# Files mentioned by the user:\n\n这只是普通文本"
 
         assertEquals(
-            AgentModelFileReferencePrompt(request = ordinary, references = emptyList()),
-            AgentModelFileReferencePromptCodec.parse(ordinary),
+            AgentFileReferencePrompt(request = ordinary, references = emptyList()),
+            AgentFileReferencePromptCodec.parse(ordinary),
         )
-        assertEquals("原始请求", AgentModelFileReferencePromptCodec.format("原始请求", emptyList()))
+        assertEquals("原始请求", AgentFileReferencePromptCodec.format("原始请求", emptyList()))
     }
 
     @Test
@@ -83,10 +83,10 @@ class AgentModelFileReferencePromptCodecTest {
             kind = AgentFileReferenceKind.File,
         )
 
-        assertFalse(AgentModelFileReferencePolicy.canSend(listOf(reference), terminalToolsEnabled = false))
-        assertTrue(AgentModelFileReferencePolicy.canSend(listOf(reference), terminalToolsEnabled = true))
-        assertTrue(AgentModelFileReferencePolicy.canSend(emptyList(), terminalToolsEnabled = false))
-        assertEquals("device.log", AgentModelFileReferencePolicy.titleSource("", listOf(reference)))
-        assertEquals("分析日志", AgentModelFileReferencePolicy.titleSource("分析日志", listOf(reference)))
+        assertFalse(AgentFileReferencePolicy.canSend(listOf(reference), terminalToolsEnabled = false))
+        assertTrue(AgentFileReferencePolicy.canSend(listOf(reference), terminalToolsEnabled = true))
+        assertTrue(AgentFileReferencePolicy.canSend(emptyList(), terminalToolsEnabled = false))
+        assertEquals("device.log", AgentFileReferencePolicy.titleSource("", listOf(reference)))
+        assertEquals("分析日志", AgentFileReferencePolicy.titleSource("分析日志", listOf(reference)))
     }
 }

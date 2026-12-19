@@ -44,7 +44,7 @@ sealed interface SettingsGrantDecision {
 }
 
 /**
- * Pure grant evaluation. Persistence, epoch bumps and consumption live in the app module, so this
+ * Pure grant evaluation. Persistence, epoch bumps and consumption live in the control module, so this
  * logic stays testable without Android and is shared by the execution gate and the audit view.
  *
  * A subject with no recorded grant keeps the legacy default authority; once any grant record exists
@@ -120,7 +120,8 @@ object SettingsGrantPolicy {
         when {
             pattern == "*" -> 0
             pattern.endsWith("*") && settingId.startsWith(pattern.dropLast(1), ignoreCase = true) -> 1
-            else -> 2
+            pattern.equals(settingId, ignoreCase = true) -> 2
+            else -> -1
         }
     } ?: 0
 

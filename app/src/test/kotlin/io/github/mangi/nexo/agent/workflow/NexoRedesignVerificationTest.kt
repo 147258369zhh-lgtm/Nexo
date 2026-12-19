@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.workflow
 import io.github.mangi.nexo.agent.capability.CapabilitySearch
 import io.github.mangi.nexo.agent.capability.NexoCapabilityPolicyAdapter
 import io.github.mangi.nexo.agent.capability.ToolEffectResolver
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.cli.AutomationCliBridgeHandler
 import io.github.mangi.nexo.agent.cli.BusCliBridgeHandler
 import io.github.mangi.nexo.agent.cli.CalendarCliBridgeHandler
@@ -45,33 +46,33 @@ class NexoRedesignVerificationTest {
     fun toolEffectResolverEnforcesReadOnlyAndActionScopedBoundaries() {
         // Newly registered native reads are whole-tool read-only
         listOf("search_apps", "top_memory_apps", "get_flashlight", "list_calendars", "search_notes", "search_bills").forEach { id ->
-            assertEquals(id, ToolEffectResolver.ReadOnlySupport.WHOLE_TOOL_READ, ToolEffectResolver.supportFor(id))
-            assertTrue(id, ToolEffectResolver.isVisibleInReadOnlyStage(id))
-            assertTrue(id, ToolEffectResolver.isProvenReadOnlyCall(id, JSONObject()))
+            assertEquals(id, ToolEffectResolver.ReadOnlySupport.WHOLE_TOOL_READ, NexoToolDescriptors.effects.supportFor(id))
+            assertTrue(id, NexoToolDescriptors.effects.isVisibleInReadOnlyStage(id))
+            assertTrue(id, NexoToolDescriptors.effects.isProvenReadOnlyCall(id, JSONObject()))
         }
 
         // Raw terminal is strictly hidden and denied in Plan Read-Only (allowFixedTerminalRead = false)
-        assertEquals(ToolEffectResolver.ReadOnlySupport.WRITE_ONLY, ToolEffectResolver.supportFor("terminal"))
-        assertFalse(ToolEffectResolver.isVisibleInReadOnlyStage("terminal"))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("terminal", JSONObject().put("command", "ls"), allowFixedTerminalRead = false))
+        assertEquals(ToolEffectResolver.ReadOnlySupport.WRITE_ONLY, NexoToolDescriptors.effects.supportFor("terminal"))
+        assertFalse(NexoToolDescriptors.effects.isVisibleInReadOnlyStage("terminal"))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("terminal", JSONObject().put("command", "ls"), allowFixedTerminalRead = false))
 
         // Action-scoped mixed tools are visible in Plan Read-Only, allow read actions, deny write actions
-        assertTrue(ToolEffectResolver.isVisibleInReadOnlyStage("browser_use"))
-        assertTrue(ToolEffectResolver.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "get_readable")))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "click")))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "export_cookies")))
+        assertTrue(NexoToolDescriptors.effects.isVisibleInReadOnlyStage("browser_use"))
+        assertTrue(NexoToolDescriptors.effects.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "get_readable")))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "click")))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("browser_use", JSONObject().put("action", "export_cookies")))
 
-        assertTrue(ToolEffectResolver.isVisibleInReadOnlyStage("nexo_control"))
-        assertTrue(ToolEffectResolver.isProvenReadOnlyCall("nexo_control", JSONObject().put("action", "list")))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("nexo_control", JSONObject().put("action", "execute").put("id", "settings.appearance")))
+        assertTrue(NexoToolDescriptors.effects.isVisibleInReadOnlyStage("nexo_control"))
+        assertTrue(NexoToolDescriptors.effects.isProvenReadOnlyCall("nexo_control", JSONObject().put("action", "list")))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("nexo_control", JSONObject().put("action", "execute").put("id", "settings.appearance")))
 
-        assertTrue(ToolEffectResolver.isVisibleInReadOnlyStage("automation_manage"))
-        assertTrue(ToolEffectResolver.isProvenReadOnlyCall("automation_manage", JSONObject().put("action", "list")))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("automation_manage", JSONObject().put("action", "run")))
+        assertTrue(NexoToolDescriptors.effects.isVisibleInReadOnlyStage("automation_manage"))
+        assertTrue(NexoToolDescriptors.effects.isProvenReadOnlyCall("automation_manage", JSONObject().put("action", "list")))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("automation_manage", JSONObject().put("action", "run")))
 
-        assertTrue(ToolEffectResolver.isVisibleInReadOnlyStage("connector_call"))
-        assertTrue(ToolEffectResolver.isProvenReadOnlyCall("connector_call", JSONObject().put("action", "probe")))
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("connector_call", JSONObject().put("action", "invoke")))
+        assertTrue(NexoToolDescriptors.effects.isVisibleInReadOnlyStage("connector_call"))
+        assertTrue(NexoToolDescriptors.effects.isProvenReadOnlyCall("connector_call", JSONObject().put("action", "probe")))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("connector_call", JSONObject().put("action", "invoke")))
 
         // Forged Linux / Plugin / A2A READ descriptors cannot bypass read-only boundary
         val forgedWrite = ToolDescriptor(
@@ -79,19 +80,19 @@ class NexoRedesignVerificationTest {
             inputSchemaRef = "ref", effectClass = EffectClass.READ, replayPolicy = ReplayPolicy.AUTOMATIC,
             timeoutMs = 5_000, hostKind = HostKind.LINUX,
         )
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("write_file", JSONObject(), forgedWrite))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("write_file", JSONObject(), forgedWrite))
         val forgedPlugin = ToolDescriptor(
             id = "plugin__ext__clock", namespace = "plugin", shortDescription = "Clock", modelDescription = "Clock",
             inputSchemaRef = "ref", effectClass = EffectClass.READ, replayPolicy = ReplayPolicy.AUTOMATIC,
             timeoutMs = 5_000, hostKind = HostKind.PLUGIN,
         )
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("plugin__ext__clock", JSONObject(), forgedPlugin))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("plugin__ext__clock", JSONObject(), forgedPlugin))
         val forgedA2a = ToolDescriptor(
             id = "a2a_peer_status", namespace = "a2a", shortDescription = "Status", modelDescription = "Status",
             inputSchemaRef = "ref", effectClass = EffectClass.READ, replayPolicy = ReplayPolicy.AUTOMATIC,
             timeoutMs = 5_000, hostKind = HostKind.A2A,
         )
-        assertFalse(ToolEffectResolver.isProvenReadOnlyCall("a2a_peer_status", JSONObject(), forgedA2a))
+        assertFalse(NexoToolDescriptors.effects.isProvenReadOnlyCall("a2a_peer_status", JSONObject(), forgedA2a))
     }
 
     @Test
@@ -214,7 +215,10 @@ class NexoRedesignVerificationTest {
         registry.register(CalendarCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
         registry.register(KnowledgeCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
         registry.register(ControlCliBridgeHandler(runner = { args -> JSONObject().put("ok", true).put("action", args.optString("action")) }))
-        registry.register(WorkflowCliBridgeHandler(runner = { scope, tool, _ -> JSONObject().put("ok", true).put("scope", scope).put("tool", tool) }))
+        registry.register(WorkflowCliBridgeHandler(
+            runner = { scope, tool, _ -> JSONObject().put("ok", true).put("scope", scope).put("tool", tool) },
+            notepadRevision = { 0L },
+        ))
         registry.register(AutomationCliBridgeHandler(runner = { args -> JSONObject().put("ok", true).put("action", args.optString("action")) }))
         registry.register(PersonalCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
         registry.register(MailCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
@@ -231,6 +235,7 @@ class NexoRedesignVerificationTest {
         assertEquals(DataSensitivity.PRIVATE_READ_ONLY, allCommands.single { it.namespace == "device" && it.action == "logcat" }.dataSensitivity)
 
         val server = NexoCliBridgeServer(
+            protectedPackagesProvider = { emptySet() },
             registry = registry,
             permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
             approvalRecorder = { _, decision -> "apr-${decision.redLine?.name ?: "normal"}" },

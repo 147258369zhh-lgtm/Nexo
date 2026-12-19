@@ -46,6 +46,54 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class MeetingDelegationTest {
+    @Test fun stoppedParticipantCannotBecomeFailedWorkOrBeSummarized() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val stop = object : RuntimeException("stop"), io.github.zhh_lgtm.nexo.run.RunStopSignal {}
+        val backend = object : Backend(planning = { error("unexpected plan") }) {
+            override fun execute(context: android.content.Context, request: AgentRuntimeWire.RunRequest,
+                onEvent: (AgentEvent) -> Unit): AgentRuntimeWire.RunResult {
+                requests.add(request)
+                throw stop
+            }
+        }
+        try {
+            MeetingRuntime.runTurnOutcome(context, room, "@explore 工作", runtime = backend)
+            fail("expected stop")
+        } catch (failure: RuntimeException) {
+            assertSame(stop, failure)
+        }
+        val snapshot = requireNotNull(MeetingRepository.snapshot(context, room).first())
+        assertEquals(MeetingTaskStatus.CANCELLED, snapshot.tasks.single().status)
+        assertEquals(1, backend.requests.size)
+        assertEquals(MeetingRoomStatus.FAILED, snapshot.room.status)
+        assertTrue(snapshot.messages.none { it.authorType == MeetingAuthorType.HOST })
+    }
+
+    @Test fun cancellingAParticipantCancelsExactlyItsRunAndReleasesTheRoom() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val entered = kotlinx.coroutines.CompletableDeferred<String>()
+        val backend = object : Backend(planning = { error("unexpected plan") }) {
+            override suspend fun executeSuspend(context: android.content.Context, request: AgentRuntimeWire.RunRequest,
+                onEvent: (AgentEvent) -> Unit): AgentRuntimeWire.RunResult {
+                entered.complete(request.runId)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val run = launch { MeetingRuntime.runTurnOutcome(context, room, "@explore 工作", runtime = backend) }
+        val runId = try {
+            kotlinx.coroutines.withTimeout(10_000) { entered.await() }
+        } finally {
+            run.cancel()
+            kotlinx.coroutines.withTimeout(10_000) { run.join() }
+        }
+        assertEquals(listOf(runId), backend.cancellations.toList())
+        val snapshot = requireNotNull(MeetingRepository.snapshot(context, room).first())
+        assertEquals(MeetingTaskStatus.CANCELLED, snapshot.tasks.single().status)
+        val next = Backend(planning = { error("unexpected plan") })
+        assertEquals(MeetingTurnOutcome.SUCCEEDED,
+            MeetingRuntime.runTurnOutcome(context, room, "@explore 第二轮", runtime = next))
+    }
+
     @Test fun queueFailureRollsBackOnlyNewRecruitAndItsAudit() = runBlocking(Dispatchers.IO) {
         val room = room()
         val db = MeetingDatabase.get(context)
@@ -151,6 +199,11 @@ class MeetingDelegationTest {
             MeetingParticipantDraft("coder", "工程师", "实现方案")) else emptyList(), hostOverride = hostOverride)
 
     private open class Backend(val planning: (Int) -> String, private val failingParticipant: String? = null) : MeetingParticipantRuntime {
+        val cancellations = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        override suspend fun cancel(context: android.content.Context, runId: String) {
+            cancellations.add(runId)
+        }
+
         val requests = ConcurrentLinkedQueue<AgentRuntimeWire.RunRequest>()
         val plans = AtomicInteger()
         val estimates = ConcurrentLinkedQueue<Int>()

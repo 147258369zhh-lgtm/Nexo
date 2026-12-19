@@ -97,19 +97,19 @@ class ModelToolTraceFormatter(private val environment: AgentToolTraceEnvironment
     override fun durableDisplayPreview(value: String, maxChars: Int): String {
         require(maxChars > 0)
         val redacted = value.redactDisplaySecrets()
-            .replace(SENSITIVE_JSON_VALUE) { "${it.groupValues[1]}\"<已隐藏>\"" }
-            .replace(BEARER_VALUE) { "${it.groupValues[1]}<已隐藏>" }
+            .replace(CommandSecretPatterns.SENSITIVE_JSON_VALUE) { "${it.groupValues[1]}\"<已隐藏>\"" }
+            .replace(CommandSecretPatterns.BEARER_VALUE) { "${it.groupValues[1]}<已隐藏>" }
         return if (redacted.length <= maxChars) redacted else redacted.take(maxChars - 1) + "…"
     }
 
     private fun String.redactDisplaySecrets(): String =
-        replace(SENSITIVE_ASSIGNMENT) { match ->
+        replace(CommandSecretPatterns.SENSITIVE_ASSIGNMENT) { match ->
             "${match.groupValues[1]}=<已隐藏>"
         }
-            .replace(SENSITIVE_FLAG) { match ->
+            .replace(CommandSecretPatterns.SENSITIVE_FLAG) { match ->
                 "${match.groupValues[1]}<已隐藏>"
             }
-            .replace(SENSITIVE_HEADER) { match ->
+            .replace(CommandSecretPatterns.SENSITIVE_HEADER) { match ->
                 "${match.groupValues[1]}${match.groupValues[2]}<已隐藏>"
             }
 
@@ -313,8 +313,8 @@ class ModelToolTraceFormatter(private val environment: AgentToolTraceEnvironment
         if (!isSuccessResult(result)) return summarizeFailure(json)
         if (json != null) {
             val summary = AgentDeviceResultFormatter.summarize(toolName, json)
-                ?: AgentModelPhoneResultFormatter.summarize(toolName, json)
-                ?: AgentModelFileResultFormatter.summarize(toolName, json)
+                ?: AgentPhoneResultFormatter.summarize(toolName, json)
+                ?: AgentFileResultFormatter.summarize(toolName, json)
             if (summary != null) return summary
         }
         return when (toolName) {
@@ -765,19 +765,6 @@ class ModelToolTraceFormatter(private val environment: AgentToolTraceEnvironment
         const val MAX_LISTED_APP_NAMES = 3
         const val MAX_TERMINAL_PREVIEW_LINES = 10
         const val MAX_TERMINAL_PREVIEW_CHARS = 800
-        val SENSITIVE_ASSIGNMENT = Regex(
-            """(?i)\b([A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|TOKEN|PASSWORD|PASSWD|SECRET)[A-Z0-9_]*)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+)"""
-        )
-        val SENSITIVE_JSON_VALUE = Regex(
-            """(?i)("[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|TOKEN|PASSWORD|PASSWD|SECRET)[A-Z0-9_]*"\s*:\s*)("(?:\\.|[^"\\])*"|[^,}\s]+)"""
-        )
-        val BEARER_VALUE = Regex("""(?i)\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*""")
-        val SENSITIVE_FLAG = Regex(
-            """(?i)(--?(?:password|passwd|token|api[-_]?key|secret)(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s;&|]+)"""
-        )
-        val SENSITIVE_HEADER = Regex(
-            """(?i)\b(Authorization|Proxy-Authorization|X-Api-Key)(\s*:\s*)[^'"\r\n;&|]+"""
-        )
         val BROWSER_ACTIONS = setOf(
             "navigate",
             "preview_file",

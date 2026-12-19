@@ -28,10 +28,22 @@ internal object AgentPermissionPolicy {
         protectedPackagesProviderOverride?.let { override ->
             return override().mapNotNull(::normalizePackageName).toSet()
         }
-        return runCatching { SettingsDataStore.agentProtectedPackages() }
-            .getOrDefault(emptySet())
-            .mapNotNull(::normalizePackageName)
-            .toSet()
+        return SettingsDataStore.agentProtectedPackages()
+    }
+
+    val protectedPackagesUnavailable = PolicyDecision.Deny(
+        "PROTECTED_PACKAGES_UNAVAILABLE", "无法读取受保护应用设置，未执行操作",
+    )
+
+    suspend fun loadProtectedPackages(
+        read: (suspend () -> Set<String>)? = null,
+    ): Set<String>? = try {
+        if (read == null) protectedPackages() else read()
+    } catch (failure: Exception) {
+        if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException ||
+            failure is io.github.zhh_lgtm.nexo.run.RunStopSignal
+        ) throw failure
+        null
     }
 
     suspend fun setProtectedPackages(packages: Set<String>) {

@@ -33,13 +33,13 @@ class RunBudgetIncreaseTest {
         .getJSONObject("goal").getString("goal_id")
     private fun args(id: String) = JSONObject().put("action", "increase_budget").put("goal_id", id)
         .put("soft_rounds", 4).put("hard_rounds", 4).put("cost_limit_micros", 200).put("confirmed", true)
-    private fun parent(api: NexoRunApplicationApi, controller: AgentRunController): NexoExecutionRecorder {
+    private fun parent(api: NexoRunApplicationApi<RuntimeServiceRun>, controller: AgentRunController): NexoExecutionRecorder {
         lateinit var parent: NexoExecutionRecorder
         val wire = AgentRuntimeWire.RunRequest("increase-parent", "fixture", ModelConfig(
             baseUrl = "https://fixture.invalid", apiKey = "", model = "fixture", systemPrompt = ""), images = emptyList())
         api.admit(wire) { recorder ->
             parent = recorder; recorder.bindController(controller)
-            RuntimeRunRegistry.Run(wire, AgentRuntimeSession(wire.runId, controller))
+            RuntimeServiceRun(wire, AgentRuntimeSession(wire.runId, controller))
         }
         parent.start()
         return parent
@@ -47,7 +47,7 @@ class RunBudgetIncreaseTest {
 
     @Test fun realLocalApprovalUpdatesGoalActiveFamilyAndRequestLedgerWithoutResettingUsage() = runBlocking {
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val controller = AgentRunController(); val parent = parent(api, controller)
             val id = create(controller)
             val childController = AgentRunController()
@@ -102,7 +102,7 @@ class RunBudgetIncreaseTest {
 
     @Test fun forgedFlagsAndAnOldApprovalCannotBypassLocalConfirmationOrSnapshotChecking() = runBlocking {
         NexoExecutionStore(context).use { store ->
-            val controller = AgentRunController(); val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry()) {}, controller)
+            val controller = AgentRunController(); val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}, controller)
             val id = create(controller)
             val fact = ExecutionFact("forged", RunEventType.BUDGET_INCREASED, 10,
                 budgetLimit = store.find(parent.request.runId)!!.request.budget.copy(hardRounds = 100), goalId = GoalId(id))
@@ -130,7 +130,7 @@ class RunBudgetIncreaseTest {
         try {
             NexoExecutionStore(context).use { store ->
                 val controller = AgentRunController()
-                val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry()) {}, controller)
+                val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}, controller)
                 val id = create(controller)
                 val execution = async(Dispatchers.Default) { invoke(controller, args(id)) }
                 try {
@@ -150,7 +150,7 @@ class RunBudgetIncreaseTest {
 
     @Test fun rejectionDoesNotModifyTheGoalOrTheActiveBudget() = runBlocking {
         NexoExecutionStore(context).use { store ->
-            val controller = AgentRunController(); val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry()) {}, controller)
+            val controller = AgentRunController(); val parent = parent(NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}, controller)
             val id = create(controller)
             val execution = async(Dispatchers.Default) { invoke(controller, args(id)) }
             try {

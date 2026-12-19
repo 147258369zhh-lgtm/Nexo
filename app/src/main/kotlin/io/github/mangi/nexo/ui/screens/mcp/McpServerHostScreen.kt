@@ -33,7 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.mcp.server.LocalMcpTool
-import io.github.mangi.nexo.agent.mcp.server.McpServerAccess
+import io.github.mangi.nexo.agent.mcp.server.LocalMcpHost
 import io.github.mangi.nexo.agent.mcp.server.McpServerHost
 import io.github.mangi.nexo.agent.mcp.server.McpServerSettings
 import io.github.mangi.nexo.ui.components.DetailListRow
@@ -120,7 +120,7 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
                         state.address != null -> if (lan) "已在 Wi-Fi 上启用 HTTPS" else "仅限本机访问"
                         else -> "启动后可从通知栏停止服务"
                     }, enabled = ready && !state.starting, onCheckedChange = { host.setEnabled(app, it) })
-                val address = state.address ?: if (!lan) "http://127.0.0.1:${McpServerHost.PORT}/mcp" else null
+                val address = state.address ?: if (!lan) "http://127.0.0.1:${LocalMcpHost.PORT}/mcp" else null
                 if (address != null) DetailListRow("服务地址", address, Icons.Rounded.ContentCopy,
                     value = "复制", showChevron = false, onClick = { copy(address, false) })
                 DetailListRow("访问令牌", "用于客户端的 Bearer 鉴权", Icons.Rounded.Key, value = "复制",
@@ -137,8 +137,7 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
                             KeyChain.choosePrivateKeyAlias(activity, { alias ->
                                 if (alias != null) action("需连接 Wi-Fi 并选择地址匹配的有效证书") {
                                     withContext(Dispatchers.IO) {
-                                        McpServerAccess.tls(app, alias, McpServerAccess.wifiAddress(app))
-                                        host.configure(app) { it.copy(tlsAlias = alias) }
+                                        host.configureLan(app, alias)
                                     }
                                 }
                             }, arrayOf("RSA", "EC"), null, null, -1, null)

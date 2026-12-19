@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
@@ -55,7 +56,7 @@ class AgentContextPersistenceTest {
         val event = AgentEvent.ContextCompaction("op", "completed", 30_000, 2_000)
         AgentRunCheckpointStore.append(context, request.runId, 0, event)
         DatabaseRegistry.closeAllForTests(context)
-        val checkpoint = AgentRunCheckpointStore.list(context).single()
+        val checkpoint = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single()
         assertEquals(snapshot, checkpoint.contextSnapshot)
         assertEquals(AgentRuntimeWire.OP_COMPACT, checkpoint.operation)
         assertEquals(listOf(event), checkpoint.events)
@@ -69,7 +70,7 @@ class AgentContextPersistenceTest {
         assertEquals(result, AgentRunArchiveStore.list(context).single().result)
         AgentRuntimeResultStore.remove(context, request.runId)
         assertTrue(AgentRuntimeResultStore.list(context).isEmpty())
-        assertTrue(AgentRunCheckpointStore.list(context).isEmpty())
+        assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty())
         assertFalse(AgentRuntimeResultStore.add(context, completed))
     }
 

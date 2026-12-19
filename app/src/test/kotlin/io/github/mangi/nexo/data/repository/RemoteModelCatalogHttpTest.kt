@@ -100,7 +100,7 @@ class RemoteModelCatalogHttpTest {
         val noOAuth = object : RemoteModelFetcher.Credentials {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("unexpected OAuth binding")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("unexpected OAuth state")
-            override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String =
+            override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =
                 error("unexpected OAuth token")
         }
         withServer(listOf(200 to """{"data":[{"id":"api-chat","name":"API 模型"}]}""")) { url, seen ->
@@ -113,6 +113,23 @@ class RemoteModelCatalogHttpTest {
             assertEquals("api-chat", result.models.single().modelId)
             assertEquals("Bearer api-fixture", seen.single().authorization)
             assertTrue(seen.single().target.contains("/v1/models"))
+        }
+    }
+
+    @Test
+    fun accountChangedOnUnauthorizedResponseCannotReplayAgainstNewLogin() = runBlocking {
+        val provider = provider(ProviderAuthModes.XAI_GROK)
+        val credentials = FixtureCredentials(provider.id, provider.authMode)
+        withServer(listOf(401 to "{}")) { url, seen ->
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().url(url).build()).also {
+                    credentials.current = false
+                }
+            }.build()
+            val failure = RemoteModelFetcher.fetchCatalog(provider, client, credentials).exceptionOrNull()
+            assertEquals("oauth_session_changed", (failure as ProviderAuthException).code)
+            assertEquals(1, seen.size)
+            assertEquals(1, credentials.rejectedTokens.size)
         }
     }
 
@@ -136,7 +153,7 @@ class RemoteModelCatalogHttpTest {
         val noOAuth = object : RemoteModelFetcher.Credentials {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("不应读取 OAuth 账号")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("不应读取 OAuth 账号")
-            override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String =
+            override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =
                 error("不应读取 OAuth 令牌")
         }
         withServer(listOf(200 to """{"data":[{"id":"api-chat","name":"API 模型"}]}""")) { url, seen ->
@@ -155,9 +172,9 @@ class RemoteModelCatalogHttpTest {
         val rejectedTokens = mutableListOf<String?>()
         override fun binding(providerId: String, authMode: String) = binding
         override fun isCurrent(binding: ProviderCredentialBinding) = current && this.binding == binding
-        override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String {
+        override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String {
             rejectedTokens += rejected
-            return if (authMode == ProviderAuthModes.OPENAI_CHATGPT) {
+            return if (binding.authMode == ProviderAuthModes.OPENAI_CHATGPT) {
                 CodexOAuthFixture.accessToken(if (rejected == null) "workspace-old" else "workspace-new")
             } else if (rejected == null) "fixture-old" else "fixture-new"
         }

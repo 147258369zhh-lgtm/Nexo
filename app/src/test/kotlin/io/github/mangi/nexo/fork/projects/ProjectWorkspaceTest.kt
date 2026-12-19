@@ -193,6 +193,50 @@ class ProjectWorkspaceTest {
         assertEquals(writes, provider.writeOpens)
     }
 
+    @Test fun cancellationDuringBackupRenameRestoresOriginalAndPropagates() {
+        provider.seed("source.txt", "original")
+        val workspace = workspace().apply { ensurePrepared() }
+        File(workspace.binding.hostPath, "source.txt").writeText("updated")
+        val fingerprint = workspace.status().getString("change_fingerprint")
+        val controller = AgentRunController()
+        provider.afterBackupRename = { controller.cancel() }
+        assertThrows(io.github.mangi.nexo.agent.runtime.AgentRunCancelledException::class.java) {
+            RuntimeInvocationScope.withController(controller) {
+                workspace.publish(listOf("source.txt"), fingerprint, "cancel-backup")
+            }
+        }
+        assertEquals("original", provider.read("source.txt"))
+        val history = workspace.status().getJSONArray("publish_history").getJSONObject(0)
+        assertEquals("INCOMPLETE", history.getString("phase"))
+        assertEquals(0, history.getJSONArray("retained_backups").length())
+    }
+
+    @Test fun partialProviderListingsDoNotProduceAValidWorkingCopy() {
+        provider.seed("source.txt", "original")
+        provider.incompleteListing = true
+        val workspace = workspace()
+        assertThrows(IllegalStateException::class.java) { workspace.ensurePrepared() }
+        assertFalse(File(workspace.binding.hostPath).exists())
+        assertEquals(0, provider.writeOpens)
+    }
+
+    @Test fun shortProviderReadsCannotBecomeTheBaseline() {
+        provider.seed("source.txt", "abc")
+        provider.reportedSize = 6
+        val workspace = workspace()
+        assertThrows(IllegalArgumentException::class.java) { workspace.ensurePrepared() }
+        assertFalse(File(workspace.binding.hostPath).exists())
+    }
+
+    @Test fun manifestFromAnotherRunCannotBeUsedForPublication() {
+        provider.seed("source.txt", "original")
+        val workspace = workspace().apply { ensurePrepared() }
+        val manifest = File(File(workspace.binding.hostPath).parentFile, "binding.json")
+        manifest.writeText(JSONObject(manifest.readText()).put("run_id", "wrong-run").toString())
+        assertThrows(IllegalArgumentException::class.java) { workspace.status() }
+        assertTrue(ProjectWorkspaceRepository.copies(context, project.id).isEmpty())
+    }
+
     @Test fun failedCommitRestoresOriginalNameAndKeepsCompletedReceiptsWithoutReplaying() {
         provider.seed("first.txt", "one"); provider.seed("second.txt", "two")
         val workspace = workspace().apply { ensurePrepared() }
@@ -355,6 +399,8 @@ class ProjectTestDocumentsProvider : DocumentsProvider() {
     var failFinalRename: String? = null
     var failBackupRestore = false
     var failBackupRestoreName: String? = null
+    var afterBackupRename: (() -> Unit)? = null
+    var incompleteListing = false
     var reportedSize: Long? = null
     override fun onCreate(): Boolean { directory = File(requireNotNull(context).cacheDir, "project-source").apply { mkdirs() }; return true }
     fun seed(path: String, value: String) { File(directory, path).apply { parentFile!!.mkdirs(); writeText(value) } }
@@ -380,6 +426,7 @@ class ProjectTestDocumentsProvider : DocumentsProvider() {
         }
         val destination = File(source.parentFile, displayName)
         check(!destination.exists() && source.renameTo(destination))
+        if (displayName.endsWith(".backup")) afterBackupRename?.invoke()
         return id(destination)
     }
     override fun deleteDocument(documentId: String) { check(file(documentId).delete()) }
@@ -390,7 +437,9 @@ class ProjectTestDocumentsProvider : DocumentsProvider() {
     private fun rows(files: List<File>, projection: Array<out String>?): Cursor {
         readCalls++
         val columns = requireNotNull(projection)
-        return MatrixCursor(columns).apply { files.forEach { file -> addRow(columns.map { column -> when (column) {
+        return MatrixCursor(columns).apply {
+            if (incompleteListing) setExtras(android.os.Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) })
+            files.forEach { file -> addRow(columns.map { column -> when (column) {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID -> id(file)
             DocumentsContract.Document.COLUMN_DISPLAY_NAME -> file.name
             DocumentsContract.Document.COLUMN_MIME_TYPE -> if (file.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"

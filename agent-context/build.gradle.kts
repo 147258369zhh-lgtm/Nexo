@@ -20,6 +20,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":agent-memory"))
     api(project(":agent-model"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

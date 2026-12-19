@@ -9,11 +9,11 @@ import io.github.mangi.nexo.data.model.WebToolsCredentials
 import io.github.mangi.nexo.data.model.WebToolsSettings
 import io.github.mangi.nexo.data.repository.WebToolsCredentialsUnavailable
 import io.github.mangi.nexo.data.repository.WebToolsSettingsRepository
+import io.github.mangi.nexo.data.repository.WebToolsValidationFailure
+import io.github.mangi.nexo.data.repository.validateWebToolsConfiguration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-
-internal typealias WebToolsValidationFailure = io.github.mangi.nexo.data.repository.WebToolsValidationFailure
 
 internal class WebToolsSettingsStore(
     private val context: Context,
@@ -106,7 +106,7 @@ internal class WebToolsSettingsStore(
                 val secrets = WebToolsSettingsRepository.credentials(context)
                 val latestProviderDeepSeek = WebToolsSettingsRepository.hasSharedDeepSeekWebKey(config.deepSeek.baseUrl, config.deepSeekAccountId)
                 hasProviderDeepSeekKey = latestProviderDeepSeek
-                validateWebToolsSettings(config, secrets, latestProviderDeepSeek)
+                validateWebToolsConfiguration(config, secrets, latestProviderDeepSeek)
                 io.github.mangi.nexo.data.repository.WebToolsSettingsService(context).save(config, secrets)
                 savedSettings = config
                 savedCredentials = secrets
@@ -130,12 +130,4 @@ internal class WebToolsSettingsStore(
             }
         }
     }
-}
-
-internal fun validateWebToolsSettings(
-    settings: WebToolsSettings,
-    credentials: WebToolsCredentials,
-    hasProviderDeepSeekKey: Boolean,
-) {
-    io.github.mangi.nexo.data.repository.validateWebToolsConfiguration(settings, credentials, hasProviderDeepSeekKey)
 }

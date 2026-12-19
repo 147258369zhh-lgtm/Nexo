@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.zhh_lgtm.nexo.run.RunStopSignal
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +39,7 @@ class AgentContextSummarizer(
             throw AgentModelFailure("CONTEXT_SUMMARY_INPUT_OVERFLOW", false, "摘要请求超出所选模型窗口，原始上下文已保留。")
         }
         val request = newRequest()
+        var successful = false
         try {
             var attempt = 0
             while (true) {
@@ -52,9 +54,10 @@ class AgentContextSummarizer(
                     }
                     checkActive()
                     val summary = validateAndNormalizeSummary(response, maxSummaryChars)
-                    return summary.also { request.finish(true) }
+                    successful = true
+                    return summary
                 } catch (failure: Throwable) {
-                    if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                    if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
                     checkActive()
                     val retryable = (failure as? AgentModelFailure)?.retryable == true ||
                         failure is java.io.IOException
@@ -62,9 +65,8 @@ class AgentContextSummarizer(
                     delay(RETRY_BACKOFF_MS * attempt)
                 }
             }
-        } catch (failure: Throwable) {
-            request.finish(false)
-            throw failure
+        } finally {
+            request.finish(successful)
         }
     }
 

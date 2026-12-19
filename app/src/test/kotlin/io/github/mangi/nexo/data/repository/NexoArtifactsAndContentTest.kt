@@ -131,6 +131,22 @@ class NexoArtifactsAndContentTest {
         assertTrue(store.forProject("project-b").isEmpty())
     }
 
+    @Test fun exportRejectsTheSourceDocumentBeforeOpeningTheDestination() = runBlocking(Dispatchers.IO) {
+        val source = Uri.parse("content://nexo.test/document/shared%3Afile")
+        val sameInTree = Uri.parse("content://nexo.test/tree/shared/document/shared%3Afile")
+        val id = "export-self"
+        NexoArtifactLedger(context).record(ArtifactRecord(id, "export-run", source.toString(), "file.txt", "file",
+            ArtifactStatus.VERIFIED, System.currentTimeMillis(), location = "content", mediaType = "text/plain"))
+        val access = NexoArtifactAccess(context)
+        for (destination in listOf(source, sameInTree)) {
+            val output = ByteArrayOutputStream()
+            shadowOf(context.contentResolver).registerOutputStream(destination, output)
+            val failure = runCatching { access.exportTo(id, destination) }.exceptionOrNull()
+            assertEquals("ARTIFACT_EXPORT_SAME_DOCUMENT", failure?.message)
+            assertEquals(0, output.size())
+        }
+    }
+
     @Test fun verifiedArtifactExportsExactBytesToTheUserSelectedDocument() = runBlocking(Dispatchers.IO) {
         val workspace = TerminalPrivateStorage.workspace(context.filesDir).apply { mkdirs() }
         val file = File(workspace, "media/clip.mp4").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(0, 1, 2, 127)) }

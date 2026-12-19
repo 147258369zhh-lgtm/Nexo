@@ -110,7 +110,7 @@ import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.screens.mcp.McpWorkshopScreen
 import io.github.mangi.nexo.ui.screens.skills.CapabilitySkillWorkshopScreen
 import io.github.mangi.nexo.ui.screens.skills.rememberCapabilitySkillWorkshop
-import io.github.mangi.nexo.ui.screens.mcp.McpServersLoadState
+import io.github.mangi.nexo.agent.mcp.McpServersLoadState
 import io.github.mangi.nexo.ui.screens.mcp.rememberMcpServersLoadState
 import io.github.mangi.nexo.ui.screens.mcp.rememberMcpExpiryTime
 import io.github.mangi.nexo.ui.components.PreferenceIcon

@@ -1,8 +1,10 @@
 package io.github.mangi.nexo.fork.meeting
 
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -20,14 +22,16 @@ object MeetingPlanScheduler {
     ): List<T> = coroutineScope {
         check(validDependencies(plan)) { "Invalid meeting dependencies" }
         val permits = Semaphore(maxParallel.coerceAtLeast(1))
-        val results = plan.keys.associateWith { CompletableDeferred<T>() }
+        // Register the full DAG before starting any node. A cancelled worker must settle its
+        // own result immediately, including when an unrelated earlier sibling is still running.
+        val results = linkedMapOf<String, Deferred<T>>()
         plan.forEach { (name, dependencies) ->
-            launch {
+            results[name] = async(start = CoroutineStart.LAZY) {
                 val inputs = dependencies.associateWith { results.getValue(it).await() }
-                results.getValue(name).complete(permits.withPermit { run(name, inputs) })
+                permits.withPermit { run(name, inputs) }
             }
         }
-        results.values.map { it.await() }
+        results.values.awaitAll()
     }
 
     fun validDependencies(pending: Map<String, List<String>>): Boolean {

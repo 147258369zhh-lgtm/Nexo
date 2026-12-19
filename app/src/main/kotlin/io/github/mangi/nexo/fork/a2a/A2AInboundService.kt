@@ -13,15 +13,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.core.NexoUiContract
-import java.net.InetSocketAddress
-import java.net.Socket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,11 +33,9 @@ internal open class A2AInboundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycleMutex = Mutex()
     private val wakeLockMutex = Any()
-    private var healthJob: Job? = null
-    private var retryJob: Job? = null
+    private val recovery = A2AInboundRecovery(serviceScope, lifecycleMutex)
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeWakeRequests = 0
-    private var retryAttempt = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -86,7 +79,7 @@ internal open class A2AInboundService : Service() {
             serviceScope.launch {
                 lifecycleMutex.withLock {
                     if (destroyed) return@withLock
-                    cancelRetryLocked()
+                    recovery.cancelLocked()
                     stopEngineLocked()
                     startListenerIfNeededLocked(startId)
                 }
@@ -116,10 +109,7 @@ internal open class A2AInboundService : Service() {
         super.onTimeout(startId, fgsType)
         val activeTransport = transport
         transport = null
-        healthJob?.cancel()
-        healthJob = null
-        retryJob?.cancel()
-        retryJob = null
+        recovery.close()
         releaseAllRequestWakeLocks()
         Thread({
             runCatching { activeTransport?.stop() }
@@ -138,10 +128,7 @@ internal open class A2AInboundService : Service() {
         foregroundActive = false
         val activeTransport = transport
         transport = null
-        healthJob?.cancel()
-        healthJob = null
-        retryJob?.cancel()
-        retryJob = null
+        recovery.close()
         if (activeTransport != null) {
             // Keep socket and persistent-task DB teardown off the main thread.
             Thread({
@@ -200,7 +187,6 @@ internal open class A2AInboundService : Service() {
             this.transport = created
             configStore.setLastError(null)
             configStore.setProbeState(true, created.currentAddress())
-            retryAttempt = 0
             startHealthMonitorLocked()
             updateNotification(
                 "Listening via ${snapshot.transportMode} on " +
@@ -221,7 +207,7 @@ internal open class A2AInboundService : Service() {
     }
 
     private fun stopListenerLocked(stopStartId: Int?) {
-        cancelRetryLocked()
+        recovery.cancelLocked()
         stopEngineLocked()
         releaseAllRequestWakeLocks()
         runCatching { configStore.setProbeState(false, null) }
@@ -235,77 +221,43 @@ internal open class A2AInboundService : Service() {
         }
     }
 
-    private fun cancelRetryLocked() {
-        retryJob?.cancel()
-        retryJob = null
-    }
-
     private fun stopEngineLocked() {
-        healthJob?.cancel()
-        healthJob = null
         val active = transport
         transport = null
         runCatching { active?.stop() }
     }
 
     private fun startHealthMonitorLocked() {
-        if (healthJob?.isActive == true) return
-        healthJob = serviceScope.launch {
-            var consecutiveProbeFailures = 0
-            while (isActive && !destroyed && configStore.isEnabled()) {
-                delay(HEALTH_PROBE_INTERVAL_MS)
-                if (destroyed) return@launch
-                val snapshot = configStore.snapshot()
-                if (!snapshot.enabled) {
-                    lifecycleMutex.withLock {
-                        if (!destroyed) stopListenerLocked(lastStartId.takeIf { it > 0 })
-                    }
-                    return@launch
-                }
-                val healthy = runCatching {
-                    Socket().use { socket ->
-                        socket.connect(InetSocketAddress("127.0.0.1", snapshot.port), HEALTH_PROBE_TIMEOUT_MS)
-                    }
-                    true
-                }.getOrDefault(false)
+        recovery.monitorLocked(
+            enabledPort = { configStore.snapshot().takeIf { it.enabled }?.port },
+            onDisabled = { if (!destroyed) stopListenerLocked(lastStartId.takeIf { it > 0 }) },
+            onProbe = { port, healthy, consecutiveProbeFailures ->
+                if (destroyed) return@monitorLocked
                 val address = transport?.currentAddress()
                 configStore.setProbeState(healthy, address)
                 if (healthy) {
-                    consecutiveProbeFailures = 0
-                    updateNotification("Listening on ${address ?: "port ${snapshot.port}"}")
+                    updateNotification("Listening on ${address ?: "port $port"}")
                 } else {
-                    consecutiveProbeFailures += 1
                     updateNotification("Health probe failed ($consecutiveProbeFailures/$MAX_PROBE_FAILURES)")
                     if (consecutiveProbeFailures >= MAX_PROBE_FAILURES) {
-                        serviceScope.launch {
-                            lifecycleMutex.withLock {
-                                if (!destroyed) scheduleRestartLocked("health-probe-failed")
-                            }
-                        }
-                        return@launch
+                        scheduleRestartLocked("health-probe-failed")
                     }
                 }
-            }
-        }
+            },
+        )
     }
 
     private fun scheduleRestartLocked(reason: String) {
-        configStore.setLastError("A2A service restart scheduled: $reason")
-        if (retryJob?.isActive == true) return
-        stopEngineLocked()
-        configStore.recordRestart()
-        val attempt = ++retryAttempt
-        val waitMs = (1_000L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(30_000L)
-        retryJob = serviceScope.launch {
-            delay(waitMs)
-            lifecycleMutex.withLock {
-                if (destroyed) return@withLock
-                val snapshot = configStore.snapshot()
-                if (snapshot.enabled) {
-                    startListenerIfNeededLocked(lastStartId.takeIf { it > 0 }, snapshot)
-                }
-            }
-        }
+        recovery.scheduleRetryLocked(
+            onScheduled = {
+                configStore.setLastError("A2A service restart scheduled: $reason")
+                stopEngineLocked()
+                configStore.recordRestart()
+            },
+            retry = {
+                if (!destroyed) startListenerIfNeededLocked(lastStartId.takeIf { it > 0 })
+            },
+        )
     }
 
     /** Acquires a bounded partial wake lock solely while an inbound request is actively executing. */
@@ -428,8 +380,6 @@ internal open class A2AInboundService : Service() {
         private const val NOTIFICATION_ID = 1113
         internal const val ACTION_STOP = "io.github.mangi.nexo.action.STOP_A2A_INBOUND"
         internal const val ACTION_RESTART = "io.github.mangi.nexo.action.RESTART_A2A_INBOUND"
-        private const val HEALTH_PROBE_INTERVAL_MS = 15_000L
-        private const val HEALTH_PROBE_TIMEOUT_MS = 1_000
         private const val MAX_PROBE_FAILURES = 2
         private const val MIN_REQUEST_WAKELOCK_MS = 1_000L
         private const val REQUEST_WAKELOCK_TIMEOUT_MS = 60_000L

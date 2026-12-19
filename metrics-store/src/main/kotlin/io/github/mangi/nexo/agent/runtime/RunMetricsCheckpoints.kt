@@ -14,11 +14,11 @@ internal fun persistCheckpoint(
     snapshot: AgentRunTelemetrySnapshot,
     ownerSession: String,
     project: String,
-) {
+): Boolean {
     val id = snapshot.recordId
     val current = dao.record(id)
-    if (current != null && current.status != AgentMetricStatus.RUNNING && current.status != AgentMetricStatus.LEGACY) return
-    if (current != null && current.ownerSession == ownerSession && current.revision >= snapshot.revision) return
+    if (current != null && current.status != AgentMetricStatus.RUNNING && current.status != AgentMetricStatus.LEGACY) return false
+    if (current != null && current.ownerSession == ownerSession && current.revision >= snapshot.revision) return false
     val terminal = snapshot.status != AgentMetricStatus.RUNNING && snapshot.status != AgentMetricStatus.LEGACY
     val alreadyRolledUp = current?.rolledUp == true
     val shouldRollup = terminal && !alreadyRolledUp
@@ -48,7 +48,8 @@ internal fun persistCheckpoint(
             it.startedAt, it.completedAt, it.durationMs, it.status, it.revision,
             it.providerId, it.modelId, it.name, it.metrics, it.price, it.priceCaptured)
     })
-    dao.putRequests(snapshot.requests.take(MetricRequestLedger.MAX_REQUESTS_PER_SCOPE * 8).map { request ->
+    val requests = snapshot.requests.take(MetricRequestLedger.MAX_REQUESTS_PER_SCOPE * 8)
+    dao.putRequests(requests.map { request ->
         AgentMetricRequestEntity(
             id, request.requestId, request.scopeId, request.order,
             request.providerId, request.modelId, request.name, request.round, request.attempt,
@@ -57,7 +58,16 @@ internal fun persistCheckpoint(
             request.totalMs, request.usage, request.price, request.priceCaptured,
         )
     })
+    // Hardware history outlives pruned runs. A rejected checkpoint must never rewrite those samples.
+    var hasLocalSamples = false
+    for (request in requests) {
+        val runtime = request.localRuntime ?: continue
+        dao.put(LocalModelMetricSample(id, request.requestId, request.providerId, runtime).toEntity())
+        hasLocalSamples = true
+    }
+    if (hasLocalSamples) dao.pruneLocalSamples(LocalModelMetricsPersistence.MAX_SAMPLES)
     dao.prune(MAX_COMPLETED_METRIC_RUNS)
+    return true
 }
 
 internal fun recoverInterruptedRuns(dao: AgentMetricsDao, ownerSession: String) {

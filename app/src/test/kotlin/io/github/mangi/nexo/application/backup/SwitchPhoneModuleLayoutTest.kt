@@ -39,7 +39,6 @@ class SwitchPhoneModuleLayoutTest {
 
     @Before
     fun setUp() {
-        RestoreSecretsKeystoreWrapper.testKeyProvider = { stagingKey }
         DatabaseRegistry.deleteAllForTests(context)
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         AttentionGovernancePrefs(context).clearForTests()
@@ -47,7 +46,6 @@ class SwitchPhoneModuleLayoutTest {
 
     @After
     fun tearDown() {
-        RestoreSecretsKeystoreWrapper.testKeyProvider = null
         AttentionGovernancePrefs(context).clearForTests()
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         DatabaseRegistry.deleteAllForTests(context)
@@ -128,6 +126,7 @@ class SwitchPhoneModuleLayoutTest {
             input = ByteArrayInputStream(archiveBytes),
             encrypted = false,
             safetyPassword = null,
+            secretsWrapper = RestoreSecretsKeystoreWrapper { stagingKey },
         )
         assertTrue(SwitchPhoneBackupRestorer.applyPendingRestore(context))
 

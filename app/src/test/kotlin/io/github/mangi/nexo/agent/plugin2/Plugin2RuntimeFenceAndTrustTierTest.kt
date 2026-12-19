@@ -78,7 +78,7 @@ class Plugin2RuntimeFenceAndTrustTierTest {
         }
 
         // Option B Hard Red Line #4 (private read-only data external egress) STILL interrupts even in FULL_ACCESS
-        val rl4Decision = MiniAppPolicyAdapter.evaluate(
+        val rl4Decision = MiniAppMethodPolicy.evaluate(
             pluginId = rec.id,
             appName = rec.manifest.name.resolve(),
             method = "network.fetch",
@@ -92,6 +92,54 @@ class Plugin2RuntimeFenceAndTrustTierTest {
         )
         assertTrue(rl4Decision is PolicyDecision.AskUser)
         assertEquals(HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS, (rl4Decision as PolicyDecision.AskUser).redLine)
+    }
+
+    @Test fun stalePromptCannotAuthorizeTheNextPageOrDispatchANetworkRequest() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        SettingsDataStore.init(app)
+        val store = Plugin2Store(app)
+        val permissions = MiniAppPermissionStore(app)
+        var requests = 0
+        val broker = MiniAppCapabilityBroker(app, store, MiniAppStorageEngine(temp.newFolder()), permissions,
+            fetchNetwork = { _, _, _, _, _ -> requests++; JSONObject().put("ok", true) })
+        val dir = temp.newFolder()
+        File(dir, "index.html").writeText("<!doctype html><title>Session</title>")
+        File(dir, "plugin.json").writeText(
+            """{"manifestVersion":1,"id":"third.session","name":"Session","version":"1.0.0",
+                "network":{"allowedDomains":["api.allowed.example"]},
+                "miniApp":{"entry":"index.html","permissions":["network.fetch"]},"contributes":{}}""",
+        )
+        val record = store.recordPrivilegedApproval(store.installFromDirectory(dir, sourceKind = "zip"), true)
+        val capability = MiniAppPermissions.NETWORK_FETCH
+        permissions.setGrant(record.id, capability, true)
+        suspend fun fetch() = broker.dispatch(record.id, "network.fetch",
+            JSONObject().put("url", "https://api.allowed.example/data"))
+        var prompts = 0
+        MiniAppPolicyAdapter.approvalPromptForTests = { _, _, _, _ ->
+            when (++prompts) {
+                1 -> broker.clearPluginSessionState(record.id)
+                2 -> {
+                    permissions.setGrant(record.id, capability, false)
+                    permissions.setGrant(record.id, capability, true)
+                }
+                3 -> broker.clearPluginSessionState("other.plugin")
+                else -> error("expected current approval to be reused")
+            }
+            true
+        }
+        try {
+            for (code in listOf("PLUGIN2_SESSION_CHANGED", "PLUGIN2_GRANT_CHANGED")) {
+                val denial = runCatching { fetch() }.exceptionOrNull()
+                assertEquals(code, (denial as? Plugin2InvocationDenied)?.code)
+                assertEquals(0, requests)
+            }
+            assertTrue(fetch().getBoolean("ok"))
+            assertTrue(fetch().getBoolean("ok"))
+            assertEquals(2, requests)
+            assertEquals(3, prompts)
+        } finally {
+            MiniAppPolicyAdapter.approvalPromptForTests = null
+        }
     }
 
     @Test

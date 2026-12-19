@@ -15,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
+internal val COMMIT_SHA_PATTERN = Regex("[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?")
+
 data class GitHubSkillRepository(
     val owner: String,
     val repository: String,
@@ -541,6 +543,5 @@ class PublicGitHubSkillSource(
         const val MAX_METADATA_RESPONSE_BYTES = 1L * 1024 * 1024
         const val MAX_TREE_RESPONSE_BYTES = 8L * 1024 * 1024
         const val STALE_ARCHIVE_AGE_MILLIS = 24L * 60 * 60 * 1_000
-        val COMMIT_SHA_PATTERN = Regex("[a-fA-F0-9]{40,64}")
     }
 }

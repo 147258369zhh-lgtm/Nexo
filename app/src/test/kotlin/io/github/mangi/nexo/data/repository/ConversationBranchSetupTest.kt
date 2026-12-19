@@ -193,4 +193,33 @@ class ConversationBranchSetupTest {
         assertTrue(extensions.hasBranchSetupReceipt(setup.setupId))
         assertTrue(projects.hasBranchSetupReceipt(setup.setupId))
     }
+
+    @Test(timeout = 30_000) fun ignoredCompletionCannotReportSuccess() = runBlocking(Dispatchers.IO) {
+        source()
+        child()
+        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER ignore_setup BEFORE UPDATE OF completed_at ON conversation_branch_setups BEGIN SELECT RAISE(IGNORE); END")
+        assertFalse(ConversationBranchSetupCoordinator.ensure(context, "child"))
+        assertNull(core.branchSetup("child")!!.completedAt)
+        assertEquals("SETUP_STORAGE_UNAVAILABLE", core.branchSetup("child")!!.errorCode)
+        sql.execSQL("DROP TRIGGER ignore_setup")
+        assertTrue(ConversationBranchSetupCoordinator.ensure(context, "child"))
+        assertNotNull(core.branchSetup("child")!!.completedAt)
+    }
+
+    @Test(timeout = 30_000) fun ignoredProjectReceiptRollsBackOnlyThatStage() = runBlocking(Dispatchers.IO) {
+        val (_, project) = source()
+        val setup = child()
+        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER skip_receipt BEFORE INSERT ON branch_setup_receipts " +
+            "WHEN NEW.scope = 'project' BEGIN SELECT RAISE(IGNORE); END")
+        assertFalse(ConversationBranchSetupCoordinator.ensure(context, "child"))
+        assertTrue(extensions.hasBranchSetupReceipt(setup.setupId))
+        assertFalse(projects.hasBranchSetupReceipt(setup.setupId))
+        assertNull(binding())
+        assertEquals("PROJECT_UNAVAILABLE", core.branchSetup("child")!!.errorCode)
+        sql.execSQL("DROP TRIGGER skip_receipt")
+        assertTrue(ConversationBranchSetupCoordinator.ensure(context, "child"))
+        assertEquals(project, binding())
+    }
 }

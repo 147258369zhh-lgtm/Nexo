@@ -27,7 +27,7 @@ import java.time.Duration
 @Config(sdk = [36], application = Application::class)
 class RuntimeGoalEditorTest {
     private val scope = "owner-conversation"
-    private val runs = RuntimeRunRegistry()
+    private val runs = RuntimeRunRegistry<RuntimeServiceRun>()
     private val store = GoalPlanNotepadStore.get(RuntimeEnvironment.getApplication())
 
     @Test fun waitsForTerminalAndFreezesOnlyTheEditedConversation() {
@@ -131,8 +131,8 @@ class RuntimeGoalEditorTest {
     }
 
     private fun editor(settled: (SessionId, Collection<RunId>) -> Unit = { _, _ -> error("Unexpected ledger check") },
-        cancel: (RuntimeRunRegistry.Run) -> Unit = { error("Should not stop a run") }, canCommit: () -> Boolean = { true }) =
-        RuntimeGoalEditor(runs, store, settled, cancel, canCommit)
+        cancel: (RuntimeServiceRun) -> Unit = { error("Should not stop a run") }, canCommit: () -> Boolean = { true }) =
+        RuntimeGoalEditor(runs::reserveGoalEdit, store, settled, cancel, canCommit)
 
     private fun request(edit: OwnerGoalEdit, expectedRunId: String? = null) = RuntimeGoalEditCommand.Request(
         scope, expectedRunId, edit, SystemClock.elapsedRealtime() + RuntimeGoalEditCommand.TIMEOUT_MS)
@@ -143,9 +143,9 @@ class RuntimeGoalEditorTest {
         handoff = AgentRuntimeWire.EntryHandoff(id, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, conversation),
     )
 
-    private fun admit(id: String, conversation: String): RuntimeRunRegistry.Run {
+    private fun admit(id: String, conversation: String): RuntimeServiceRun {
         val wire = wire(id, conversation)
-        return (runs.admit(wire) { RuntimeRunRegistry.Run(wire, AgentRuntimeSession(id)) }
+        return (runs.admit(wire) { RuntimeServiceRun(wire, AgentRuntimeSession(id, AgentRunController())) }
             as RuntimeRunRegistry.Admission.Accepted).run
     }
 

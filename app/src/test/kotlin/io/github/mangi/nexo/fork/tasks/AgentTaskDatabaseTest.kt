@@ -1,6 +1,9 @@
 package io.github.mangi.nexo.fork.tasks
 
 import android.content.Context
+import io.github.mangi.nexo.fork.jobs.NexoJobKernel
+import io.github.zhh_lgtm.nexo.kernel.api.InMemoryJobKernelStore
+import io.github.zhh_lgtm.nexo.kernel.api.JobState
 import androidx.room.Room
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeResultStore
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -53,7 +56,10 @@ class AgentTaskDatabaseTest {
 
         val claim = requireNotNull(dao.claimNextQueued("worker", 1_000, 2_000))
         assertTrue(dao.markRunning(claim.runId, "worker", "runtime-1", 1_100, 2_100))
+        val terminal = AgentTaskState.entries.filter { it.terminal }
+        assertTrue(claim.runId in dao.pendingReceiptOwners(terminal))
         assertTrue(dao.complete(claim.runId, "worker", "runtime:42", 1_200))
+        assertFalse(claim.runId in dao.pendingReceiptOwners(terminal))
 
         val run = requireNotNull(dao.run(claim.runId))
         assertEquals(AgentTaskState.SUCCEEDED, run.state)
@@ -206,9 +212,14 @@ class AgentTaskDatabaseTest {
         dao.setSchedulePausedRow("coordinated-schedule", paused = true, nextRunAt = null, now = 1_000)
         val requests = mutableListOf<AgentTaskExecutionRequest>()
         var runnerCall = 0
+        val kernel = NexoJobKernel(InMemoryJobKernelStore(), clock = { 1_000 })
+        val jobId = "task:coordinated-run"
         val coordinator = AgentTaskCoordinator(
             dao = dao,
+            jobKernel = kernel,
             runner = AgentTaskRunner { request ->
+                assertEquals(JobState.RUNNING, kernel.store.get(jobId)?.state)
+                assertNotNull(kernel.store.getLease(jobId))
                 requests += request
                 if (runnerCall++ == 0) {
                     AgentTaskExecutionResult.InputRequired("Confirm the target")
@@ -226,10 +237,33 @@ class AgentTaskDatabaseTest {
         assertEquals(AgentTaskState.WAITING_INPUT, requireNotNull(dao.run("coordinated-run")).state)
         assertEquals(1, dao.openAttention().size)
 
+        assertEquals(JobState.WAITING, kernel.store.get(jobId)?.state)
+        assertNull(kernel.store.getLease(jobId))
         assertTrue(coordinator.resumeWaiting("coordinated-run", "Use the current conversation"))
+        assertEquals(JobState.SUCCEEDED, kernel.store.get(jobId)?.state)
+        assertNull(kernel.store.getLease(jobId))
         assertEquals(2, requests.size)
         assertEquals("Use the current conversation", requests[1].continuationInput)
         assertEquals(AgentTaskState.SUCCEEDED, requireNotNull(dao.run("coordinated-run")).state)
+    }
+
+    @Test
+    fun expiredConditionEndsBothTheTaskAndTheKernelLease() = runBlocking {
+        insertTask("condition-expiry", now = 1_000)
+        dao.setSchedulePausedRow("condition-expiry-schedule", true, null, 1_000)
+        val now = 86_401_000L
+        val kernel = NexoJobKernel(InMemoryJobKernelStore(), clock = { now })
+        val coordinator = AgentTaskCoordinator(
+            dao = dao, clock = { now }, jobKernel = kernel,
+            runner = AgentTaskRunner { AgentTaskExecutionResult.Deferred() },
+        )
+        assertEquals(1, coordinator.tick().executedRuns)
+        assertEquals(AgentTaskState.FAILED, dao.run("condition-expiry-run")?.state)
+        assertEquals("CONDITION_EXPIRED", dao.run("condition-expiry-run")?.errorCode)
+        val jobId = "task:condition-expiry-run"
+        assertEquals(JobState.FAILED, kernel.store.get(jobId)?.state)
+        assertEquals("CONDITION_EXPIRED", kernel.store.get(jobId)?.errorCode)
+        assertNull(kernel.store.getLease(jobId))
     }
 
     @Test
@@ -278,6 +312,41 @@ class AgentTaskDatabaseTest {
         assertEquals(1, checkpoints[1].nextStepIndex)
         assertEquals(6_000L, checkpoints[1].waitUntil)
         assertTrue(checkpoints[1].definitionFingerprint != null)
+    }
+
+    @Test
+    fun retryDecisionUsesLatestDurableCursorAndNeverCopiesAnApprovalOrRemoteDispatch() = runBlocking {
+        for (id in listOf("started", "approval", "remote", "advanced")) {
+            insertTask(id, now = 1_000)
+            dao.setSchedulePausedRow("$id-schedule", paused = false, nextRunAt = null, now = 1_000)
+            val coordinator = AgentTaskCoordinator(
+                dao = dao,
+                runner = AgentTaskRunner { request ->
+                    if (id == "remote") {
+                        assertTrue(dao.recordA2ADispatchIntent(request.taskRunId, "peer", "sent", 1, 1_000))
+                    } else {
+                        val cursor = request.workflowCheckpoint.copy(
+                            nextStepIndex = 1, stepStarted = id == "started",
+                            pendingApprovalId = if (id == "approval") "auto-appr-pending" else null,
+                        )
+                        assertTrue(dao.saveWorkflowCheckpoint(request.taskRunId, request.executionOwner, cursor, 1_000))
+                    }
+                    AgentTaskExecutionResult.Failed("IO_ERROR", "result unavailable", retryable = true)
+                },
+                clock = { 1_000 },
+                initialRetryDelayMillis = 10_000,
+            )
+            assertEquals(1, coordinator.tick().executedRuns)
+            val runs = dao.runsForDefinition("$id-definition").sortedBy { it.attempt }
+            assertEquals(AgentTaskState.FAILED, runs.first().state)
+            if (id == "advanced") {
+                assertEquals(2, runs.size)
+                assertEquals(AgentTaskState.QUEUED, runs.last().state)
+                assertEquals(1, WorkflowCheckpoint.parse(runs.last().workflowCheckpointJson).nextStepIndex)
+            } else {
+                assertEquals(id, 1, runs.size)
+            }
+        }
     }
 
     @Test
@@ -486,8 +555,9 @@ class AgentTaskDatabaseTest {
         val releaseCleanup = CompletableDeferred<Unit>()
         val cancellationRequested = CompletableDeferred<Unit>()
         val releaseCancellation = CompletableDeferred<Unit>()
+        val kernel = NexoJobKernel(InMemoryJobKernelStore(), clock = { 1_000 })
         val coordinator = AgentTaskCoordinator(
-            dao = dao,
+            dao = dao, jobKernel = kernel,
             runner = AgentTaskRunner {
                 try { awaitCancellation() } finally {
                     withContext(NonCancellable) { cleanupEntered.complete(Unit); releaseCleanup.await() }
@@ -507,6 +577,8 @@ class AgentTaskDatabaseTest {
             withTimeout(4_000) { cleanupEntered.await(); cancellationRequested.await() }
             assertEquals(AgentTaskState.FAILED, dao.run("deadline-run")?.state)
             assertNull(dao.lease("deadline-run"))
+            assertEquals(JobState.FAILED, kernel.store.get("task:deadline-run")?.state)
+            assertNull(kernel.store.getLease("task:deadline-run"))
             assertTrue(tick.isActive)
         } finally {
             releaseCleanup.complete(Unit)
@@ -723,9 +795,11 @@ class AgentTaskDatabaseTest {
                     acknowledgements++
                 }
             }
+            val kernel = NexoJobKernel(InMemoryJobKernelStore(), clock = { 1_000 })
             val coordinator = AgentTaskCoordinator(
                 dao = dao,
                 runner = runner,
+                jobKernel = kernel,
                 ownerId = "current-owner",
                 clock = { 1_000 },
                 idFactory = { runtimeId },
@@ -738,6 +812,8 @@ class AgentTaskDatabaseTest {
             assertEquals(1, acknowledgements)
             assertEquals(0, runtimeCancels.get())
             assertEquals(runtimeId, dao.run("deadline-receipt-run")?.resultRef)
+            assertEquals(JobState.SUCCEEDED, kernel.store.get("task:deadline-receipt-run")?.state)
+            assertNull(kernel.store.getLease("task:deadline-receipt-run"))
             assertNull(AgentRuntimeResultStore.readScheduledResult(context, runtimeId, "deadline-receipt-definition"))
             assertEquals(1, dao.runsForDefinition("deadline-receipt-definition").size)
         } finally {
@@ -1074,6 +1150,61 @@ class AgentTaskDatabaseTest {
         assertEquals(1, acknowledgements)
         assertEquals(runtimeId, dao.run("uncommitted-run")?.resultRef)
         assertNull(dao.lease("uncommitted-run"))
+    }
+
+    @Test fun approvalResumeAndRejectionOnlyAffectTheExactUnstartedWait() = runBlocking {
+        suspend fun wait(key: String, started: Boolean, input: Boolean = false): String {
+            insertTask(key, 1_000)
+            val id = requireNotNull(dao.claimNextQueued("worker", 1_000, 2_000)).runId
+            assertTrue(dao.markRunning(id, "worker", "first-$key", 1_000, 2_000))
+            val checkpoint = WorkflowCheckpoint(stepStarted = started, pendingApprovalId = "auto-appr-current")
+            assertTrue(dao.saveWorkflowCheckpoint(id, "worker", checkpoint, 1_000))
+            assertTrue(dao.waitForAttention(
+                id, "worker", if (input) AgentTaskState.WAITING_INPUT else AgentTaskState.WAITING_AUTH,
+                if (input) AgentTaskAttentionKind.INPUT_REQUIRED else AgentTaskAttentionKind.AUTH_REQUIRED,
+                "ask-$key", "Input", "Question", 1_000,
+            ))
+            return id
+        }
+        for (id in listOf(wait("started", true), wait("input", false, true))) {
+            assertFalse(dao.resumeWaiting(id, "w", "r", 1_100, 3_000, "auto-appr-current"))
+            assertFalse(dao.cancelWaitingApproval(id, "auto-appr-current", 1_100))
+            assertNull(dao.lease(id))
+        }
+        val id = wait("decision", false)
+        assertFalse(dao.cancelWaitingApproval(id, "auto-appr-old", 1_100))
+        assertFalse(dao.resumeWaiting(id, "w", "r", 1_100, 3_000, "auto-appr-old"))
+        assertFalse(dao.resumeWaiting(id, "w", "r", 1_100, 3_000))
+        assertNull(dao.lease(id))
+        assertTrue(dao.resumeWaiting(id, "w", "r", 1_100, 3_000, "auto-appr-current"))
+        assertFalse(dao.cancelWaitingApproval(id, "auto-appr-current", 1_100))
+        assertEquals("w", dao.lease(id)?.owner)
+    }
+
+    @Test fun committedApprovalWaitReconcilesEarlyDecisionAfterCheckpointIsVisible() = runBlocking {
+        insertTask("during", 1_000)
+        dao.setSchedulePausedRow("during-schedule", true, null, 1_000)
+        val ticket = "auto-appr-early"
+        var observed = false
+        val runner = object : AgentTaskRunner {
+            override suspend fun execute(request: AgentTaskExecutionRequest): AgentTaskExecutionResult {
+                assertFalse(dao.cancelWaitingApproval(request.taskRunId, ticket, 1_000))
+                assertTrue(dao.saveWorkflowCheckpoint(
+                    request.taskRunId, request.executionOwner,
+                    request.workflowCheckpoint.copy(pendingApprovalId = ticket), 1_000,
+                ))
+                return AgentTaskExecutionResult.AuthRequired("ask", ticket)
+            }
+
+            override suspend fun onApprovalWaiting(runId: String, approvalId: String) {
+                assertEquals(AgentTaskState.WAITING_AUTH, dao.run(runId)?.state)
+                assertNull(dao.lease(runId))
+                observed = dao.cancelWaitingApproval(runId, approvalId, 1_000)
+            }
+        }
+        AgentTaskCoordinator(dao, runner, clock = { 1_000 }).tick()
+        assertTrue(observed)
+        assertEquals(AgentTaskState.CANCELED, dao.run("during-run")?.state)
     }
 
     @Test fun cancelStopsActiveOwnerAndDuplicateResumeCreatesNoLease() = runBlocking {

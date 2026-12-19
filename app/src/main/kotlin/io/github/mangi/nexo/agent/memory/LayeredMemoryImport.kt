@@ -2,7 +2,6 @@ package io.github.mangi.nexo.agent.memory
 
 import android.content.Context
 import android.net.Uri
-import androidx.room.withTransaction
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.data.repository.NexoBackupOperations
 import io.github.mangi.nexo.fork.learning.LearningDatabase
@@ -124,8 +123,7 @@ internal object LayeredMemoryImport {
         NexoBackupOperations.exclusive {
             check(AgentMemoryRepository.isEnabled()) { "MEMORY_DISABLED" }
             val db = LearningDatabase.get(context)
-            db.withTransaction {
-                val repository = MemoryReviewRepository(db)
+            MemoryReviewRepository.transaction(db) { repository ->
                 val layer = when {
                     domain != Domain.Facts -> "experience"
                     scope.type == AgentMemoryScopeType.PROJECT -> "project"

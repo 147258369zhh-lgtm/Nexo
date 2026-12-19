@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseSummary
 import io.github.zhh_lgtm.nexo.metrics.MetricBudgetSpend
 import java.time.LocalDate
 import io.github.zhh_lgtm.nexo.metrics.AgentCandidateReliability
@@ -87,13 +88,14 @@ class RoomRunMetricsQueries(
     }.flowOn(Dispatchers.IO)
 
     fun runtimePhases(start: Long, end: Long) = observe(dao) {
-        phasesFlow(start, end).map { samples ->
-            RuntimePhaseSummarizer.summarize(samples.map {
-                RuntimePhaseMetricSample(it.phase, it.completedAt, it.elapsedMs, it.outcome)
-            })
-        }
+        phasesFlow(start, end).map(::summarizeRuntimePhases)
     }
 }
+
+fun summarizeRuntimePhases(samples: List<RuntimePhaseSample>): List<RuntimePhaseSummary> =
+    RuntimePhaseSummarizer.summarize(samples.map { sample ->
+        RuntimePhaseMetricSample(sample.phase, sample.completedAt, sample.elapsedMs, sample.outcome)
+    })
 
 private fun List<AgentMetricDailyRollupEntity>.costCny(rate: (String) -> Double?): Double {
     var total = 0.0

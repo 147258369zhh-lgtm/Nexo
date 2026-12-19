@@ -161,7 +161,7 @@ internal class SubagentExecutor(
             entry = SubagentSessionStore.create(conversationKey, profile)
         }
 
-        var controllerBinding: AgentRunController.ResourceBinding? = null
+        var controllerBinding: AutoCloseable? = null
         return try {
             val childController = AgentRunController(instructionParent = parentController)
             controllerBinding = parentController.register {
@@ -237,7 +237,7 @@ internal class SubagentExecutor(
             else cfg.copy(contextWindow = AgentRuntimeLimitsStore.current().subagentDefaultContextTokens)
         }
         val modelLabel = resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model }
-        val tracker = StepTracker(
+        val tracker = SubagentStepTracker(
             subagentId = subagentId,
             subagentType = profile.name,
             description = description,
@@ -273,12 +273,13 @@ internal class SubagentExecutor(
 
         publishSnapshot(force = true)
 
+        val toolCallLimit = resolved.maxToolCalls
         val usedToolCalls = AtomicInteger(0)
         var extensions: AgentRunExtensions = AgentRunExtensions.NONE
         fun childPolicy() = io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary.restrict(currentToolPolicy(), childController)
         fun workflowAllows(tool: String): Boolean {
             if (!readOnly && parentController.workflowPolicy?.requiresReadOnlySubagent() != true) return true
-            return io.github.mangi.nexo.agent.capability.ToolEffectResolver.isVisibleInReadOnlyStage(
+            return io.github.mangi.nexo.agent.capability.NexoToolDescriptors.effects.isVisibleInReadOnlyStage(
                 toolId = tool,
                 descriptor = capabilityDirectory?.describe(tool),
                 allowWorkflowTools = false,
@@ -289,7 +290,7 @@ internal class SubagentExecutor(
             if (!readOnly && parentController.workflowPolicy?.requiresReadOnlySubagent() != true) return true
             if (!workflowAllows(tool)) return false
             val parsed = runCatching { JSONObject(argumentsJson) }.getOrDefault(JSONObject())
-            return io.github.mangi.nexo.agent.capability.ToolEffectResolver.isProvenReadOnlyCall(
+            return io.github.mangi.nexo.agent.capability.NexoToolDescriptors.effects.isProvenReadOnlyCall(
                 toolId = tool,
                 arguments = parsed,
                 descriptor = capabilityDirectory?.describe(tool),
@@ -314,8 +315,8 @@ internal class SubagentExecutor(
                         .toString(),
                 )
             } else if (
-                resolved.maxToolCalls != null &&
-                usedToolCalls.incrementAndGet() > resolved.maxToolCalls
+                toolCallLimit != null &&
+                usedToolCalls.incrementAndGet() > toolCallLimit
             ) {
                 extensions.permissionChecked(subCall, false)
                 recordRejectedChildTool(subCall, childController)
@@ -374,7 +375,7 @@ internal class SubagentExecutor(
                 return if (duration >= Long.MAX_VALUE - childStartedAt) Long.MAX_VALUE else childStartedAt + duration
             }
             val additional = profile.filterTools(mcpTools)
-            fun authorizeSchema(descriptor: io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor, capabilities: AgentToolCapabilities) =
+            fun authorizeSchema(descriptor: io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor, capabilities: io.github.zhh_lgtm.nexo.toolpermissions.ToolCapabilityFacts) =
                 NexoCapabilityPolicyAdapter.authorize(
                     descriptor, capabilities, childExecution?.request?.runId?.value
                         ?: NexoRunMapper.canonicalRunId(operationId).value,
@@ -395,6 +396,7 @@ internal class SubagentExecutor(
                     initialToolIdsProvider = { SubagentProfile.initialToolIds(profile, childPolicy(), toolAvailable) },
                     authorize = { descriptor -> authorizeSchema(descriptor, capabilitiesProvider()) },
                     modelAuthorization = ::authorizeSchema,
+                    builtinSchema = { io.github.mangi.nexo.agent.capability.NexoToolDescriptors.schemas[it] },
                 )
             }
             extensions = extensionsFactory(childController, childToolExecutor, subagentConfig.model)
@@ -500,33 +502,24 @@ internal class SubagentExecutor(
             val rootRunId = parentController.executionIdentity?.runId
                 ?: childExecution?.request?.parentRunId
                 ?: suspended.request.runId
-            val enrichedSummary = runCatching {
-                JSONObject(suspended.request.summaryJson.ifBlank { "{}" })
-            }.getOrDefault(JSONObject())
-                .put("child_run_id", childRunIdValue)
-                .put("subagent_id", subagentId)
-                .put("subagent_type", profile.name)
-                .put("subagent_tool_call_id", toolCall.id)
-                .toString()
-            val linkedRequest = suspended.request.copy(
-                runId = rootRunId,
-                summaryJson = enrichedSummary,
-            )
-            // Transition childExecution cleanly to WAITING_FOR_APPROVAL so it is never stranded RUNNING.
-            runCatching {
-                childExecution?.suspendForApproval(suspended.request, childTranscript, childContext)
-            }
-            // Ensure the durable PendingApprovalEntity points at the root parentRunId with child metadata.
-            runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val appCtx = io.github.mangi.nexo.agent.runtime.AgentAppContext.resolve() ?: return@withContext
-                    val dao = io.github.mangi.nexo.storage.NexoRunDatabase.get(appCtx).pendingApprovalDao()
-                    dao.find(linkedRequest.approvalId)?.let { existing ->
-                        if (existing.runId != rootRunId.value || existing.summaryJson != enrichedSummary) {
-                            dao.upsert(existing.copy(runId = rootRunId.value, summaryJson = enrichedSummary))
-                        }
-                    }
+            val linkedRequest = try {
+                val appCtx = checkNotNull(io.github.mangi.nexo.agent.runtime.AgentAppContext.resolve())
+                io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository(appCtx).linkAndSuspendChild(
+                    suspended.request, childRunIdValue, rootRunId, subagentId, profile.name, toolCall.id,
+                ) {
+                    childExecution?.suspendForApproval(suspended.request, childTranscript, childContext)
                 }
+            } catch (failure: Exception) {
+                val cancelled = failure is kotlinx.coroutines.CancellationException
+                try {
+                    childExecution?.finish(AgentRuntimeWire.RunResult(operationId, false, "", "CHILD_APPROVAL_FAILED"), cancelled)
+                } catch (cleanup: Exception) {
+                    failure.addSuppressed(cleanup)
+                }
+                if (cancelled) tracker.markCancelled(tracker.partialOutput())
+                else tracker.markFailed("CHILD_APPROVAL_FAILED", tracker.partialOutput())
+                publishSnapshot(force = true)
+                throw failure
             }
             tracker.markCancelled(tracker.partialOutput())
             publishSnapshot(force = true)
@@ -619,132 +612,7 @@ internal class SubagentExecutor(
 
     fun executeProfileManagement(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         parentController.throwIfCancelled()
-        val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
-            ?: return errorResult("INVALID_ARGUMENTS", "subagent_profile 参数必须是合法的 JSON 对象")
-        return when (val action = args.optString("action").trim().lowercase()) {
-            "list" -> {
-                val profiles = SubagentProfileCatalog.listAll()
-                val items = JSONArray().also { array ->
-                    profiles.forEach { profile ->
-                        array.put(
-                            JSONObject()
-                                .put("name", profile.name)
-                                .put("builtin", profile.builtin)
-                                .put("description", profile.summary)
-                                .put("when_to_use", profile.whenToUse)
-                                .put("display_name", profile.displayName)
-                                .put("default_context_window", profile.defaultContextWindow ?: JSONObject.NULL)
-                                .put("default_max_tool_calls", profile.defaultMaxToolCalls ?: JSONObject.NULL)
-                                .put("tools", JSONArray(profile.toolHighlights)),
-                        )
-                    }
-                }
-                AgentToolProtocol.ToolResult(
-                    content = JSONObject()
-                        .put("ok", true)
-                        .put("action", "list")
-                        .put("agents_dir", SubagentProfileCatalog.defaultAgentsDir().absolutePath)
-                        .put("profiles", items)
-                        .toString(),
-                )
-            }
-
-            "get" -> {
-                val name = args.optString("name").trim().lowercase()
-                if (name.isEmpty()) return errorResult("INVALID_ARGUMENTS", "get 需要提供 name")
-                val profile = SubagentProfileCatalog.get(name)
-                    ?: return errorResult("SUBAGENT_NOT_FOUND", "未找到 Subagent Profile：$name")
-                AgentToolProtocol.ToolResult(
-                    content = JSONObject()
-                        .put("ok", true)
-                        .put("action", "get")
-                        .put("name", profile.name)
-                        .put("builtin", profile.builtin)
-                        .put("description", profile.summary)
-                        .put("when_to_use", profile.whenToUse)
-                        .put("display_name", profile.displayName)
-                        .put("default_context_window", profile.defaultContextWindow ?: JSONObject.NULL)
-                        .put("default_max_tool_calls", profile.defaultMaxToolCalls ?: JSONObject.NULL)
-                        .put("model_preferences", JSONObject()
-                            .put("reasoning", profile.modelRequirements.prefersReasoning)
-                            .put("structured_output", profile.modelRequirements.prefersStructuredOutput)
-                            .put("vision", profile.modelRequirements.prefersVision))
-                        .put("tools", JSONArray(profile.toolHighlights))
-                        .put("disallowed_tools", JSONArray(profile.disallowedTools.toList()))
-                        .put("prompt", profile.roleInstruction)
-                        .apply { profile.filePath?.let { put("file_path", it) } }
-                        .toString(),
-                )
-            }
-
-            "save" -> {
-                val name = args.optString("name").trim().lowercase()
-                val description = args.optString("description").trim()
-                val whenToUse = args.optString("when_to_use").trim()
-                val prompt = args.optString("prompt").trim()
-                val explicitTools = args.optJSONArray("tools").toStringList()
-                val permissionTools = SubagentPermissionCatalog.expandCategoryIds(
-                    args.optJSONArray("permission_presets").toStringList(),
-                )
-                val tools = (explicitTools + permissionTools).distinct().ifEmpty {
-                    if (args.has("permission_presets") || args.has("tools")) emptyList() else listOf("*")
-                }
-                val disallowedTools = (
-                    args.optJSONArray("disallowed_tools").toStringList() +
-                        SubagentPermissionCatalog.expandCategoryIds(
-                            args.optJSONArray("disallowed_permission_presets").toStringList(),
-                        )
-                    ).distinct()
-                runCatching {
-                    SubagentProfileCatalog.saveCustomProfile(
-                        name = name,
-                        description = description,
-                        whenToUse = whenToUse,
-                        tools = tools,
-                        disallowedTools = disallowedTools,
-                        prompt = prompt,
-                    )
-                }.fold(
-                    onSuccess = { saved ->
-                        AgentToolProtocol.ToolResult(
-                            content = JSONObject()
-                                .put("ok", true)
-                                .put("action", "save")
-                                .put("name", saved.name)
-                                .put("description", saved.summary)
-                                .put("tools", JSONArray(saved.toolHighlights))
-                                .put("file_path", saved.filePath.orEmpty())
-                                .put("message", "已保存自定义 Subagent \"${saved.name}\"，现在可直接通过 subagent(subagent_type=\"${saved.name}\", ...) 调用。")
-                                .toString(),
-                        )
-                    },
-                    onFailure = { error ->
-                        errorResult("SUBAGENT_SAVE_FAILED", error.message ?: "保存自定义 Subagent 失败")
-                    },
-                )
-            }
-
-            "delete" -> {
-                val name = args.optString("name").trim().lowercase()
-                if (name.isEmpty()) return errorResult("INVALID_ARGUMENTS", "delete 需要提供 name")
-                if (name in SubagentProfile.BUILTIN_NAMES) {
-                    return errorResult("BUILTIN_SUBAGENT_IMMUTABLE", "内置 Subagent ($name) 不可删除")
-                }
-                val deleted = SubagentProfileCatalog.deleteCustomProfile(name)
-                if (!deleted) {
-                    return errorResult("SUBAGENT_NOT_FOUND", "未找到可删除的自定义 Subagent：$name")
-                }
-                AgentToolProtocol.ToolResult(
-                    content = JSONObject()
-                        .put("ok", true)
-                        .put("action", "delete")
-                        .put("name", name)
-                        .toString(),
-                )
-            }
-
-            else -> errorResult("INVALID_ARGUMENTS", "未知的 action：$action（可选：list, get, save, delete）")
-        }
+        return executeSubagentProfileManagement(toolCall)
     }
 
     private fun JSONArray?.toStringList(): List<String> {
@@ -762,230 +630,7 @@ internal class SubagentExecutor(
                 .toString(),
         )
 
-    private class StepTracker(
-        private val subagentId: String,
-        private val subagentType: String,
-        private val description: String,
-        private val prompt: String,
-        private val model: String,
-        private val provider: String,
-        private val modelSource: String,
-        private val reasoningEffort: String,
-        private val reasoningSource: String,
-        private val toolsSummary: String,
-        private val maxToolCalls: Int?,
-        private val fallbackReason: String?,
-        private val resumed: Boolean,
-    ) {
-        private val lock = Any()
-        private val steps = mutableListOf<SubagentStepSnapshot>()
-        private var status = SubagentActivitySnapshot.STATUS_RUNNING
-        private var currentAction = "正在思考…"
-        private val roundTexts = linkedMapOf<Int, StringBuilder>()
-        private var finalOutput = ""
-        private var errorText: String? = null
-
-        fun onChildEvent(event: AgentEvent): Boolean = synchronized(lock) {
-            when (event) {
-                is AgentEvent.RoundStarted -> {
-                    currentAction = if (event.round <= 1) "正在思考…" else "第 ${event.round} 轮思考…"
-                    true
-                }
-
-                is AgentEvent.AssistantBlockDelta -> when (event.kind) {
-                    AgentEvent.AssistantBlockKind.THINKING -> {
-                        val stepId = "thinking-${event.round}-${event.index}"
-                        val existingIndex = steps.indexOfFirst { it.id == stepId }
-                        if (existingIndex >= 0) {
-                            val current = steps[existingIndex]
-                            steps[existingIndex] = current.copy(
-                                detail = (current.detail + event.delta).takeLast(MAX_STEP_DETAIL_CHARS),
-                                status = SubagentStepSnapshot.STATUS_RUNNING,
-                            )
-                        } else {
-                            steps += SubagentStepSnapshot(
-                                id = stepId,
-                                kind = SubagentStepSnapshot.KIND_THINKING,
-                                title = "思考",
-                                detail = event.delta.takeLast(MAX_STEP_DETAIL_CHARS),
-                                status = SubagentStepSnapshot.STATUS_RUNNING,
-                            )
-                        }
-                        currentAction = "正在思考…"
-                        false
-                    }
-
-                    AgentEvent.AssistantBlockKind.TEXT -> {
-                        roundTexts.getOrPut(event.round) { StringBuilder() }.append(event.delta)
-                        currentAction = "正在整理汇报…"
-                        false
-                    }
-
-                    AgentEvent.AssistantBlockKind.TOOL_CALL -> false
-                }
-
-                is AgentEvent.AssistantBlockEnd -> when (event.kind) {
-                    AgentEvent.AssistantBlockKind.THINKING -> {
-                        val stepId = "thinking-${event.round}-${event.index}"
-                        val existingIndex = steps.indexOfFirst { it.id == stepId }
-                        if (existingIndex >= 0) {
-                            val current = steps[existingIndex]
-                            steps[existingIndex] = current.copy(
-                                detail = (event.replacementContent ?: current.detail)
-                                    .trim()
-                                    .takeLast(MAX_STEP_DETAIL_CHARS),
-                                status = SubagentStepSnapshot.STATUS_SUCCESS,
-                            )
-                        }
-                        true
-                    }
-
-                    AgentEvent.AssistantBlockKind.TEXT -> {
-                        if (event.replacementContent != null) {
-                            roundTexts[event.round] = StringBuilder(event.replacementContent)
-                        }
-                        true
-                    }
-
-                    AgentEvent.AssistantBlockKind.TOOL_CALL -> false
-                }
-
-                is AgentEvent.ToolStarted -> {
-                    finishRunningThinkingSteps()
-                    val stepId = "tool-${event.round}-${event.toolCallId}"
-                    val title = event.argsPreview.ifBlank { event.name }
-                    val detail = event.command?.trim().orEmpty().take(MAX_STEP_DETAIL_CHARS)
-                    if (steps.none { it.id == stepId }) {
-                        steps += SubagentStepSnapshot(
-                            id = stepId,
-                            kind = SubagentStepSnapshot.KIND_TOOL,
-                            title = title,
-                            detail = detail,
-                            status = SubagentStepSnapshot.STATUS_RUNNING,
-                            toolName = event.name,
-                        )
-                    }
-                    currentAction = title
-                    true
-                }
-
-                is AgentEvent.ToolFinished -> {
-                    val stepId = "tool-${event.round}-${event.toolCallId}"
-                    val existingIndex = steps.indexOfLast { it.id == stepId }
-                    val stepStatus = if (event.success == false) {
-                        SubagentStepSnapshot.STATUS_FAILED
-                    } else {
-                        SubagentStepSnapshot.STATUS_SUCCESS
-                    }
-                    if (existingIndex >= 0) {
-                        val current = steps[existingIndex]
-                        val combinedDetail = listOfNotNull(
-                            current.detail.takeIf { it.isNotBlank() },
-                            event.resultSummary.trim().takeIf { it.isNotBlank() },
-                        ).joinToString("\n").take(MAX_STEP_DETAIL_CHARS)
-                        steps[existingIndex] = current.copy(
-                            status = stepStatus,
-                            detail = combinedDetail,
-                        )
-                    }
-                    currentAction = "正在分析结果…"
-                    true
-                }
-
-                else -> false
-            }
-        }
-
-        fun markCompleted(content: String) = synchronized(lock) {
-            finishRunningThinkingSteps()
-            status = SubagentActivitySnapshot.STATUS_COMPLETED
-            finalOutput = content.trim().take(MAX_OUTPUT_CHARS)
-            val tools = toolCount()
-            currentAction = if (tools > 0) "完成 · $tools 次工具调用" else "完成"
-        }
-
-        fun markFailed(error: String, partial: String) = synchronized(lock) {
-            finishAllRunningSteps(SubagentStepSnapshot.STATUS_FAILED)
-            status = SubagentActivitySnapshot.STATUS_FAILED
-            errorText = error.take(1_000)
-            if (partial.isNotBlank()) finalOutput = partial.take(MAX_OUTPUT_CHARS)
-            currentAction = error.lineSequence().firstOrNull()?.take(80) ?: "执行失败"
-        }
-
-        fun markCancelled(partial: String) = synchronized(lock) {
-            finishAllRunningSteps(SubagentStepSnapshot.STATUS_FAILED)
-            status = SubagentActivitySnapshot.STATUS_CANCELLED
-            errorText = "已停止"
-            if (partial.isNotBlank()) finalOutput = partial.take(MAX_OUTPUT_CHARS)
-            currentAction = "已停止"
-        }
-
-        fun partialOutput(): String = synchronized(lock) {
-            if (finalOutput.isNotBlank()) return finalOutput
-            roundTexts.values
-                .map { it.toString().trim() }
-                .filter { it.isNotEmpty() }
-                .joinToString("\n\n")
-                .takeLast(MAX_OUTPUT_CHARS)
-        }
-
-        fun toolCount(): Int = synchronized(lock) {
-            steps.count { it.kind == SubagentStepSnapshot.KIND_TOOL }
-        }
-
-        fun snapshot(): SubagentActivitySnapshot = synchronized(lock) {
-            val liveOutput = if (finalOutput.isNotBlank()) {
-                finalOutput
-            } else {
-                roundTexts.values.lastOrNull()?.toString()?.trim().orEmpty().takeLast(MAX_OUTPUT_CHARS)
-            }
-            SubagentActivitySnapshot(
-                subagentId = subagentId,
-                subagentType = subagentType,
-                description = description,
-                prompt = prompt,
-                model = model,
-                provider = provider,
-                modelSource = modelSource,
-                reasoningEffort = reasoningEffort,
-                reasoningSource = reasoningSource,
-                toolsSummary = toolsSummary,
-                maxToolCalls = maxToolCalls,
-                fallbackReason = fallbackReason,
-                resumed = resumed,
-                status = status,
-                currentAction = currentAction,
-                steps = steps.takeLast(MAX_STEPS),
-                output = liveOutput,
-                error = errorText,
-            )
-        }
-
-        private fun finishRunningThinkingSteps() {
-            for (index in steps.indices) {
-                val step = steps[index]
-                if (step.kind == SubagentStepSnapshot.KIND_THINKING &&
-                    step.status == SubagentStepSnapshot.STATUS_RUNNING
-                ) {
-                    steps[index] = step.copy(status = SubagentStepSnapshot.STATUS_SUCCESS)
-                }
-            }
-        }
-
-        private fun finishAllRunningSteps(terminalStatus: String) {
-            for (index in steps.indices) {
-                val step = steps[index]
-                if (step.status == SubagentStepSnapshot.STATUS_RUNNING) {
-                    steps[index] = step.copy(status = terminalStatus)
-                }
-            }
-        }
-    }
-
     companion object {
         private const val PROGRESS_THROTTLE_NANOS = 80_000_000L
-        private const val MAX_STEP_DETAIL_CHARS = 2_000
-        private const val MAX_OUTPUT_CHARS = 12_000
-        private const val MAX_STEPS = 48
     }
 }

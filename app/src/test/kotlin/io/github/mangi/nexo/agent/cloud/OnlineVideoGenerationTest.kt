@@ -108,6 +108,21 @@ class OnlineVideoGenerationTest {
         assertEquals(snapshot, OnlineVideoGeneration.candidates(listOf(public), false).single().model)
     }
 
+    @Test fun nativeArkCatalogDoesNotCreateAnOpenAiVideoRoute() {
+        val ark = OpenAiCompatibleProviderSetting(
+            id = "ark", name = "Ark", baseUrl = "https://ark.cn-beijing.volces.com/api/v3",
+            apiKey = "fixture-ark",
+            models = listOf(Model("video", "doubao-seedance-fixture", "Video", outputModalities = listOf("video"))),
+        )
+        for (fromImage in listOf(false, true)) {
+            assertTrue(OnlineVideoGeneration.candidates(listOf(ark), fromImage, emptyMap()).isEmpty())
+        }
+        assertNull(OnlineVideoGeneration.relayVideoGenerationUrl(ark))
+        val relay = ark.copy(id = "relay", baseUrl = "https://relay.example/v1")
+        assertEquals("https://relay.example/v1/videos/generations", OnlineVideoGeneration.relayVideoGenerationUrl(relay))
+        assertEquals("video", OnlineVideoGeneration.candidates(listOf(relay), false, emptyMap()).single().model.id)
+    }
+
     @Test fun cloudAndOperationGatesApplyBeforeConnectedRequests(): Unit = runBlocking {
         val ctx = context()
         val never = transport { error("Denied request made HTTP call") }

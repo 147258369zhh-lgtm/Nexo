@@ -6,6 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OtpPlaceholderVaultTest {
+    @Test fun cleanupDuringInjectionCannotExposeTheReturnedDigits() {
+        val vault = OtpPlaceholderVault()
+        val first = vault.mintPlaceholder("r", "1234")
+        val second = vault.mintPlaceholder("r", "123456")
+        val injection = vault.resolveForKeystroke("r", "$first / $second")
+        vault.clearRun("r")
+        assertEquals("1234 / 123456", injection.resolvedText)
+        assertEquals("[REDACTED_OTP] / [REDACTED_OTP]", injection.redactEcho(injection.resolvedText))
+        assertFalse(injection.toString().contains("1234"))
+        assertTrue(OtpPlaceholderVault.isSinglePlaceholder(first))
+        assertFalse(OtpPlaceholderVault.isSinglePlaceholder("$first and $second"))
+    }
+
 
     @Test
     fun mintResolveExpireClearAndPersistenceRedactionLifecycle() {

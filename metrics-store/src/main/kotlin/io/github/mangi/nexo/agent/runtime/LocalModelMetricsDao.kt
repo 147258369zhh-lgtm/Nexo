@@ -60,10 +60,23 @@ data class LocalModelMetricAggregateRow(
     val totalKvCapacityTokens: Long?,
 )
 
-@Dao
-interface LocalModelMetricsDao {
+/** Shared writes keep run checkpoints and their hardware samples in one Room transaction. */
+interface LocalMetricWrites {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun put(sample: LocalModelMetricEntity)
+
+    @Query("""
+        DELETE FROM local_model_metric_samples
+        WHERE sampleId NOT IN (
+            SELECT sampleId FROM local_model_metric_samples
+            ORDER BY completedAt DESC LIMIT :keep
+        )
+    """)
+    fun pruneLocalSamples(keep: Int)
+}
+
+@Dao
+interface LocalModelMetricsDao : LocalMetricWrites {
 
     @Query("""
         SELECT * FROM local_model_metric_samples
@@ -127,15 +140,6 @@ interface LocalModelMetricsDao {
         WHERE (:modelId IS NULL OR modelId = :modelId)
     """)
     fun aggregateFlow(modelId: String?): Flow<LocalModelMetricAggregateRow?>
-
-    @Query("""
-        DELETE FROM local_model_metric_samples
-        WHERE sampleId NOT IN (
-            SELECT sampleId FROM local_model_metric_samples
-            ORDER BY completedAt DESC LIMIT :keep
-        )
-    """)
-    fun prune(keep: Int)
 
     @Query("DELETE FROM local_model_metric_samples") fun clear()
 }

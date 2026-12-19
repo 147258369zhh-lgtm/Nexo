@@ -98,6 +98,22 @@ class MemoryV2CoreTest {
     }
 
     @Test
+    fun deferredBudgetKeepsOversizedEntryForCompositionButFitsSmallerWholeEntryInLegacyPrompt() = runBlocking {
+        val large = MemoryRouterCandidate(
+            entry = StubEntry("large", "global", topic = "long topic", content = "large".repeat(200)),
+            tier = MemoryTier.L0_CORE, domain = MemoryDomain.USER, importance = 1.0, confidence = 1.0,
+            stability = 1.0, accessCount = 0, lastAccessedAt = 0L, validFrom = 0L, validTo = null, pinned = true,
+        )
+        val small = large.copy(entry = StubEntry("small", "global", topic = "short topic", content = "tiny"), pinned = false)
+        val result = MemoryRouter.route(listOf(large, small), setOf("global"), "", 16_000, 20_000L, deferPromptBudget = true)
+        assertEquals(listOf("large", "small"), result.selected.map { it.candidate.entry.id })
+        assertEquals(listOf(result.selected.last()), result.boundedEntries)
+        assertTrue(result.headingIndex.isEmpty())
+        assertTrue("long topic" in result.boundedHeadingIndex)
+        assertFalse("short topic" in result.boundedHeadingIndex)
+    }
+
+    @Test
     fun routerEnforcesBudgetScopeIsolationAndCrossProjectAnnotation() = runBlocking {
         val now = 20_000L
         val core = MemoryRouterCandidate(

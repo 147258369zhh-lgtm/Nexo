@@ -71,11 +71,15 @@ object MnnModelPackage {
      * Hashes relative paths as well as bytes. Renaming one weight file therefore changes the model
      * identity even when every byte is preserved.
      */
-    fun sha256(directory: File): String {
+    fun sha256(directory: File): String = sha256(directory) {}
+
+    fun sha256(directory: File, checkActive: () -> Unit): String {
         require(directory.isDirectory) { "MNN 模型目录不存在" }
         val digest = MessageDigest.getInstance("SHA-256")
         val root = directory.canonicalFile
         root.walkTopDown()
+            .onFail { _, failure -> throw failure }
+            .onEach { checkActive() }
             .filter(File::isFile)
             .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
             .forEach { file ->
@@ -85,6 +89,7 @@ object MnnModelPackage {
                 FileInputStream(file).buffered().use { input ->
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
+                        checkActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         digest.update(buffer, 0, read)

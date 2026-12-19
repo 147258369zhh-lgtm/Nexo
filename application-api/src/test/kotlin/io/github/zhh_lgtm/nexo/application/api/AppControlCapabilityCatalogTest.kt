@@ -45,4 +45,33 @@ class AppControlCapabilityCatalogTest {
         }
         assertEquals("Duplicate app control capability: settings.input", duplicate.message)
     }
+
+    @Test fun rejectedRegistrationCannotReplaceAnExistingBindingOrLeaveAPartialProvider() {
+        val existing = entry("settings.input", "settings", "original")
+        val replacement = entry("settings.input", "settings", "new")
+        val fresh = entry("settings.new", "settings", "fresh")
+        catalog.register(existing)
+        assertThrows(IllegalStateException::class.java) { catalog.register(replacement) }
+        assertSame(existing, catalog.find("settings.input"))
+        assertThrows(IllegalStateException::class.java) {
+            catalog.registerProvider("extra.settings") { listOf(fresh, replacement) }
+        }
+        assertSame(existing, catalog.find("settings.input"))
+        assertNull(catalog.find("settings.new"))
+        catalog.registerProvider("extra.settings") { listOf(fresh) }
+        assertSame(fresh, catalog.find("settings.new"))
+    }
+
+    @Test fun loaderFailureAndDuplicateIdsInOneBatchBothAllowRetry() {
+        val item = entry("settings.demo", "settings", "demo")
+        assertThrows(IllegalStateException::class.java) {
+            catalog.registerProvider("extra.settings") { error("loading failed") }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            catalog.registerProvider("extra.settings") { listOf(item, item) }
+        }
+        assertNull(catalog.find("settings.demo"))
+        catalog.registerProvider("extra.settings") { listOf(item) }
+        assertSame(item, catalog.find("settings.demo"))
+    }
 }

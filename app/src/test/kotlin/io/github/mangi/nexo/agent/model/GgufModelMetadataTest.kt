@@ -25,9 +25,9 @@ class GgufModelMetadataTest {
         return bytes.toByteArray()
     }
 
-    private fun <T> inspect(bytes: ByteArray, action: (GgufModelMetadata) -> T): T {
+    private fun <T> inspect(bytes: ByteArray, action: (AgentModelGgufModelMetadata) -> T): T {
         val file = Files.createTempFile("gguf-metadata", ".gguf").toFile()
-        return try { file.writeBytes(bytes); action(GgufModelMetadata.inspect(file)) } finally { file.delete() }
+        return try { file.writeBytes(bytes); action(AgentModelGgufModelMetadata.inspect(file)) } finally { file.delete() }
     }
 
     @Test fun readsMiniCpmMetadataAndSkipsVocabularyArraysWithoutReadingTensors() {

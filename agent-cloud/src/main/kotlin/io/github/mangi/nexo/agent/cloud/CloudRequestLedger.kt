@@ -5,6 +5,8 @@ import android.util.AtomicFile
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +36,7 @@ class CloudRequestLedger(context: Context, private val scopeKey: String = "local
             // File lock also protects against another app-owned process submitting this request.
             RandomAccessFile(File(directory, "$recordKey.lock"), "rw").use { lockFile ->
                 lockFile.channel.lock().use {
+                    currentCoroutineContext().ensureActive()
                     val file = AtomicFile(File(directory, "$recordKey.json"))
                     if (file.baseFile.exists()) {
                         val previous = try { JSONObject(file.readFully().toString(Charsets.UTF_8)) }
@@ -74,9 +77,7 @@ class CloudRequestLedger(context: Context, private val scopeKey: String = "local
     private fun write(file: AtomicFile, json: JSONObject) {
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         if (bytes.size > 10 * 1024 * 1024) throw CloudApiException("request_record_too_large", outcomeUnknown = true)
-        val stream = file.startWrite()
-        try { stream.write(bytes); file.finishWrite(stream) }
-        catch (failure: Exception) { file.failWrite(stream); throw failure }
+        file.commitRecord(bytes, "request_record_write_failed")
     }
 
     companion object {

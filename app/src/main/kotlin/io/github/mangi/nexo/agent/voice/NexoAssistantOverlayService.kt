@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseOutcome
+import io.github.zhh_lgtm.nexo.metrics.RuntimePhase
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -32,7 +34,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.RuntimeModelPreferences
 import io.github.mangi.nexo.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.nexo.agent.overlay.OverlayHost
 import io.github.mangi.nexo.agent.overlay.OverlaySurface
@@ -666,7 +668,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             val speechConfig = if (fromSpeech) SpeechSettingsRepository.settings() else null
             val screen = NexoAssistantScreenContexts.snapshot(applicationContext, screenContextId, screenContextMessenger)
             val runImages = listOfNotNull(screen.image)
-            val config = AgentModelClient.loadConfig()
+            val config = RuntimeModelPreferences.loadConfig()
             val payload = AgentExternalArchivePayload(userText = normalized, conversationKey = conversationKey, title = normalized.take(40))
             fun runVoiceRequest() = runtimeClient.run(
                 request = AgentRuntimeWire.RunRequest(
@@ -695,7 +697,8 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             withContext(Dispatchers.Main.immediate) {
                 if (activeRunId != runId) return@withContext
                 flushPendingDelta(runId); activeRunId = null; runJob = null
-                if (result.contextSnapshot != null) conversationHistory = result.contextSnapshot.messages
+                val snapshot = result.contextSnapshot
+                if (snapshot != null) conversationHistory = snapshot.messages
                 else if (result.ok) {
                     conversationHistory = conversationHistory +
                         AgentConversationCodec.durableUserMessage(normalized, runImages) + result.transcript

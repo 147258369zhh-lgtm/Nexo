@@ -67,7 +67,7 @@ class McpTableProbe : Instrumentation() {
         McpServerRepository.addUnconfigured(server.copy(tools = discovery.tools, enabledToolNames = names,
             lastProtocolVersion = discovery.protocolVersion, toolsExpireAt = System.currentTimeMillis() + 60_000))
         try {
-            val snapshot = McpRunSnapshot.load()
+            val snapshot = mcpRuntime.load()
             val schemas = JSONArray().also(snapshot::appendModelTools)
             val catalog = NexoLazyToolCatalog(InMemoryCapabilityDirectory(emptyList()), { true }, { true }, additionalSchemas = schemas)
             val query = JSONObject().put("query", "帮我把表格按列排序")
@@ -76,7 +76,7 @@ class McpTableProbe : Instrumentation() {
             evidence.putString("selected", tool.definition.name)
             check(tool.definition.name == "sort_rows")
             check(catalog.execute("tool_activate", JSONObject().put("tool_id", selected))!!.getBoolean("ok"))
-            McpToolExecutor(snapshot).use { executor ->
+            mcpRuntime.executor(snapshot).use { executor ->
                 val call = AgentToolProtocol.ToolCall("table-sort", selected, JSONObject().put("column", "amount").toString())
                 val result = JSONObject(executor.execute(call).content)
                 evidence.putString("receipt", result.toString().take(800))
@@ -114,7 +114,7 @@ class McpTableProbe : Instrumentation() {
         error("The test archive folder was not granted by the system picker")
     }
 
-    private fun verifyArchive(snapshot: McpRunSnapshot, executor: McpToolExecutor, evidence: Bundle) {
+    private fun verifyArchive(snapshot: McpRunDirectory, executor: McpToolExecutor, evidence: Bundle) {
         val reader = snapshot.tools.single { it.resourceReader }
         val call = AgentToolProtocol.ToolCall("read-sorted-file", reader.modelName,
             JSONObject().put("uri", "table://reports/sorted.csv").toString())

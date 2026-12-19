@@ -180,6 +180,30 @@ class AgentTaskA2ADurabilityTest {
     }
 
     @Test
+    fun duplicateOrLateReceiptsCannotChangeTheBoundPeerOrContext() = runBlocking {
+        val peer = seedPeer(port = 0, id = "receipt-peer")
+        seedTask(context, "receipt-source", peer.id, "receipt-run")
+        val dao = AgentTaskDatabase.get(context).agentTaskDao()
+        val id = requireNotNull(dao.claimNextQueued("worker", 1_000, 2_000)).runId
+        assertTrue(dao.markRunning(id, "worker", "runtime", 1_100, 2_000))
+        assertFalse(dao.bindA2ARemoteTask(id, peer.id, "remote", null, 1_150))
+        assertTrue(dao.recordA2ADispatchIntent(id, peer.id, AgentTaskA2AIds.messageId(id, 0), 0, 1_200))
+        assertFalse(dao.bindA2ARemoteTask(id, "other", "remote", "ctx", 1_250))
+        assertTrue(dao.bindA2ARemoteTask(id, peer.id, "remote", null, 1_300))
+        assertTrue(dao.bindA2ARemoteTask(id, peer.id, "remote", "ctx", 1_350))
+        assertFalse(dao.bindA2ARemoteTask(id, peer.id, "remote", "different", 1_400))
+        assertFalse(dao.bindA2ARemoteTask(id, peer.id, "next", "ctx", 1_450))
+        assertFalse(dao.recordA2AContinuationIntent(id, "other", "remote", "next", 0, 1, 1_480))
+        assertTrue(dao.cancel(id, 1_500))
+        assertFalse(dao.bindA2ARemoteTask(id, peer.id, "remote", "ctx", 1_550))
+        val after = requireNotNull(dao.run(id))
+        assertEquals(AgentTaskState.CANCELED, after.state)
+        assertEquals(peer.id, after.a2aAgentId)
+        assertEquals("ctx", after.a2aContextId)
+        assertEquals(1, dao.events(id).count { it.eventType == "A2A_REMOTE_BOUND" })
+    }
+
+    @Test
     fun expiredLeaseResumesBoundRemoteRunButLeavesUnboundDispatchFailed() = runBlocking {
         val agent = seedPeer(port = 0, id = "agent-3")
         seedTask(context, "definition-bound", agent.id, "bound-run")
@@ -380,6 +404,23 @@ class AgentTaskA2ADurabilityTest {
         assertTrue(review.a2aDeadlineAt!! < now)
         assertNull(dao.lease(review.id))
         assertTrue(dao.events(review.id).none { it.eventType == "A2A_WAITING_REMOTE" })
+    }
+
+    @Test
+    fun waitingRepairsLegacyRemoteRunWithoutDeadline() = runBlocking {
+        val id = "legacy-no-deadline"
+        seedTask(context, "legacy-definition", "peer", id)
+        val db = AgentTaskDatabase.get(context)
+        val dao = db.agentTaskDao()
+        assertEquals(id, dao.claimNextQueued("owner", 1_000, 2_000)?.runId)
+        assertTrue(dao.markRunning(id, "owner", "runtime", 1_100, 2_000))
+        assertTrue(dao.recordA2ADispatchIntent(id, "peer", "first", 0, 1_200))
+        assertTrue(dao.bindA2ARemoteTask(id, "peer", "remote", null, 1_300))
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE agent_task_runs SET a2a_deadline_at = NULL WHERE id = ?", arrayOf(id),
+        )
+        assertTrue(dao.waitForRemote(id, "owner", "runtime", 3_000, "TASK_STATE_WORKING", 1_400))
+        assertEquals(1_400L + 86_400_000L, requireNotNull(dao.run(id)?.a2aDeadlineAt))
     }
 
     @Test

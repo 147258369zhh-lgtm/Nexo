@@ -21,6 +21,21 @@ data class AgentPhoneToolEntry(
 )
 
 object AgentPhoneToolMetadata {
+    val stateTargets =
+        listOf(
+            "wifi",
+            "bluetooth",
+            "mobile_data",
+            "airplane_mode",
+            "location",
+            "nfc",
+            "battery_saver",
+            "auto_rotate",
+            "auto_brightness",
+            "dark_mode",
+            "night_light",
+        )
+
     val entries: List<AgentPhoneToolEntry> = listOf(
         AgentPhoneToolEntry("get_flashlight", "手电筒状态", "查询手电筒实际状态及是否被相机占用。", false, RootRequirement.NONE, direct = true),
         AgentPhoneToolEntry("set_flashlight", "设置手电筒", "开启或关闭手电筒并通过系统回调验证；已处于目标状态时不重复切换。", true, RootRequirement.NONE, direct = true),

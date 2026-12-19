@@ -62,7 +62,7 @@ class SkillPackageArchiveTest {
         }
 
         val installedRoot = temporaryFolder.newFolder("round-trip-skills")
-        val index = SkillIndexService(RuntimeEnvironment.getApplication(), installedRoot)
+        val index = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), installedRoot)
         val installer = SkillPackageInstaller(installedRoot, index)
         val installed = installer.installLocalZip({ destination.inputStream() })
 
@@ -84,7 +84,7 @@ class SkillPackageArchiveTest {
         val archive = File(temporaryFolder.newFolder("restore-output"), "skill.zip")
         SkillPackageArchive.export("selected-skill", "Selected", selected, archive)
         File(selected, "assets/example.txt").writeText("changed")
-        val service = SkillIndexService(RuntimeEnvironment.getApplication(), root)
+        val service = SkillRuntime.createIndexService(RuntimeEnvironment.getApplication(), root)
         val installer = SkillPackageInstaller(root, service)
         val conflict = installer.installLocalZip({ archive.inputStream() }) as SkillInstallResult.Conflict
         assertTrue(installer.installLocalZip({ archive.inputStream() }, replaceUserSkill = true,

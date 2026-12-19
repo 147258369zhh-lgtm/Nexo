@@ -15,6 +15,7 @@ import io.github.mangi.nexo.agent.device.privileged.PrivilegedRpcFramingAndDispa
 import io.github.mangi.nexo.agent.device.privileged.PrivilegedRpcServerSession
 import io.github.mangi.nexo.agent.device.privileged.executeClipboardPaste
 import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
+import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.mangi.nexo.core.AgentLogger
@@ -41,6 +42,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DeviceFallbackAndClipboardSafetyTest {
+    @Test
+    fun closedControllerStopsBeforeSleepingOrQueryingTheDevice() {
+        val controller = RootShellDeviceController(logger = NoOpLogger, rootAvailable = { error("no probe") })
+        controller.close()
+        assertThrows(AgentRunCancelledException::class.java) { controller.waitMs(100) }
+        assertThrows(AgentRunCancelledException::class.java) { controller.waitForPackage("app.test", 500) }
+    }
+
 
     @Test
     fun capabilityPolicyAuthorizesGuiControlWithTier1RootEvenWhenAccessibilityAndWirelessAdbUnavailable() {

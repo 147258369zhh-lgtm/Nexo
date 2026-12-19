@@ -14,12 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
-internal data class RunHostBinding(val id: HostId, val tools: List<ToolDescriptor>, val schemas: JSONArray,
-    val executor: CapabilityToolProvider, val available: (String) -> Boolean = { true },
-    val maxConcurrentCalls: Int = 2, val displayName: String = id.value,
-    val recipient: (String) -> String? = { null }) {
-    init { require(maxConcurrentCalls in 1..8) }
-}
 internal data class RunLocalHostBinding(val adapter: HostAdapter, val name: String, val accepts: (String, JSONObject) -> Boolean,
     val metadata: () -> JSONObject = { JSONObject() })
 
@@ -257,9 +251,4 @@ internal class NexoRunHosts(private val native: CapabilityDirectory, bindings: L
             "SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL" -> "当前数据或接收方需要重新授权，本次未执行"
             else -> "外部工具不可用或参数无效，本次未执行"
         }).toString(), sensitive = true)
-}
-
-internal object RunHostIdentity {
-    fun of(namespace: String, id: String): HostId = HostId("$namespace-" + java.security.MessageDigest.getInstance("SHA-256")
-        .digest(id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) })
 }

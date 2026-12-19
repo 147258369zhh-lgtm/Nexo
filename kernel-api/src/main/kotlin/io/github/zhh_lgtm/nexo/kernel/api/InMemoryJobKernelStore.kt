@@ -44,21 +44,14 @@ class InMemoryJobKernelStore : JobKernelStore {
         require(ownerId.isNotBlank()) { "ownerId must not be blank" }
         require(leaseDurationMs > 0L) { "leaseDurationMs must be > 0" }
         val record = records[jobId] ?: return null
-        if (record.state.isTerminal) return null
-        val existing = leases[jobId]
-        if (existing != null && existing.ownerId != ownerId && !existing.isExpiredAt(nowMs)) {
-            return null
-        }
-        val nextState = when (record.state) {
-            JobState.QUEUED, JobState.WAITING -> JobState.LEASED
-            JobState.LEASED, JobState.RUNNING -> record.state
-            else -> return null
-        }
+        if (record.state != JobState.QUEUED && record.state != JobState.WAITING) return null
+        if (leases[jobId]?.isExpiredAt(nowMs) == false) return null
+        val nextState = JobState.LEASED
         val expiresAt = saturatingAdd(nowMs, leaseDurationMs)
         val lease = JobLease(
             jobId = jobId,
             ownerId = ownerId,
-            acquiredAtMs = existing?.takeIf { it.ownerId == ownerId }?.acquiredAtMs ?: nowMs,
+            acquiredAtMs = nowMs,
             heartbeatAtMs = nowMs,
             expiresAtMs = expiresAt,
         )
@@ -110,6 +103,13 @@ class InMemoryJobKernelStore : JobKernelStore {
         errorMessage: String?,
     ): Boolean = synchronized(lock) {
         if (!expectedState.canTransitionTo(nextState)) return false
+        if (expectedState.isActiveExecution && ownerId == null) return false
+        if (expectedState.isActiveExecution &&
+            (nextState == JobState.RUNNING || nextState == JobState.SUCCEEDED || nextState == JobState.WAITING)
+        ) {
+            val held = leases[jobId] ?: return false
+            if (held.ownerId != ownerId || held.expiresAtMs <= nowMs) return false
+        }
         val current = records[jobId] ?: return false
         if (current.state != expectedState) return false
         if (ownerId != null && current.ownerId != null && current.ownerId != ownerId) return false
@@ -125,7 +125,7 @@ class InMemoryJobKernelStore : JobKernelStore {
             finishedAtMs = finishedAt,
             updatedAtMs = nowMs,
         )
-        if (nextState.isTerminal) leases.remove(jobId)
+        if (nextState.isTerminal || nextState == JobState.WAITING) leases.remove(jobId)
         recordEventLocked(
             jobId,
             "state_${nextState.wireValue}",

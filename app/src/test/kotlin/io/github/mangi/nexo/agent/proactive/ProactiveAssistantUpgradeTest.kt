@@ -26,6 +26,8 @@ import io.github.mangi.nexo.fork.tasks.StatusAlertItem
 import io.github.mangi.nexo.fork.tasks.UpcomingBillItem
 import io.github.mangi.nexo.fork.tasks.UpcomingMeetingItem
 import io.github.mangi.nexo.fork.tasks.UpcomingTravelItem
+import io.github.mangi.nexo.fork.tasks.analyzeAndSubmitIfDue
+import io.github.mangi.nexo.fork.tasks.dispatchAsync
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoAutomationDatabase
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
@@ -55,14 +57,14 @@ class ProactiveAssistantUpgradeTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         AttentionGovernancePrefs(context).clearForTests()
-        AutomationEventIngress.resetForTests()
+        AutomationEventIngress.syncActiveTriggerHints(emptyList())
         DatabaseRegistry.deleteAllForTests(context)
     }
 
     @After
     fun tearDown() {
         AttentionGovernancePrefs(context).clearForTests()
-        AutomationEventIngress.resetForTests()
+        AutomationEventIngress.syncActiveTriggerHints(emptyList())
         DatabaseRegistry.deleteAllForTests(context)
     }
 

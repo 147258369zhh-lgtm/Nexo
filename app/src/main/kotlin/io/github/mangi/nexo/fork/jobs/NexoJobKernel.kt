@@ -2,7 +2,7 @@ package io.github.mangi.nexo.fork.jobs
 
 import android.content.Context
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
-import io.github.mangi.nexo.agent.runtime.AndroidRunGateway
+import io.github.mangi.nexo.agent.runtime.runtimeGateway
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
@@ -32,7 +32,7 @@ internal fun jobKernelForContext(
         clock = clock,
         runtimeCanceller = { runId ->
             runCatching {
-                AndroidRunGateway.get(app).command(
+                runtimeGateway(app).command(
                     NexoRunMapper.canonicalRunId(runId),
                     RunCommand.Cancel("job_canceled"),
                 )

@@ -217,9 +217,9 @@ class UnifiedModelPickerAndLocalPolicyTest {
             "app/src/main/kotlin/io/github/mangi/nexo/ui/pages/providers/MagpieAccountCards.kt",
             "app/src/main/kotlin/io/github/mangi/nexo/ui/pages/providers/ProviderConnectionFields.kt",
             "app/src/main/kotlin/io/github/mangi/nexo/data/repository/RemoteModelFetcher.kt",
-            "app/src/main/kotlin/io/github/mangi/nexo/data/model/SharedModelCatalog.kt",
-            "app/src/main/kotlin/io/github/mangi/nexo/agent/model/EmbeddedMagpieDaemon.kt",
-            "app/src/main/kotlin/io/github/mangi/nexo/agent/model/EmbeddedMagpieProcess.kt",
+            "agent-model/src/main/kotlin/io/github/mangi/nexo/data/model/SharedModelCatalog.kt",
+            "agent-local-model/src/main/kotlin/io/github/mangi/nexo/agent/model/EmbeddedMagpieDaemon.kt",
+            "agent-local-model/src/main/kotlin/io/github/mangi/nexo/agent/model/EmbeddedMagpieProcess.kt",
         )
         ktFiles.forEach { rel ->
             val content = File(repoRoot, rel).readText()

@@ -20,6 +20,11 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class VirtualDisplaySessionTest {
+    @org.junit.Before
+    fun bindDisplayHost() {
+        VirtualDisplayController.bind(AppVirtualDisplayHost)
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun snapshots() = VirtualDisplaySessionController::class.java.getDeclaredField("mutableSnapshots").apply { isAccessible = true }
         .get(VirtualDisplayController.primaryForTest) as MutableStateFlow<VirtualDisplaySnapshot>

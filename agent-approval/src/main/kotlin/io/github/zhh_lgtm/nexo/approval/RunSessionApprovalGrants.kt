@@ -33,7 +33,9 @@ object RunSessionApprovalGrants {
     fun grantOnce(runId: String, approvalId: String, toolName: String, argumentsDigest: String?) {
         if (runId.isBlank() || toolName.isBlank()) return
         val list = onceGrants.computeIfAbsent(runId) { Collections.synchronizedList(mutableListOf()) }
-        list.add(OnceGrant(approvalId, toolName, argumentsDigest))
+        synchronized(list) {
+            if (list.none { it.approvalId == approvalId }) list.add(OnceGrant(approvalId, toolName, argumentsDigest))
+        }
     }
 
     fun consumeOnce(runId: String, toolName: String, argumentsDigest: String?): Boolean {
@@ -43,9 +45,7 @@ object RunSessionApprovalGrants {
             val iterator = list.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
-                val digestMatches = entry.argumentsDigest.isNullOrBlank() ||
-                    argumentsDigest.isNullOrBlank() ||
-                    entry.argumentsDigest == argumentsDigest
+                val digestMatches = entry.argumentsDigest == argumentsDigest
                 if (entry.toolName == toolName && digestMatches) {
                     iterator.remove()
                     return true

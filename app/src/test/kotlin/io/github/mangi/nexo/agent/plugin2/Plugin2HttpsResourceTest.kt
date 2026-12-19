@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
 import android.app.Application
-import io.github.mangi.nexo.agent.approval.ApprovalAuditJournal
 import io.github.mangi.nexo.agent.web.WebHttpResponse
 import java.io.File
 import java.net.InetAddress
@@ -24,6 +24,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class Plugin2HttpsResourceTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @org.junit.Before fun initSettings() {
+        io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
 
     @Test fun admissionIsBoundToOneResourceAndAuditedWithoutItsPath() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
@@ -56,7 +60,7 @@ class Plugin2HttpsResourceTest {
         assertDenied("PLUGIN2_RESOURCE_APPROVAL_REQUIRED") { broker.dispatch(record.id, METHOD, request, record) }
         assertEquals(1, calls)
 
-        val rows = ApprovalAuditJournal.forPluginBridge(context).records().filter { it.optString("request_id") == approvalId }
+        val rows = pluginBridgeAudit(context).records().filter { it.optString("request_id") == approvalId }
         assertEquals(listOf("admitted", "result_ready"), rows.map { it.getString("stage") })
         assertTrue(rows.all { it.getString("host") == "tiles.fixture.test" && it.getString("destination_digest").length == 64 })
         assertFalse(rows.any { it.toString().contains("/tiles/") || it.toString().contains(PNG) })
@@ -87,7 +91,7 @@ class Plugin2HttpsResourceTest {
             broker.dispatch(record.id, METHOD, request, record, approveResource = { true })
         }
         assertEquals(1, calls)
-        val records = ApprovalAuditJournal.forPluginBridge(context).records()
+        val records = pluginBridgeAudit(context).records()
             .filter { it.optString("reason") == "PLUGIN2_SAFE_MODE" }
         assertEquals(listOf("denied", "result_withheld"), records.map { it.getString("stage") })
     }
@@ -97,15 +101,15 @@ class Plugin2HttpsResourceTest {
             "https://user:password@tiles.fixture.test/tile.png", "https://tiles.fixture.test/tile.png?token=x",
             "https://localhost/tile.png")) {
             assertEquals("PLUGIN2_RESOURCE_URL_DENIED", assertThrows(Plugin2InvocationDenied::class.java) {
-                Plugin2HttpsResource.validate(url)
+                Plugin2ResourceValidation.validate(url)
             }.code)
         }
         val public = InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
-        assertEquals(listOf(public), Plugin2HttpsResource.requirePublicAddresses(listOf(public)))
+        assertEquals(listOf(public), Plugin2ResourceValidation.requirePublicAddresses(listOf(public)))
         assertThrows(UnknownHostException::class.java) {
-            Plugin2HttpsResource.requirePublicAddresses(listOf(public, InetAddress.getLoopbackAddress()))
+            Plugin2ResourceValidation.requirePublicAddresses(listOf(public, InetAddress.getLoopbackAddress()))
         }
-        assertEquals("image/png", Plugin2HttpsResource.checkedMimeType(fixture()))
+        assertEquals("image/png", Plugin2ResourceValidation.checkedMimeType(fixture()))
         for ((response, code) in listOf(
             fixture().copy(status = 302) to "PLUGIN2_RESOURCE_REDIRECT_DENIED",
             fixture().copy(status = 403) to "PLUGIN2_RESOURCE_HTTP_ERROR",
@@ -114,7 +118,7 @@ class Plugin2HttpsResourceTest {
             fixture().copy(bytes = "<html>Fixture</html>".toByteArray()) to "PLUGIN2_RESOURCE_TYPE_DENIED",
         )) {
             assertEquals(code, assertThrows(Plugin2InvocationDenied::class.java) {
-                Plugin2HttpsResource.checkedMimeType(response)
+                Plugin2ResourceValidation.checkedMimeType(response)
             }.code)
         }
     }

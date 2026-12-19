@@ -30,6 +30,25 @@ class ExternalArtifactCaptureTest {
     private fun owner() = AgentRunController().apply { bindExecutionIdentity(RunRequest(RunId("external-artifact-run"), RunSource.CHAT,
         RunMode.CHAT, HostId("native-android"), projectId = "project-original")) }
 
+    @Test fun captureUsesOnlyTheActiveExecutionBindingAndReleasesItAfterReturn() {
+        val call = AgentToolProtocol.ToolCall("binding", "mcp_read_resource", "{}")
+        val input = AgentToolProtocol.ToolResult(JSONObject().put("ok", true).toString(), files = listOf(
+            AgentToolProtocol.ToolFile("bound.txt", "text/plain", "bound".toByteArray()),
+        ))
+        fun capture() = RunArtifactCapture.externalResult(context, call, input, "conversation", "chat")
+        assertTrue(capture().artifacts.isEmpty())
+        val controller = owner()
+        val bound = RuntimeInvocationScope.withController(controller) {
+            assertEquals(controller.executionIdentity, io.github.zhh_lgtm.nexo.run.RunExecutionScope.current()?.executionIdentity)
+            capture()
+        }
+        val entry = requireNotNull(NexoArtifactLedger(context).find(bound.artifacts.single().id))
+        assertEquals("external-artifact-run", entry.runId)
+        assertEquals("project-original", entry.projectId)
+        assertTrue(capture().artifacts.isEmpty())
+        assertEquals(1, NexoArtifactLedger(context).list().size)
+    }
+
     @Test fun duplicateAttachmentKeepsTheOriginalDocumentAndUserEdits() {
         val call = AgentToolProtocol.ToolCall("received-file", "mcp_read_resource", "{}")
         fun capture(text: String) = RuntimeInvocationScope.withController(owner()) {
@@ -137,7 +156,7 @@ class ExternalArtifactCaptureTest {
         try {
             val definition = McpToolDefinition("report", inputSchemaJson = """{"type":"object"}""")
             val setting = McpServerSetting("mcp-files", "Files", "http://127.0.0.1:${server.address.port}/mcp", lastProtocolVersion = McpProtocolMode.LATEST)
-            McpToolExecutor(McpRunSnapshot(listOf(McpRunTool("mcp_report", setting, definition, null))), available = { true }).use { executor ->
+            mcpRuntime.executor(McpRunDirectory(listOf(McpRunTool("mcp_report", setting, definition, null))), available = { true }).use { executor ->
                 val call = AgentToolProtocol.ToolCall("mcp-download", "mcp_report", "{}")
                 val result = RuntimeInvocationScope.withControllerSuspend(owner()) {
                     RunArtifactCapture.externalResult(context, call, executor.execute(call), "meeting", "meeting-original")

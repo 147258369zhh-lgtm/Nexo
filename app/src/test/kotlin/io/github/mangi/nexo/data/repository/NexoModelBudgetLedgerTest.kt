@@ -31,6 +31,19 @@ class NexoModelBudgetLedgerTest {
     private fun settle(id: String, run: RunId, cost: Long? = 10, complete: Boolean = true) =
         store.settleModelRequest(run, ModelBudgetSettlement(id, cost, complete, true, 10, 0, 0, 0), 10)
 
+    @Test fun ignoredSettlementLeavesReservationAndTimelineUnchanged() {
+        val id = start()
+        store.reserveModelRequest(model("uncommitted", id), 5)
+        val before = store.timeline(id)
+        store.writableDatabase.execSQL("""CREATE TRIGGER ignore_receipt BEFORE UPDATE ON execution_model_requests
+            BEGIN SELECT RAISE(IGNORE); END""")
+        val failure = assertThrows(IllegalStateException::class.java) { settle("uncommitted", id) }
+        assertEquals("MODEL_SETTLEMENT_NOT_UPDATED", failure.message)
+        assertEquals(before, store.timeline(id))
+        assertEquals(1L, store.modelBudgetTotals(id).openRequests)
+        assertNull(store.modelBudgetRequests(id).single().settlement)
+    }
+
     @Test fun parentAndParallelChildrenConsumeOneDurableRequestAllowance() {
         val parent = start(budget = RunBudget(hardRounds = 3))
         val one = start("child-one", parent)

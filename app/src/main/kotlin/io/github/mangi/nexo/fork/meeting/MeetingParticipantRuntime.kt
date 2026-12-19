@@ -10,31 +10,6 @@ import io.github.mangi.nexo.data.model.ModelCandidatePurpose
 import io.github.mangi.nexo.data.repository.ResolvedSubagentConfig
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
-
-/** Meeting orchestration shapes tasks; this port resolves models and uses the shared Runtime. */
-internal interface MeetingParticipantRuntime {
-    suspend fun configuration(
-        participant: MeetingParticipantEntity,
-        candidateRoutingEnabled: Boolean = false,
-        requiresTools: Boolean = true,
-        requiresVision: Boolean = false,
-        /** 调用方已知的本轮请求输入估算；拿不到时保持 0。 */
-        estimatedInputTokens: Int = 0,
-    ): ResolvedSubagentConfig
-    fun execute(context: Context, request: AgentRuntimeWire.RunRequest, onEvent: (AgentEvent) -> Unit): AgentRuntimeWire.RunResult
-    suspend fun executeSuspend(
-        context: Context,
-        request: AgentRuntimeWire.RunRequest,
-        onEvent: (AgentEvent) -> Unit,
-    ): AgentRuntimeWire.RunResult = runInterruptible(Dispatchers.IO) { execute(context, request, onEvent) }
-    suspend fun cancel(context: Context, runId: String) {
-        AgentRuntimeClient(context.applicationContext, AndroidAgentLogger).cancelRunSuspend(runId)
-    }
-    fun acknowledge(context: Context, runId: String): Boolean = false
-}
-
 internal object DefaultMeetingParticipantRuntime : MeetingParticipantRuntime {
     override suspend fun configuration(
         participant: MeetingParticipantEntity,
@@ -44,7 +19,7 @@ internal object DefaultMeetingParticipantRuntime : MeetingParticipantRuntime {
         estimatedInputTokens: Int,
     ): ResolvedSubagentConfig {
         val primary = io.github.mangi.nexo.application.model.NexoModelCatalog.currentPrimaryRuntimeConfig()
-            ?: io.github.mangi.nexo.agent.model.AgentModelClient.loadConfig()
+            ?: io.github.mangi.nexo.agent.model.RuntimeModelPreferences.loadConfig()
         return RuntimeConfigRepository.subagentRuntimeConfig(
             primaryConfig = primary,
             profileName = participant.profileName,
@@ -75,5 +50,3 @@ internal object DefaultMeetingParticipantRuntime : MeetingParticipantRuntime {
     override fun acknowledge(context: Context, runId: String): Boolean =
         AgentRuntimeClient(context.applicationContext, AndroidAgentLogger).ackResult(runId)
 }
-
-internal enum class MeetingExecutionPhase { PLANNING, WORK, SUMMARY, FACILITATION, INTERVIEW }

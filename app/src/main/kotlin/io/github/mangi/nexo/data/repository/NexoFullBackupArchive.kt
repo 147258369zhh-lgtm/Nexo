@@ -12,10 +12,8 @@ import io.github.mangi.nexo.application.backup.SwitchPhoneBackupRestorer
 import io.github.mangi.nexo.application.backup.SwitchPhoneBackupScanner
 import io.github.zhh_lgtm.nexo.kernel.api.BackupModuleId
 import io.github.zhh_lgtm.nexo.kernel.api.BackupScanReport
-import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.PushbackInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -100,79 +98,22 @@ internal object NexoFullBackupArchive {
         secretStores: BackupSecretStores = BackupSecretStores.default(context, providerKeyCipher),
     ): NexoBackupSummary = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val probe = PushbackInputStream(BufferedInputStream(input), 4096)
-        val prefix = readPrefix(probe, 64)
-        probe.unread(prefix)
-        when {
-            isRetiredBackupContainer(prefix) -> EtaBackupMigration.import(
-                context = appContext,
-                input = probe,
-                password = password,
-                onCommitted = onCommitted,
-                forgetCredentials = forgetCredentials,
-                onPhase = onPhase,
-            )
-            isJson(prefix) -> {
-                val header = readPrefix(probe, 2048)
-                probe.unread(header)
-                if (isEtaJson(header)) EtaBackupMigration.import(
+        BackupInput.read(input, password,
+            eta = { EtaBackupMigration.import(appContext, it, password, onCommitted, forgetCredentials, onPhase, providerKeyCipher) },
+            logical = { NexoBackupRepository.import(appContext, it, onCommitted, forgetCredentials, onPhase, providerKeyCipher) },
+            archive = { stream, encrypted ->
+                SwitchPhoneBackupRestorer.stage(
                     context = appContext,
-                    input = probe,
-                    password = password,
-                    onCommitted = onCommitted,
-                    forgetCredentials = forgetCredentials,
+                    input = stream,
+                    encrypted = encrypted,
+                    safetyPassword = password?.takeIf(String::isNotEmpty),
                     onPhase = onPhase,
-                ) else NexoBackupRepository.import(
-                    context = appContext,
-                    input = probe,
-                    onCommitted = onCommitted,
-                    forgetCredentials = forgetCredentials,
-                    onPhase = onPhase,
-                    providerKeyCipher = providerKeyCipher,
+                    providerKeyCipher = secretStores.providerKeyCipher,
+                    secretsWrapper = secretsWrapper,
+                    secretStores = secretStores,
                 )
-            }
-            NexoBackupEncryptedInputStream.hasMagic(prefix) -> {
-                val secret = password?.takeIf(String::isNotEmpty)
-                    ?: throw NexoBackupException("此备份已加密，请输入备份密码")
-                NexoBackupEncryptedInputStream(probe, secret).use { decrypted ->
-                    val decoded = PushbackInputStream(BufferedInputStream(decrypted), 64)
-                    val header = readPrefix(decoded, 64)
-                    decoded.unread(header)
-                    if (isJson(header)) {
-                        NexoBackupRepository.import(
-                            context = appContext,
-                            input = decoded,
-                            onCommitted = onCommitted,
-                            forgetCredentials = forgetCredentials,
-                            onPhase = onPhase,
-                            providerKeyCipher = providerKeyCipher,
-                        ).copy(encrypted = true)
-                    } else {
-                        SwitchPhoneBackupRestorer.stage(
-                            context = appContext,
-                            input = decoded,
-                            encrypted = true,
-                            safetyPassword = secret,
-                            onPhase = onPhase,
-                            providerKeyCipher = secretStores.providerKeyCipher,
-                            secretsWrapper = secretsWrapper,
-                            secretStores = secretStores,
-                        )
-                    }
-                }
-            }
-            isZip(prefix) -> SwitchPhoneBackupRestorer.stage(
-                context = appContext,
-                input = probe,
-                encrypted = false,
-                safetyPassword = password?.takeIf(String::isNotEmpty),
-                onPhase = onPhase,
-                providerKeyCipher = secretStores.providerKeyCipher,
-                secretsWrapper = secretsWrapper,
-                secretStores = secretStores,
-            )
-            else -> throw NexoBackupException("无法识别备份格式")
-        }
+            },
+        )
     }
 
     suspend fun inspect(
@@ -183,55 +124,11 @@ internal object NexoFullBackupArchive {
     ): NexoBackupSummary = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         onPhase("verify_file")
-        val probe = PushbackInputStream(BufferedInputStream(input), 4096)
-        val prefix = readPrefix(probe, 64)
-        probe.unread(prefix)
-        when {
-            isRetiredBackupContainer(prefix) -> EtaBackupMigration.inspect(appContext, probe, password).also {
-                onPhase("inspect_complete")
-            }
-            isJson(prefix) -> {
-                val header = readPrefix(probe, 2048)
-                probe.unread(header)
-                if (isEtaJson(header)) {
-                    EtaBackupMigration.inspect(appContext, probe, password).also {
-                        onPhase("inspect_complete")
-                    }
-                } else {
-                    NexoBackupRepository.inspect(appContext, probe).also {
-                        onPhase("inspect_complete")
-                    }
-                }
-            }
-            NexoBackupEncryptedInputStream.hasMagic(prefix) -> {
-                val secret = password?.takeIf(String::isNotEmpty)
-                    ?: throw NexoBackupException("此备份已加密，请输入备份密码")
-                NexoBackupEncryptedInputStream(probe, secret).use { decrypted ->
-                    val decoded = PushbackInputStream(BufferedInputStream(decrypted), 64)
-                    val header = readPrefix(decoded, 64)
-                    decoded.unread(header)
-                    if (isJson(header)) {
-                        NexoBackupRepository.inspect(appContext, decoded).copy(encrypted = true).also {
-                            onPhase("inspect_complete")
-                        }
-                    } else {
-                        SwitchPhoneBackupRestorer.inspect(
-                            context = appContext,
-                            input = decoded,
-                            encrypted = true,
-                            onPhase = onPhase,
-                        )
-                    }
-                }
-            }
-            isZip(prefix) -> SwitchPhoneBackupRestorer.inspect(
-                context = appContext,
-                input = probe,
-                encrypted = false,
-                onPhase = onPhase,
-            )
-            else -> throw NexoBackupException("无法识别备份格式")
-        }
+        BackupInput.read(input, password,
+            eta = { EtaBackupMigration.inspect(appContext, it, password).also { onPhase("inspect_complete") } },
+            logical = { NexoBackupRepository.inspect(appContext, it).also { onPhase("inspect_complete") } },
+            archive = { stream, encrypted -> SwitchPhoneBackupRestorer.inspect(appContext, stream, encrypted, onPhase) },
+        )
     }
 
     fun hasPendingRestore(context: Context): Boolean = NexoRestoreLock.hasPendingRestore(context)
@@ -241,26 +138,6 @@ internal object NexoFullBackupArchive {
     /** Must be called from Application.onCreate before any Room/DataStore consumer is initialized. */
     fun applyPendingRestore(context: Context): Boolean =
         SwitchPhoneBackupRestorer.applyPendingRestore(context)
-
-    private fun readPrefix(input: InputStream, limit: Int): ByteArray {
-        val bytes = ByteArray(limit)
-        var count = 0
-        while (count < limit) {
-            val read = input.read(bytes, count, limit - count)
-            if (read < 0) break
-            count += read
-        }
-        return bytes.copyOf(count)
-    }
-
-    private fun isJson(prefix: ByteArray): Boolean = prefix
-        .dropWhile { it == ' '.code.toByte() || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() }
-        .firstOrNull() == '{'.code.toByte()
-
-    private fun isEtaJson(prefix: ByteArray): Boolean = String(prefix, Charsets.UTF_8)
-        .contains("\"format\"\\s*:\\s*\"eta-backup\"".toRegex())
-    private fun isZip(prefix: ByteArray): Boolean = prefix.size >= 4 &&
-        prefix[0] == 'P'.code.toByte() && prefix[1] == 'K'.code.toByte()
 }
 
 internal typealias NexoPortableSecrets = PortableSecretsBundle

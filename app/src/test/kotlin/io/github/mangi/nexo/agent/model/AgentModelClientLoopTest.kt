@@ -1497,6 +1497,42 @@ class AgentModelClientLoopTest {
         assertEquals(0, provider.requests.size)
     }
 
+    @Test
+    fun finalAssistantOutputRuleRunsOnceAcrossTranscriptAndReturnValue() = runBlocking {
+        val provider = ScriptedProvider(assistant("x", "stop"))
+        var transcript = emptyList<ConversationMessage>()
+        val result = AgentLoop(
+            config = modelConfig(),
+            messages = JSONArray().put(AgentConversationCodec.userTextMessage("fixture")),
+            tools = JSONArray(), provider = provider,
+            toolExecutor = AgentToolProtocol.ToolExecutor { error("unexpected tool") },
+            runController = AgentRunController(), traceFormatter = AgentTraceFormatter(), onEvent = {},
+            onTranscript = { transcript = it },
+            promptInjection = io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection(
+                regexRules = listOf(io.github.mangi.nexo.agent.prompt.PromptRegexRule(findRegex = "x", replaceString = "xx")),
+            ),
+        ).run()
+        assertEquals("xx", result.content)
+        assertEquals("xx", transcript.single { it.role == "assistant" }.content)
+    }
+
+    @Test
+    fun serialRunStopCannotBecomeAnOrdinaryToolError() {
+        val provider = ScriptedProvider(statReply(1), assistant("unexpected retry", "stop"))
+        val loop = AgentLoop(
+            config = modelConfig().copy(terminalTools = true),
+            messages = JSONArray().put(AgentConversationCodec.userTextMessage("fixture")),
+            tools = JSONArray().put(AgentToolSchema.function("stat_file", "stat", JSONObject())),
+            provider = provider,
+            toolExecutor = AgentToolProtocol.ToolExecutor { throw io.github.mangi.nexo.agent.runtime.AgentRunCancelledException() },
+            runController = AgentRunController(), traceFormatter = AgentTraceFormatter(), onEvent = {},
+        )
+        assertThrows(io.github.mangi.nexo.agent.runtime.AgentRunCancelledException::class.java) {
+            runBlocking { loop.run() }
+        }
+        assertEquals(1, provider.requests.size)
+    }
+
     private class ScriptedProvider(
         private val responses: List<(ProviderRequest, AgentRunController) -> JSONObject>,
         private val beforeResponse: ((ProviderEvent) -> Unit) -> Unit = {},

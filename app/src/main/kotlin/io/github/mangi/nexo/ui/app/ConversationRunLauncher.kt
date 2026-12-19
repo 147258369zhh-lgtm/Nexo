@@ -49,7 +49,7 @@ import io.github.mangi.nexo.ui.model.PendingImageUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.kernel.api.FileReferenceKind
-import io.github.zhh_lgtm.nexo.ui.chat.ChatRunStartupPolicy
+import io.github.zhh_lgtm.nexo.run.ChatRunStartupPolicy
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

@@ -29,6 +29,7 @@ internal object ProactiveGeofenceHelper {
     const val EXTRA_TRIGGER_ID = "proactive_geofence_trigger_id"
     const val EXTRA_TRIGGER_TYPE = "proactive_geofence_trigger_type"
 
+    private const val EXTRA_SOURCE_DIGEST = "proactive_geofence_source_digest"
     private const val REQUEST_CODE_SALT = 0x51A7
     private const val MAX_ACTIVE_GEOFENCES = 20
     private const val MIN_RADIUS_METERS = 50f
@@ -145,7 +146,7 @@ internal object ProactiveGeofenceHelper {
                     active.remove(id)
                 }
 
-                val pendingIntent = buildPendingIntent(app, trigger.id, trigger.type)
+                val pendingIntent = buildPendingIntent(app, trigger)
                 val radius = config.radiusMeters.toFloat().coerceIn(MIN_RADIUS_METERS, MAX_RADIUS_METERS)
                 val registered = runCatching {
                     locationManager.addProximityAlert(
@@ -193,7 +194,8 @@ internal object ProactiveGeofenceHelper {
         if (intent.action != ACTION_PROXIMITY_ALERT) return false
         val triggerId = intent.getStringExtra(EXTRA_TRIGGER_ID)?.trim().orEmpty()
         if (triggerId.isEmpty()) return false
-        val entering = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false)
+        @Suppress("DEPRECATION")
+        val entering = intent.extras?.get(LocationManager.KEY_PROXIMITY_ENTERING) as? Boolean ?: return false
         val type = if (entering) AutomationTrigger.LOCATION_ENTER else AutomationTrigger.LOCATION_EXIT
         val expectedType = intent.getStringExtra(EXTRA_TRIGGER_TYPE)?.trim().orEmpty()
         if (expectedType.isNotEmpty() && expectedType != type.name) return false
@@ -203,6 +205,7 @@ internal object ProactiveGeofenceHelper {
             .put("entering", entering)
             .put("proximityAlert", true)
             .put("observedAt", now)
+            .put("sourceDigest", intent.getStringExtra(EXTRA_SOURCE_DIGEST))
         val key = "proximity:$triggerId:${type.name}:${now / 30_000L}"
         dispatcher(context.applicationContext ?: context, type, key, payload)
         return true
@@ -210,14 +213,17 @@ internal object ProactiveGeofenceHelper {
 
     private fun buildPendingIntent(
         context: Context,
-        triggerId: String,
-        triggerType: String,
+        trigger: AutomationTriggerEntity,
     ): PendingIntent {
+        val triggerId = trigger.id
+        val triggerType = trigger.type
         // Explicit internal component Intent satisfies Android 14+ PendingIntent.FLAG_MUTABLE rules.
         val intent = Intent(context, AutomationSystemReceiver::class.java)
             .setAction(ACTION_PROXIMITY_ALERT)
             .putExtra(EXTRA_TRIGGER_ID, triggerId)
             .putExtra(EXTRA_TRIGGER_TYPE, triggerType)
+            .putExtra(EXTRA_SOURCE_DIGEST, automationSourceDigest(trigger))
+            .setIdentifier(trigger.id)
         val requestCode = (triggerId.hashCode() xor REQUEST_CODE_SALT) and 0x7FFFFFFF
         return PendingIntent.getBroadcast(
             context,

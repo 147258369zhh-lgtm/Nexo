@@ -78,6 +78,18 @@ class NexoWebArtworkStorageTest {
         assertTrue(orphanExport.subjectId == null && orphanExport.projectId == null)
         assertArrayEquals(bytes(destination), File(workspace, orphanExport.path).readBytes())
     }
+    @Test fun anIncompleteExistingBundleCannotMasqueradeAsANewPublication() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val source = "<html>" + UUID.randomUUID() + "</html>"
+        val bundle = NexoWebArtworkStore.prepareSource(context, source, "html")
+        check(bundle.source.delete())
+        val marker = File(bundle.root, "preserve.txt").apply { writeText("original") }
+        val result = runCatching { NexoWebArtworkStore.prepareSource(context, source, "html") }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertEquals("original", marker.readText())
+        org.junit.Assert.assertNull(NexoWebArtworkStore.load(context, bundle.id))
+    }
+
     @Test fun newIdentityUsesOnlyItsNexoArtworkRoot() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val legacyId = "b".repeat(64)

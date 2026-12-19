@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
 import io.github.zhh_lgtm.nexo.metrics.AgentTokenPrice
@@ -27,6 +28,8 @@ class BackupMetricsPresentationTest {
         // Robolectric does not start the manifest-declared Room service. Model it as unbound
         // instead of delivering a null component to Room's non-null callback.
         val app = RuntimeEnvironment.getApplication()
+        // Android does not dispatch onServiceDisconnected for the client's own unbind.
+        org.robolectric.Shadows.shadowOf(app).setUnbindServiceCallsOnServiceDisconnected(false)
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(
             android.content.ComponentName(app, "androidx.room.MultiInstanceInvalidationService"),
         )
@@ -34,7 +37,7 @@ class BackupMetricsPresentationTest {
 
     @After fun closeDatabases() {
         AgentRunMetricsStore.flush()
-        AgentMetricsDatabase.closeForTests()
+        NexoMetricsDatabase.closeForTests()
         A2ADatabase.closeForTests()
     }
     @Test fun visiblePeriodControlChangesTheCalendarRange() {
@@ -89,7 +92,7 @@ class BackupMetricsPresentationTest {
 
     @Test fun metricsOverviewAndTraceHaveRealRowsAndReadableHierarchy() {
         val context = RuntimeEnvironment.getApplication()
-        val dao = AgentMetricsDatabase.get(context).dao()
+        val dao = NexoMetricsDatabase.get(context).dao()
         val now = System.currentTimeMillis()
         val metrics = AgentRunMetrics(rounds = 1, toolCalls = 2, succeededTools = 1, failedTools = 1,
             inputTokens = 12000, outputTokens = 320, inputReportedRounds = 1, outputReportedRounds = 1,

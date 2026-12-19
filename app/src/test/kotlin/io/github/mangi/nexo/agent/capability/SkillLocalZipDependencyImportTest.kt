@@ -205,6 +205,122 @@ class SkillLocalZipDependencyImportTest {
     }
 
 
+    @Test
+    fun interruptedChildInstallRollsBackJournalBeforeRethrowing() = runBlocking {
+        val zip = skillZip("base", "---\nname: base\ndescription: Base.\n---\n")
+        val catalog = JSONObject().put("schema", "nexo-skill-catalog/v1").put(
+            "skills", JSONArray().put(catalogEntry("base", sha256(zip), "https://skills.example/base.zip")),
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.encodedPath == "/catalog.json") {
+                response(request, catalog.toString().toByteArray(), "application/json")
+            } else {
+                response(request, zip, "application/zip")
+            }
+        }.build()
+        SkillMarketService(context, client) { throw kotlinx.coroutines.CancellationException("interrupted") }.use { market ->
+            market.saveSources(listOf(httpSource()))
+            val root = skillZip("cancel-root", "---\nname: cancel-root\ndescription: Root.\nskill-dependencies: [base]\n---\n")
+            val outcome = runCatching { market.installLocalZip({ root.inputStream() }, false, null, null) }
+            assertTrue(outcome.toString(), outcome.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            val work = skillInstallerWorkRoot(File(context.filesDir, "skills"))
+            assertFalse(work.listFiles().orEmpty().any { it.name.startsWith("dependency-operation-") })
+            assertTrue(SkillRuntime.createIndexService(context).dependentsOf("base").isEmpty())
+        }
+    }
+
+    @Test
+    fun nestedDependenciesKeepEveryEdgeAndAnUnrelatedReaderCannotRecoverTheParent() = runBlocking {
+        val index = SkillRuntime.createIndexService(context)
+        var checkedReader = false
+        val base = archive("inner-base")
+        val middle = archive("middle", "inner-base")
+        newMarket(mapOf("inner-base" to base, "middle" to middle)) { id ->
+            if (id == "middle") {
+                val err = runCatching { index.listSkillsForManagement(forceRefresh = true) }.exceptionOrNull()
+                assertTrue(err is io.github.mangi.nexo.agent.skill.SkillRecoveryRequiredException)
+                checkedReader = true
+            }
+        }.use { market ->
+            val result = market.installLocalZip({ archive("outer-root", "middle").inputStream() }, false, null, null)
+            assertTrue(result.toString(), result is SkillInstallResult.Success)
+            assertTrue(checkedReader)
+            assertEquals(setOf("outer-root"), index.dependentsOf("middle"))
+            assertEquals(setOf("middle"), index.dependentsOf("inner-base"))
+        }
+    }
+
+    @Test
+    fun badOwnerSnapshotAbortsBeforePublishingJournalOrChangingTheGraph() = runBlocking {
+        val index = SkillRuntime.createIndexService(context)
+        index.recordInstalledSkillDependencies("old-owner", setOf("old-child"))
+        val file = File(context.filesDir, "capability-center/skill-dependencies.json")
+        val previous = file.readText()
+        val damaged = JSONObject(previous).apply { getJSONObject("owners").put("invalid-owner", 3) }.toString()
+        file.writeText(damaged)
+        newMarket(mapOf("new-child" to archive("new-child"))).use { market ->
+            val result = market.installLocalZip({ archive("new-root", "new-child").inputStream() }, false, null, null)
+            assertTrue(result.toString(), result is SkillInstallResult.Failure)
+            assertEquals(damaged, file.readText())
+            val work = skillInstallerWorkRoot(File(context.filesDir, "skills"))
+            assertFalse(work.listFiles().orEmpty().any { it.name.startsWith("dependency-operation-") })
+            assertFalse(File(context.filesDir, "skills/new-child").exists())
+            file.writeText(previous)
+            assertEquals(setOf("old-owner"), index.dependentsOf("old-child"))
+        }
+    }
+
+    @Test
+    fun wrongArchiveIdentityCannotInstallUnderAnotherCatalogEntry() = runBlocking {
+        val zip = archive("other-package")
+        newMarket(mapOf("expected-package" to zip)).use { market ->
+            val result = market.installLocalZip({ archive("check-root", "expected-package").inputStream() }, false, null, null)
+            assertTrue(result.toString(), result is SkillInstallResult.Failure)
+            assertFalse(File(context.filesDir, "skills/check-root").exists())
+            assertFalse(File(context.filesDir, "skills/expected-package").exists())
+            assertFalse(File(context.filesDir, "skills/other-package").exists())
+        }
+    }
+
+    @Test
+    fun replacementWithoutNewInstallsPreservesOldEdgesOnFailureAndClearsThemOnSuccess() = runBlocking {
+        val index = SkillRuntime.createIndexService(context)
+        newMarket(mapOf("existing-child" to archive("existing-child"))).use { market ->
+            val root = archive("zip-owner", "existing-child")
+            val installed = market.installLocalZip({ root.inputStream() }, false, null, null)
+            assertTrue(installed.toString(), installed is SkillInstallResult.Success)
+            val clean = archive("zip-owner")
+            val rejected = market.installLocalZip({ clean.inputStream() }, true, "zip-owner", sha256(root))
+            assertTrue(rejected.toString(), rejected is SkillInstallResult.Failure)
+            assertEquals(setOf("zip-owner"), index.dependentsOf("existing-child"))
+            val replaced = market.installLocalZip({ clean.inputStream() }, true, "zip-owner", sha256(clean))
+            assertTrue(replaced.toString(), replaced is SkillInstallResult.Success)
+            assertTrue(index.dependentsOf("existing-child").isEmpty())
+        }
+    }
+
+    private fun archive(id: String, dependency: String? = null): ByteArray {
+        val rule = dependency?.let { "skill-dependencies: [$it]\n" }.orEmpty()
+        return skillZip(id, "---\nname: $id\ndescription: Example.\n" + rule + "---\n")
+    }
+
+    private fun newMarket(archives: Map<String, ByteArray>, observe: (String?) -> Unit = {}): SkillMarketService {
+        val entries = JSONArray()
+        archives.forEach { (id, bytes) -> entries.put(catalogEntry(id, sha256(bytes), "https://skills.example/$id.zip")) }
+        val catalog = JSONObject().put("schema", "nexo-skill-catalog/v1").put("skills", entries)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            if (path == "/catalog.json") {
+                response(request, catalog.toString().toByteArray(), "application/json")
+            } else {
+                response(request, archives.getValue(path.removePrefix("/").removeSuffix(".zip")), "application/zip")
+            }
+        }.build()
+        return SkillMarketService(context, client, observe).apply { saveSources(listOf(httpSource())) }
+    }
+
     private fun httpSource() = SkillSourceDefinition(
         id = "test-catalog",
         name = "Test catalog",

@@ -2,6 +2,7 @@ package io.github.mangi.nexo.ui.app
 
 import android.os.SystemClock
 import io.github.mangi.nexo.agent.runtime.AgentEvent
+import io.github.mangi.nexo.agent.runtime.AgentRunEventCoalescer
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.agent.runtime.SearchSuggestionsBudget
 import io.github.mangi.nexo.agent.subagent.SubagentActivitySnapshot
@@ -69,7 +70,6 @@ internal class AgentRunMessageProjector(
         var messages = resetForReplay(runId, replayBase, events.filterIsInstance<AgentEvent.UserSupplementReceived>()
             .mapTo(mutableSetOf()) { it.index })
         var updateTimestamp = false
-        val deltas = AgentRunEventCoalescer()
         fun apply(event: AgentEvent) {
             val next = if (event is AgentEvent.UserSupplementReceived) {
                 AgentPendingResultRecovery.mergeSupplements(runId, listOf(AgentUiHandoffPayload.Supplement(
@@ -81,15 +81,7 @@ internal class AgentRunMessageProjector(
             }
             messages = next
         }
-        events.forEach { event ->
-            if (event is AgentEvent.AssistantBlockDelta) {
-                deltas.append(runId, event)?.let(::apply)
-            } else {
-                deltas.flush(runId)?.let(::apply)
-                apply(event)
-            }
-        }
-        deltas.flush(runId)?.let(::apply)
+        AgentRunEventCoalescer.replay(runId, events, ::apply)
         return ReplayProjection(messages, updateTimestamp)
     }
 

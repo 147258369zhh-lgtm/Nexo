@@ -20,11 +20,12 @@ import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import io.github.mangi.nexo.agent.workflow.NotebookRecording
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
-import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -47,6 +48,7 @@ internal class ProactiveDigestWorker(
         // Proactive Assistant (Muse) is enabled or disabled.
         runPlugin2WatchersSafely(ctx, force = manual)
 
+        currentCoroutineContext().ensureActive()
         val governance = AttentionGovernanceEngine(ctx)
         val settings = governance.settings()
         if (!settings.enabled && !manual) {
@@ -71,52 +73,17 @@ internal class ProactiveDigestWorker(
                 repository = repo,
                 dataSource = DefaultProactiveContextDataSource(ctx),
                 topicBriefingProvider = WebDigestTopicBriefingProvider(ctx),
-                digestDelivery = DefaultProactiveDigestDelivery(ctx),
+                digestDelivery = DefaultProactiveDigestDelivery(ctx, automatic = !manual),
             )
-            var emittedCount = if (settings.upcomingContextEnabled) {
-                watcher.scanUpcoming(now).size
-            } else {
-                0
-            }
-
-            val emitters = ProactiveEngagementEmitters(ctx, repository = repo)
-            if (settings.commitmentFollowUpEnabled) {
-                emittedCount += emitters.scanCommitmentFollowUps(now).size
-            }
-            if (settings.statusAlertEnabled) {
-                emittedCount += emitters.scanStatusAlerts(now).size
-            }
-
-            val zone = ZoneId.systemDefault()
-            val localDateTime = Instant.ofEpochMilli(now).atZone(zone)
-            val dayIso = localDateTime.toLocalDate().toString()
-            val minuteOfDay = localDateTime.hour * 60 + localDateTime.minute
-
-            val duePeriod = resolveDueDigestPeriod(
-                settings = settings,
-                minuteOfDay = minuteOfDay,
-                dayIso = dayIso,
-                lastMorningDay = prefs.lastDigestDay(ProactiveDigestPeriod.MORNING.name),
-                lastEveningDay = prefs.lastDigestDay(ProactiveDigestPeriod.EVENING.name),
-                manual = manual,
+            val emitters = ProactiveEngagementEmitters(
+                ctx,
+                repository = repo,
+                dataSource = DefaultProactiveEngagementDataSource(ctx),
             )
-            if (duePeriod != null) {
-                if (watcher.compileAndSubmitDigest(duePeriod, now, bypassCooldown = manual) != null) {
-                    emittedCount++
-                }
-                if (!manual) {
-                    prefs.markDigestDay(duePeriod.name, dayIso)
-                }
-            }
-
-            if (!governance.isQuietHours(now)) {
-                if (settings.routineInferenceEnabled) {
-                    emittedCount += ProactiveRoutineInference.analyzeAndSubmitIfDue(ctx, nowMs = now).size
-                }
-                if (settings.proactiveCheckInEnabled) {
-                    if (emitters.emitCheckInIfEligible(now) != null) emittedCount++
-                }
-            }
+            val emittedCount = ProactiveDigestScan.run(
+                watcher, emitters, governance, settings, prefs, now, manual,
+            ) { at -> ProactiveRoutineInference.analyzeAndSubmitIfDue(ctx, nowMs = at).size }
+            currentCoroutineContext().ensureActive()
             val summary = if (emittedCount > 0) "已更新感知 · 新增 $emittedCount 条建议" else "感知正常 · 暂无新建议"
             prefs.recordLastRunHealth(STATUS_OK, summary, now)
             Result.success()
@@ -152,7 +119,6 @@ internal class ProactiveDigestWorker(
         const val STATUS_DEFERRED = "DEFERRED"
         const val STATUS_DISABLED = "DISABLED"
         const val STATUS_FAILED = "FAILED"
-        private const val DIGEST_WINDOW_MINUTES = 180
         private const val MAX_TRANSIENT_RETRIES = 3
 
         @Volatile
@@ -184,29 +150,12 @@ internal class ProactiveDigestWorker(
             lastMorningDay: String?,
             lastEveningDay: String?,
             manual: Boolean = false,
-        ): ProactiveDigestPeriod? {
-            if (manual) {
-                return if (minuteOfDay < 15 * 60) ProactiveDigestPeriod.MORNING else ProactiveDigestPeriod.EVENING
-            }
-            if (settings.morningDigestEnabled &&
-                lastMorningDay != dayIso &&
-                isWithinDigestWindow(minuteOfDay, settings.morningDigestMinute)
-            ) {
-                return ProactiveDigestPeriod.MORNING
-            }
-            if (settings.eveningDigestEnabled &&
-                lastEveningDay != dayIso &&
-                isWithinDigestWindow(minuteOfDay, settings.eveningDigestMinute)
-            ) {
-                return ProactiveDigestPeriod.EVENING
-            }
-            return null
-        }
+        ): ProactiveDigestPeriod? = ProactiveDigestScan.resolveDueDigestPeriod(
+            settings, minuteOfDay, dayIso, lastMorningDay, lastEveningDay, manual,
+        )
 
-        internal fun isWithinDigestWindow(minuteOfDay: Int, targetMinute: Int): Boolean {
-            val diff = (minuteOfDay - targetMinute + 1440) % 1440
-            return diff in 0..DIGEST_WINDOW_MINUTES
-        }
+        internal fun isWithinDigestWindow(minuteOfDay: Int, targetMinute: Int) =
+            ProactiveDigestScan.isWithinDigestWindow(minuteOfDay, targetMinute)
     }
 }
 
@@ -244,25 +193,7 @@ internal object ProactiveDigestScheduler {
         settings: ProactiveGovernanceSettings,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
-    ): Long? {
-        if (!settings.enabled) return null
-        val targetMinutes = buildList {
-            if (settings.morningDigestEnabled) add(settings.morningDigestMinute)
-            if (settings.eveningDigestEnabled) add(settings.eveningDigestMinute)
-        }
-        if (targetMinutes.isEmpty()) return null
-        val nowZdt = Instant.ofEpochMilli(nowMs).atZone(zone)
-        val today = nowZdt.toLocalDate()
-        return targetMinutes.map { minute ->
-            val h = (minute / 60).coerceIn(0, 23)
-            val m = (minute % 60).coerceIn(0, 59)
-            var candidate = today.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
-            if (candidate <= nowMs + 30_000L) {
-                candidate = today.plusDays(1).atTime(h, m).atZone(zone).toInstant().toEpochMilli()
-            }
-            candidate
-        }.minOrNull()
-    }
+    ): Long? = ProactiveDigestScan.nextDigestTriggerEpochMs(settings, nowMs, zone)
 
     private fun syncNextDigestAlarm(appContext: Context) {
         runCatching {

@@ -11,6 +11,7 @@ class RestConnectorTransport(
     private val bearerToken: String?,
     private val security: ConnectorSecurityManager,
     baseClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
+    private val protectBoundHeaders: Boolean = false,
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
 ) : ConnectorTransport {
     private val http = WebHttpTransport(baseClient)
@@ -30,10 +31,17 @@ class RestConnectorTransport(
         val headers = args.optJSONObject("headers") ?: JSONObject()
         require(headers.length() <= 64)
         val values = linkedMapOf<String, String>()
-        extraHeadersProvider().forEach { (k, v) -> values[k] = v }
+        val credentials = extraHeadersProvider()
+        values.putAll(credentials)
         headers.keys().forEach { key ->
             require(key.lowercase() !in setOf("host", "content-length", "transfer-encoding", "connection", "proxy-authorization", "cookie")) { "不允许的请求头" }
-            values[key] = headers.getString(key)
+            val value = headers.getString(key)
+            if (protectBoundHeaders) {
+                check(credentials.none { (name, secret) -> name.equals(key, ignoreCase = true) && secret != value }) {
+                    "VAULT_CREDENTIAL_CONFLICT"
+                }
+            }
+            values[key] = value
         }
         bearerToken?.takeIf(String::isNotBlank)?.let { values["Authorization"] = "Bearer $it" }
         val body = if (args.has("body")) args.getString("body").toByteArray(Charsets.UTF_8) else null

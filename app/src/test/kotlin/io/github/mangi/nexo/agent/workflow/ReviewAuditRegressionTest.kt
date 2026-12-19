@@ -23,11 +23,13 @@ import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.agent.runtime.NexoExecutionRecorder
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.agent.runtime.RunBudgetConfirmation
-import io.github.mangi.nexo.agent.runtime.RunInputForms
+import io.github.zhh_lgtm.nexo.run.input.RunInputForms
 import io.github.mangi.nexo.agent.runtime.RunJournal
-import io.github.mangi.nexo.agent.runtime.RunToolRouter
+import io.github.mangi.nexo.agent.runtime.RunToolSelection
+import io.github.mangi.nexo.agent.runtime.RunToolArguments
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
-import io.github.mangi.nexo.agent.runtime.RuntimeServiceApprovalAndPrep
+import io.github.mangi.nexo.agent.runtime.RuntimeApprovalSuspensions
+import io.github.mangi.nexo.agent.runtime.handleApprovalDecision
 import io.github.mangi.nexo.agent.runtime.SuspendedRunRequestStore
 import io.github.mangi.nexo.agent.runtime.WorkflowContinuationCheck
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
@@ -54,6 +56,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.SessionId
 import io.github.zhh_lgtm.nexo.run.RunBudgetDimension
 import io.github.zhh_lgtm.nexo.run.SoftRunBudgetLimit
 import java.io.File
+import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -405,7 +408,11 @@ class ReviewAuditRegressionTest {
             put(rawRunId, originalRequest)
         }
         var capturedResumed: AgentRuntimeWire.RunRequest? = null
-        val handled = RuntimeServiceApprovalAndPrep.handleApprovalDecision(
+        assertTrue(PendingApprovalInboxRepository(context).resolve(approvalId, true) is
+            PendingApprovalInboxRepository.ResolutionOutcome.Resolved)
+        val handled = RuntimeApprovalSuspensions(
+            RuntimeConfigRepository::oauthRuntimeConfigFor, suspendedMap,
+        ).handleApprovalDecision(
             context = context,
             payload = AgentRuntimeWire.ApprovalDecisionPayload(
                 runId = rawRunId,
@@ -413,8 +420,10 @@ class ReviewAuditRegressionTest {
                 approved = true,
                 scope = ApprovalGrantScope.ONCE,
             ),
-            suspendedRequests = suspendedMap,
-            startResumedRun = { capturedResumed = it },
+            startResumedRun = {
+                capturedResumed = it
+                true
+            },
         )
         assertTrue(handled)
         val resumed = requireNotNull(capturedResumed)
@@ -462,7 +471,7 @@ class ReviewAuditRegressionTest {
             toolAllowed = { true },
             discoveryAllowed = { true },
             initialToolIdsProvider = {
-                RunToolRouter.computeInitialToolIds(
+                RunToolSelection.computeInitialToolIds(
                     request = req,
                     mode = policy.mode,
                     hasWorkflowPolicy = true,
@@ -546,7 +555,7 @@ class ReviewAuditRegressionTest {
                 )
                 .toString(),
         )
-        val flatNorm = JSONObject(RunToolRouter.normalizeWorkflowToolCall(flatCall).argumentsJson)
+        val flatNorm = JSONObject(RunToolArguments.normalizeWorkflowToolCall(flatCall).argumentsJson)
         NexoControlSchema.validate(inputSchema, flatNorm)
         assertEquals("选择审计范围", flatNorm.getString("question"))
         assertTrue(flatNorm.getBoolean("allow_free_text"))
@@ -582,7 +591,7 @@ class ReviewAuditRegressionTest {
                 )
                 .toString(),
         )
-        val structuredNorm = JSONObject(RunToolRouter.normalizeWorkflowToolCall(structuredCall).argumentsJson)
+        val structuredNorm = JSONObject(RunToolArguments.normalizeWorkflowToolCall(structuredCall).argumentsJson)
         NexoControlSchema.validate(inputSchema, structuredNorm)
         val parsedQuestions = RunInputForms.parse(structuredNorm)
         assertEquals(2, parsedQuestions.size)
@@ -599,7 +608,7 @@ class ReviewAuditRegressionTest {
                 .put("questions", JSONArray().put(JSONObject().put("id", "q1").put("question", "x").put("kind", "invalid_kind")))
                 .toString(),
         )
-        val badNorm = JSONObject(RunToolRouter.normalizeWorkflowToolCall(badKindCall).argumentsJson)
+        val badNorm = JSONObject(RunToolArguments.normalizeWorkflowToolCall(badKindCall).argumentsJson)
         assertThrows(Exception::class.java) { NexoControlSchema.validate(inputSchema, badNorm) }
 
         // 4. plan_manage with lowercase effect and extra step keys
@@ -621,7 +630,7 @@ class ReviewAuditRegressionTest {
                 )
                 .toString(),
         )
-        val planNorm = JSONObject(RunToolRouter.normalizeWorkflowToolCall(planCall).argumentsJson)
+        val planNorm = JSONObject(RunToolArguments.normalizeWorkflowToolCall(planCall).argumentsJson)
         NexoControlSchema.validate(planSchema, planNorm)
         val step0 = planNorm.getJSONArray("steps").getJSONObject(0)
         assertEquals("扫描代码", step0.getString("title"))
@@ -707,7 +716,7 @@ class ReviewAuditRegressionTest {
             operation = AgentRuntimeWire.OP_RESUME_INPUT,
         )
         for (mode in listOf(RunMode.PLAN, RunMode.GOAL)) {
-            val tools = RunToolRouter.computeInitialToolIds(
+            val tools = RunToolSelection.computeInitialToolIds(
                 request = resumeReq,
                 mode = mode,
                 hasWorkflowPolicy = true,
@@ -776,7 +785,7 @@ class ReviewAuditRegressionTest {
                     ),
             ).toString(),
         )
-        val normInput = JSONObject(RunToolRouter.normalizeWorkflowToolCall(edgeInputCall).argumentsJson)
+        val normInput = JSONObject(RunToolArguments.normalizeWorkflowToolCall(edgeInputCall).argumentsJson)
         NexoControlSchema.validate(inputSchema, normInput)
         val parsed = RunInputForms.parse(normInput)
         assertEquals(3, parsed.size)
@@ -784,6 +793,7 @@ class ReviewAuditRegressionTest {
         assertEquals(3, parsed[0].options.size)
         assertEquals(3, parsed[0].options.map { it.id }.distinct().size)
         assertEquals(3, parsed[0].minSelections)
+        assertEquals("q1", parsed[1].id)
         assertTrue(parsed[1].options.isEmpty())
         assertTrue(parsed[1].allowOther)
         assertEquals("text", parsed[2].kind)
@@ -800,7 +810,7 @@ class ReviewAuditRegressionTest {
                 .put("expected_revision", 1)
                 .toString(),
         )
-        val normPlan = JSONObject(RunToolRouter.normalizeWorkflowToolCall(planProgress).argumentsJson)
+        val normPlan = JSONObject(RunToolArguments.normalizeWorkflowToolCall(planProgress).argumentsJson)
         NexoControlSchema.validate(planSchema, normPlan)
         assertEquals("progress", normPlan.getString("action"))
         assertEquals("running", normPlan.getString("status"))
@@ -811,7 +821,7 @@ class ReviewAuditRegressionTest {
             name = "plan_manage",
             argumentsJson = JSONObject().put("action", "RUNNING").put("step_id", "s1").toString(),
         )
-        val normBadPlan = JSONObject(RunToolRouter.normalizeWorkflowToolCall(badPlanAction).argumentsJson)
+        val normBadPlan = JSONObject(RunToolArguments.normalizeWorkflowToolCall(badPlanAction).argumentsJson)
         assertThrows(Exception::class.java) { NexoControlSchema.validate(planSchema, normBadPlan) }
 
         // Uppercase goal_manage action & transition
@@ -824,7 +834,7 @@ class ReviewAuditRegressionTest {
                 .put("transition", "START_RUNNING")
                 .toString(),
         )
-        val normGoal = JSONObject(RunToolRouter.normalizeWorkflowToolCall(goalTrans).argumentsJson)
+        val normGoal = JSONObject(RunToolArguments.normalizeWorkflowToolCall(goalTrans).argumentsJson)
         NexoControlSchema.validate(goalSchema, normGoal)
         assertEquals("transition", normGoal.getString("action"))
         assertEquals("start_running", normGoal.getString("transition"))
@@ -915,7 +925,11 @@ class ReviewAuditRegressionTest {
             put(rawRunId, originalRequest)
         }
         var capturedResumed: AgentRuntimeWire.RunRequest? = null
-        val handled = RuntimeServiceApprovalAndPrep.handleApprovalDecision(
+        assertTrue(PendingApprovalInboxRepository(context).resolve(approvalId, true) is
+            PendingApprovalInboxRepository.ResolutionOutcome.Resolved)
+        val handled = RuntimeApprovalSuspensions(
+            RuntimeConfigRepository::oauthRuntimeConfigFor, suspendedMap,
+        ).handleApprovalDecision(
             context = context,
             payload = AgentRuntimeWire.ApprovalDecisionPayload(
                 runId = rawRunId,
@@ -923,8 +937,10 @@ class ReviewAuditRegressionTest {
                 approved = true,
                 scope = ApprovalGrantScope.ONCE,
             ),
-            suspendedRequests = suspendedMap,
-            startResumedRun = { capturedResumed = it },
+            startResumedRun = {
+                capturedResumed = it
+                true
+            },
         )
         assertTrue(handled)
         val resumed = requireNotNull(capturedResumed)

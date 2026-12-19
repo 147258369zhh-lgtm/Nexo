@@ -37,6 +37,20 @@ class ConversationDraftRepositoryTest {
     @Before fun clear() { prefs.edit().clear().commit() }
     @After fun close() { scope.cancel() }
 
+    @Test fun mutableSourceSetsCannotChangeACapturedDraft() = runBlocking {
+        val store = ConversationDraftRepository(prefs, scope)
+        val ids = mutableSetOf("source")
+        val requests = mutableSetOf(java.util.UUID.randomUUID().toString())
+        val expected = ConversationDraft("text", sourcePluginIds = ids.toSet(), sourcePluginRequestIds = requests.toSet())
+        val lease = store.open(chat)
+        store.save(lease, expected.copy(sourcePluginIds = ids, sourcePluginRequestIds = requests)).await()
+        ids.clear()
+        requests.clear()
+        assertEquals(expected, store.load(lease))
+        val fresh = ConversationDraftRepository(prefs, scope)
+        assertEquals(expected, fresh.load(fresh.open(chat)))
+    }
+
     @Test fun sameRawIdRemainsSeparateAcrossChatMeetingAndUnallocatedChat() = runBlocking {
         val store = ConversationDraftRepository(prefs, scope)
         val subjects = listOf(chat, meeting, ConversationSubject.chat(null), ConversationSubject.chat("draft"))

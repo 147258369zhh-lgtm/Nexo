@@ -10,6 +10,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class VirtualDisplaySessionRegistryTest {
+    @org.junit.Before
+    fun bindDisplayHost() {
+        VirtualDisplayController.bind(AppVirtualDisplayHost)
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun mutableSnapshots(controller: VirtualDisplaySessionController) =
         VirtualDisplaySessionController::class.java.getDeclaredField("mutableSnapshots")

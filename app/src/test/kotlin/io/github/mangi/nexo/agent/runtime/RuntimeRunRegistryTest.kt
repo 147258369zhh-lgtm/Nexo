@@ -20,8 +20,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class RuntimeRunRegistryTest {
+    @Test fun shutdownBeforeClaimedRunLaunchCancelsSessionAndRevokesGrant() {
+        val parent = kotlinx.coroutines.Job().apply { cancel() }
+        val run = RuntimeRunRegistry<RuntimeServiceRun>().accept("stopped", "chat")
+        val grants = io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
+        grants.grantOnce(run.runId, "pending", "write_file", "digest")
+        val accepted = kotlinx.coroutines.CoroutineScope(parent).launchClaimedRun(
+            run, run.session.controller.register {},
+        ) { error("Cancelled service dispatched the request") }
+        assertFalse(accepted)
+        assertTrue(run.session.isTerminal)
+        assertFalse(grants.consumeOnce(run.runId, "write_file", "digest"))
+    }
+
     @Test fun concurrentRetriesOfOneQueueItemShareOneReceiptIncludingAfterHandoff() {
-        val run = RuntimeRunRegistry().accept("r", "chat")
+        val run = RuntimeRunRegistry<RuntimeServiceRun>().accept("r", "chat")
         val start = CountDownLatch(1)
         val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
         val requestIds = setOf("00000000-0000-4000-8000-000000000001")
@@ -40,7 +53,7 @@ class RuntimeRunRegistryTest {
             assertEquals(requestIds, steering.sourcePluginRequestIds)
             assertEquals(null, run.session.controller.pollSteeringMessage())
             assertEquals(null, run.supplement("其他内容", "q1"))
-            val restored = RuntimeRunRegistry.Run(run.snapshotRequest(), AgentRuntimeSession(run.runId))
+            val restored = RuntimeServiceRun(run.snapshotRequest(), AgentRuntimeSession(run.runId, AgentRunController()))
             assertEquals(receipt, restored.supplement("先给我看", "q1", sourcePluginRequestIds = requestIds))
             assertEquals(null, restored.supplement("先给我看", "q1"))
             assertFalse(restored.session.controller.hasPendingSteering)
@@ -51,7 +64,7 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun pendingRequestsCountTowardCapacityAndDuplicatesDoNotCreateAnotherRun() {
-        val registry = RuntimeRunRegistry(capacity = 2)
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>(capacity = 2)
         val a = registry.accept("a", "conversation-a")
         registry.accept("b", "conversation-b")
         val duplicate = registry.admit(request("a", "conversation-a")) { error("不能重复创建") }
@@ -64,7 +77,7 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun simultaneousRequestsForOneConversationAdmitExactlyOneWriter() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         val ready = CountDownLatch(2)
         val start = CountDownLatch(1)
         val accepted = AtomicInteger()
@@ -73,7 +86,7 @@ class RuntimeRunRegistryTest {
             assertTrue(start.await(5, TimeUnit.SECONDS))
             val request = request("run-$index", "same-conversation")
             val admission = registry.admit(request) {
-                RuntimeRunRegistry.Run(request, AgentRuntimeSession(request.runId))
+                RuntimeServiceRun(request, AgentRuntimeSession(request.runId, AgentRunController()))
             }
             if (admission is RuntimeRunRegistry.Admission.Accepted) accepted.incrementAndGet()
         } }
@@ -86,21 +99,21 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun committingHoldsConversationUntilBeforeTerminalDelivery() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         val request = request("first", "conversation")
         var followUpAccepted = false
         lateinit var session: AgentRuntimeSession
         session = AgentRuntimeSession(
-            request.runId,
+            request.runId, AgentRunController(),
             beforeTerminalPublish = { registry.finish(request.runId, session) },
             resultSink = {
                 followUpAccepted = registry.admit(request("next", "conversation")) {
                     val next = request("next", "conversation")
-                    RuntimeRunRegistry.Run(next, AgentRuntimeSession(next.runId))
+                    RuntimeServiceRun(next, AgentRuntimeSession(next.runId, AgentRunController()))
                 } is RuntimeRunRegistry.Admission.Accepted
             },
         )
-        registry.admit(request) { RuntimeRunRegistry.Run(request, session) }
+        registry.admit(request) { RuntimeServiceRun(request, session) }
         session.complete(AgentRuntimeWire.RunResult("first", true, "完成")) {
             assertEquals(AgentRuntimeWire.RunPhase.Committing, registry.snapshots().single().phase)
             val busy = registry.admit(request("too-early", "conversation")) { error("提交期间不能创建") }
@@ -112,7 +125,7 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun acceptedLocalSupplementPersistsOnlyInItsOwnHandoff() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         val first = registry.accept("first", "conversation-a")
         val other = registry.accept("other", "conversation-b")
         assertNotNull(first.supplement("列出目录", "queue-1"))
@@ -127,7 +140,7 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun supplementsAndCancellationBelongToTheirOwnRun() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         val a = registry.accept("a", "conversation-a")
         val b = registry.accept("b", "conversation-b")
         assertNotNull(a.supplement("补充 A"))
@@ -142,11 +155,11 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun pendingIngestionIsReleasedOnceAndPreparingSnapshotKeepsOwnership() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         val request = request("run", "conversation").copy(operation = AgentRuntimeWire.OP_COMPACT)
         var releases = 0
         val run = (registry.admit(request) {
-            RuntimeRunRegistry.Run(request, AgentRuntimeSession(request.runId), onRequestIngested = { releases++ })
+            RuntimeServiceRun(request, AgentRuntimeSession(request.runId, AgentRunController()), onRequestIngested = { releases++ })
         } as RuntimeRunRegistry.Admission.Accepted).run
         val snapshot = registry.snapshots().single()
         assertEquals("conversation", snapshot.conversationId)
@@ -162,17 +175,17 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun externalReplacementWaitsUntilCancelledPredecessorHasDrained() {
-        val registry = RuntimeRunRegistry()
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
         fun external(id: String) = request(id, "unused").copy(handoff = AgentRuntimeWire.EntryHandoff(
             id, "nexo_voice", AgentExternalArchivePayload(userText = "测试", conversationKey = "voice-conversation", title = "测试会话").toJson(),
         ))
         val firstRequest = external("first")
         val first = (registry.admit(firstRequest) {
-            RuntimeRunRegistry.Run(firstRequest, AgentRuntimeSession(firstRequest.runId))
+            RuntimeServiceRun(firstRequest, AgentRuntimeSession(firstRequest.runId, AgentRunController()))
         } as RuntimeRunRegistry.Admission.Accepted).run
         val secondRequest = external("second")
         val admission = registry.admit(secondRequest) {
-            RuntimeRunRegistry.Run(secondRequest, AgentRuntimeSession(secondRequest.runId))
+            RuntimeServiceRun(secondRequest, AgentRuntimeSession(secondRequest.runId, AgentRunController()))
         } as RuntimeRunRegistry.Admission.Accepted
         assertEquals(listOf(first), admission.replacedRuns)
         first.session.controller.cancel()
@@ -193,12 +206,12 @@ class RuntimeRunRegistryTest {
 
     @Test
     fun replacingAPendingReplacementStillWaitsForTheOriginalExecution() {
-        val registry = RuntimeRunRegistry()
-        fun external(id: String): RuntimeRunRegistry.Admission.Accepted {
+        val registry = RuntimeRunRegistry<RuntimeServiceRun>()
+        fun external(id: String): RuntimeRunRegistry.Admission.Accepted<RuntimeServiceRun> {
             val request = request(id, "unused").copy(handoff = AgentRuntimeWire.EntryHandoff(
                 id, "nexo_voice", AgentExternalArchivePayload("测试", "same-voice-conversation", "测试会话").toJson(),
             ))
-            return registry.admit(request) { RuntimeRunRegistry.Run(request, AgentRuntimeSession(id)) }
+            return registry.admit(request) { RuntimeServiceRun(request, AgentRuntimeSession(id, AgentRunController())) }
                 as RuntimeRunRegistry.Admission.Accepted
         }
         val a = external("a").run
@@ -233,9 +246,9 @@ class RuntimeRunRegistryTest {
         assertEquals("c", registry.snapshots().single().runId)
     }
 
-    private fun RuntimeRunRegistry.accept(runId: String, conversationId: String): RuntimeRunRegistry.Run {
+    private fun RuntimeRunRegistry<RuntimeServiceRun>.accept(runId: String, conversationId: String): RuntimeServiceRun {
         val request = request(runId, conversationId)
-        return (admit(request) { RuntimeRunRegistry.Run(request, AgentRuntimeSession(runId)) }
+        return (admit(request) { RuntimeServiceRun(request, AgentRuntimeSession(runId, AgentRunController())) }
             as RuntimeRunRegistry.Admission.Accepted).run
     }
 

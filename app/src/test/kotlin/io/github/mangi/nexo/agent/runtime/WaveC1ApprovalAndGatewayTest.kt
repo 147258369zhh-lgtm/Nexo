@@ -1,8 +1,11 @@
 package io.github.mangi.nexo.agent.runtime
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import android.os.Messenger
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
-import io.github.mangi.nexo.agent.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.ConversationMessage
@@ -27,10 +30,16 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunSource
 import io.github.zhh_lgtm.nexo.kernel.api.RunState
 import io.github.zhh_lgtm.nexo.run.RunBudgetDimension
 import io.github.zhh_lgtm.nexo.run.SoftRunBudgetLimit
+import io.github.zhh_lgtm.nexo.run.RuntimeIngressQueue
+import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -41,6 +50,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -69,6 +79,42 @@ class WaveC1ApprovalAndGatewayTest {
 
     @Test
     fun suspendedRunRequestPersistsToDiskResumesWithoutDuplicatePromptAndTerminatesOriginalRun() = runBlocking {
+        resumeFromDisk(admit = true)
+    }
+
+    @Test
+    fun failedAdmissionRevokesGrantKeepsSnapshotAndTerminatesOriginalRun() = runBlocking {
+        resumeFromDisk(admit = false)
+    }
+
+    @Test fun serviceAndGatewayShareTheSameSuspensionsAcrossLookups() {
+        assertSame(AgentRuntimeService.approvals, runtimeGateway(context).approvals)
+        assertSame(AgentRuntimeService.approvals, runtimeGateway(context.applicationContext).approvals)
+    }
+
+    @Test fun cancelledAfterResolutionCannotRestartFromDiskOrRetainedMemory() = runBlocking {
+        resumeFromDisk(admit = false, cancel = true)
+    }
+
+    @Test fun decisionArrivingBeforePublicationIsReconciledOnce() = runBlocking {
+        resumeFromDisk(admit = true, early = true)
+    }
+
+    @Test fun cancelledPublicationPersistsWithoutAutomaticReplay() = runBlocking {
+        resumeFromDisk(admit = false, stopBeforePublish = true)
+    }
+
+    @Test fun failedAdmissionReleasesLiveRequestAndReplyButRetainsEvidence() = runBlocking {
+        resumeFromDisk(admit = false, liveFailure = true)
+    }
+
+    private suspend fun resumeFromDisk(
+        admit: Boolean,
+        cancel: Boolean = false,
+        early: Boolean = false,
+        stopBeforePublish: Boolean = false,
+        liveFailure: Boolean = false,
+    ) {
         val rawRunId = "suspend-disk-1"
         val canonical = NexoRunMapper.canonicalRunId(rawRunId)
         val originalHandoff = AgentRuntimeWire.EntryHandoff(
@@ -151,8 +197,132 @@ class WaveC1ApprovalAndGatewayTest {
 
         // 3. Simulate process restart: in-memory suspendedRequests map is EMPTY!
         val restartedRequests = ConcurrentHashMap<String, AgentRuntimeWire.RunRequest>()
+        val restarted = RuntimeApprovalSuspensions(RuntimeConfigRepository::oauthRuntimeConfigFor, restartedRequests)
+        val liveRequests = ConcurrentHashMap<String, AgentRuntimeWire.RunRequest>()
+        val liveReplies = ConcurrentHashMap<String, Messenger>()
+        val live = RuntimeApprovalSuspensions(RuntimeConfigRepository::oauthRuntimeConfigFor, liveRequests, liveReplies)
+        val decision = AgentRuntimeWire.ApprovalDecisionPayload(
+            runId = canonical.value, approvalId = pendingApproval.approvalId,
+            approved = true, scope = ApprovalGrantScope.ONCE,
+        )
+        suspend fun refuse(payload: AgentRuntimeWire.ApprovalDecisionPayload) {
+            assertFalse(restarted.handleApprovalDecision(context, payload) {
+                error("A stale or mismatched approval must never start a run")
+            })
+            assertTrue(SuspendedRunRequestStore.exists(context, canonical.value))
+            assertEquals(RunState.WAITING_FOR_APPROVAL, journal.findRun(canonical)?.state)
+        }
+        val learning = io.github.mangi.nexo.agent.approval.ApprovalLearningStore(context)
+        val policy = io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot(
+            canonical.value, 10L, 11L, io.github.zhh_lgtm.nexo.approval.AgentPermissionMode.MANUAL_APPROVAL,
+            io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy(null, listOf("blocked")),
+        )
+        learning.rememberPolicy(policy)
+        refuse(decision)
+        val inbox = PendingApprovalInboxRepository(context)
+        assertTrue(inbox.resolve(pendingApproval.approvalId, true) is PendingApprovalInboxRepository.ResolutionOutcome.Resolved)
+        if (stopBeforePublish) {
+            SuspendedRunRequestStore.delete(context, rawRunId)
+            val reply = Messenger(Handler(Looper.getMainLooper()))
+            var calls = 0
+            try {
+                coroutineScope {
+                    launch {
+                        this.cancel()
+                        live.publish(context, originalRequest, pendingApproval.approvalId, reply) {
+                            calls++
+                            true
+                        }
+                    }.join()
+                }
+                assertTrue(SuspendedRunRequestStore.exists(context, rawRunId))
+                assertNull(liveReplies[rawRunId])
+                assertNull(liveRequests[rawRunId])
+                live.publish(
+                    context, originalRequest, pendingApproval.approvalId, reply, isStopped = { true },
+                ) { calls++; true }
+                assertEquals(0, calls)
+                assertNull(liveReplies[canonical.value])
+                assertNull(liveRequests[canonical.value])
+                assertEquals(RunState.WAITING_FOR_APPROVAL, journal.findRun(canonical)?.state)
+            } finally {
+                liveRequests.clear()
+                liveReplies.clear()
+                SuspendedRunRequestStore.delete(context, rawRunId)
+            }
+            return
+        }
+        if (liveFailure) {
+            val reply = Messenger(Handler(Looper.getMainLooper()))
+            val replies = ConcurrentHashMap<String, Messenger>()
+            for (id in setOf(rawRunId, canonical.value)) {
+                restartedRequests[id] = originalRequest
+                replies[id] = reply
+            }
+            val ingress = RuntimeIngressQueue(Executors.newSingleThreadExecutor())
+            var attempts = 0
+            var delivered: Messenger? = null
+            try {
+                assertFalse(RuntimeApprovalSuspensions(
+                    RuntimeConfigRepository::oauthRuntimeConfigFor, restartedRequests, replies,
+                ).dispatchDecision(
+                    context, decision, ingress,
+                    start = { _, target ->
+                        attempts++
+                        delivered = target
+                        false
+                    },
+                ))
+            } finally {
+                ingress.shutdown()
+            }
+            assertEquals(1, attempts)
+            assertEquals(reply, delivered)
+            assertTrue(restartedRequests.isEmpty())
+            assertTrue(replies.isEmpty())
+            assertTrue(SuspendedRunRequestStore.exists(context, canonical.value))
+            assertEquals(RunState.FAILED, journal.findRun(canonical)?.state)
+            return
+        }
+        if (early) {
+            SuspendedRunRequestStore.delete(context, rawRunId)
+            var calls = 0
+            suspend fun publish() {
+                live.publish(context, originalRequest, pendingApproval.approvalId, null) { payload ->
+                    live.handleApprovalDecision(context, payload) { calls++; true }
+                }
+            }
+            publish()
+            publish()
+            assertEquals(1, calls)
+            assertEquals(RunState.RUNNING, journal.findRun(canonical)?.state)
+            assertFalse(SuspendedRunRequestStore.exists(context, rawRunId))
+            assertNull(liveRequests[rawRunId])
+            return
+        }
+        if (cancel) {
+            val cached = liveRequests
+            cached[rawRunId] = originalRequest
+            val stopped = AndroidRunGateway(
+                context, AgentRuntimeService,
+                io.github.mangi.nexo.application.model.NexoModelCatalog::resolveRuntimeConfig,
+                approvals = live,
+            ).command(canonical, RunCommand.Cancel())
+            assertTrue(stopped.accepted)
+            assertEquals(RunState.CANCELLED, journal.findRun(canonical)?.state)
+            assertFalse(SuspendedRunRequestStore.exists(context, rawRunId))
+            assertNull(cached[rawRunId])
+            restartedRequests[rawRunId] = originalRequest
+            assertFalse(restarted.handleApprovalDecision(context, decision) {
+                error("The retained request is not a new authorization")
+            })
+            return
+        }
+        refuse(decision.copy(scope = ApprovalGrantScope.FOR_THIS_RUN))
+        refuse(decision.copy(approved = false))
+        refuse(decision.copy(runId = "unrelated"))
         var launchedResume: AgentRuntimeWire.RunRequest? = null
-        val accepted = RuntimeServiceApprovalAndPrep.handleApprovalDecision(
+        val accepted = restarted.handleApprovalDecision(
             context = context,
             payload = AgentRuntimeWire.ApprovalDecisionPayload(
                 runId = canonical.value,
@@ -160,11 +330,33 @@ class WaveC1ApprovalAndGatewayTest {
                 approved = true,
                 scope = ApprovalGrantScope.ONCE,
             ),
-            suspendedRequests = restartedRequests,
-            startResumedRun = { launchedResume = it },
+            startResumedRun = {
+                launchedResume = it
+                admit
+            },
         )
+        if (!admit) {
+            assertFalse(accepted)
+            val owner = NexoRunMapper.canonicalRunId(requireNotNull(launchedResume).runId).value
+            assertFalse(RunSessionApprovalGrants.consumeOnce(owner, "terminal", pendingApproval.argumentsDigest))
+            assertTrue(SuspendedRunRequestStore.exists(context, canonical.value))
+            assertEquals(RunState.FAILED, journal.findRun(canonical)?.state)
+            assertFalse(restarted.handleApprovalDecision(context, decision) {
+                error("A failed handoff must not be retried as a new authorization")
+            })
+            return
+        }
         assertTrue(accepted)
+        val transferred = runtimeGateway(context).command(canonical, RunCommand.Cancel())
+        assertFalse(transferred.accepted)
+        assertEquals("APPROVAL_TRANSFERRED", transferred.reasonCode)
         val resumed = requireNotNull(launchedResume)
+        val resumedOwner = NexoRunMapper.canonicalRunId(resumed.runId).value
+        val inherited = requireNotNull(learning.rememberedPolicy(resumedOwner))
+        assertEquals(policy.currentMode.wireValue, inherited.getString("effective_mode"))
+        assertEquals("blocked", inherited.getJSONArray("denied_tools").getString(0))
+        assertTrue(RunSessionApprovalGrants.consumeOnce(resumedOwner, "terminal", pendingApproval.argumentsDigest))
+        assertFalse(RunSessionApprovalGrants.consumeOnce(resumedOwner, "terminal", pendingApproval.argumentsDigest))
         assertTrue("Resumed request must set resumeFromApproval=true", resumed.resumeFromApproval)
         assertEquals("Prompt must be blank so user message is not duplicated", "", resumed.prompt)
         assertEquals("Original handoff.id must be preserved for UI delivery", originalHandoff.id, resumed.handoff?.id)
@@ -187,7 +379,7 @@ class WaveC1ApprovalAndGatewayTest {
         assertEquals(RunState.SUCCEEDED, journal.findRun(canonical)?.state)
 
         // 5. Missing suspended request on disk & memory must return false (never falsely report resumed).
-        val unrecoverable = RuntimeServiceApprovalAndPrep.handleApprovalDecision(
+        val unrecoverable = RuntimeApprovalSuspensions(RuntimeConfigRepository::oauthRuntimeConfigFor).handleApprovalDecision(
             context = context,
             payload = AgentRuntimeWire.ApprovalDecisionPayload(
                 runId = "run-missing-never-saved",
@@ -195,7 +387,6 @@ class WaveC1ApprovalAndGatewayTest {
                 approved = true,
                 scope = ApprovalGrantScope.ONCE,
             ),
-            suspendedRequests = ConcurrentHashMap(),
             startResumedRun = { error("Must not start unrecoverable run") },
         )
         assertFalse(unrecoverable)
@@ -203,7 +394,7 @@ class WaveC1ApprovalAndGatewayTest {
 
     @Test
     fun gatewayRejectsUnrecoverableApprovalWithoutMovingRunToRunningAndMirrorsEventsOnBus() = runBlocking {
-        val gateway = AndroidRunGateway.get(context)
+        val gateway = runtimeGateway(context)
         val runId = RunId("run-gateway-unrecoverable-1")
         val result = gateway.command(
             runId = runId,
@@ -235,7 +426,7 @@ class WaveC1ApprovalAndGatewayTest {
         RunSessionApprovalGrants.grantOnce(parentRunId.value, "apr-parent-1", "terminal", digest)
         val childController = AgentRunController()
         NexoExecutionStore(context).use { store ->
-            val api = NexoRunApplicationApi(store, RuntimeRunRegistry()) {}
+            val api = NexoRunApplicationApi(store, RuntimeRunRegistry<RuntimeServiceRun>()) {}
             val parentWire = AgentRuntimeWire.RunRequest(
                 runId = "parent-wire-1",
                 prompt = "delegated task",
@@ -250,7 +441,7 @@ class WaveC1ApprovalAndGatewayTest {
             lateinit var parentRecorder: NexoExecutionRecorder
             api.admit(parentWire) { recorder ->
                 parentRecorder = recorder
-                RuntimeRunRegistry.Run(parentWire, AgentRuntimeSession(parentWire.runId, AgentRunController()))
+                RuntimeServiceRun(parentWire, AgentRuntimeSession(parentWire.runId, AgentRunController()))
             }
             parentRecorder.start()
             val childRecorder = api.openChild(
