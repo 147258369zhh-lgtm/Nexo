@@ -119,7 +119,7 @@ class ConversationDaoTest {
         val interrupted = IllegalStateException("failed write")
         val failure = runCatching {
             db.withTransaction {
-                dao.writeConversationSnapshot(null, mapOf("c" to Header(true)), mapOf("c" to unloaded), emptyList(), null, {}) {
+                dao.writeConversationSnapshot(null, mapOf("c" to Header(true)), mapOf("c" to unloaded), emptyList(), setOf("background"), {}) {
                         id, _, previous, createdAt ->
                     assertEquals("c", id)
                     assertNull(previous)
@@ -135,6 +135,31 @@ class ConversationDaoTest {
         assertSame(interrupted, generateSequence(failure) { it.cause }.last())
         assertTrue(dao.conversationExists("background"))
         assertEquals("c", dao.state()?.selectedConversationId)
+    }
+
+    @Test
+    fun explicitConversationDeletionRemovesMessagesAndCheckpoint() = runBlocking {
+        dao.insertMessages(listOf(ConversationMessageEntity("m-delete", "c", 0, "user", "hello")))
+        dao.insertContextCheckpointRow(ConversationContextCheckpointEntity("c", "[]"))
+        dao.deleteConversation("c")
+        assertTrue(!dao.conversationExists("c"))
+        assertTrue(dao.messageRowsPage("c", 10, 0).isEmpty())
+        assertNull(dao.contextCheckpointRow("c"))
+    }
+
+    @Test fun snapshotWithoutDeletionEvidenceCannotDeleteBackgroundConversation() = runBlocking {
+        class Header(override val isConversationLoaded: Boolean) : ConversationSaveState {
+            override val title = "visible"
+            override val updatedAt = 4L
+            override val isPinned = false
+        }
+        dao.insertConversations(listOf(ConversationEntity("background-2", "job", false, createdAt = 2, updatedAt = 3)))
+        db.withTransaction {
+            dao.writeConversationSnapshot("visible", mapOf("visible" to Header(false)), emptyMap(), emptyList(), null, {}) { _, _, _, _ ->
+                error("unloaded conversation should not be rewritten")
+            }
+        }
+        assertTrue(dao.conversationExists("background-2"))
     }
 
     @Test fun queuedMessagesKeepChunkOrderAndOnlyValidPluginReceipts() = runBlocking {

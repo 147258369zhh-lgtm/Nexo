@@ -13,8 +13,8 @@ interface ConversationSaveState {
 }
 
 /**
- * Called inside the same transaction as messages and checkpoints. A null deletion set means
- * a complete replacement. An explicit set protects conversations added by background jobs.
+ * Called inside the same transaction as messages and checkpoints. Deletion requires an explicit
+ * set because snapshots may not include conversations written by background jobs.
  */
 suspend fun <S : ConversationSaveState> ConversationDao.writeConversationSnapshot(
     selectedConversationId: String?,
@@ -27,11 +27,8 @@ suspend fun <S : ConversationSaveState> ConversationDao.writeConversationSnapsho
 ) {
     val stored = conversationIdentities().associateBy { it.id }
     onPhase("delete_conversations")
-    val toDelete = if (deletedConversationIds != null) {
-        deletedConversationIds.filter { it !in current && it in stored }
-    } else {
-        (stored.keys - current.keys).toList()
-    }
+    // Null means the caller cannot prove which rows were intentionally deleted.
+    val toDelete = deletedConversationIds?.filter { it !in current && it in stored }.orEmpty()
     toDelete.forEach { deleteConversation(it) }
     for ((id, state) in current) {
         if (!state.isConversationLoaded) {

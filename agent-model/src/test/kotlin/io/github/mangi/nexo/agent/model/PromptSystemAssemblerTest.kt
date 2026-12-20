@@ -79,4 +79,22 @@ class PromptSystemAssemblerTest {
         assertTrue((0 until messages.length()).map(messages::getJSONObject).any { it.optString("content") == "skill guidance" })
         assertFalse((0 until messages.length()).map(messages::getJSONObject).any { it.optString("content") == "compact skill" })
     }
+
+    @Test
+    fun roleplayKeepsConfiguredCharacterGuidanceWithoutTemplateDowngradeText() {
+        val roleplay = object : PromptRoleplayContext {
+            override fun personaMessage() = JSONObject().put("role", "system").put("content", "侦探角色")
+        }
+        val messages = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("provider", "model", "identity", supportsTools = true),
+            skillPrompt = PromptSkillProvider.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            roleplayContext = roleplay,
+            promptInjection = ResolvedPromptInjection(prefixText = "保持角色语气"),
+        )
+        val text = (0 until messages.length()).joinToString("\n") { messages.getJSONObject(it).optString("content") }
+        assertTrue(text.contains("保持角色语气"))
+        assertFalse(text.contains("配置模板不是本轮用户原话"))
+    }
 }

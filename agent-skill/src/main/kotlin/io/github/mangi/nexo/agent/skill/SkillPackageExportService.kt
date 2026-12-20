@@ -169,7 +169,7 @@ object SkillPackageArchive {
     private const val SKILL_FILE_NAME = "SKILL.md"
     private const val MAX_FILES = 2_048
     private const val MAX_DEPTH = 16
-    private const val MAX_SINGLE_FILE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_SINGLE_FILE_BYTES = 128L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
     private val SKILL_ID = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
 }

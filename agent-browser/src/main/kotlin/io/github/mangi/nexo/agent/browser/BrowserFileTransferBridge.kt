@@ -614,7 +614,9 @@ class BrowserFileTransferBridge(
     }
 
     companion object {
-        const val DEFAULT_MAX_DOWNLOAD_BYTES = 32L * 1024L * 1024L
+        // Downloads are streamed to disk. Keep a generous default and let the route quota
+        // provide the user-selected upper bound instead of rejecting every file above 32 MiB.
+        const val DEFAULT_MAX_DOWNLOAD_BYTES = 256L * 1024L * 1024L
         @Volatile var configuredMaxDownloadBytes: Long = DEFAULT_MAX_DOWNLOAD_BYTES
         const val DEFAULT_MAX_UPLOAD_BYTES = 16L * 1024L * 1024L
         const val MAX_BLOB_DOWNLOAD_BYTES = 16L * 1024L * 1024L

@@ -393,7 +393,7 @@ class SkillVersionService(
         const val MAX_VERSIONS_PER_SKILL = 3
         const val MAX_FILES = 2_048
         const val MAX_ARCHIVE_FILE_BYTES = 160L * 1024L * 1024L
-        const val MAX_SINGLE_FILE_BYTES = 32L * 1024L * 1024L
+        const val MAX_SINGLE_FILE_BYTES = 128L * 1024L * 1024L
         const val MAX_ARCHIVE_INPUT_BYTES = 128L * 1024L * 1024L
     }
 }

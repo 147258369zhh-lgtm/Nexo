@@ -22,7 +22,9 @@ class WebArtworkBundle internal constructor(val id: String, val title: String, v
 /** Generated pages never receive a real file:// URL or the logged-in browser's storage. */
 object WebArtworkStore {
     private const val MAX_SOURCE = 2 * 1024 * 1024
-    private const val MAX_RESOURCE = 32L * 1024 * 1024
+    // Resource copies are streamed to the staging directory. The limit protects disk usage,
+    // while allowing ordinary artwork assets above the old 32 MiB cutoff.
+    private const val MAX_RESOURCE = 128L * 1024 * 1024
     private const val MAX_BUNDLE = 96L * 1024 * 1024
     private val idPattern = Regex("[a-f0-9]{64}")
     private val publicationLock = Any()

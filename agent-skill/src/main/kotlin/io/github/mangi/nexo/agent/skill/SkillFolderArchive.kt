@@ -98,6 +98,6 @@ object SkillFolderArchive {
 
     private const val MAX_FILES = 2_048
     private const val MAX_DEPTH = 16
-    private const val MAX_FILE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_FILE_BYTES = 128L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
 }

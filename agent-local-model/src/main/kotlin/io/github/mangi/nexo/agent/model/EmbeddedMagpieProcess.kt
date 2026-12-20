@@ -93,7 +93,8 @@ object EmbeddedMagpieProcess {
                 controller.throwIfCancelled()
                 val hello = FutureTask {
                     val payload = JSONObject().put("capability", capability)
-                        .put("redactionKey", MagpiePrivacy.startupKey(context)).put("base", base)
+                        .apply { if (MagpiePrivacy.enabled(context)) put("redactionKey", MagpiePrivacy.startupKey(context)) }
+                        .put("base", base)
                         .put("key", config.apiKey).put("models", JSONArray(listOf(config.model)))
                         .put("ips", JSONArray(ips))
                     process.outputStream.write((payload.toString() + "\n").toByteArray(Charsets.UTF_8))

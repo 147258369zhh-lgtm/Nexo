@@ -95,7 +95,7 @@ func (s nexoWBSite) fallbackModels() []catalog.Model {
 		ids := []string{
 			"default-model", "fast-model", "balanced-model", "primary-model", "deep-model",
 			"gpt-5.5", "gpt-5.4", "gpt-5.3-codex", "gemini-3.1-pro", "gemini-3.5-flash",
-			"glm-5.3", "glm-5.2", "hy3", "kimi-k3", "kimi-k2.6", "minimax-m3",
+			"glm-5.4", "glm-5.3", "glm-5.2", "hy3", "kimi-k3", "kimi-k2.6", "minimax-m3",
 		}
 		out := make([]catalog.Model, 0, len(ids))
 		for _, id := range ids {
@@ -106,7 +106,7 @@ func (s nexoWBSite) fallbackModels() []catalog.Model {
 	}
 	ids := []string{
 		"auto", "hy4-preview-f", "hy3", "hy3-x",
-		"deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-5.1", "glm-5v-turbo",
+		"deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-5.1", "glm-5v-turbo",
 		"minimax-m3", "kimi-k3-1", "kimi-k2.7", "kimi-k2.6", "deepseek-v4-pro",
 	}
 	out := make([]catalog.Model, 0, len(ids))
@@ -491,16 +491,12 @@ func fetchNexoWBModels(ctx context.Context, site nexoWBSite, rec nexoCNRecord) (
 		}
 		out = append(out, catalog.Model{ID: id, Name: name, Images: img})
 	}
-	for _, ag := range env.Data.Agents {
-		if ag.Name == "cli" {
-			for _, id := range ag.Models {
-				addModel(id)
-			}
-		}
-	}
 	for _, m := range env.Data.Models {
-		if strings.HasPrefix(m.ID, "custom:") {
-			addModel(m.ID)
+		addModel(m.ID)
+	}
+	for _, ag := range env.Data.Agents {
+		for _, id := range ag.Models {
+			addModel(id)
 		}
 	}
 	if len(out) == 0 {
@@ -528,10 +524,10 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 				nexoWBModelsMu.Lock()
 				cached := slices.Clone(nexoWBModels[site.id])
 				nexoWBModelsMu.Unlock()
-				if len(cached) > 0 {
-					return cached
+				if len(cached) == 0 {
+					return site.fallbackModels()
 				}
-				return site.fallbackModels()
+				return cached
 			},
 			fetch: func(ctx context.Context) ([]catalog.Model, error) {
 				return fetchNexoWBModels(ctx, site, active)

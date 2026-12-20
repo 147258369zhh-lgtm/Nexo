@@ -360,8 +360,22 @@ interface ConversationDao : ChunkedTextDao {
     @Query("DELETE FROM conversations")
     suspend fun deleteConversations()
 
+    @Query("DELETE FROM conversation_messages WHERE conversation_id = :conversationId")
+    suspend fun deleteConversationMessages(conversationId: String)
+
+    @Query("DELETE FROM conversation_context_checkpoints WHERE conversation_id = :conversationId")
+    suspend fun deleteConversationCheckpoint(conversationId: String)
+
     @Query("DELETE FROM conversations WHERE id = :conversationId")
-    suspend fun deleteConversation(conversationId: String)
+    suspend fun deleteConversationRow(conversationId: String)
+
+    /** Explicit user deletion clears dependent rows in the same transaction. */
+    @Transaction
+    suspend fun deleteConversation(conversationId: String) {
+        deleteConversationMessages(conversationId)
+        deleteConversationCheckpoint(conversationId)
+        deleteConversationRow(conversationId)
+    }
 
     @Query("DELETE FROM conversation_messages")
     suspend fun deleteMessages()
