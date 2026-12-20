@@ -29,11 +29,22 @@ data class WebHttpResponse(
     val bytes: ByteArray,
     val truncated: Boolean,
     val headers: Map<String, String> = emptyMap(),
+    internal val publicOrigin: Boolean = false,
 )
 
 /** 独立匿名 GET 请求，不继承 WebView 登录状态；关闭只取消本次运行拥有的请求。 */
 class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
+    private class OriginCheck(var isPublic: Boolean = false)
     private val client = baseClient.newBuilder()
+        .addNetworkInterceptor { chain ->
+            val route = chain.connection()?.route()
+            val address = route?.socketAddress?.address
+            val request = chain.request()
+            request.tag(OriginCheck::class.java)?.isPublic = request.url.isHttps &&
+                route?.proxy?.type() == java.net.Proxy.Type.DIRECT && address != null &&
+                isPublicWebAddress(address) && request.header("Authorization") == null && request.header("Cookie") == null
+            chain.proceed(request)
+        }
         .cookieJar(CookieJar.NO_COOKIES)
         .cache(null)
         .authenticator(okhttp3.Authenticator.NONE)
@@ -62,6 +73,7 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         maxBytes: Int = MAX_RESPONSE_BYTES,
         followRedirects: Boolean = true,
         includeErrorBody: Boolean = false,
+        timeoutMillis: Long = 30_000,
     ): WebHttpResponse {
         require(maxBytes in 1..MAX_RESPONSE_BYTES)
         val normalizedMethod = method.trim().uppercase(Locale.ROOT)
@@ -73,7 +85,7 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         var currentMethod = normalizedMethod
         var currentBody = if (normalizedMethod in setOf("POST", "PUT", "PATCH")) body ?: byteArrayOf() else body
         val visited = hashSetOf<String>()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis.coerceIn(1, 30_000))
         repeat(MAX_REDIRECTS + 1) { redirectCount ->
             ensureActive()
             val scope = RunExecutionScope.current()
@@ -99,7 +111,8 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
             } else {
                 requestBuilder.method(currentMethod, null)
             }
-            val request = requestBuilder.build()
+            val check = OriginCheck()
+            val request = requestBuilder.tag(OriginCheck::class.java, check).build()
             val call = client.newCall(request)
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
             val cancellation = scope?.registerCancel(call::cancel)
@@ -146,7 +159,9 @@ class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
                         scope?.throwIfCancelled()
                         val safeHeaders = response.headers.names().filterNot { isSensitiveHeader(it) || it.equals("Set-Cookie", true) }
                             .associateWith { response.header(it).orEmpty().take(4096) }
-                        return WebHttpResponse(initial.toString(), url.toString(), status, response.header("Content-Type"), output.toByteArray(), truncated, safeHeaders)
+                        return WebHttpResponse(initial.toString(), url.toString(), status, response.header("Content-Type"), output.toByteArray(), truncated, safeHeaders,
+                            check.isPublic && sameOrigin && initial.query == null && url.query == null &&
+                                response.header("Set-Cookie") == null && !response.cacheControl.isPrivate && !response.cacheControl.noStore)
                     }
                 }
             } catch (failure: WebRequestException) {

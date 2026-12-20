@@ -17,7 +17,7 @@ data class SubagentPermissionCategory(
 }
 
 object SubagentPermissionCatalog {
-    private val fileWrites = AgentFileToolNames.writeNames + "project_workspace_publish"
+    private val fileWrites = AgentFileToolNames.writeNames + "project_workspace_publish" + "project_git"
     private val fileReads = (AgentFileToolNames.names - fileWrites).toSet() + "project_workspace_status"
     private val webTools = setOf("web_search", "fetch_url")
     private val memoryTools = SubagentProfile.READ_ONLY_TOOLS.filterTo(linkedSetOf()) {

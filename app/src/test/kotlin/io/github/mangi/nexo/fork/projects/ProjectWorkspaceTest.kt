@@ -58,6 +58,30 @@ class ProjectWorkspaceTest {
     private fun workspace(run: String = "run-1", available: () -> Boolean = { true }) = ProjectWorkspace.open(context, project, run,
         SafProjectTree(context, treeUri) { _, _ -> true }, available)
 
+    @Test fun projectGuidanceIsBoundedAndGitMetadataNeverCrossesSaf() {
+        provider.seed("AGENTS.md", "a".repeat(8000))
+        provider.seed("CLAUDE.md", "fixture")
+        provider.seed(".git/config", "foreign")
+        val workspace = workspace("conversation:guidance")
+        val guidance = workspace.rootGuidance()
+        assertTrue(guidance.contains("fixture") && guidance.length < 3100)
+        val git = File(workspace.binding.hostPath, ".git")
+        assertFalse(git.exists())
+        check(git.mkdir())
+        File(git, "HEAD").writeText("fixture")
+        val reopened = workspace("conversation:guidance").apply { ensurePrepared() }
+        assertEquals(workspace.binding.id, reopened.binding.id)
+        assertEquals("fixture", File(reopened.binding.hostPath, ".git/HEAD").readText())
+        val other = workspace("conversation:other").apply { ensurePrepared() }
+        assertFalse(File(other.binding.hostPath, ".git").exists())
+        val status = workspace.status()
+        assertEquals(0, status.getInt("total_changes"))
+        assertTrue(runCatching {
+            workspace.publish(listOf(".git/HEAD"), status.getString("change_fingerprint"), "invalid")
+        }.isFailure)
+        assertEquals("foreign", provider.read(".git/config"))
+    }
+
     @Test fun treeRechecksGrantsAndCancellationBetweenOperations() {
         var granted = true
         val tree = SafProjectTree(context, treeUri) { _, _ -> granted }

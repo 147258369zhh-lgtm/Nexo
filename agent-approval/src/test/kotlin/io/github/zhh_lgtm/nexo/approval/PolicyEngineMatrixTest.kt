@@ -13,6 +13,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PolicyEngineMatrixTest {
+    @Test fun gitRemoteAndRestoreNeverInheritRunApproval() {
+        for (mode in AgentPermissionMode.entries) {
+            val request = PolicyRequest(PolicyOrigin.LOCAL_USER, "project_git", PolicyRisk.EXTERNAL_EGRESS,
+                runSessionGranted = true, extraTags = setOf("project_confirm_once"))
+            val ask = PolicyEngine.evaluate(request, mode) as PolicyDecision.AskUser
+            assertEquals("PROJECT_CONFIRM_ONCE", ask.reasonCode)
+            assertFalse(ask.allowForThisRunOption)
+            assertFalse(ask.learnable)
+            val red = request.copy(explicitRedLine = HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS)
+            assertEquals(red.explicitRedLine, (PolicyEngine.evaluate(red, mode) as PolicyDecision.AskUser).redLine)
+        }
+    }
+
 
     @Test
     fun exhaustiveMatrixAcrossOriginsModesRisksAndSensitivities() {

@@ -275,6 +275,52 @@ class RunUserInputTest {
         }
     }
 
+    @Test fun restoredQuestionsStayConversationScopedAcrossMinimizeSwitchRestoreSkipAndCancel() = runBlocking {
+        val firstId = "input-boundary-first-${UUID.randomUUID()}"
+        val secondId = "input-boundary-second-${UUID.randomUUID()}"
+        val firstConversation = "conversation-boundary-first-${UUID.randomUUID()}"
+        val secondConversation = "conversation-boundary-second-${UUID.randomUUID()}"
+        NexoExecutionStore(context).use { store ->
+            suspend fun saveQuestion(id: String, conversationId: String) {
+                val run = request(id)
+                val recorder = NexoExecutionRecorder(store, run)
+                val controller = AgentRunController().also { it.bindConversationId(conversationId) }
+                recorder.bindController(controller)
+                recorder.start()
+                val body = JSONObject().put("request_id", id).put("run_id", run.runId.value)
+                    .put("conversation_id", conversationId).put("source", RunSource.CHAT.name)
+                    .put("question", "Question for $conversationId").put("options", JSONArray(listOf("Continue", "Skip")))
+                    .put("allow_free_text", false)
+                controller.recordUserInput(RunInputChange(id, RunInputPhase.REQUESTED,
+                    WorkflowRevisionStore(context).save(run.runId.value, "input", body)))
+                recorder.finish(AgentRuntimeWire.RunResult(runId = run.runId.value, ok = false,
+                    content = "", error = "interrupted"), cancelled = false)
+            }
+            saveQuestion(firstId, firstConversation)
+            saveQuestion(secondId, secondConversation)
+
+            RunUserInput.restore(context)
+            val first = withTimeout(5000) { RunUserInput.observeConversation(firstConversation).first { it.isNotEmpty() }.single() }
+            assertEquals(firstId, first.part.requestId)
+            assertTrue(first.recovered)
+            assertTrue(RunUserInput.minimize(firstId))
+            assertTrue(firstId in RunUserInput.minimized.value)
+            assertTrue(RunUserInput.expand(firstId))
+            assertFalse(firstId in RunUserInput.minimized.value)
+            assertTrue(RunUserInput.observeConversation(secondConversation).first().single().part.requestId == secondId)
+            assertFalse(RunUserInput.observeConversation("unrelated").first().isNotEmpty())
+
+            // Leaving the conversation (including process/UI recreation) leaves the recovered prompt pending.
+            assertTrue(RunUserInput.pending.value.any { it.part.requestId == firstId })
+            assertTrue(RunUserInput.finishRecovered(context, firstId, RunInputPhase.DECLINED))
+            assertFalse(RunUserInput.pending.value.any { it.part.requestId == firstId })
+            assertTrue(RunUserInput.pending.value.any { it.part.requestId == secondId })
+            assertFalse(RunUserInput.finishRecovered(context, firstId, RunInputPhase.CANCELLED))
+            assertTrue(RunUserInput.finishRecovered(context, secondId, RunInputPhase.CANCELLED))
+            assertTrue(RunUserInput.pending.value.none { it.part.requestId in setOf(firstId, secondId) })
+        }
+    }
+
     @Test fun meetingQuestionRestoresItsIndependentRoomTarget() = runBlocking {
         val requestId = "input-meeting-recovery-${UUID.randomUUID()}"
         val roomId = "meeting-room-${UUID.randomUUID()}"

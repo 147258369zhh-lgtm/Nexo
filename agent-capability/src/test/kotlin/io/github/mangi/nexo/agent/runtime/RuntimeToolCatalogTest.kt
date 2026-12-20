@@ -47,6 +47,44 @@ class RuntimeToolCatalogTest {
         assertEquals(emptyList<String>(), warnings)
     }
 
+    @Test fun presenceStartsBeforeMcpDiscoveryAndFailureDoesNotBlockIt() {
+        val events = mutableListOf<String>()
+        runBlocking {
+            catalog.load(
+                RuntimeEnvironment.getApplication(), RunLifecycle(),
+                loadConfiguredMcpUrls = { events += "configuration"; listOf("http://100.64.0.2") },
+                onPeerUrls = { urls ->
+                    assertEquals(listOf("http://100.64.0.2"), urls)
+                    events += "presence"
+                    error("presence unavailable")
+                },
+            ) {
+                events += "discovery"
+                io.github.mangi.nexo.agent.mcp.McpRunDirectory(emptyList())
+            }
+        }
+        assertEquals(listOf("configuration", "presence", "discovery"), events)
+        assertEquals(1, warnings.count { it == "agent_peer_presence_snapshot_failed" })
+    }
+
+    @Test fun presenceCancellationStopsMcpDiscovery() {
+        val cancellation = CancellationException("stop")
+        var discovered = false
+        assertSame(cancellation, assertThrows(CancellationException::class.java) {
+            runBlocking {
+                catalog.load(
+                    RuntimeEnvironment.getApplication(), RunLifecycle(),
+                    loadConfiguredMcpUrls = { listOf("http://100.64.0.2") },
+                    onPeerUrls = { throw cancellation },
+                ) {
+                    discovered = true
+                    io.github.mangi.nexo.agent.mcp.McpRunDirectory(emptyList())
+                }
+            }
+        })
+        assertEquals(false, discovered)
+    }
+
     @Test fun ordinaryFailuresAreReportedIndependentlyInLoadOrder() {
         runBlocking {
             catalog.load(RuntimeEnvironment.getApplication(), RunLifecycle()) { error("MCP unavailable") }

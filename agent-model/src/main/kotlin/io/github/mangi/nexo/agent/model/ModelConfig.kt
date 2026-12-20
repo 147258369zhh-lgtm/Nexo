@@ -57,6 +57,9 @@ data class ModelConfig(
     val fromGlobalModelOrder: Boolean = false,
     val supportsStructuredOutput: Boolean = false,
     val allowInsecureHttp: Boolean = false,
+    /** Explicit per-run opt-in and authorization for cloud extraction of external documents. */
+    @kotlinx.serialization.Transient val externalDocumentExtractionEnabled: Boolean = false,
+    @kotlinx.serialization.Transient val externalDocumentCloudAuthorized: Boolean = false,
 ) : io.github.mangi.nexo.agent.prompt.PromptModel, ModelConfigurationInput {
     override val acceptsReasoningHistory: Boolean
         get() = providerType == ProviderTypes.OPENAI_COMPATIBLE && thinkingEnabled

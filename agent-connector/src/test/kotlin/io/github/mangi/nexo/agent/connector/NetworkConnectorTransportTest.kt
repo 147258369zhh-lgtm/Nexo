@@ -2,6 +2,8 @@ package io.github.mangi.nexo.agent.connector
 
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -27,6 +29,21 @@ class NetworkConnectorTransportTest {
         }.use {
             request.arguments.put("headers", JSONObject().put("x-KEY", "other"))
             assertEquals("VAULT_CREDENTIAL_CONFLICT", runCatching { it.invoke(request) }.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test fun cancelledRestAndSocketProbesNeverReturnHealth() = runBlocking {
+        val probes = listOf(
+            RestConnectorTransport("https://example.invalid", null, security, client),
+            UnixSocketConnectorTransport("/tmp/offline", security),
+        )
+        for (probe in probes) {
+            var failure: Throwable? = null
+            launch {
+                cancel()
+                failure = runCatching { probe.probe() }.exceptionOrNull()
+            }.join()
+            assertTrue(probe.descriptor.name, failure is CancellationException)
         }
     }
 

@@ -69,6 +69,22 @@ class MeetingContextHistoryTest {
         assertFalse(history.joinToString { it.content }.contains("主持人上一轮汇总"))
     }
 
+    @Test
+    fun imageEncodingCacheIsSharedAcrossParticipantHistories() {
+        val user = message(1, MeetingAuthorType.USER, "图片问题", mentions = listOf("one", "two"))
+        val uri = "data:image/png;base64,aGVsbG8="
+        val image = io.github.zhh_lgtm.nexo.kernel.api.PendingImageDraft("image", uri, uri, "image/png")
+        val attachments = mapOf(user.id to io.github.mangi.nexo.data.repository.ConversationAttachments(images = listOf(image)))
+        val cache = mutableMapOf<Pair<String, String>, String?>()
+        val first = MeetingContextHistory.forParticipant(listOf(user), "one", attachments, false, cache)
+        assertEquals(uri, cache[uri to "image/png"])
+        cache[uri to "image/png"] = null
+        val second = MeetingContextHistory.forParticipant(listOf(user), "two", attachments, false, cache)
+        assertTrue(first.single().contentJson.isNotEmpty())
+        assertTrue(second.single().contentJson.isEmpty())
+        assertEquals(1, cache.size)
+    }
+
     private fun message(
         sortIndex: Int,
         authorType: String,

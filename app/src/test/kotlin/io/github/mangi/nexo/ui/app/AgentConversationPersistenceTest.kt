@@ -47,7 +47,7 @@ class AgentConversationPersistenceTest {
             val first = snapshot(mapOf("original" to state("original")))
             val persistedBeforeReceipt = java.util.concurrent.atomic.AtomicBoolean(false)
             val originalWrite = queue.enqueue(first, afterCommit = {
-                persistedBeforeReceipt.set(AgentConversationStore.load(context).conversationsById.containsKey("original"))
+                persistedBeforeReceipt.set(kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.containsKey("original"))
             }) { }
             val pausedAt = queue.pauseForRestore()
             assertTrue(!queue.enqueue(snapshot(mapOf("stale" to state("stale"))), afterCommit = {
@@ -242,13 +242,13 @@ class AgentConversationPersistenceTest {
         ))
         AgentConversationPersistence().save(context, snapshot(mapOf("active" to running)))
 
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertEquals(setOf("active"), loaded.unalignedConversationIds)
         val restored = loaded.conversationsById.getValue("active")
         AgentConversationPersistence(loaded).save(context, loaded.copy(conversationsById = mapOf("active" to
             restored.copy(messages = restored.messages + AgentMessageUi(id = "answer", content = "最终回答")))))
 
-        val reloaded = AgentConversationStore.load(context)
+        val reloaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertEquals(listOf("user", "thinking", "later", "answer"),
             reloaded.conversationsById.getValue("active").messages.map { it.id })
         assertTrue(reloaded.unalignedConversationIds.isEmpty())
@@ -258,7 +258,7 @@ class AgentConversationPersistenceTest {
     fun appendingAndDeletingWithinATailWindowNeverRewritesTheUnloadedPrefix() = runBlocking {
         val messages = (0 until 300).map { UserMessageUi("user-$it", "消息-$it") }
         AgentConversationPersistence().save(context, snapshot(mapOf("active" to state("active").copy(messages = messages))))
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         val persistence = AgentConversationPersistence(loaded)
         val tail = loaded.conversationsById.getValue("active")
         assertEquals(172, tail.messageStartIndex)
@@ -282,7 +282,7 @@ class AgentConversationPersistenceTest {
         val original = snapshot(mapOf("active" to state("active"), "dormant" to state("dormant")))
         AgentConversationPersistence().save(context, original)
         val dormantBefore = AgentConversationStore.loadConversation(context, "dormant")!!
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertTrue(!loaded.conversationsById.getValue("dormant").isConversationLoaded)
         installAudit()
 
@@ -302,7 +302,7 @@ class AgentConversationPersistenceTest {
     fun adoptingAnEarlierPageDoesNotRewriteItsUnchangedRows() = runBlocking {
         val original = state("active").copy(messages = (0 until 200).map { UserMessageUi("user-$it", "消息-$it") })
         AgentConversationPersistence().save(context, snapshot(mapOf("active" to original)))
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         val persistence = AgentConversationPersistence(loaded)
         val state = loaded.conversationsById.getValue("active")
         val page = AgentConversationStore.loadEarlierMessages(context, "active", state.messageStartIndex)
@@ -329,7 +329,7 @@ class AgentConversationPersistenceTest {
             roleplayMessages = RoleplayMessageState(links = messages.associate { it.id to RoleplayMessageLink(it.id) }),
         )
         AgentConversationPersistence().save(context, snapshot(mapOf("active" to original)))
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         val tail = loaded.conversationsById.getValue("active")
         assertEquals(172, tail.messageStartIndex)
         val editedContent = "修订".repeat(10_000)
@@ -357,7 +357,7 @@ class AgentConversationPersistenceTest {
             )),
         )
         AgentConversationPersistence().save(context, snapshot(mapOf("active" to original)))
-        val loaded = AgentConversationStore.load(context)
+        val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         val persistence = AgentConversationPersistence(loaded)
         val current = loaded.conversationsById.getValue("active")
         val revised = current.copy(roleplayMessages = current.roleplayMessages.copy(revisions =

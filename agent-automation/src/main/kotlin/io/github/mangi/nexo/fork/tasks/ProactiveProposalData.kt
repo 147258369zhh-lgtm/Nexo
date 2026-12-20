@@ -146,23 +146,28 @@ interface ProactiveProposalDao {
 
     @Query(
         """
-        UPDATE proactive_proposals
-        SET status = 'EXPIRED'
-        WHERE status IN ('PENDING', 'SNOOZED')
-          AND expires_at IS NOT NULL
-          AND expires_at <= :now
+        SELECT * FROM proactive_proposals
+        WHERE status IN ('PENDING', 'SNOOZED') AND expires_at <= :now
+        ORDER BY expires_at, id LIMIT 64
         """,
     )
-    suspend fun expireStale(now: Long): Int
+    suspend fun expiredBatch(now: Long): List<ProactiveProposalEntity>
 
     @Query(
         """
-        DELETE FROM proactive_proposals
-        WHERE status IN ('DISMISSED', 'EXECUTED', 'EXPIRED', 'ACCEPTED')
-          AND created_at < :cutoff
+        UPDATE proactive_proposals SET status = 'EXPIRED'
+        WHERE id = :id AND status = :expected AND expires_at <= :now
         """,
     )
-    suspend fun pruneTerminalOlderThan(cutoff: Long): Int
+    suspend fun expireIfCurrent(id: String, expected: String, now: Long): Int
+
+    @Query(
+        """
+        SELECT * FROM proactive_proposals WHERE category = 'DIGEST' AND action_type = :action
+        ORDER BY created_at DESC, rowid DESC LIMIT 1
+        """,
+    )
+    suspend fun latestDigest(action: String): ProactiveProposalEntity?
 
     @Query("SELECT COUNT(*) FROM proactive_proposals WHERE category <> 'DIGEST' AND created_at >= :sinceMs")
     suspend fun countNonDigestSince(sinceMs: Long): Int

@@ -201,6 +201,10 @@ class RuntimeExecutionGate(
         val resolvedTarget = extractTarget(toolName, arguments, resolvedTargetPackage)
         val resolvedExtraTags = buildSet {
             if (isMailSend) add("social_send")
+            if (toolName == "project_git" && arguments.optString("action") in
+                setOf("push", "create_pull_request", "restore_snapshot", "pull", "clone")) {
+                add("project_confirm_once")
+            }
             val pressedKey = arguments.optString("button").ifBlank { arguments.optString("key") }.trim().lowercase()
             if ((toolName == "type_text" && arguments.optBoolean("submit", false)) ||
                 (toolName == "press_key" && pressedKey in setOf("enter", "send"))

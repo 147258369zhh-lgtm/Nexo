@@ -40,7 +40,7 @@ abstract class ProactiveDecisions(
     daoProvider: (Context) -> ProactiveProposalDao,
     governance: AttentionGovernanceEngine,
     clock: () -> Long,
-    headsUpNotifier: (Context, String, String, String) -> Unit,
+    headsUpNotifier: (Context, String, String, String) -> Boolean,
     private val permissionModeProvider: suspend () -> AgentPermissionMode,
     private val approvalTtlMs: Long,
 ) : ProactiveProposalStore(context, daoProvider, governance, clock, headsUpNotifier) {
@@ -75,6 +75,7 @@ abstract class ProactiveDecisions(
                 if (now > Long.MAX_VALUE - delay) Long.MAX_VALUE else now + delay
             } else null
             if (proposalDao().transitionActive(id, now, status.name, until) != 1) return@withLock null
+            governance.setNotified(id, false)
             tryProactiveSource { cancelApprovals("proactive:$id") }
             when (status) {
                 ProactiveProposalStatus.DISMISSED -> governance.recordDismissed(current.parsedCategory(), current.sourcePackage)
@@ -88,9 +89,7 @@ abstract class ProactiveDecisions(
 
     suspend fun pruneExpired(): Int = withContext(Dispatchers.IO) {
         val now = clock()
-        val expired = proposalDao().expireStale(now)
-        val pruned = proposalDao().pruneTerminalOlderThan(now - TERMINAL_RETENTION_MS)
-        expired + pruned
+        expireAndLearn(now)
     }
 
     /**
@@ -179,6 +178,7 @@ abstract class ProactiveDecisions(
             return ProactiveExecutionResult.NotFound()
         }
         if (result is ProactiveExecutionResult.Executed) {
+            governance.setNotified(proposal.id, false)
             governance.recordAccepted(proposal.parsedCategory(), proposal.sourcePackage)
         }
         return result
@@ -187,6 +187,5 @@ abstract class ProactiveDecisions(
     companion object {
         private val decisionMutex = Mutex()
         const val DEFAULT_SNOOZE_MS = 60L * 60L * 1_000L
-        const val TERMINAL_RETENTION_MS = 14L * 24L * 60L * 60L * 1_000L
     }
 }

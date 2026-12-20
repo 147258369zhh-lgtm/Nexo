@@ -33,6 +33,6 @@ internal class BridgeEnvironment(extra: Map<String, String>) {
     }
 
     companion object {
-        private val names = setOf("NEXO_CLI_TOKEN", "NEXO_OPENAI_API_KEY", "NEXO_ADB_BRIDGE_TOKEN")
+        private val names = setOf("NEXO_CLI_TOKEN", "NEXO_OPENAI_API_KEY", "NEXO_ADB_BRIDGE_TOKEN", "NEXO_GIT_TOKEN", "GH_TOKEN")
     }
 }

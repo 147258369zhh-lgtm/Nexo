@@ -68,6 +68,7 @@ internal class MeetingParticipantCalls(
         operation: String = AgentRuntimeWire.OP_CHAT,
         runIdOverride: String? = null,
         resumeOnDeviceOnly: Boolean = false,
+        requireWorkTools: Boolean = true,
     ): ParticipantCompletion = try {
         val meetingSettings = MeetingSettingsStore.get(context).current
         withTimeout(meetingSettings.requestTimeoutSeconds * 1_000L) {
@@ -121,7 +122,7 @@ internal class MeetingParticipantCalls(
                     participant = participant,
                     candidateRoutingEnabled = meetingSettings.candidateRoutingEnabled && participant.modelId.isNullOrBlank(),
                     // 工作与访谈阶段要求模型具备工具能力；分工与汇总阶段不因工具能力淘汰模型，支持工具时开放安全只读工具。
-                    requiresTools = phase == MeetingExecutionPhase.WORK || phase == MeetingExecutionPhase.INTERVIEW,
+                    requiresTools = (phase == MeetingExecutionPhase.WORK && requireWorkTools) || phase == MeetingExecutionPhase.INTERVIEW,
                     requiresVision = attachments.images.isNotEmpty(),
                     estimatedInputTokens = ContextBudgetPolicy.estimateTextTokens(prompt) +
                         ContextBudgetPolicy.estimateMessages(history) +

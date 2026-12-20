@@ -28,6 +28,23 @@ object ProjectWorkspaceRepository {
         }.getOrNull()
         }.sortedByDescending { it.createdAt }.take(64)
     }
+    suspend fun forConversation(context: Context, conversationId: String, dao: ProjectDao): ProjectWorkspace? =
+        withContext(Dispatchers.IO) {
+            require(conversationId.isNotBlank())
+            val type = ProjectSubjectType.CONVERSATION
+            val binding = dao.activeBinding(type, conversationId) ?: return@withContext null
+            val project = dao.project(binding.projectId)?.takeIf { it.source == "SAF" && it.archivedAt == null }
+                ?: return@withContext null
+            ProjectWorkspace.open(context, project, "conversation:$conversationId", projectAvailable = {
+                runBlocking(Dispatchers.IO) {
+                    dao.activeBinding(type, conversationId) == binding &&
+                        dao.project(binding.projectId)?.let {
+                            it.archivedAt == null && it.source == project.source && it.rootIdentityKey == project.rootIdentityKey
+                        } == true
+                }
+            })
+        }
+
     suspend fun forRun(context: Context, projectId: String?, runId: String, dao: ProjectDao): ProjectWorkspace? {
         if (projectId == null) return null
         val project = withContext(Dispatchers.IO) { dao.project(projectId) } ?: error("项目已不存在")

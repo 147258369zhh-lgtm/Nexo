@@ -28,9 +28,18 @@ internal fun observeConversationPendingDecisions(context: Context, conversationI
         val store = NexoExecutionStore.get(context.applicationContext)
         ConversationPendingDecisions(
             inputs = inputs,
-            approvals = approvals.filter { item ->
-                store.find(LegacyRunIds.runId(item.runId))?.request?.sessionId == NexoRunMapper.canonicalSessionId(conversationId)
+            approvals = approvalsForConversation(approvals, conversationId) { runId ->
+                store.find(LegacyRunIds.runId(runId))?.request?.sessionId
             },
             minimizedInputIds = minimized.intersect(inputs.mapTo(mutableSetOf()) { it.part.requestId }),
         )
     }.flowOn(Dispatchers.IO)
+
+internal suspend fun approvalsForConversation(
+    items: List<PendingApprovalItem>,
+    conversationId: String,
+    sessionForRun: suspend (String) -> io.github.zhh_lgtm.nexo.kernel.api.SessionId?,
+): List<PendingApprovalItem> {
+    val owner = NexoRunMapper.canonicalSessionId(conversationId)
+    return items.filter { sessionForRun(it.runId) == owner }
+}

@@ -1,8 +1,10 @@
 package io.github.mangi.nexo.agent.mcp
 
 import io.github.mangi.nexo.data.model.McpProtocolMode
+import io.github.mangi.nexo.data.model.McpExecutionTarget
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpToolDefinition
+import io.github.mangi.nexo.data.model.McpTransportType
 import io.github.mangi.nexo.data.repository.McpConnectionSnapshot
 import io.github.mangi.nexo.data.repository.McpConnections
 import kotlinx.coroutines.CancellationException
@@ -11,23 +13,80 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
 class McpRunDirectoryTest {
     private val definition = McpToolDefinition("lookup", inputSchemaJson = "{}")
     private val server = McpServerSetting(
         "one", "One", "https://one.invalid", tools = listOf(definition),
         enabledToolNames = setOf(definition.name), lastProtocolVersion = McpProtocolMode.LEGACY,
     )
+    @Test fun configuredHttpUrlsIncludeOfflineServersWithoutReadingCredentials() = runBlocking {
+        val offline = server.copy(id = "offline", url = "http://100.64.0.2:8080", lastProtocolVersion = null)
+        val stdio = server.copy(id = "stdio", transportType = McpTransportType.STDIO)
+        val disabled = server.copy(id = "disabled", enabled = false)
+        val connections = object : McpConnections by store {
+            override suspend fun enabledServers() = listOf(offline, stdio, disabled)
+            override suspend fun connectionSnapshot(id: String): McpConnectionSnapshot = error("secret read")
+        }
+        assertEquals(listOf(offline.url), McpRunDirectory.configuredHttpUrls(connections))
+    }
+
+    @Test fun configuredHttpUrlSurvivesFailedDiscovery() = runBlocking {
+        val offline = server.copy(url = "http://100.64.0.2:8080", lastProtocolVersion = null)
+        var failures = 0
+        val connections = object : McpConnections by store {
+            override suspend fun enabledServers() = listOf(offline)
+            override suspend fun connectionSnapshot(id: String) = McpConnectionSnapshot(offline, null, null)
+            override suspend fun recordDiscoveryFailure(connection: McpConnectionSnapshot, message: String) {
+                failures++
+            }
+        }
+        val urls = McpRunDirectory.configuredHttpUrls(connections)
+        val directory = McpRunDirectory.load(connections, McpServerOperations(connections, McpClientFactory { error("offline") }))
+        assertEquals(listOf(offline.url), urls)
+        assertTrue(directory.tools.isEmpty())
+        assertEquals(1, failures)
+    }
+
     @Test fun offlineDesktopPresetsNeverRequestCredentialsOrDiscovery() = runBlocking {
         val desktop = server.copy(
             id = McpPresetServerIds.newId("playwright"),
-            transportType = io.github.mangi.nexo.data.model.McpTransportType.STDIO,
+            transportType = McpTransportType.STDIO,
         )
         val offline = object : McpConnections by store {
             override suspend fun enabledServers() = listOf(desktop)
             override suspend fun connectionSnapshot(id: String): McpConnectionSnapshot = error("secret read")
         }
         assertTrue(McpRunDirectory.load(offline, operations).tools.isEmpty())
+    }
+
+    @Test fun phoneStdioPresetsRemainAvailableWithoutAComputer() = runBlocking {
+        for ((id, target) in listOf(
+            McpPresetServerIds.newId("playwright") to McpExecutionTarget.DEBIAN,
+            McpPresetServerIds.newId("playwright") to McpExecutionProcess.TARGET_UBUNTU,
+            "eta-mcp-playwright" to McpExecutionProcess.TARGET_LINUX,
+            "eta-mcp-playwright" to McpExecutionTarget.ANDROID,
+            "custom-local" to McpExecutionTarget.DEBIAN,
+        )) {
+            val local = server.copy(
+                id = id,
+                transportType = McpTransportType.STDIO,
+                executionTarget = target,
+                lastHealthyAt = if (target == McpExecutionTarget.DEBIAN) null else 123L,
+                stdioCommand = "nexo-playwright-mcp",
+            )
+            val localStore = object : McpConnections by store {
+                override suspend fun enabledServers() = listOf(local)
+                override suspend fun connectionSnapshot(id: String) = McpConnectionSnapshot(local, null, null)
+            }
+            val directory = McpRunDirectory.load(localStore, McpServerOperations(localStore, McpClientFactory { error("unexpected context") }))
+            assertTrue(directory.tools.any { it.server.id == local.id && it.definition == definition })
+        }
     }
 
     private val tool = McpRunTool("lookup", server, definition, null)

@@ -23,15 +23,20 @@ internal class ProactiveProposalRepository(
     permissionModeProvider: suspend () -> AgentPermissionMode = {
         AgentPermissionPolicy.effectiveMode()
     },
-    headsUpNotifier: (Context, String, String, String) -> Unit = { ctx, id, title, text ->
-        runCatching { proactiveNotifications.postHeadsUp(ctx, id, title, text) }
-    },
+    headsUpNotifier: ((Context, String, String, String) -> Unit)? = null,
 ) : ProactiveDecisions(
     context = context,
     daoProvider = { NexoAutomationDatabase.get(it).proactiveProposalDao() },
     governance = governance,
     clock = clock,
-    headsUpNotifier = headsUpNotifier,
+    headsUpNotifier = { ctx, id, title, text ->
+        if (headsUpNotifier != null) {
+            headsUpNotifier(ctx, id, title, text)
+            true
+        } else {
+            tryProactiveSource { proactiveNotifications.postHeadsUp(ctx, id, title, text) }.getOrDefault(false)
+        }
+    },
     permissionModeProvider = permissionModeProvider,
     approvalTtlMs = PendingApprovalInboxRepository.DEFAULT_TTL_MS,
 ) {

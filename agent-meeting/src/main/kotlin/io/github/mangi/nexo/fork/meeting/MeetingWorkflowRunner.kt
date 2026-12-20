@@ -155,7 +155,7 @@ object MeetingWorkflowRunner {
                         withTimeout(minOf(settings.requestTimeoutSeconds * 1_000L, remainingMs())) {
                             execute(stage, actor, taskPrompt, slot.limit)
                         }
-                    }.also { artifact -> slot.settle(if (artifact.succeeded) artifact.content.length else 0) }
+                    }.also { artifact -> slot.settle(if (artifact.succeeded) minOf(artifact.content.length, slot.limit) else 0) }
                 }
             }
         suspend fun commitStage(stage: MeetingWorkflowStage, output: List<MeetingWorkflowArtifact>) {

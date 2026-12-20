@@ -2,6 +2,10 @@ package io.github.mangi.nexo.fork.meeting
 
 import android.content.Context
 import io.github.mangi.nexo.data.repository.ConversationAttachments
+import io.github.mangi.nexo.data.repository.WorkspaceArtifact
+import io.github.mangi.nexo.data.repository.WorkspaceArtifactStore
+import java.io.File
+import java.util.UUID
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -50,8 +54,7 @@ internal class MeetingTaskExecution(
                 },
                 isolatedContext = true)
             require(completion.content.isNotBlank() && completion.succeeded) { "EMPTY_STAGE_OUTPUT" }
-            val content = completion.content.trim()
-            check(content.length <= outputLimit) { "本次交付超过预留输出额度，未计为已完成" }
+            val content = meetingStageOutput(context, participant.roomId, task.id, completion.content.trim(), outputLimit)
             val message = store.commitParticipantReply(
                 context, participant, content, completion.streamRunId, calls.notebookRestriction(completion), task,
             )
@@ -130,6 +133,7 @@ internal class MeetingTaskExecution(
         target: MeetingTarget,
         history: List<ConversationMessage>,
         attachments: ConversationAttachments = ConversationAttachments(),
+        blindComparison: Boolean = false,
         onStarted: () -> Unit = {},
     ): WorkResult = withContext(Dispatchers.IO) {
         try {
@@ -156,6 +160,8 @@ internal class MeetingTaskExecution(
                 history = history,
                 taskId = task.id,
                 attachments = attachments,
+                requireWorkTools = !blindComparison,
+                isolatedContext = blindComparison,
             )
             val normalized = completion.content.trim()
             require(completion.succeeded && normalized.isNotBlank()) { "成员执行未成功完成或没有返回文本结果" }
@@ -206,7 +212,7 @@ internal class MeetingTaskExecution(
     ): ParticipantCompletion {
         val material = results.joinToString("\n\n") { result ->
             if (result.content.isBlank()) {
-                "### ${result.participant.displayName} (${result.participant.profileName}) — 未完成\n" +
+                "### ${result.participant.displayName} (${result.participant.profileName}) — 本轮缺席\n" +
                     "失败原因：${result.error?.take(MAX_WORK_RESULT_CHARS) ?: "没有返回结果"}"
             } else {
                 "### ${result.participant.displayName} (${result.participant.profileName})\n" +
@@ -240,4 +246,27 @@ internal class MeetingTaskExecution(
         val content: String,
         val error: String? = null,
     )
+}
+
+fun meetingStageOutput(
+    context: Context, roomId: String, taskId: String, content: String, outputLimit: Int,
+): String {
+    if (content.length <= outputLimit) return content
+    val directory = File(context.applicationContext.filesDir, "meeting-deliverables")
+    check(directory.isDirectory || directory.mkdirs()) { "无法创建会议交付目录" }
+    val file = File(directory, "${UUID.randomUUID()}.txt")
+    try {
+        file.writeText(content, Charsets.UTF_8)
+        val artifact = WorkspaceArtifactStore(context).record(
+            runId = taskId, path = file.absolutePath, label = "会议阶段完整交付.txt",
+            status = WorkspaceArtifact.STATUS_VERIFIED, subjectType = "meeting", subjectId = roomId,
+            location = "device", mediaType = "text/plain", sizeBytes = file.length(),
+        )
+        val reference = "[完整交付已保存，文件引用：${artifact.id}]"
+        val previewLimit = (outputLimit - reference.length - 2).coerceAtLeast(0)
+        return if (previewLimit == 0) reference else "${content.take(previewLimit)}\n\n$reference"
+    } catch (failure: Throwable) {
+        if (file.exists() && !file.delete()) failure.addSuppressed(IllegalStateException("无法清理未登记的会议交付"))
+        throw failure
+    }
 }

@@ -20,6 +20,7 @@ data class MeetingSettings(
     val workflowMaxCalls: Int = 40,
     val workflowMaxMinutes: Int = 20,
     val defaultHostProfileId: String? = null,
+    val blindComparisonEnabled: Boolean = false,
 )
 
 /** Meeting-specific defaults shared by the room UI and runtime. */
@@ -45,6 +46,7 @@ class MeetingSettingsStore private constructor(context: Context) {
             .putBoolean(KEY_FALLBACK_TO_ALL_AGENTS, updated.fallbackToAllAgents)
             .putBoolean(KEY_AUTO_SUMMARIZE_RESULTS, updated.autoSummarizeResults)
             .putBoolean(KEY_CANDIDATE_ROUTING, updated.candidateRoutingEnabled)
+            .putBoolean(KEY_BLIND_COMPARISON, updated.blindComparisonEnabled)
             .putInt(KEY_WORKFLOW_CALLS, updated.workflowMaxCalls)
             .putInt(KEY_WORKFLOW_MINUTES, updated.workflowMaxMinutes)
             .apply {
@@ -67,6 +69,7 @@ class MeetingSettingsStore private constructor(context: Context) {
             fallbackToAllAgents = preferences.getBoolean(KEY_FALLBACK_TO_ALL_AGENTS, true),
             autoSummarizeResults = preferences.getBoolean(KEY_AUTO_SUMMARIZE_RESULTS, true),
             candidateRoutingEnabled = preferences.getBoolean(KEY_CANDIDATE_ROUTING, false),
+            blindComparisonEnabled = preferences.getBoolean(KEY_BLIND_COMPARISON, false),
             workflowMaxCalls = if (preferences.contains(KEY_WORKFLOW_CALLS)) {
                 preferences.getInt(KEY_WORKFLOW_CALLS, 40)
             } else {
@@ -97,6 +100,7 @@ class MeetingSettingsStore private constructor(context: Context) {
         private const val KEY_FALLBACK_TO_ALL_AGENTS = "fallback_to_all_agents"
         private const val KEY_AUTO_SUMMARIZE_RESULTS = "auto_summarize_results"
         private const val KEY_CANDIDATE_ROUTING = "candidate_routing_enabled"
+        private const val KEY_BLIND_COMPARISON = "blind_comparison_enabled"
         private const val KEY_WORKFLOW_CALLS = "workflow_max_calls"
         private const val KEY_WORKFLOW_MINUTES = "workflow_max_minutes"
         private const val KEY_DEFAULT_HOST_PROFILE_ID = "default_host_profile_id"

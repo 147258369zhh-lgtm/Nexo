@@ -3,14 +3,22 @@ package io.github.mangi.nexo.fork.projects
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import io.github.mangi.nexo.agent.runtime.ProjectGitAccounts
 import io.github.mangi.nexo.data.db.ConversationEntity
 import io.github.mangi.nexo.data.db.NexoDatabase
+import io.github.mangi.nexo.data.repository.CredentialVaultDraft
+import io.github.mangi.nexo.data.repository.CredentialVaultKind
+import io.github.mangi.nexo.data.repository.CredentialVaultPayload
+import io.github.mangi.nexo.data.repository.CredentialVaultRepository
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +33,7 @@ class ProjectRepositoryTest {
         context = RuntimeEnvironment.getApplication()
         ProjectDatabase.closeForTests()
         io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
+        context.getSharedPreferences("project_github_vault_bindings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After fun tearDown() {
@@ -97,6 +106,46 @@ class ProjectRepositoryTest {
         }
         assertEquals("ROOT_PERMISSION_REQUIRED", grantFailure.message)
         ProjectRepository.validateSafRoot(tree, hasReadWriteGrant = true)
+    }
+
+    @Test fun githubBindingRequiresActiveProjectAndBearerVaultEntryWithoutPlaintext() = runBlocking(Dispatchers.IO) {
+        val project = ProjectRepository.create(context, draft("git:root", "Git"))
+        val key = SecretKeySpec(ByteArray(32) { (it + 7).toByte() }, "AES")
+        val vault = CredentialVaultRepository(context) { key }
+        val entry = vault.upsert(CredentialVaultDraft(
+            label = "github", hostOrUrl = "github.com", kind = CredentialVaultKind.PASSWORD,
+            payload = CredentialVaultPayload(bearerToken = "secret-token"),
+        ))
+        ProjectRepository.bindGithubAccount(context, project, entry.id, vault)
+        assertEquals("secret-token", ProjectGitAccounts.token(context, project, vault))
+        assertNull(ProjectGitAccounts.token(context, "another-project", vault))
+        val values = context.getSharedPreferences("project_github_vault_bindings", Context.MODE_PRIVATE).all.values
+        assertTrue(values.none { it.toString().contains("secret-token") })
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { ProjectRepository.bindGithubAccount(context, project, "missing", vault) }
+        }
+        val wrongHost = vault.upsert(CredentialVaultDraft(label = "wrong", hostOrUrl = "example.com",
+            kind = CredentialVaultKind.PASSWORD, payload = CredentialVaultPayload(bearerToken = "other")))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { ProjectRepository.bindGithubAccount(context, project, wrongHost.id, vault) }
+        }
+        vault.upsert(CredentialVaultDraft(id = entry.id, label = "github", hostOrUrl = "github.com",
+            kind = CredentialVaultKind.PASSWORD, payload = CredentialVaultPayload(bearerToken = "rotated")))
+        assertThrows(Exception::class.java) { ProjectGitAccounts.token(context, project, vault) }
+        ProjectRepository.bindGithubAccount(context, project, entry.id, vault)
+        assertEquals("rotated", ProjectGitAccounts.token(context, project, vault))
+        vault.delete(entry.id)
+        assertThrows(Exception::class.java) { ProjectGitAccounts.token(context, project, vault) }
+        ProjectRepository.bindGithubAccount(context, project, null, vault)
+        assertTrue(context.getSharedPreferences("project_github_vault_bindings", Context.MODE_PRIVATE).all.isEmpty())
+        ProjectRepository.setArchived(context, project, true)
+        assertThrows(ProjectException::class.java) {
+            runBlocking { ProjectRepository.bindGithubAccount(context, project, null, vault) }
+        }
+        assertThrows(ProjectException::class.java) {
+            runBlocking { ProjectRepository.bindGithubAccount(context, "missing-project", null, vault) }
+        }
+        Unit
     }
 
     private fun draft(root: String, name: String) = ProjectDraft(

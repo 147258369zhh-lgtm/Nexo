@@ -21,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.mangi.nexo.AppProcessPolicy
+import io.github.mangi.nexo.agent.browser.AuthorizationCoordinator
 import io.github.mangi.nexo.agent.plugin2.Plugin2LoginPolicy
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -52,6 +53,7 @@ class Plugin2LoginWebViewActivity : ComponentActivity() {
             finishCancelled()
             return
         }
+        AuthorizationCoordinator.requirePluginLoginProcess(Application.getProcessName())
         profileInUse = true
         ownsProfile = true
         ServiceWorkerController.getInstance().serviceWorkerWebSettings.apply {

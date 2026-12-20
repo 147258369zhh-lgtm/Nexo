@@ -87,7 +87,51 @@ class McpElicitationForm(private val server: McpServerSetting) {
         val required = (0 until requiredJson.length()).map { requiredJson.getString(it) }.toSet()
         require(required.all { it in keys }) { "MCP_INPUT_REQUIRED_PROPERTY_UNKNOWN" }
         // Validate the entire form before asking any of it. Nested objects are never flattened silently.
-        return keys.map { name -> Field(name, properties.getJSONObject(name), name in required) }
+        return keys.map { name -> Field(name, project(properties.getJSONObject(name)), name in required) }
+    }
+
+    // Treat patterns as hints. Executing arbitrary server regexes here would block the input worker.
+    // Project only constraints that have a lossless native equivalent. The server validates the rest.
+    private fun project(source: JSONObject): JSONObject {
+        val schema = JSONObject()
+        source.keys().forEach { schema.put(it, source.get(it)) }
+        var remaining = 96
+        fun inspect(node: JSONObject, depth: Int) {
+            require(depth <= 6 && --remaining >= 0) { "MCP_INPUT_PROPERTY_LIMIT" }
+            require(!SECRET.containsMatchIn(listOf("title", "description", "format").joinToString(" ") { node.optString(it) })) {
+                "MCP_SECRET_INPUT_REQUIRES_SECURE_FLOW"
+            }
+            require(node.optString("type") != "object" && !node.has("properties")) { "MCP_INPUT_NESTED_SCHEMA_UNSUPPORTED" }
+            node.optJSONObject("items")?.let { inspect(it, depth + 1) }
+            for (key in listOf("oneOf", "anyOf", "allOf")) {
+                val entries = node.optJSONArray(key) ?: continue
+                repeat(entries.length()) { inspect(entries.getJSONObject(it), depth + 1) }
+            }
+        }
+        inspect(source, 0)
+        source.optJSONArray("allOf")?.let { constraints ->
+            repeat(constraints.length()) { index ->
+                val part = constraints.getJSONObject(index)
+                for (key in listOf("type", "pattern", "format", "enum")) {
+                    if (!schema.has(key) && part.has(key)) schema.put(key, part.get(key))
+                }
+                for (key in listOf("minLength", "maxLength", "minimum", "maximum")) {
+                    val bound = part.opt(key) as? Number ?: continue
+                    val previous = schema.opt(key) as? Number
+                    if (previous == null || (if (key.startsWith("min")) bound.toDouble() > previous.toDouble()
+                            else bound.toDouble() < previous.toDouble())) schema.put(key, bound)
+                }
+            }
+        }
+        source.optJSONArray("anyOf")?.let { options ->
+            val branches = (0 until options.length()).map(options::getJSONObject)
+            val types = branches.mapNotNull { it.optString("type").takeUnless { t -> t.isBlank() || t == "null" } }.distinct()
+            if (!schema.has("type") && types.size == 1) schema.put("type", types.single())
+            if (!schema.has("oneOf") && branches.size in 1..12 && branches.all { it.opt("const") is String }) {
+                schema.put("oneOf", options)
+            }
+        }
+        return schema
     }
 
     private class Field(val name: String, val schema: JSONObject, val required: Boolean) {
@@ -120,13 +164,12 @@ class McpElicitationForm(private val server: McpServerSetting) {
             require(!multiple || choices.isNotEmpty()) { "MCP_INPUT_ARRAY_ENUM_REQUIRED" }
             require(choices.size <= 12 && choices.map { it.first }.distinct().size == choices.size)
             require(choices.all { it.first.toString().length <= 200 && it.second.length in 1..200 }) { "MCP_INPUT_ENUM_LIMIT" }
-            require(!schema.has("pattern")) { "MCP_INPUT_PATTERN_SCHEMA_UNSUPPORTED" }
             listOf("minimum", "maximum").forEach { bound ->
                 if (schema.has(bound)) require(schema.opt(bound) is Number && schema.get(bound).toString().toBigDecimalOrNull() != null) { "MCP_INPUT_NUMERIC_BOUND_INVALID" }
             }
             require(!schema.has("exclusiveMinimum") && !schema.has("exclusiveMaximum") && !schema.has("multipleOf")) { "MCP_INPUT_NUMERIC_SCHEMA_UNSUPPORTED" }
             require(schema.optString("format") in setOf("", "email", "uri", "url", "date", "date-time")) { "MCP_INPUT_FORMAT_UNSUPPORTED" }
-            require(!schema.has("anyOf") && !schema.has("allOf") && !schema.has("not")) { "MCP_INPUT_SCHEMA_UNSUPPORTED" }
+            require(!schema.has("not")) { "MCP_INPUT_SCHEMA_UNSUPPORTED" }
             if (type == "string") require(schema.optInt("maxLength", 4000) in 1..4000 && schema.optInt("minLength", 0) in 0..schema.optInt("maxLength", 4000))
             if (multiple) require(schema.optInt("minItems", 0) in 0..choices.size && schema.optInt("maxItems", choices.size) in 1..choices.size)
         }
@@ -137,6 +180,8 @@ class McpElicitationForm(private val server: McpServerSetting) {
                 if (type == "integer" || type == "number") append("\n请输入${if (type == "integer") "整数" else "数字"}")
                 schema.opt("minimum")?.let { append("，最小值 ").append(it) }
                 schema.opt("maximum")?.let { append("，最大值 ").append(it) }
+                schema.optString("pattern").takeIf(String::isNotBlank)?.let { append("\n格式提示：").append(it.take(120)) }
+                if (schema.has("anyOf") || schema.has("allOf")) append("\n组合条件由服务端复核")
                 schema.optString("format").takeIf(String::isNotBlank)?.let { append("\n格式：").append(it) }
             }).put("kind", if (multiple) "multiple" else if (choices.isNotEmpty()) "single" else "text")
             .put("required", required && !(multiple && schema.optInt("minItems", 0) == 0) && !(type == "string" && choices.isEmpty() && schema.optInt("minLength", 0) == 0))

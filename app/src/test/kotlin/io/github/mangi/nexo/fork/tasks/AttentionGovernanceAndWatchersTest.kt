@@ -190,7 +190,22 @@ class AttentionGovernanceAndWatchersTest {
     }
 
     @Test
-    fun governanceAutoDemotesAfterTwoConsecutiveDismissalsAndResetsOnAcceptance() {
+    fun digestIsRecordedSilentlyDuringQuietHours() {
+        val now = epoch(2026, 12, 6, 23, 30)
+        val engine = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
+        engine.setQuietHours(true, 23 * 60, 7 * 60)
+        val decision = engine.evaluate(
+            ProactiveProposalCategory.DIGEST,
+            ProactiveProposalUrgency.NORMAL,
+            dedupKey = "quiet-digest",
+            nowMs = now,
+        )
+        assertEquals(ProactiveDeliveryMode.CARD_ONLY, decision.deliveryMode)
+        assertEquals("quiet_hours", decision.reason)
+    }
+
+    @Test
+    fun governanceAutoDemotesAfterThreeConsecutiveDismissalsAndResetsOnAcceptance() {
         val now = epoch(2026, 12, 6, 12, 0)
         val engine = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
 
@@ -198,14 +213,16 @@ class AttentionGovernanceAndWatchersTest {
         assertFalse(engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))
         assertFalse(engine.isDemoted(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))
 
-        // 2nd consecutive dismissal -> auto-demoted to silent DIGEST_BATCH
+        // 2nd consecutive dismissal stays active.
+        assertFalse(engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))
+        // The third consecutive dismissal demotes the category.
         assertTrue(engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))
         assertTrue(engine.isDemoted(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))
 
         val demotedDecision = engine.evaluate(
             ProactiveProposalCategory.BILL,
             ProactiveProposalUrgency.HIGH,
-            dedupKey = "bill-after-2-dismiss",
+            dedupKey = "bill-after-3-dismiss",
             sourcePackage = "com.eg.android.AlipayGphone",
             nowMs = now,
         )
@@ -461,6 +478,7 @@ class AttentionGovernanceAndWatchersTest {
     @Test
     fun resetDemotionClearsPackageEntriesAndDigestWorkerDecouplesPlugin2AndRetriesWhenBusy() = runBlocking {
         val engine = AttentionGovernanceEngine(context, zoneId = { zone }, dndActiveProvider = { false })
+        engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone")
         engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone")
         engine.recordDismissed(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone")
         assertTrue(engine.isDemoted(ProactiveProposalCategory.BILL, "com.eg.android.AlipayGphone"))

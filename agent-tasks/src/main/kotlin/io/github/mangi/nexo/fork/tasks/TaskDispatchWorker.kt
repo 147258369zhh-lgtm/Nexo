@@ -43,6 +43,8 @@ abstract class TaskDispatchWorker(
         maxConcurrentRuns: Int,
     ): AgentTaskCoordinator
 
+    protected open suspend fun notifyOpenAttention(dao: AgentTaskDao) = Unit
+
     private val foregroundMutex = Mutex()
     @Volatile private var foregroundPromoted = false
 
@@ -73,6 +75,7 @@ abstract class TaskDispatchWorker(
                 val dispatchJob = coroutineContext.job
                 try {
                     val summary = coordinator.tick(maxRuns = maxConcurrentRuns) { claimed ->
+                        notifyOpenAttention(dao)
                         if (claimed.isEmpty()) return@tick
                         scheduler.refreshNextDeadline(applicationContext)
                         // Hold the WorkManager notification only during the short transfer.
@@ -94,6 +97,7 @@ abstract class TaskDispatchWorker(
                         (dao.nextClaimableRunId(System.currentTimeMillis()) != null || dao.waitingStepIds().isNotEmpty())) {
                         scheduler.dispatchReady(applicationContext, "drain-$id").result.get(5, TimeUnit.SECONDS)
                     }
+                    notifyOpenAttention(dao)
                     triggers.poll(applicationContext)
                     scheduler.refreshNextDeadline(applicationContext)
                     prepared.complete(true) // No claims: finish polling before returning.

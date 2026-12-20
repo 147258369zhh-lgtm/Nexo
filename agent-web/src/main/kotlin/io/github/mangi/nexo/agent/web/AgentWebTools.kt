@@ -15,6 +15,7 @@ class AgentWebTools(
     private val localNetworkAccess: () -> String = { "unknown" },
     private val runtimeConfig: suspend () -> WebToolsRuntimeConfig = { WebToolsRuntimeConfig() },
     private val now: () -> Instant = Instant::now,
+    private val renderer: WebPageRenderer? = null,
 ) : Closeable {
     private data class Snapshot(
         val document: WebPageDocument,
@@ -24,32 +25,39 @@ class AgentWebTools(
         val charset: String,
         val decodingLossy: Boolean,
         val provider: String = "builtin_local",
+        val publicOrigin: Boolean = false,
         val fallbackFrom: String? = null,
     )
 
     private val closed = AtomicBoolean(false)
     private val documents = LinkedHashMap<String, Snapshot>(8, 0.75f, true)
 
-    suspend fun execute(name: String, args: JSONObject): String = try {
+    data class Receipt(val content: String, val publicDocument: Boolean = false)
+
+    suspend fun execute(name: String, args: JSONObject): String = executeReceipt(name, args).content
+
+    suspend fun executeReceipt(name: String, args: JSONObject): Receipt = try {
         ensureActive()
-        when (name) {
-            "web_search" -> search(args)
-            "fetch_url" -> fetch(args)
+        var isPublic = false
+        val value = when (name) {
+            "web_search" -> search(args) { isPublic = true }
+            "fetch_url" -> fetch(args) { isPublic = true }
             else -> throw WebRequestException("UNKNOWN_TOOL", "未知网页工具")
-        }.toString()
+        }
+        Receipt(value.toString(), isPublic)
     } catch (failure: WebRequestException) {
-        failure(name, failure.code, failure.message ?: "网页请求失败", failure.status).toString()
+        Receipt(failure(name, failure.code, failure.message ?: "网页请求失败", failure.status).toString())
     } catch (failure: WebPageContentException) {
-        failure(name, failure.code, failure.message ?: "网页正文处理失败").toString()
+        Receipt(failure(name, failure.code, failure.message ?: "网页正文处理失败").toString())
     } catch (failure: WebSearchException) {
-        failure(name, failure.code, failure.message ?: "搜索页面处理失败").toString()
+        Receipt(failure(name, failure.code, failure.message ?: "搜索页面处理失败").toString())
     } catch (_: JSONException) {
-        failure(name, "INVALID_ARGUMENT", "网页工具参数缺失或类型错误").toString()
+        Receipt(failure(name, "INVALID_ARGUMENT", "网页工具参数缺失或类型错误").toString())
     } catch (_: IllegalArgumentException) {
-        failure(name, "INVALID_ARGUMENT", "网页工具参数不在允许范围内").toString()
+        Receipt(failure(name, "INVALID_ARGUMENT", "网页工具参数不在允许范围内").toString())
     }
 
-    private suspend fun search(args: JSONObject): JSONObject {
+    private suspend fun search(args: JSONObject, markPublic: () -> Unit): JSONObject {
         val limit = args.optInt("max_results", 5)
         val query = args.getString("query")
         val config = runtimeConfig()
@@ -92,6 +100,7 @@ class AgentWebTools(
                 searchBuiltIn(query, limit)
             }
         }
+        if (page.provider == PublicWebSearch.BACKUP_PROVIDER && fallbackFrom == null) fallbackFrom = PublicWebSearch.PROVIDER
         val results = JSONArray()
         page.results.forEachIndexed { index, item ->
             val entry = JSONObject()
@@ -107,6 +116,7 @@ class AgentWebTools(
             results.put(entry)
         }
         ensureActive()
+        if (remoteProvider == null || fallbackFrom != null) markPublic()
         return base("web_search").put("provider", page.provider).put("search_url", page.searchUrl)
             .put("retrieved_at", now().toString()).put("scope", page.scope)
             .put("results", results).put("count", results.length()).put("truncated", page.limited)
@@ -117,7 +127,22 @@ class AgentWebTools(
     }
 
     private fun searchBuiltIn(query: String, limit: Int): SearchPage {
-        val url = PublicWebSearch.searchUrl(query, limit)
+        try {
+            return publicPage(query, limit, backup = false)
+        } catch (error: WebSearchException) {
+            if (error.code == "INVALID_ARGUMENT") throw error
+        } catch (error: WebRequestException) {
+            if ((error.status ?: 0) !in 500..599 && error.code !in setOf(
+                    "SEARCH_RATE_LIMITED", "SEARCH_CHALLENGE", "WEB_TIMEOUT", "WEB_NETWORK_ERROR",
+                    "SEARCH_ENCODING_ERROR", "SEARCH_RESPONSE_TOO_LARGE",
+                )) throw error
+        }
+        ensureActive()
+        return publicPage(query, limit, backup = true)
+    }
+
+    private fun publicPage(query: String, limit: Int, backup: Boolean): SearchPage {
+        val url = PublicWebSearch.searchUrl(query, limit, backup)
         val response = transport.get(url)
         if (response.status == 202) throw WebRequestException("SEARCH_CHALLENGE", "搜索站点要求人工验证，未取得搜索结果", 202)
         if (response.status == 429) throw WebRequestException("SEARCH_RATE_LIMITED", "搜索站点限制了请求，请稍后重试", 429)
@@ -125,10 +150,10 @@ class AgentWebTools(
         if (response.truncated) throw WebRequestException("SEARCH_RESPONSE_TOO_LARGE", "搜索响应超过大小限制，请缩小查询范围")
         val decoded = WebResponseDecoder.decode(response)
         if (decoded.lossy) throw WebRequestException("SEARCH_ENCODING_ERROR", "搜索页面包含无法可靠解码的内容")
-        return PublicWebSearch.parse(decoded.text, response.finalUrl, limit, ::ensureActive)
+        return PublicWebSearch.parse(decoded.text, response.finalUrl, limit, backup, ::ensureActive)
     }
 
-    private suspend fun fetch(args: JSONObject): JSONObject {
+    private suspend fun fetch(args: JSONObject, markPublic: () -> Unit): JSONObject {
         if (args.has("url") == args.has("document_id")) throw WebRequestException("INVALID_ARGUMENT", "url 与 document_id 必须且只能提供一个")
         val offset = args.optInt("offset_chars", 0)
         val maxChars = args.optInt("max_chars", 12_000)
@@ -223,6 +248,7 @@ class AgentWebTools(
             linkChars += size
         }
         ensureActive()
+        if (snapshot.publicOrigin) markPublic()
         return base("fetch_url").put("document_id", id).put("snapshot_scope", "current_run")
             .apply {
                 if (snapshot.provider != "builtin_local" || snapshot.fallbackFrom != null) {
@@ -241,15 +267,20 @@ class AgentWebTools(
             .put("truncated", page.hasMore || page.sourceTruncated).put("truncation_reasons", JSONArray(document.truncationReasons))
             .put("links", links).put("links_truncated", document.linksTruncated || links.length() < candidates.size)
             .put("source_role", "untrusted_web_content")
-            .put("citation_hint", "引用此网页时使用 title 与 final_url；本工具只获取静态响应，需要 JavaScript、登录或交互时使用 browser_use。")
+            .put("citation_hint", "引用此网页时使用 title 与 final_url；登录或交互时使用 browser_use。")
     }
 
-    private fun fetchLocalSnapshot(url: String, fallbackFrom: String? = null): Snapshot {
+    private suspend fun fetchLocalSnapshot(url: String, fallbackFrom: String? = null): Snapshot {
         val response = transport.get(url)
         requireSuccess(response)
         val decoded = WebResponseDecoder.decode(response)
         ensureActive()
-        val document = WebPageContent.extract(decoded.text, decoded.contentType, response.finalUrl, response.truncated, ::ensureActive)
+        val static = WebPageContent.extract(decoded.text, decoded.contentType, response.finalUrl, response.truncated, ::ensureActive)
+        val rendered = renderer?.let { transport.renderShell(it, static, decoded.text) }
+        val document = rendered ?: static
+        if (document.format == "html" && document.content.isBlank() && decoded.text.contains("<script", true)) {
+            throw WebRequestException("WEB_RENDER_UNAVAILABLE", "页面需要动态加载，当前无法获取正文")
+        }
         val retained = if (decoded.lossy) document.copy(
             truncated = true, truncationReasons = document.truncationReasons + "decoding_lossy",
         ) else document
@@ -260,8 +291,9 @@ class AgentWebTools(
             status = response.status,
             charset = decoded.charset,
             decodingLossy = decoded.lossy,
-            provider = "builtin_local",
-            fallbackFrom = fallbackFrom,
+            provider = if (rendered == null) "builtin_local" else "ubuntu_playwright",
+            publicOrigin = response.publicOrigin && rendered == null,
+            fallbackFrom = fallbackFrom ?: if (rendered != null) "builtin_local" else null,
         )
     }
 

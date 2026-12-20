@@ -192,7 +192,7 @@ class AgentConversationStoreTest {
                     input = "", isStreaming = false, thinkingEnabled = false,
                 )), mapOf("role" to "旅人", "ordinary" to "查看电量"), mapOf("role" to 1L, "ordinary" to 2L),
             )
-            val restored = AgentConversationStore.load(context)
+            val restored = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             role = restored.conversationsById.getValue("role")
             assertEquals(binding, role.roleplay)
             assertEquals(listOf(original), role.journal)
@@ -287,7 +287,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val snapshot = AgentConversationStore.load(context)
+        val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
 
         assertEquals("conv-1", snapshot.selectedConversationId)
         assertEquals("屏幕分析", snapshot.titles.getValue("conv-1"))
@@ -376,7 +376,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val snapshot = AgentConversationStore.load(context)
+        val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertEquals("", snapshot.titles.getValue("conv-notice"))
         assertEquals(
             notice,
@@ -399,10 +399,10 @@ class AgentConversationStoreTest {
             updatedAt = mapOf("conv-a" to 1L, "conv-b" to 1L),
         )
         persistence.save(context, snapshot(base.copy(modelId = "model-x")))
-        assertEquals("model-x", AgentConversationStore.load(context).conversationsById.getValue("conv-a").modelId)
+        assertEquals("model-x", kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.getValue("conv-a").modelId)
 
         persistence.save(context, snapshot(base.copy(modelId = "model-y")))
-        val restored = AgentConversationStore.load(context).conversationsById
+        val restored = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById
         assertEquals("model-y", restored.getValue("conv-a").modelId)
         assertEquals(null, restored.getValue("conv-b").modelId)
     }
@@ -426,7 +426,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val restored = AgentConversationStore.load(context)
+        val restored = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             .conversationsById
             .getValue("conv-unknown")
 
@@ -485,7 +485,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val snapshot = AgentConversationStore.load(context)
+        val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
 
         assertEquals(60, snapshot.conversationsById.size)
         val restored = snapshot.conversationsById.getValue("conv-0")
@@ -513,7 +513,7 @@ class AgentConversationStoreTest {
         dao.insertMessages(listOf(ConversationMessageEntity("dormant-last", "dormant", 0, "assistant", "内容".repeat(20_000))))
         dao.insertState(ConversationStateEntity(selectedConversationId = "active"))
 
-        val dormant = AgentConversationStore.load(context).conversationsById.getValue("dormant")
+        val dormant = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.getValue("dormant")
 
         assertFalse(dormant.isConversationLoaded)
         assertTrue(dormant.history.isEmpty())
@@ -531,7 +531,7 @@ class AgentConversationStoreTest {
         AgentConversationStore.save(context, "active", mapOf("active" to base, "role" to role),
             mapOf("active" to "当前", "role" to "旅人"), mapOf("active" to 2L, "role" to 1L))
 
-        val placeholder = AgentConversationStore.load(context).conversationsById.getValue("role")
+        val placeholder = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.getValue("role")
 
         assertFalse(placeholder.isConversationLoaded)
         assertEquals(null, placeholder.roleplay)
@@ -634,7 +634,7 @@ class AgentConversationStoreTest {
                 .conversationDao()
                 .contextCheckpoint("conv-large")!!
         }
-        val restored = AgentConversationStore.load(context)
+        val restored = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             .conversationsById
             .getValue("conv-large")
 
@@ -674,7 +674,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val restored = AgentConversationStore.load(context)
+        val restored = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             .conversationsById
             .getValue("conv-legacy-large")
 
@@ -684,7 +684,7 @@ class AgentConversationStoreTest {
 
     @Test
     fun loadKeepsDatabaseEmptyUntilFirstMessageIsSent() {
-        val snapshot = AgentConversationStore.load(context)
+        val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
 
         assertTrue(snapshot.conversationsById.isEmpty())
         assertEquals(null, snapshot.selectedConversationId)
@@ -694,7 +694,7 @@ class AgentConversationStoreTest {
     fun characterGreetingIsLocalAndOrdinaryNewConversationReturnsToNexo() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
-            val state = AgentAppState(context, scope)
+            val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
             val binding = RoleplayBinding(
                 "local-character", CharacterCardCodec.encodeJson(CharacterCardCodec.create("旅人")),
                 "旅人", userName = "小林",
@@ -720,7 +720,7 @@ class AgentConversationStoreTest {
     fun creatingConversationKeepsEmptyStateOutOfHistoryAndDatabase() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
-            val state = AgentAppState(context, scope)
+            val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
             val initial = requireNotNull(state.conversationPaneState.selectedConversationId)
             state.createConversation()
@@ -766,7 +766,7 @@ class AgentConversationStoreTest {
             )
         }
 
-        val snapshot = AgentConversationStore.load(context)
+        val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertTrue(snapshot.conversationsById.isEmpty())
         assertEquals(null, snapshot.selectedConversationId)
     }
@@ -797,7 +797,7 @@ class AgentConversationStoreTest {
             )
             persistence.save(context, firstSnapshot)
 
-            val loaded = AgentConversationStore.load(context)
+            val loaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             assertEquals(setOf("conv-1"), loaded.pinnedIds)
 
             // conv-2 处于未展开（isConversationLoaded = false）状态时切换置顶，也应正确写回数据库。
@@ -807,7 +807,7 @@ class AgentConversationStoreTest {
                 loaded.copy(pinnedIds = setOf("conv-2")),
             )
 
-            val reloaded = AgentConversationStore.load(context)
+            val reloaded = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
             assertEquals(setOf("conv-2"), reloaded.pinnedIds)
         }
     }

@@ -79,7 +79,7 @@ open class ProactiveProposalStore(
     private val daoProvider: (Context) -> ProactiveProposalDao,
     protected val governance: AttentionGovernanceEngine,
     protected val clock: () -> Long,
-    private val headsUpNotifier: (Context, String, String, String) -> Unit,
+    private val headsUpNotifier: (Context, String, String, String) -> Boolean,
 ) {
     private val appContext = context.applicationContext ?: context
 
@@ -98,6 +98,7 @@ open class ProactiveProposalStore(
             if (!draft.hasValidPayload()) {
                 return@withLock ProactiveSubmitResult(null, ProactiveDeliveryMode.SUPPRESSED, "invalid_action_payload")
             }
+            expireAndLearn(now)
             val decision = governance.evaluate(
                 category = draft.category,
                 urgency = draft.urgency,
@@ -171,7 +172,9 @@ open class ProactiveProposalStore(
 
             if (decision.deliveryMode == ProactiveDeliveryMode.HEADS_UP && allowHeadsUpNotification) {
                 val summaryText = entity.shortSummary.ifBlank { entity.title }
-                headsUpNotifier(appContext, "proactive:${entity.id}", entity.title, summaryText)
+                if (headsUpNotifier(appContext, "proactive:${entity.id}", entity.title, summaryText)) {
+                    governance.setNotified(entity.id, true)
+                }
             }
             ProactiveSubmitResult(entity, decision.deliveryMode, decision.reason)
         }
@@ -188,9 +191,30 @@ open class ProactiveProposalStore(
             }
         }
 
+    /** Only an actually posted, unanswered reminder counts as ignored. Keep the card in history. */
+    protected suspend fun expireAndLearn(now: Long): Int = expiryMutex.withLock {
+        val dao = proposalDao()
+        var count = 0
+        do {
+            val rows = dao.expiredBatch(now)
+            for (row in rows) {
+                if (dao.expireIfCurrent(row.id, row.status, now) != 1) continue
+                count++
+                if (!governance.wasNotified(row.id)) continue
+                governance.setNotified(row.id, false)
+                if (row.parsedStatus() == ProactiveProposalStatus.PENDING &&
+                    row.parsedDeliveryMode() == ProactiveDeliveryMode.HEADS_UP
+                ) governance.recordDismissed(row.parsedCategory(), row.sourcePackage)
+            }
+        } while (rows.size == 64)
+        count
+    }
+
+    internal suspend fun mostRecentDigest() = proposalDao().latestDigest(ProactiveActions.ACTION_OPEN_DIGEST)
+
     suspend fun listActive(limit: Int = 50): List<ProactiveProposalEntity> = withContext(Dispatchers.IO) {
         val now = clock()
-        proposalDao().expireStale(now)
+        expireAndLearn(now)
         proposalDao().activeNow(now, limit)
     }
 
@@ -209,5 +233,6 @@ open class ProactiveProposalStore(
 
     private companion object {
         val submitMutex = Mutex()
+        val expiryMutex = Mutex()
     }
 }

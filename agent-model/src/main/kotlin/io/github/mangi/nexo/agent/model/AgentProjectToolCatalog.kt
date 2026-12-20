@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object AgentProjectToolCatalog {
-    val names = setOf("project_workspace_status", "project_workspace_publish")
+    val names = setOf("project_workspace_status", "project_workspace_publish", "project_git")
     fun appendTo(tools: JSONArray) {
         tools.put(AgentToolSchema.function("project_workspace_status", "查看本次运行绑定的项目工作副本、原目录只读状态、文件变更与发布指纹。首次使用按授权目录建立副本；文件和终端均使用该副本。",
             JSONObject().put("type", "object").put("properties", JSONObject()
@@ -17,5 +17,15 @@ object AgentProjectToolCatalog {
                     .put("items", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 2048)))
                 .put("change_fingerprint", JSONObject().put("type", "string").put("minLength", 64).put("maxLength", 64)))
                 .put("required", JSONArray(listOf("paths", "change_fingerprint"))).put("additionalProperties", false)))
+        val actions = listOf("status", "branches", "diff", "stat", "init", "clone", "snapshot",
+            "restore_snapshot", "checkout", "stage", "commit", "pull", "push", "create_pull_request")
+        val properties = JSONObject().put("action", JSONObject().put("type", "string").put("enum", JSONArray(actions)))
+        for (name in listOf("url", "branch", "message", "snapshot_id", "title", "body")) {
+            properties.put(name, JSONObject().put("type", "string").put("maxLength", if (name == "body") 65536 else 2048))
+        }
+        tools.put(AgentToolSchema.function("project_git",
+            "仅对当前会话绑定的项目副本操作。clone 需空的项目副本和公开格式的 HTTPS GitHub URL，禁止传入令牌。已有文件可用 init。stage 暂存全部变更，先检查 diff 和 stat，再根据改动生成简短 message 提交。restore_snapshot 默认恢复最近快照，新增文件保留。push 与建 PR 需逐次确认。",
+            JSONObject().put("type", "object").put("properties", properties)
+                .put("required", JSONArray(listOf("action"))).put("additionalProperties", false)))
     }
 }

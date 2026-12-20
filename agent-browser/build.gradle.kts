@@ -31,6 +31,8 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.browser)
     implementation(project(":agent-android"))
     implementation(project(":core-runtime"))
     implementation(project(":agent-run"))

@@ -81,9 +81,16 @@ fun projectMetricScreen(
         MetricDistribution(key.third.ifBlank { key.second }, metricKnownSum(values.map { it.metrics }) { it.reportedTotalTokens() },
             "${(providerNames[key.first] ?: key.first)} · ${values.sumOf { it.metrics.requestAttempts }} 请求", values.any { !it.metrics.usageComplete })
     }
-    val sourceDistribution = filtered.groupBy { it.source }.map { (source, runs) ->
+    val sourceDistribution = filtered.groupBy { run ->
+        if (source == null) metricDefaultSourceGroup(run) else run.source
+    }.map { (group, runs) ->
         val samples = runs.flatMap { metricsByRun[it.recordId] ?: listOf(it.metrics) }
-        MetricDistribution(sourceLabels[source].orEmpty(), metricKnownSum(samples) { it.reportedTotalTokens() },
+        val label = when (group) {
+            METRIC_CHAT_GROUP -> "真实对话"
+            METRIC_BACKGROUND_GROUP -> "后台杂项"
+            else -> sourceLabels[group].orEmpty().ifBlank { group }
+        }
+        MetricDistribution(label, metricKnownSum(samples) { it.reportedTotalTokens() },
             "${runs.size} 次运行 · ${samples.sumOf { it.requestAttempts }} 请求", samples.any { !it.usageComplete })
     }
     val timeline = adaptiveMetricTimeline(
@@ -94,6 +101,17 @@ fun projectMetricScreen(
     )
     return MetricScreenData(sources, models, providers, filtered, selectedModels, usages, approvalUsages,
         modelDistribution, sourceDistribution, timeline, modelsByRun, ids, records.any { it.status != AgentMetricStatus.RUNNING })
+}
+
+private const val METRIC_CHAT_GROUP = "\u0000chat"
+private const val METRIC_BACKGROUND_GROUP = "\u0000background"
+
+internal fun metricDefaultSourceGroup(run: MetricRun): String = when {
+    run.source == "utility" && run.operation in setOf("connection_probe", "archive_classification", "title_generation", "local_benchmark") -> METRIC_BACKGROUND_GROUP
+    run.source in setOf("memory_extraction", "skill_evolution", "skill_translation", "transcript_refine", "prompt_optimization") &&
+        run.operation == "model_task" -> METRIC_BACKGROUND_GROUP
+    run.source in setOf("agent_ui", "nexo_voice") && run.operation in setOf("chat", "resume_input", "rewrite_reply") -> METRIC_CHAT_GROUP
+    else -> run.source
 }
 
 internal fun metricDateInPeriod(

@@ -30,6 +30,10 @@ internal open class AgentTaskWorker(
 
     override suspend fun getForegroundInfo(): ForegroundInfo = createForegroundInfo()
 
+    override suspend fun notifyOpenAttention(dao: AgentTaskDao) {
+        TaskAttentionNotifications.showOpen(applicationContext, dao)
+    }
+
     override fun createTaskRunner(): AgentTaskRunner = DefaultAgentTaskRunner(applicationContext)
 
     override suspend fun acquireExecution(id: String, onStop: () -> Unit): Boolean =

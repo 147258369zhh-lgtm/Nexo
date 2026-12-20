@@ -19,6 +19,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentWebToolsTest {
+    @Test fun dynamicShellOnlyPrefetchesSameOriginScriptsAndNeverFlagsRenderedOutputAsPublic() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request.url.toString()
+            val script = request.url.encodedPath == "/app.js"
+            val content = if (script) "document.title = 'test'" else
+                "<main>Loading</main><script src='/app.js'></script><script src='https://third.example/s.js'></script>"
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .header("Content-Type", if (script) "application/javascript" else "text/html")
+                .body(content.toResponseBody()).build()
+        }.build()
+        val renderer = WebPageRenderer { bundle ->
+            assertEquals(setOf("https://news.example/app.js"), bundle.scripts.keys)
+            "<main>Rendered article</main>"
+        }
+        AgentWebTools(WebHttpTransport(client), renderer = renderer).use { tools ->
+            val receipt = tools.executeReceipt("fetch_url", JSONObject().put("url", "https://news.example/"))
+            assertEquals(listOf("https://news.example/", "https://news.example/app.js"), requests)
+            assertTrue(receipt.content, JSONObject(receipt.content).getString("text").contains("Rendered article"))
+            assertFalse(receipt.publicDocument)
+        }
+    }
+
+    @Test fun privateOriginDoesNotQualifyForCloudExtraction() = kotlinx.coroutines.runBlocking {
+        WebFixtureServer { WebFixtureResponse(body = "internal".toByteArray()) }.use { server ->
+            tools().use { tools ->
+                val receipt = tools.executeReceipt("fetch_url", JSONObject().put("url", server.url()))
+                assertTrue(JSONObject(receipt.content).getBoolean("ok"))
+                assertFalse(receipt.publicDocument)
+            }
+        }
+    }
+
     @Test fun cachedPagesShareTheSameSnapshotWithoutAnotherRequest() {
         val source = "第一行\n" + "a".repeat(998) + "😀" + "正文".repeat(900)
         WebFixtureServer { WebFixtureResponse(body = source.toByteArray()) }.use { server ->
@@ -114,6 +148,26 @@ class AgentWebToolsTest {
             val result = call(tools, "web_search", JSONObject().put("query", "example"))
             assertFalse(result.getBoolean("ok"))
             assertEquals("SEARCH_CHALLENGE", result.getString("code"))
+        }
+    }
+
+    @Test fun rateLimitedPublicProviderFallsBackOnceWithBoundedResults() {
+        val hosts = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            hosts += request.url.host
+            val primary = hosts.size == 1
+            assertEquals("中文 1", request.url.queryParameter("q"))
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (primary) 429 else 200).message("test")
+                .header("Content-Type", "text/html")
+                .body("""<ol id="b_results"><li class="b_algo"><h2><a href="https://example.test/">来源</a></h2><p>正文</p></li></ol>""".toResponseBody()).build()
+        }.build()
+        AgentWebTools(WebHttpTransport(client)).use { tools ->
+            val result = call(tools, "web_search", JSONObject().put("query", "中文 1"))
+            assertEquals(listOf("html.duckduckgo.com", "www.bing.com"), hosts)
+            assertEquals("bing_html", result.getString("provider"))
+            assertEquals("duckduckgo_html", result.getString("fallback_from"))
+            assertEquals("https://example.test/", result.getJSONArray("results").getJSONObject(0).getString("url"))
         }
     }
 

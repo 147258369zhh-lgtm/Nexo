@@ -39,7 +39,7 @@ import kotlinx.coroutines.Deferred
 internal class AgentAppState(
     context: Context,
     private val scope: CoroutineScope,
-    initialConversations: AgentConversationStore.Snapshot = AgentConversationStore.load(context),
+    initialConversations: AgentConversationStore.Snapshot,
     private val prepareRuntimeConfig: suspend (String?) -> ModelConfig? = RuntimeConfigRepository::runtimeConfigForSelection,
 ) {
     internal data class ChatTitleInput(

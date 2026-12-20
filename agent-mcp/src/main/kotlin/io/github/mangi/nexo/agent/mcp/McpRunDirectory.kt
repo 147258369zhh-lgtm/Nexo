@@ -64,6 +64,12 @@ class McpRunDirectory(
     }
 
     companion object {
+        suspend fun configuredHttpUrls(connections: McpConnections): List<String> =
+            connections.enabledServers().filter {
+                it.enabled && McpPresetServerIds.visibleToAgent(it) &&
+                    it.transportType == io.github.mangi.nexo.data.model.McpTransportType.HTTP
+            }.map { it.url }.distinct()
+
         suspend fun load(connections: McpConnections, operations: McpServerOperations): McpRunDirectory {
             currentCoroutineContext().ensureActive()
             RunExecutionScope.current()?.throwIfCancelled()

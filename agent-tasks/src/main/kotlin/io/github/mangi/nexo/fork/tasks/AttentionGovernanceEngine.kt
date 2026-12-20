@@ -16,7 +16,7 @@ data class AttentionGovernanceDecision(
  * Enforces:
  * - master enabled toggle
  * - per-dedupKey cooldown
- * - 2-strike consecutive dismissal learning -> automatic silent DIGEST_BATCH demotion
+ * - 3-strike consecutive dismissal learning -> automatic silent DIGEST_BATCH demotion
  * - configurable Quiet Hours (default 23:00-07:30)
  * - Android Do Not Disturb (`NotificationManager.currentInterruptionFilter`)
  * - hourly (default 2) & daily (default 8) heads-up budgets
@@ -29,6 +29,9 @@ class AttentionGovernanceEngine(
 ) {
     private val appContext = context.applicationContext ?: context
     private val prefs = AttentionGovernancePrefs(appContext)
+
+    internal fun wasNotified(id: String) = prefs.wasNotified(id)
+    internal fun setNotified(id: String, posted: Boolean) = prefs.setNotified(id, posted)
 
     fun settings(): ProactiveGovernanceSettings = prefs.readSettings()
 
@@ -197,7 +200,14 @@ class AttentionGovernanceEngine(
             }
         }
 
+        if (isDemoted(category, sourcePackage)) {
+            return AttentionGovernanceDecision(ProactiveDeliveryMode.DIGEST_BATCH, "demoted_by_dismissals")
+        }
+
         if (category == ProactiveProposalCategory.DIGEST) {
+            if (isQuietHours(nowMs)) {
+                return AttentionGovernanceDecision(ProactiveDeliveryMode.CARD_ONLY, "quiet_hours")
+            }
             return if (current.digestDeliveryChannel.sendsNotification) {
                 if (isDndActive()) {
                     AttentionGovernanceDecision(ProactiveDeliveryMode.CARD_ONLY, "digest_android_dnd")
@@ -207,10 +217,6 @@ class AttentionGovernanceEngine(
             } else {
                 AttentionGovernanceDecision(ProactiveDeliveryMode.CARD_ONLY, "digest_card")
             }
-        }
-
-        if (isDemoted(category, sourcePackage)) {
-            return AttentionGovernanceDecision(ProactiveDeliveryMode.DIGEST_BATCH, "demoted_by_dismissals")
         }
 
         if (isQuietHours(nowMs)) {
@@ -341,7 +347,7 @@ class AttentionGovernanceEngine(
     }
 
     companion object {
-        const val DEMOTION_STRIKE_LIMIT = 2
+        const val DEMOTION_STRIKE_LIMIT = 3
         const val HOUR_MS = 60L * 60L * 1_000L
         const val DAY_MS = 24L * HOUR_MS
         const val DEFAULT_COOLDOWN_MS = 30L * 60L * 1_000L

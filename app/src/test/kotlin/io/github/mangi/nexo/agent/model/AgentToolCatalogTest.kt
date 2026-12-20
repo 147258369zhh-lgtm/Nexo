@@ -308,7 +308,7 @@ class AgentToolCatalogTest {
             "deliver_file",
             "download_media",
             "project_workspace_status",
-            "project_workspace_publish",
+            "project_workspace_publish", "project_git",
         )
     }
 }

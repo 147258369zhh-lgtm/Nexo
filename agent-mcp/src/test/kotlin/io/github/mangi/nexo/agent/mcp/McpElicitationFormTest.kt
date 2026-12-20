@@ -12,6 +12,28 @@ class McpElicitationFormTest {
     private fun params(properties: JSONObject) = JSONObject().put("requestedSchema",
         JSONObject().put("type", "object").put("properties", properties))
 
+    @Test fun projectsSimpleAlternativesAndBoundsWithoutRunningServerPatterns() {
+        val properties = JSONObject("""{"code":{"pattern":"(a+)+$","allOf":[{"minLength":2},{"maxLength":5}]},
+            "style":{"anyOf":[{"const":"a"},{"const":"b","title":"B"}]}}""")
+        val result = form.handle(params(properties), null, null) { _, request ->
+            val fields = request.getJSONArray("questions")
+            val code = (0..1).map(fields::getJSONObject).single { it.getString("id") == "code" }
+            assertEquals(5, code.getInt("max_length"))
+            assertEquals(true, code.getString("question").contains("(a+)+$"))
+            JSONObject("""{"status":"answered","answers":[{"id":"code","text":"ab"},{"id":"style","selected_ids":["choice-1"]}]}""")
+        }
+        assertEquals("b", result.getJSONObject("content").getString("style"))
+        assertEquals("ab", result.getJSONObject("content").getString("code"))
+    }
+
+    @Test fun neverDegradesNestedCredentialRequestsToText() {
+        val properties = JSONObject("""{"field":{"anyOf":[{"allOf":[{"title":"password"}]}]}}""")
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            form.handle(params(properties), null, null) { _, _ -> error("must not ask") }
+        }
+        assertEquals("MCP_SECRET_INPUT_REQUIRES_SECURE_FLOW", failure.message)
+    }
+
     @Test fun validatesAllPagesBeforeAsking() {
         val properties = JSONObject()
         repeat(6) { properties.put("field$it", JSONObject()) }

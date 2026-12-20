@@ -57,10 +57,16 @@ class ConnectorCatalogTest {
         val recipes = StdioPresets.parse(asset(StdioPresets.assetPath))
         for (entry in local) {
             val server = recipes.getValue(entry.id).draft(entry, "debian", "project").copy(enabled = true)
-            assertFalse(McpPresetServerIds.visibleToAgent(server))
-            assertFalse(McpPresetServerIds.visibleToAgent(server.copy(id = "eta-mcp-" + entry.id)))
-            assertTrue(McpPresetServerIds.visibleToAgent(server, desktopConnected = true))
+            // A configured phone runner must be discoverable even before its first successful check.
+            assertNull(server.lastHealthyAt)
+            assertTrue(McpPresetServerIds.visibleToAgent(server))
+            assertTrue(McpPresetServerIds.visibleToAgent(server.copy(id = "eta-mcp-" + entry.id)))
             assertTrue(McpPresetServerIds.visibleToAgent(server.copy(id = "custom")))
+            val desktop = server.copy(executionTarget = "desktop", lastHealthyAt = 123L)
+            assertFalse(McpPresetServerIds.visibleToAgent(desktop))
+            assertFalse(McpPresetServerIds.visibleToAgent(desktop.copy(id = "custom")))
+            assertFalse(McpPresetServerIds.visibleToAgent(desktop.copy(id = "eta-mcp-" + entry.id)))
+            assertTrue(McpPresetServerIds.visibleToAgent(desktop, desktopConnected = true))
         }
         assertEquals(localIds, local.map { it.id }.toSet())
         assertTrue(local.all { !it.isNonMcp && it.toRemotePreset() == null && it.endpoint == null })

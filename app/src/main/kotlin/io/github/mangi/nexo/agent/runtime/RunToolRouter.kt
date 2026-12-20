@@ -159,10 +159,26 @@ internal class RunToolRouter(
         privilegedFallbackAvailable = ::privilegedFallbackAvailable,
     )
 
+    private val projectGit = env.projectWorkspace?.let { workspace ->
+        runProjectGit(appContext, workspace) { request.config.terminalTools && currentPermissions().terminalTools }
+    }
+
+    private suspend fun withProjectSnapshot(
+        call: AgentToolProtocol.ToolCall,
+        dispatch: suspend () -> AgentToolProtocol.ToolResult,
+    ): AgentToolProtocol.ToolResult {
+        val git = projectGit ?: return dispatch()
+        val edits = call.name in io.github.mangi.nexo.agent.model.AgentFileToolNames.writeNames ||
+            call.name in setOf("terminal", "terminal_job", "terminal_daemon") &&
+            JSONObject(call.argumentsJson).optString("action", "exec") in setOf("exec", "start", "open", "write")
+        return if (edits) git.beforeEdit(dispatch) else dispatch()
+    }
+
     val localExecutor = AgentLocalTools(
         context = appContext,
         logger = AndroidAgentLogger,
         browserRunId = request.runId,
+        projectWorkspace = env.projectWorkspace,
         executionSelection = env.executionSelection,
         browserSession = appBrowserSessions.get(browserKey),
         guiControl = guiRun,
@@ -397,6 +413,11 @@ internal class RunToolRouter(
         },
         capabilitiesProvider = { toolCapabilities.capture(appContext) },
         baseToolExecutor = AgentToolProtocol.ToolExecutor { call ->
+            if (call.name == "project_git") {
+                return@ToolExecutor AgentToolProtocol.ToolResult(
+                    JSONObject().put("ok", false).put("code", "PROJECT_OWNER_REQUIRED").toString(),
+                )
+            }
             if (call.name == "phone_macro") {
                 phoneMacros.invalidateRecording()
                 return@ToolExecutor AgentToolProtocol.ToolResult(
@@ -420,7 +441,7 @@ internal class RunToolRouter(
                         else -> {
                             val arguments = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
                             onDispatch(call, runHosts.hostId(call.name, arguments).value)
-                            routingExecutor.execute(call)
+                            withProjectSnapshot(call) { routingExecutor.execute(call) }
                         }
                     }
                 }
@@ -510,7 +531,7 @@ internal class RunToolRouter(
                         android.util.Log.w("RunToolRouter", "Failure learning unavailable", failure)
                     }
                 }
-            }) { dispatchAuthorized(call, onDispatch) }.also { result ->
+            }) { withProjectSnapshot(call) { dispatchAuthorized(call, onDispatch) } }.also { result ->
                 if (recording && call.name == "tap_element") {
                     if (frame == null) phoneMacros.invalidateRecording() else {
                         val args = runCatching { JSONObject(call.argumentsJson) }.getOrNull()
@@ -588,6 +609,21 @@ internal class RunToolRouter(
         call: AgentToolProtocol.ToolCall,
         onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
     ): AgentToolProtocol.ToolResult {
+        if (call.name == "project_git") {
+            access.beforeDispatch(call)?.let { return it }
+            val git = projectGit ?: return AgentToolProtocol.ToolResult(
+                JSONObject().put("ok", false).put("code", "NO_PROJECT_WORKSPACE").toString(),
+            )
+            onDispatch(call, "project-git")
+            val content = try {
+                git.execute(JSONObject(call.argumentsJson))
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException || failure is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw failure
+                JSONObject().put("ok", false).put("code", "PROJECT_GIT_FAILED")
+                    .put("type", failure.javaClass.simpleName).toString()
+            }
+            return AgentToolProtocol.ToolResult(content)
+        }
         if (call.name in AgentSubagentToolCatalog.names) {
             return if (!subagentAllowed()) {
                 AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "SUBAGENT_DISABLED").put("message", "Subagent 权限已关闭").toString())

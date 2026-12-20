@@ -44,6 +44,8 @@ class RuntimeToolCatalog(
     suspend fun load(
         context: Context,
         controller: RunLifecycle,
+        loadConfiguredMcpUrls: (suspend () -> List<String>)? = null,
+        onPeerUrls: ((List<String>) -> Unit)? = null,
         loadMcp: suspend () -> McpRunDirectory,
     ): RuntimeToolSnapshots {
         if (controller.isOnDeviceOnly) return RuntimeToolSnapshots(
@@ -62,11 +64,22 @@ class RuntimeToolCatalog(
                 empty()
             }
 
+        val earlyA2a = if (onPeerUrls != null) withContext(Dispatchers.IO) {
+            optional("a2a", "A2A", { A2ARunSnapshot.EMPTY }) { A2ARunSnapshot.load(dao(context)) }
+        } else null
+        if (onPeerUrls != null) {
+            val urls = optional("mcp_presence", "MCP", { emptyList() }) {
+                loadConfiguredMcpUrls?.invoke().orEmpty()
+            }
+            optional("peer_presence", "Peer presence", { Unit }) {
+                onPeerUrls((urls + earlyA2a!!.configuredUrls).distinct())
+            }
+        }
         val mcp = optional("mcp", "MCP", { McpRunDirectory(emptyList()) }, loadMcp)
         val api = withContext(Dispatchers.IO) {
             optional("api", "REST API", { ApiConnectorSnapshot.EMPTY }) { ApiConnectorSnapshot.load(apiService(context)) }
         }
-        val a2a = withContext(Dispatchers.IO) {
+        val a2a = earlyA2a ?: withContext(Dispatchers.IO) {
             optional("a2a", "A2A", { A2ARunSnapshot.EMPTY }) { A2ARunSnapshot.load(dao(context)) }
         }
         val mail = withContext(Dispatchers.IO) {

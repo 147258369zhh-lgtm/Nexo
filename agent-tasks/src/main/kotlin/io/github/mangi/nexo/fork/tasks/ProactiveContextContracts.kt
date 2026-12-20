@@ -35,7 +35,18 @@ data class DigestTopicHighlight(
     val title: String,
     val snippet: String = "",
     val url: String = "",
+    val media: List<DigestMediaReference> = emptyList(),
 )
+
+/** References remain in the proposal payload so consumers can render them when supported. */
+data class DigestMediaReference(
+    val type: DigestMediaType,
+    val uri: String,
+    val title: String = "",
+    val mimeType: String = "",
+)
+
+enum class DigestMediaType { IMAGE, CHART, LINK, ATTACHMENT }
 
 data class DigestTopicBriefing(
     val topic: String,

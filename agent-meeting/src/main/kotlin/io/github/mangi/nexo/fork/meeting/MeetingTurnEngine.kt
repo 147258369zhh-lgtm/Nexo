@@ -110,6 +110,7 @@ abstract class MeetingTurnEngine(
             // Capture history before appending the current user message. The current request is sent
             // as the new prompt, while this snapshot supplies only established room memory.
             val participantHistory = mutableMapOf<String, List<ConversationMessage>>()
+            val historyImageCache = mutableMapOf<Pair<String, String>, String?>()
             snapshot.participants.forEach { participant ->
                 participantHistory[participant.profileName] = store.participantHistory(
                     context = context,
@@ -118,6 +119,7 @@ abstract class MeetingTurnEngine(
                     messages = snapshot.messages,
                     isHost = participant.isHost,
                     includeOnDeviceHistory = includePrivate,
+                    imageCache = historyImageCache,
                 )
             }
             val routing = MeetingMentionRouter.route(
@@ -170,7 +172,7 @@ abstract class MeetingTurnEngine(
             // forceNewWorkflowRound). Once a workflow delivery has completed, subsequent user messages
             // default to contextual follow-up (@member mentions or Host-assisted follow-up).
             var workflowFollowUp = false
-            snapshot.room.workflowSnapshotJson?.let { encoded ->
+            snapshot.room.workflowSnapshotJson?.takeUnless { meetingSettings.blindComparisonEnabled }?.let { encoded ->
                 val template = MeetingWorkflowTemplate.decode(encoded)
                 val deliveredBefore = !forceNewWorkflowRound &&
                     store.hasCompletedWorkflowDelivery(context, roomId, template.id)
@@ -207,7 +209,7 @@ abstract class MeetingTurnEngine(
                 }
             }
 
-            if (routing is MeetingRoutingDecision.HostDispatch &&
+            if (!meetingSettings.blindComparisonEnabled && routing is MeetingRoutingDecision.HostDispatch &&
                 !meetingSettings.autoDispatchWithoutMention
             ) {
                 if (workflowFollowUp) {
@@ -227,7 +229,9 @@ abstract class MeetingTurnEngine(
 
             val effectiveRouting = MeetingMentionRouter.throughHost(routing, host.profileName, text)
             val dispatch = try {
-                planner.resolveTargets(
+                if (meetingSettings.blindComparisonEnabled) blindComparisonDispatch(
+                    text, routing, snapshot.participants, meetingSettings.maxParallelParticipants,
+                ) else planner.resolveTargets(
                     context = context,
                     roomId = roomId,
                     text = text,
@@ -285,18 +289,19 @@ abstract class MeetingTurnEngine(
                     withContext(Dispatchers.IO) {
                         execution.executeTask(context, task, target.copy(instruction = target.instruction +
                             if (handoff.isBlank()) "" else "\n\n<dependency_results>\n$handoff\n</dependency_results>"),
-                            participantHistory[target.participant.profileName].orEmpty(), attachments) { startedTaskIds.add(task.id) }
+                            if (meetingSettings.blindComparisonEnabled) emptyList() else participantHistory[target.participant.profileName].orEmpty(),
+                            attachments, blindComparison = meetingSettings.blindComparisonEnabled) { startedTaskIds.add(task.id) }
                     }
                 }
             }
             val successful = results.filter { it.content.isNotBlank() }
-            if (successful.isEmpty()) {
+            if (successful.isEmpty() && !meetingSettings.blindComparisonEnabled) {
                 store.setRoomStatus(context, roomId, MeetingRoomStatus.FAILED)
                 return MeetingTurnOutcome.HANDLED
             }
 
             var summarySucceeded = true
-            if (meetingSettings.autoSummarizeResults) {
+            if (meetingSettings.autoSummarizeResults || meetingSettings.blindComparisonEnabled) {
                 val summary = execution.summarize(
                     context = context,
                     host = host,
@@ -307,8 +312,8 @@ abstract class MeetingTurnEngine(
                 summarySucceeded = summary.succeeded && summary.content.isNotBlank()
                 val message = store.commitParticipantReply(
                     context, host, summary.content.ifBlank {
-                        successful.joinToString("\n\n") { result ->
-                            "${result.participant.displayName}\n${result.content}"
+                        results.joinToString("\n\n") { result ->
+                            "${result.participant.displayName}\n${result.content.ifBlank { "本轮缺席" }}"
                         }
                     }, summary.streamRunId, calls.notebookRestriction(summary),
                     snapshot = summary.snapshot, includeOnDeviceHistory = includePrivate,

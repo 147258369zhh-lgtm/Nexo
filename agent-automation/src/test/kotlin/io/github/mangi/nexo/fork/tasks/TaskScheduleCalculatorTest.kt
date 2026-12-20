@@ -88,31 +88,13 @@ class TaskScheduleCalculatorTest {
     }
 
     @Test
-    fun missedRunPoliciesHaveDistinctOutcomes() {
-        val start = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
-        val now = Instant.parse("2026-01-05T12:00:00Z").toEpochMilli()
-        val rule = AgentScheduleRule(
-            kind = AgentScheduleKind.DAILY,
-            startAt = start,
-            localHour = 8,
-            localMinute = 0,
-            timeZoneId = "UTC",
-        )
-
-        val runOnce = TaskScheduleCalculator.decideAfter(
-            rule,
-            lastScheduledFor = null,
-            now = now,
-            missedRunPolicy = MissedRunPolicy.RUN_ONCE,
-        )
-        assertEquals(Instant.parse("2026-01-01T08:00:00Z").toEpochMilli(), (runOnce as MissedRunDecision.RunNow).scheduledFor)
-        assertEquals(Instant.parse("2026-01-06T08:00:00Z").toEpochMilli(), runOnce.nextScheduledFor)
-
-        val skip = TaskScheduleCalculator.decideAfter(rule, null, now, MissedRunPolicy.SKIP)
-        assertEquals(Instant.parse("2026-01-06T08:00:00Z").toEpochMilli(), (skip as MissedRunDecision.Scheduled).scheduledFor)
-
-        val ask = TaskScheduleCalculator.decideAfter(rule, null, now, MissedRunPolicy.ASK_USER)
-        assertEquals(Instant.parse("2026-01-01T08:00:00Z").toEpochMilli(), (ask as MissedRunDecision.AskUser).scheduledFor)
+    fun legacyMissedPoliciesAllRequireUserDecision() {
+        val start = instant("2026-01-01T08:00:00Z")
+        val now = instant("2026-01-05T12:00:00Z")
+        val rule = AgentScheduleRule(AgentScheduleKind.DAILY, start, localHour = 8, localMinute = 0)
+        MissedRunPolicy.entries.forEach { policy ->
+            assertEquals(MissedRunDecision.AskUser(start), TaskScheduleCalculator.decideAfter(rule, null, now, policy))
+        }
     }
 
     @Test
@@ -145,7 +127,7 @@ class TaskScheduleCalculatorTest {
         }
         val late = slot + TaskScheduleCalculator.ON_TIME_GRACE_MILLIS + 1
         assertEquals(MissedRunDecision.AskUser(slot), TaskScheduleCalculator.decideAfter(rule, null, late, MissedRunPolicy.ASK_USER))
-        assertEquals(MissedRunDecision.Exhausted, TaskScheduleCalculator.decideAfter(rule, null, late, MissedRunPolicy.SKIP))
+        assertEquals(MissedRunDecision.AskUser(slot), TaskScheduleCalculator.decideAfter(rule, null, late, MissedRunPolicy.SKIP))
     }
 
     @Test
@@ -154,7 +136,7 @@ class TaskScheduleCalculatorTest {
         val current = instant("2026-01-05T08:00:00Z")
         val tomorrow = instant("2026-01-06T08:00:00Z")
         MissedRunPolicy.entries.forEach { policy ->
-            assertEquals(MissedRunDecision.RunNow(current, tomorrow), TaskScheduleCalculator.decideAfter(rule, null, current, policy))
+            assertEquals(MissedRunDecision.AskUser(instant("2026-01-01T08:00:00Z")), TaskScheduleCalculator.decideAfter(rule, null, current, policy))
         }
         assertEquals(
             MissedRunDecision.AskUser(current),

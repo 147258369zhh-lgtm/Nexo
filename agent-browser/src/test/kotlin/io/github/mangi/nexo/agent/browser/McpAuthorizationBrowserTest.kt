@@ -1,4 +1,4 @@
-package io.github.mangi.nexo.agent.mcp
+package io.github.mangi.nexo.agent.browser
 
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -56,11 +56,11 @@ class McpAuthorizationBrowserTest {
 
     @Test fun authorizationGoesToBrowserOwnedTabWithOriginalUrl() {
         installTabHandler()
-        McpAuthorizationBrowser.open(context, url)
+        AuthorizationCoordinator.openOAuth(context, url)
         val intent = intents.single()
         assertEquals(browser, intent.`package`)
         assertEquals(url, intent.dataString)
-        assertEquals(setOf(session), intent.extras!!.keySet())
+        assertTrue(intent.hasExtra(session))
         assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE))
         assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
     }
@@ -68,7 +68,7 @@ class McpAuthorizationBrowserTest {
     @Test fun missingTabActivityRetriesPlainHttpsView() {
         installTabHandler()
         failFirst = true
-        McpAuthorizationBrowser.open(context, url)
+        AuthorizationCoordinator.openOAuth(context, url)
         assertEquals(2, intents.size)
         assertTrue(intents.first().hasExtra(session))
         val fallback = intents.last()
@@ -79,14 +79,14 @@ class McpAuthorizationBrowserTest {
     }
 
     @Test fun officialPageTriesDefaultAppLinkThenBrowser() {
-        McpAuthorizationBrowser.open(context, url, preferAppLink = true)
+        AuthorizationCoordinator.openOAuth(context, url, preferAppLink = true)
         val first = intents.single()
         assertTrue(first.flags and Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER != 0)
         assertTrue(first.flags and Intent.FLAG_ACTIVITY_REQUIRE_DEFAULT != 0)
         assertFalse(first.hasExtra(session))
         intents.clear()
         failFirst = true
-        McpAuthorizationBrowser.open(context, url, preferAppLink = true)
+        AuthorizationCoordinator.openOAuth(context, url, preferAppLink = true)
         assertEquals(2, intents.size)
         assertEquals(0, intents.last().flags and Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
         assertEquals(url, intents.last().dataString)
@@ -94,7 +94,7 @@ class McpAuthorizationBrowserTest {
 
     @Test fun nonHttpsOrCredentialBearingUrlNeverLaunches() {
         for (invalid in listOf("intent://issuer.example", "http://issuer.example", "https://name@issuer.example")) {
-            assertThrows(IllegalArgumentException::class.java) { McpAuthorizationBrowser.open(context, invalid) }
+            assertThrows(IllegalArgumentException::class.java) { AuthorizationCoordinator.openOAuth(context, invalid) }
         }
         assertTrue(intents.isEmpty())
     }

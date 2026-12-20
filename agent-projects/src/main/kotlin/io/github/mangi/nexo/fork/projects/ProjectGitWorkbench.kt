@@ -1,0 +1,219 @@
+package io.github.mangi.nexo.fork.projects
+
+import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Executes argv directly inside the bound Ubuntu workspace. Secrets must never be logged. */
+fun interface ProjectCommandRunner {
+    suspend fun run(command: ProjectCommand): ProjectCommandResult
+}
+
+data class ProjectCommand(
+    val executable: String,
+    val arguments: List<String>,
+    val directory: String,
+    val environment: Map<String, String> = emptyMap(),
+    val stdin: String? = null,
+)
+
+data class ProjectCommandResult(val exitCode: Int, val stdout: String, val stderr: String)
+
+enum class ProjectGitEffect { LOCAL_WRITE, RESTORE, REMOTE_WRITE }
+
+/** The caller must route each effect through the same PolicyEngine as all other tools. */
+fun interface ProjectGitAuthorization {
+    suspend fun authorize(effect: ProjectGitEffect, operation: String)
+}
+
+/**
+ * Commands use a managed guest directory, never a SAF URI. The runner supplies a temporary
+ * askpass executable which reads NEXO_GIT_TOKEN from its environment and must not persist it.
+ */
+class ProjectGitWorkbench(
+    private val directory: String,
+    private val runner: ProjectCommandRunner,
+    private val authorization: ProjectGitAuthorization,
+    private val askpassPath: String,
+    private val token: suspend () -> String?,
+) {
+    private val mutex = Mutex()
+
+    init {
+        require(directory.startsWith('/') && !directory.startsWith("content://") && '\u0000' !in directory)
+        require(askpassPath.startsWith('/') && '\u0000' !in askpassPath)
+    }
+
+    suspend fun status(): ProjectCommandResult = git(listOf("status", "--short", "--branch"))
+    suspend fun diff(): ProjectCommandResult = changes(statOnly = false)
+    suspend fun stat(): ProjectCommandResult = changes(statOnly = true)
+
+    private suspend fun changes(statOnly: Boolean): ProjectCommandResult {
+        val head = git(listOf("rev-parse", "--verify", "--quiet", "HEAD"))
+        // Before the first commit Git compares the staged index against an empty tree.
+        val base = when (head.exitCode) {
+            0 -> "HEAD"
+            1 -> "--cached"
+            else -> return head
+        }
+        return git(buildList {
+            add("diff")
+            add("--no-ext-diff")
+            if (statOnly) add("--stat")
+            add(base)
+        })
+    }
+
+    suspend fun stage(): ProjectCommandResult = write("stage") { git(listOf("add", "--all", "--", ".")) }
+    suspend fun branches(): ProjectCommandResult = git(listOf("branch", "--all", "--no-color"))
+
+    suspend fun initialize(): ProjectCommandResult = write("init") { git(listOf("init")) }
+
+    suspend fun clone(url: String): ProjectCommandResult = write("clone") {
+        requireGithubUrl(url)
+        authenticated { env -> git(listOf("clone", "--", url, "."), env) }
+    }
+
+    suspend fun checkout(branch: String): ProjectCommandResult = write("checkout") {
+        requireBranch(branch)
+        git(listOf("switch", "--", branch))
+    }
+
+    suspend fun commit(message: String): ProjectCommandResult = write("commit") {
+        require(message.isNotBlank() && message.length <= 16384 && '\u0000' !in message)
+        git(listOf("-c", "user.name=Nexo", "-c", "user.email=agent@nexo.invalid", "commit", "-m", message))
+    }
+
+    suspend fun pull(): ProjectCommandResult = write("pull") {
+        requireGithubOrigin()
+        authenticated { env -> git(listOf("pull", "--ff-only", "origin"), env) }
+    }
+
+    suspend fun push(): ProjectCommandResult = remote("push") {
+        requireGithubOrigin()
+        authenticated { env -> git(listOf("push", "origin"), env) }
+    }
+
+    suspend fun createPullRequest(title: String, body: String): ProjectCommandResult = remote("create_pull_request") {
+        require(title.isNotBlank() && title.length <= 1024 && body.length <= 65536 && '\u0000' !in title && '\u0000' !in body)
+        requireGithubOrigin()
+        authenticated(requireToken = true) { env -> command("gh", listOf("pr", "create", "--title", title, "--body", body), env) }
+    }
+
+    /** Captures tracked and non-ignored untracked files without changing the real index. */
+    suspend fun snapshot(): String = mutex.withLock {
+        authorization.authorize(ProjectGitEffect.LOCAL_WRITE, "snapshot")
+        val id = UUID.randomUUID().toString()
+        val index = "/tmp/nexo-index-$id"
+        val env = mapOf("GIT_INDEX_FILE" to index)
+        try {
+            val head = git(listOf("rev-parse", "--verify", "HEAD"))
+            val base = if (head.exitCode == 0) listOf("read-tree", "HEAD") else listOf("read-tree", "--empty")
+            checked(git(base, env))
+            checked(git(listOf("add", "-A", "--", "."), env))
+            val tree = checked(git(listOf("write-tree"), env)).stdout.trim()
+            requireObjectId(tree)
+            val identity = env + mapOf(
+                "GIT_AUTHOR_NAME" to "Nexo Snapshot", "GIT_AUTHOR_EMAIL" to "snapshot@nexo.invalid",
+                "GIT_COMMITTER_NAME" to "Nexo Snapshot", "GIT_COMMITTER_EMAIL" to "snapshot@nexo.invalid",
+            )
+            val args = mutableListOf("commit-tree", tree, "-m", "Nexo workspace snapshot")
+            if (head.exitCode == 0) {
+                val parent = head.stdout.trim()
+                requireObjectId(parent)
+                args.addAll(listOf("-p", parent))
+            }
+            val commit = checked(git(args, identity)).stdout.trim()
+            requireObjectId(commit)
+            checked(git(listOf("update-ref", "refs/nexo/snapshots/$id", commit)))
+            id
+        } finally {
+            withContext(NonCancellable) { checked(command("rm", listOf("-f", "--", index, "$index.lock"))) }
+        }
+    }
+
+    /** Restores snapshot files while preserving the real index and later-created files. */
+    suspend fun restore(snapshotId: String): ProjectCommandResult = mutex.withLock {
+        require(runCatching { UUID.fromString(snapshotId).toString() == snapshotId }.getOrDefault(false))
+        authorization.authorize(ProjectGitEffect.RESTORE, "restore_snapshot")
+        val ref = "refs/nexo/snapshots/$snapshotId"
+        val tree = checked(git(listOf("rev-parse", "--verify", "$ref^{tree}"))).stdout.trim()
+        requireObjectId(tree)
+        val index = "/tmp/nexo-restore-${UUID.randomUUID()}"
+        val env = mapOf("GIT_INDEX_FILE" to index)
+        try {
+            checked(git(listOf("read-tree", tree), env))
+            git(listOf("checkout-index", "--all", "--force"), env)
+        } finally {
+            withContext(NonCancellable) { checked(command("rm", listOf("-f", "--", index, "$index.lock"))) }
+        }
+    }
+
+    private suspend fun write(name: String, action: suspend () -> ProjectCommandResult): ProjectCommandResult = mutex.withLock {
+        authorization.authorize(ProjectGitEffect.LOCAL_WRITE, name)
+        action()
+    }
+
+    private suspend fun remote(name: String, action: suspend () -> ProjectCommandResult): ProjectCommandResult = mutex.withLock {
+        authorization.authorize(ProjectGitEffect.REMOTE_WRITE, name)
+        action()
+    }
+
+    private suspend fun authenticated(requireToken: Boolean = false, action: suspend (Map<String, String>) -> ProjectCommandResult): ProjectCommandResult {
+        val secret = token()
+        check(!requireToken || !secret.isNullOrBlank()) { "A GitHub token is required to create a pull request" }
+        val env = mutableMapOf("GIT_TERMINAL_PROMPT" to "0", "GIT_CONFIG_NOSYSTEM" to "1", "GIT_CONFIG_GLOBAL" to "/dev/null")
+        if (!secret.isNullOrBlank()) {
+            require('\u0000' !in secret && '\n' !in secret && '\r' !in secret)
+            env["NEXO_GIT_TOKEN"] = secret
+            env["GH_TOKEN"] = secret
+            env["GIT_ASKPASS"] = askpassPath
+        }
+        val result = try {
+            action(env)
+        } finally {
+            env.clear()
+        }
+        return if (secret.isNullOrEmpty()) result else result.copy(
+            stdout = result.stdout.replace(secret, "[redacted]"), stderr = result.stderr.replace(secret, "[redacted]"),
+        )
+    }
+
+    private suspend fun git(args: List<String>, env: Map<String, String> = emptyMap()) =
+        command("git", listOf("-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never",
+            "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
+            "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false") + args, env)
+
+    private suspend fun command(executable: String, args: List<String>, env: Map<String, String> = emptyMap()) =
+        runner.run(ProjectCommand(executable, args, directory,
+            mapOf("GIT_CONFIG_NOSYSTEM" to "1", "GIT_CONFIG_GLOBAL" to "/dev/null", "GIT_TERMINAL_PROMPT" to "0") + env))
+
+    private fun checked(result: ProjectCommandResult): ProjectCommandResult {
+        check(result.exitCode == 0) { "Project command failed (${result.exitCode}): ${result.stderr.take(2048)}" }
+        return result
+    }
+
+    private fun requireObjectId(value: String) {
+        require(value.matches(Regex("[0-9a-f]{40}|[0-9a-f]{64}"))) { "Invalid Git object ID" }
+    }
+
+    private fun requireBranch(value: String) {
+        require(value.isNotBlank() && value.length <= 255 && !value.startsWith('-') && value.none { it.isISOControl() })
+    }
+
+    private suspend fun requireGithubOrigin() {
+        val remote = checked(git(listOf("remote", "get-url", "origin"))).stdout.trim()
+        requireGithubUrl(remote)
+        val push = checked(git(listOf("remote", "get-url", "--push", "--all", "origin"))).stdout.trim()
+        require(push == remote) { "Git push URL must match the GitHub origin" }
+    }
+
+    private fun requireGithubUrl(value: String) {
+        require(value.matches(Regex("https://github[.]com/[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*")))
+        val uri = java.net.URI(value)
+        require(uri.scheme == "https" && uri.host.equals("github.com", ignoreCase = true) && uri.userInfo == null &&
+            uri.port == -1 && uri.query == null && uri.fragment == null && uri.path.matches(Regex("/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\\.git)?")))
+    }
+}

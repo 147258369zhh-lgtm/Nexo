@@ -31,6 +31,8 @@ object AgentToolProtocol {
         val files: List<ToolFile> = emptyList(),
         /** Verified locally captured receipts, separate from untrusted remote result JSON. */
         val artifacts: List<io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference> = emptyList(),
+        /** Supplied only by the built-in anonymous transport, never decoded from the page. */
+        val publicDocument: Boolean = false,
     )
     data class ToolFile(val name: String, val mediaType: String, val bytes: ByteArray)
 

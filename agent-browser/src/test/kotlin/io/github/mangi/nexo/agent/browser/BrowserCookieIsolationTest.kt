@@ -14,6 +14,23 @@ class BrowserCookieIsolationTest {
     }
 
     @Test
+    fun accountProfilesAreStableDistinctAndFailClosedWhenUnsupported() {
+        val names = mutableListOf<String>()
+        BrowserCookieIsolation.assignAccountProfile("account-a", { true }, { names.add(it) })
+        BrowserCookieIsolation.assignAccountProfile("account-a", { true }, { names.add(it) })
+        BrowserCookieIsolation.assignAccountProfile("account-b", { true }, { names.add(it) })
+        assertEquals(names[0], names[1])
+        assertFalse(names[0] == names[2])
+        assertFalse(names[0].contains("account-a"))
+        try {
+            BrowserCookieIsolation.assignAccountProfile("account-c", { false }, { names.add(it) })
+            fail("Unsupported WebView must reject account isolation")
+        } catch (expected: IllegalStateException) {
+            assertEquals(3, names.size)
+        }
+    }
+
+    @Test
     fun pluginLoginSuffixAndProcessGuardEnforceProcessBoundary() {
         assertEquals("nexo_plugin_login", BrowserCookieIsolation.PLUGIN_LOGIN_DATA_SUFFIX)
         assertEquals(":plugin_login", BrowserCookieIsolation.PLUGIN_LOGIN_PROCESS_SUFFIX)

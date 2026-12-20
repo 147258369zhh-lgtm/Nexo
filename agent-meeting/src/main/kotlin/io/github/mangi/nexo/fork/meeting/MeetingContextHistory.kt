@@ -119,6 +119,7 @@ object MeetingContextHistory {
         participantProfile: String,
         attachments: Map<String, io.github.mangi.nexo.data.repository.ConversationAttachments> = emptyMap(),
         isHost: Boolean = true,
+        imageCache: MutableMap<Pair<String, String>, String?> = mutableMapOf(),
     ): List<ConversationMessage> {
         val selected = ArrayDeque<ConversationMessage>()
         var remainingChars = MAX_HISTORY_CHARS
@@ -153,7 +154,9 @@ object MeetingContextHistory {
             if (body.isBlank()) continue
             val storedImages = attachments[message.id]?.images.orEmpty()
             val images = storedImages.take(remainingImages).mapNotNull { image ->
-                historyImage(image.uri, image.mimeType)?.let { reference ->
+                val key = image.uri to image.mimeType
+                if (!imageCache.containsKey(key)) imageCache[key] = historyImage(image.uri, image.mimeType)
+                imageCache[key]?.let { reference ->
                     if (reference.length > remainingImageBytes) return@let null
                     remainingImageBytes -= reference.length
                     AgentToolProtocol.ModelImage(reference = reference, mimeType = reference.substringAfter("data:").substringBefore(';'),

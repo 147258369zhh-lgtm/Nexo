@@ -104,6 +104,7 @@ internal object NexoCliExpandedHandlers {
 
     private suspend fun executeWeb(ctx: Context, toolName: String, args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val webTools = AgentWebTools(
+            renderer = io.github.mangi.nexo.agent.web.UbuntuPageRenderer(ctx),
             transport = WebHttpTransport(AgentHttpClient.client),
             localNetworkAccess = { LocalNetworkPermission.accessState(ctx).name.lowercase(Locale.ROOT) },
             runtimeConfig = { WebToolsSettingsRepository.resolveRuntimeConfig(ctx) },

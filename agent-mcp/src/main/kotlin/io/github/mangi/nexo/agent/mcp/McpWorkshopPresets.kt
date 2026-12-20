@@ -25,9 +25,11 @@ object McpPresetServerIds {
     ): McpServerSetting? = servers.firstOrNull { it.id == STORED_PREFIX + catalogId && matches(it) }
         ?: servers.firstOrNull { it.id == newId(catalogId) && matches(it) }
 
-    /** Desktop presets require a connected computer. Custom local STDIO and HTTP are independent. */
+    /** Known phone execution targets remain available independently of a computer connection. */
     fun visibleToAgent(server: McpServerSetting, desktopConnected: Boolean = false): Boolean =
-        desktopConnected || server.transportType != McpTransportType.STDIO || catalogId(server.id) == null
+        desktopConnected || server.transportType != McpTransportType.STDIO ||
+            (server.executionTarget in McpExecutionProcess.SUPPORTED_EXECUTION_TARGETS &&
+                (catalogId(server.id) == null || server.stdioCommand.isNotBlank() || server.launchCommand.isNotBlank()))
 
     fun installedStdio(servers: List<McpServerSetting>, catalogId: String): McpServerSetting? =
         installed(servers, catalogId) { it.transportType == McpTransportType.STDIO }

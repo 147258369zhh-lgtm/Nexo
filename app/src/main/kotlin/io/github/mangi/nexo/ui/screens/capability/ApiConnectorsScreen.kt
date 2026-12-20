@@ -3,8 +3,6 @@ package io.github.mangi.nexo.ui.screens.capability
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -47,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.mangi.nexo.agent.browser.AuthorizationCoordinator
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.capability.ApiConnectorAction
 import io.github.mangi.nexo.agent.capability.ApiConnectorAuthType
@@ -982,7 +981,7 @@ private fun ApiCredentialDialog(
 private data class ApiNotice(val title: String, val message: String, val isError: Boolean)
 
 private fun openOAuthPage(context: Context, authorizationUrl: String) {
-    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizationUrl))) }
+    try { AuthorizationCoordinator.openOAuth(context, authorizationUrl) }
     catch (failure: ActivityNotFoundException) { throw IllegalStateException("设备上没有可打开 HTTPS 授权页面的浏览器", failure) }
 }
 

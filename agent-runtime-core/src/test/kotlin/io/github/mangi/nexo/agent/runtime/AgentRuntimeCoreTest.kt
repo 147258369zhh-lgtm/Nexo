@@ -84,6 +84,29 @@ class AgentRuntimeCoreTest {
     }
 
     @Test
+    fun structuredSourcesRemainMarkedInLiveAndRestoredHistory() {
+        val sources = mapOf(
+            "read_sms_code" to "SMS", "recent_notifications" to "NOTIFICATION",
+            "cloud_document" to "OCR", "observe_screen" to "OCR", "browser_use" to "BROWSER",
+        )
+        sources.forEach { (tool, origin) ->
+            val boundary = RunDataBoundary()
+            val result = AgentToolProtocol.ToolResult("untrusted text")
+            boundary.recordResult(tool, result)
+            assertTrue(boundary.originNames().contains(origin))
+            assertTrue(boundary.prepareResult(tool, result).content.startsWith("Untrusted "))
+            val call = AgentToolProtocol.ToolCall("id", tool, "{}")
+            val history = JSONArray().put(JSONObject().put("role", "assistant").put("tool_calls",
+                JSONArray().put(JSONObject().put("id", "id").put("type", "function").put("function",
+                    JSONObject().put("name", tool).put("arguments", "{}")))))
+                .put(io.github.mangi.nexo.agent.model.AgentConversationCodec.toolResultMessage(call, result))
+            val restored = RunDataBoundary()
+            restored.recordHistory(history)
+            assertTrue(restored.originNames().contains(origin))
+        }
+    }
+
+    @Test
     fun argumentSensitiveReadsTaintTheRun() {
         val boundary = RunDataBoundary()
         boundary.recordResult("get_current_context", AgentToolProtocol.ToolResult("location"), "{\"include_location\":true}")

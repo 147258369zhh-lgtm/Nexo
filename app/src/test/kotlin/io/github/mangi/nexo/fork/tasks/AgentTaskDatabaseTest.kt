@@ -149,14 +149,60 @@ class AgentTaskDatabaseTest {
 
         val summary = dao.materializeDueSchedules(130_000, runIdFactory = idFactory, attentionIdFactory = idFactory)
 
-        assertEquals(1, summary.queuedRuns)
-        assertEquals(1, summary.attentionRuns)
-        assertEquals(AgentTaskState.QUEUED, requireNotNull(dao.run("generated-0")).state)
-        assertEquals(AgentTaskState.WAITING_INPUT, requireNotNull(dao.run("generated-1")).state)
-        assertEquals(1, dao.openAttention().size)
+        assertEquals(0, summary.queuedRuns)
+        assertEquals(3, summary.attentionRuns)
+        for (id in listOf("generated-0", "generated-2", "generated-4")) {
+            assertEquals(AgentTaskState.WAITING_INPUT, requireNotNull(dao.run(id)).state)
+        }
+        assertEquals(3, dao.openAttention().size)
+        assertNull(dao.claimNextQueued("owner", 130_000, 140_000, 1))
+        val repeated = dao.materializeDueSchedules(130_000, runIdFactory = idFactory, attentionIdFactory = idFactory)
+        assertEquals(0, repeated.attentionRuns)
+        assertEquals(3, dao.openAttention().size)
+        assertTrue(dao.queueMissedRun("generated-0", 130_001))
+        assertFalse(dao.queueMissedRun("generated-0", 130_002))
+        assertEquals("generated-0", dao.claimNextQueued("owner", 130_002, 140_000, 1)?.runId)
+        assertEquals(2, dao.openAttention().size)
         assertNull(requireNotNull(dao.schedule("run-once-schedule")).nextRunAt)
         assertNull(requireNotNull(dao.schedule("skip-schedule")).nextRunAt)
         assertNull(requireNotNull(dao.schedule("ask-schedule")).nextRunAt)
+    }
+
+    @Test
+    fun dismissedTaskAlertsStayDismissedAndResolvedAlertsDisappear() = runBlocking {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val manager = requireNotNull(context.getSystemService(android.app.NotificationManager::class.java))
+        val notifications = org.robolectric.Shadows.shadowOf(manager)
+        insertTask("ask", now = 1_000, scheduledFor = 1_000, policy = MissedRunPolicy.ASK_USER)
+        insertTask("skip", now = 1_000, scheduledFor = 2_000, policy = MissedRunPolicy.SKIP)
+        var sequence = 0
+        val ids = { "posted-${sequence++}" }
+        dao.materializeDueSchedules(130_000, runIdFactory = ids, attentionIdFactory = ids)
+        val (first, second) = dao.openAttention()
+        notifications.setNotificationsEnabled(false)
+        TaskAttentionNotifications.showOpen(context, dao)
+        assertNull(notifications.getNotification(first.id, 0))
+        notifications.setNotificationsEnabled(true)
+        TaskAttentionNotifications.showOpen(context, dao)
+        assertEquals(1, requireNotNull(notifications.getNotification(first.id, 0)).actions.size)
+        assertNotNull(notifications.getNotification(second.id, 0))
+        manager.cancel(first.id, 0)
+        assertTrue(dao.queueMissedRun(second.runId, 130_001))
+        TaskAttentionNotifications.showOpen(context, dao)
+        assertNull(notifications.getNotification(first.id, 0))
+        assertNull(notifications.getNotification(second.id, 0))
+    }
+
+    @Test
+    fun inputRequestCannotBeAcceptedAsMissedRun() = runBlocking {
+        insertTask("input-task", now = 1_000, scheduledFor = 1_000, policy = MissedRunPolicy.ASK_USER)
+        dao.materializeDueSchedules(1_000, runIdFactory = { "input-run" }, attentionIdFactory = { "unused" })
+        val claim = requireNotNull(dao.claimNextQueued("owner", 1_001, 10_000, 1))
+        assertTrue(dao.markRunning(claim.runId, "owner", "runtime", 1_002, 10_000))
+        assertTrue(dao.waitForAttention("input-run", "owner", AgentTaskState.WAITING_INPUT,
+            AgentTaskAttentionKind.INPUT_REQUIRED, "input-attention", "input", "prompt", 1_003))
+        assertFalse(dao.queueMissedRun("input-run", 1_004))
+        assertEquals(AgentTaskState.WAITING_INPUT, requireNotNull(dao.run("input-run")).state)
     }
 
     @Test
@@ -202,7 +248,7 @@ class AgentTaskDatabaseTest {
         assertEquals(first + 120_000L, advanced.lastScheduledFor)
 
         dao.materializeDueSchedules(next, runIdFactory = idFactory, attentionIdFactory = idFactory)
-        val secondRun = requireNotNull(dao.run("catch-up-1"))
+        val secondRun = requireNotNull(dao.run("catch-up-2"))
         assertEquals(next, secondRun.scheduledFor)
     }
 

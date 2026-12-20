@@ -21,9 +21,9 @@ class ProactiveNotifications(
         id: String,
         title: String,
         text: String,
-    ) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
+    ): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (!manager.areNotificationsEnabled()) return false
         manager.createNotificationChannel(
             NotificationChannel(
                 HEADS_UP_CHANNEL_ID,
@@ -31,6 +31,7 @@ class ProactiveNotifications(
                 NotificationManager.IMPORTANCE_HIGH,
             ),
         )
+        if (manager.getNotificationChannel(HEADS_UP_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
             context,
             id.hashCode(),
@@ -48,6 +49,7 @@ class ProactiveNotifications(
             .setAutoCancel(true)
             .build()
         manager.notify(id.hashCode(), notification)
+        return true
     }
 
     internal fun postDigest(
@@ -67,6 +69,7 @@ class ProactiveNotifications(
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
+        if (manager.getNotificationChannel(DIGEST_NOTIFICATION_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val target = launchIntent(appContext, DefaultProactiveDigestDelivery.DIGEST_CONVERSATION_ID.takeIf { openDigestChat })
         val requestCode = ("digest-notif:${period.name}").hashCode()
         val pendingIntent = PendingIntent.getActivity(

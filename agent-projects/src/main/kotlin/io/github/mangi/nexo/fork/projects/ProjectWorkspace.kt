@@ -43,6 +43,20 @@ class ProjectWorkspace private constructor(
         ensureActive()
     }
 
+    fun rootGuidance(): String {
+        ensurePrepared()
+        return listOf("AGENTS.md", "CLAUDE.md").mapNotNull { name ->
+            val source = File(files, name)
+            if (!source.isFile || Files.isSymbolicLink(source.toPath()) || source.canonicalFile.parentFile != files) {
+                return@mapNotNull null
+            }
+            val text = Files.newInputStream(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS).use {
+                String(it.readNBytes(6144), Charsets.UTF_8).take(3000)
+            }
+            "$name = " + JSONObject.quote(text)
+        }.joinToString("\n")
+    }
+
     fun status(offset: Int = 0, limit: Int = 50): JSONObject = prepared {
         require(offset >= 0 && limit in 1..100)
         ensureActive()
@@ -182,8 +196,9 @@ class ProjectWorkspace private constructor(
         val actual = linkedMapOf<String, String>()
         var bytes = 0L
         files.walkTopDown().onEnter { directory ->
+            if (directory.name.equals(".git", true)) return@onEnter false
             ensureActive(); require(!Files.isSymbolicLink(directory.toPath())) { "工作区不能包含目录链接" }; true
-        }.filter(File::isFile).forEach { file ->
+        }.filter { it.isFile && !it.name.equals(".git", true) }.forEach { file ->
             ensureActive()
             require(!Files.isSymbolicLink(file.toPath()) && actual.size < MAX_FILES) { "工作区文件数量超限或包含链接" }
             bytes += file.length(); require(bytes <= MAX_BYTES && file.length() <= MAX_FILE_BYTES) { "工作区文件超过发布大小限制" }
@@ -303,6 +318,7 @@ class ProjectWorkspace private constructor(
                         val children = tree.children(id, requireComplete = true)
                         require(children.map { it.name.lowercase() }.distinct().size == children.size) { "项目目录存在冲突的文件名" }
                         children.forEach { node ->
+                            if (node.name.equals(".git", true)) return@forEach
                             RunExecutionScope.current()?.throwIfCancelled()
                             require(++count <= MAX_FILES) { "项目超过 2048 个条目" }
                             val path = if (relative.isEmpty()) node.name else "$relative/${node.name}"
@@ -332,6 +348,7 @@ class ProjectWorkspace private constructor(
         }
         private fun validateRelative(path: String) {
             require(path.isNotBlank() && path.length <= 2048 && '\\' !in path && ':' !in path && !path.startsWith('/') && path.split('/').size <= 17)
+            require(path.split('/').none { it.equals(".git", ignoreCase = true) })
             path.split('/').forEach(SafDocumentTree.Companion::validateName)
         }
         private fun copy(input: InputStream, output: java.io.OutputStream) {

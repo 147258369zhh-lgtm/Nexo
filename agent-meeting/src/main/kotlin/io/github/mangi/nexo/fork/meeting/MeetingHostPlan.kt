@@ -145,3 +145,22 @@ internal fun validPlanDependencies(assignments: List<MeetingHostAssignment>, all
     }
     return MeetingPlanScheduler.validDependencies(graph)
 }
+
+internal fun blindComparisonDispatch(
+    text: String,
+    routing: MeetingRoutingDecision,
+    participants: List<MeetingParticipantEntity>,
+    limit: Int,
+): MeetingPlannedDispatch {
+    val selected = when (routing) {
+        is MeetingRoutingDecision.Direct -> listOf(routing.participant)
+        is MeetingRoutingDecision.Parallel -> routing.participants
+        else -> participants.filter { it.enabled && !it.isHost }.map { it.profileName }
+    }
+    val targets = selected.distinct().mapNotNull { profile ->
+        participants.firstOrNull { it.enabled && !it.isHost && it.profileName == profile }
+    }.take(limit).map { participant ->
+        MeetingTarget(participant, "请独立提出解决方案，说明依据、优缺点与不确定性。\n\n$text")
+    }
+    return MeetingPlannedDispatch(targets)
+}

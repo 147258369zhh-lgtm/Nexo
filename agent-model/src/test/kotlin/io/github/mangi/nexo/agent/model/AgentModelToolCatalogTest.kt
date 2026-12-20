@@ -25,7 +25,7 @@ class AgentModelToolCatalogTest {
         assertEquals(names.size, names.toSet().size)
         assertEquals(names.toSet(), AgentToolSchema.sanitizeFunctionCatalog(tools).functionNames().toSet())
         assertTrue(names.containsAll(setOf(
-            "conversation_history", "project_workspace_status", "project_workspace_publish", "learning_feedback",
+            "conversation_history", "project_workspace_status", "project_workspace_publish", "project_git", "learning_feedback",
             "read_image", "voice_synthesize", "schedule_create", "schedule_list", "schedule_pause", "schedule_delete",
             "memory_get", "knowledge_search", "knowledge_read_section", "knowledge_table_query", "knowledge_table_upsert",
             "memory_write", "web_search", "fetch_url", "nexo_control",

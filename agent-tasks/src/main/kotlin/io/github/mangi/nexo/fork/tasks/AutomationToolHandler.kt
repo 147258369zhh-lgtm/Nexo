@@ -211,7 +211,7 @@ class AutomationToolHandler(
                 }
             }
             val missed = requestedSchedule?.optionalString("missedRunPolicy")?.let { MissedRunPolicy.valueOf(it) }
-                ?: prior?.missedRunPolicy ?: MissedRunPolicy.RUN_ONCE
+                ?: prior?.missedRunPolicy ?: MissedRunPolicy.ASK_USER
             db.repository().save(
                 existing, title, prompt, spec, events.firstOrNull(), schedule,
                 existing?.runKind ?: AgentTaskRunKind.CHAT, existing?.targetId ?: "default", missed,

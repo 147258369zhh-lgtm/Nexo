@@ -31,6 +31,7 @@ class WebSearchException(val code: String, message: String) : IllegalArgumentExc
 
 /** 公开搜索页只作为链接发现来源；页面挑战和解析失败不能伪装成零条结果。 */
 object PublicWebSearch {
+    const val BACKUP_PROVIDER = "bing_html"
     const val PROVIDER = "duckduckgo_html"
     const val MAX_QUERY_CHARS = 2_000
     const val MAX_URL_CHARS = 8_192
@@ -41,12 +42,13 @@ object PublicWebSearch {
     private const val MAX_RESULT_BLOCKS = 100
     private const val SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/"
 
-    fun searchUrl(query: String, maxResults: Int = 5): String {
+    fun searchUrl(query: String, maxResults: Int = 5, backup: Boolean = false): String {
         validateLimit(maxResults)
         if (query.isBlank() || query.length > MAX_QUERY_CHARS || '\u0000' in query ||
             !Charsets.UTF_8.newEncoder().canEncode(query)
         ) fail("INVALID_ARGUMENT", "query 必须为 1 到 2000 个字符的有效文本")
-        val url = requireNotNull(SEARCH_ENDPOINT.toHttpUrlOrNull()).newBuilder()
+        val endpoint = if (backup) "https://www.bing.com/search" else SEARCH_ENDPOINT
+        val url = requireNotNull(endpoint.toHttpUrlOrNull()).newBuilder()
             .addQueryParameter("q", query.trim()).build().toString()
         if (url.length > MAX_URL_CHARS) fail("INVALID_ARGUMENT", "查询编码后的网址超过长度限制，请缩短 query")
         return url
@@ -56,23 +58,27 @@ object PublicWebSearch {
         html: String,
         finalUrl: String,
         maxResults: Int = 5,
+        backup: Boolean = false,
         ensureActive: () -> Unit = {},
     ): SearchPage {
         validateLimit(maxResults)
         ensureActive()
         if (html.length > MAX_HTML_CHARS) fail("SEARCH_RESPONSE_TOO_LARGE", "搜索页面超过解析大小限制")
-        val base = httpUrl(finalUrl)?.takeIf { isSearchHost(it.host) }
+        val base = httpUrl(finalUrl)?.takeIf {
+            it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
+                if (backup) it.host == "www.bing.com" else isSearchHost(it.host)
+        }
             ?: fail("SEARCH_PARSE_FAILED", "搜索响应没有来自预期的搜索站点")
         val document = Jsoup.parse(html, base.toString())
         ensureActive()
-        if (document.selectFirst("#challenge-form, .anomaly-modal__modal, .anomaly-modal__puzzle") != null ||
+        if (document.selectFirst("#b_captcha, #challenge-form, .anomaly-modal__modal, .anomaly-modal__puzzle") != null ||
             document.select("form[action]").any { form ->
                 base.resolve(form.attr("action"))?.encodedPath == "/anomaly.js"
             }
         ) fail("SEARCH_CHALLENGE", "搜索站点要求人工验证，请在浏览器中处理或稍后重试")
         if (rateLimited(document)) fail("SEARCH_RATE_LIMITED", "搜索站点暂时限制请求，请稍后重试")
 
-        val blocks = document.select("#links .web-result, .results > .result")
+        val blocks = document.select(if (backup) "#b_results li.b_algo" else "#links .web-result, .results > .result")
             .filterNot { it.hasClass("result--ad") || it.hasClass("result--no-result") }
         val reasons = linkedSetOf<String>()
         if (blocks.size > MAX_RESULT_BLOCKS) reasons += "scan_limit"
@@ -95,7 +101,7 @@ object PublicWebSearch {
                 reasons += "result_limit"
                 continue
             }
-            val rawSnippet = block.selectFirst(".result__snippet")?.text().orEmpty().trim()
+            val rawSnippet = block.selectFirst(if (backup) ".b_caption p, p" else ".result__snippet")?.text().orEmpty().trim()
             val title = takeCompleteCharacters(rawTitle, MAX_TITLE_CHARS)
             val snippet = takeCompleteCharacters(rawSnippet, MAX_SNIPPET_CHARS)
             if (title.length != rawTitle.length || snippet.length != rawSnippet.length) reasons += "text_limit"
@@ -108,13 +114,13 @@ object PublicWebSearch {
             chars += cost
         }
         if (results.isEmpty()) {
-            val emptyNotice = document.selectFirst(".no-results")
+            val emptyNotice = document.selectFirst(if (backup) "#b_results .b_no" else ".no-results")
             if (blocks.isNotEmpty() || emptyNotice == null || emptyNotice.text().isBlank()) {
                 fail("SEARCH_PARSE_FAILED", "未识别到搜索结果或明确的无结果提示，页面结构可能已变化")
             }
         }
         ensureActive()
-        return SearchPage(PROVIDER, base.toString(), results, reasons.isNotEmpty(),
+        return SearchPage(if (backup) BACKUP_PROVIDER else PROVIDER, base.toString(), results, reasons.isNotEmpty(),
             limitReasons = reasons.toList(), skippedResults = skipped)
     }
 
@@ -124,6 +130,14 @@ object PublicWebSearch {
         val url = if (isSearchHost(resolved.host) && resolved.encodedPath.trimEnd('/') == "/l") {
             val target = resolved.queryParameter("uddg") ?: return null
             httpUrl(target) ?: return null
+        } else if (resolved.host == "www.bing.com" && resolved.encodedPath == "/ck/a") {
+            val encoded = resolved.queryParameter("u")?.takeIf { it.startsWith("a1") } ?: return null
+            val original = try {
+                java.util.Base64.getUrlDecoder().decode(encoded.drop(2)).toString(Charsets.UTF_8)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            httpUrl(original) ?: return null
         } else resolved
         if (isSearchHost(url.host) && url.encodedPath.trimEnd('/') in setOf("/l", "/y.js", "/anomaly.js")) return null
         if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null

@@ -11,6 +11,40 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class MetricScreenProjectionTest {
+    @Test fun defaultDistributionSeparatesChatAndBackgroundUsingActualModelLedgers() {
+        val today = LocalDate.of(2026, 12, 7)
+        val now = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun row(id: String, source: String, operation: String, tokens: Long): MetricOverview {
+            val usage = AgentRunMetrics(inputTokens = tokens, outputTokens = 0, requestAttempts = 1)
+            val run = MetricRun(id, id, "", source, operation, "", "", "", "", now, now, now, 0,
+                AgentMetricStatus.SUCCEEDED, 1, 0, usage, "configured", "configured", "Configured")
+            return MetricOverview(run, listOf(MetricModel(id, 0, "actual", "executed", "Executed", usage)), emptyList())
+        }
+        val rows = listOf(
+            row("chat", "agent_ui", "chat", 10),
+            row("voice", "nexo_voice", "chat", 20),
+            row("probe", "utility", "connection_probe", 1),
+            row("archive", "utility", "archive_classification", 2),
+            row("title", "utility", "title_generation", 3),
+            row("memory", "memory_extraction", "model_task", 4),
+            row("skill", "skill_evolution", "model_task", 5),
+            row("cli", "utility", "cli_llm", 6),
+            row("meeting", "meeting", "chat", 7),
+        )
+        val filters = MetricScreenFilters(null, null, null, null, 0, today)
+        val labels = mapOf("utility" to "辅助", "meeting" to "会议")
+        val result = projectMetricScreen(rows, filters, sourceLabels = labels)
+        assertEquals(mapOf("真实对话" to 30L, "后台杂项" to 15L, "辅助" to 6L, "会议" to 7L),
+            result.sourceDistribution.associate { it.label to it.value })
+        assertEquals(setOf("actual"), result.selectedModels.map { it.providerId }.toSet())
+        assertEquals(58L, result.modelDistribution.single().value)
+        val utility = projectMetricScreen(rows, filters.copy(source = "utility"), sourceLabels = labels)
+        assertEquals(12L, utility.sourceDistribution.single().value)
+        assertEquals(setOf("probe", "archive", "title", "cli"), utility.ids)
+        assertTrue(projectMetricScreen(rows, filters.copy(provider = "configured")).filtered.isEmpty())
+        assertEquals(rows.size, projectMetricScreen(rows, filters.copy(provider = "actual")).filtered.size)
+    }
+
     @Test fun hardwareSelectionUsesRunStartAndOnlyIncludesUnknownTimesInAllHistory() {
         val day = LocalDate.of(2026, 12, 7)
         val midnight = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()

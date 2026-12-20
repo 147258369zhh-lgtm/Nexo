@@ -99,6 +99,7 @@ internal class PreparedRunEnvironment(
     val roleplayContext: RoleplayRunContext?,
     val trustedMemoryTurn: Boolean,
     val projectReceipt: String?,
+    val projectWorkspace: io.github.mangi.nexo.fork.projects.ProjectWorkspace?,
     val subjectMemory: SubjectMemory.Access,
     val runMemoryScope: AgentMemoryScope,
     val personaStyle: String,
@@ -134,6 +135,7 @@ internal object RunEnvironmentPreparer {
         runController: AgentRunController,
         chatHandoff: AgentUiHandoffPayload?,
         onMemoryConversationResolved: (String?) -> Unit,
+        onPeerUrls: (List<String>) -> Unit,
         onBeginExecution: suspend () -> Unit,
     ): PreparedRunEnvironment {
         val input = RuntimeInputAdmission(
@@ -212,6 +214,14 @@ internal object RunEnvironmentPreparer {
                 }
                 repoProjectId ?: NexoMemoryWorkspace.projectBinding(appContext, subject).projectId
             }
+        val projectWorkspace = if (trustedMemoryTurn && conversationId != null && meetingId == null &&
+            !workflow.simpleChatMode && request.config.terminalTools &&
+            AgentRuntimePolicy.permissions(io.github.mangi.nexo.config.Prefs.localAgentPreferences()).terminalTools
+        ) {
+            io.github.mangi.nexo.fork.projects.ProjectWorkspaceRepository.forConversation(
+                appContext, conversationId, io.github.mangi.nexo.storage.NexoCoreDatabase.get(appContext).projectDao(),
+            )
+        } else null
         val subjectMemory = baseSubjectMemory.copy(project = boundProjectId?.let { AgentMemoryScope.fromPath("project", it) })
         val runMemoryScope = if (taskId == null) subjectMemory.owner else AgentMemoryScope.task(taskId)
         val personaStyle = if (roleplayContext == null && uiPayload != null && taskId == null) NexoMemoryWorkspace.persona(appContext) else ""
@@ -315,7 +325,13 @@ internal object RunEnvironmentPreparer {
             dao = { A2ADatabase.get(it).dao() },
             custodian = ::appSecretCustodian,
             warn = { key, message -> AndroidAgentLogger.warnThrottled(key, message = message) },
-        ).load(appContext, runController) {
+        ).load(
+            appContext, runController,
+            loadConfiguredMcpUrls = mcpRuntime::configuredHttpUrls,
+            onPeerUrls = onPeerUrls.takeIf {
+                !runController.isOnDeviceOnly && trustedMemoryTurn && !workflow.simpleChatMode && request.config.supportsTools
+            },
+        ) {
             RuntimeInvocationScope.withControllerSuspend(runController) { mcpRuntime.load() }
         }
         val executionSelection = RuntimeInvocationScope.withControllerSuspend(runController) {
@@ -338,7 +354,7 @@ internal object RunEnvironmentPreparer {
             recoveredInput = recoveredInput, safeInputReplay = workflow.safeInputReplay, workflowPolicy = workflowPolicy,
             simpleChatMode = workflow.simpleChatMode, workflowModeInstruction = workflow.workflowModeInstruction,
             roleplayContext = roleplayContext, trustedMemoryTurn = trustedMemoryTurn,
-            projectReceipt = projectReceipt, subjectMemory = subjectMemory, runMemoryScope = runMemoryScope,
+            projectReceipt = projectReceipt, projectWorkspace = projectWorkspace, subjectMemory = subjectMemory, runMemoryScope = runMemoryScope,
             personaStyle = personaStyle, skillDraftCommand = skillDraftCommand, learningIsolation = learningIsolation,
             promptScope = promptScope, characterMemoryTools = characterMemoryTools,
             personalMemoryAllowed = personalMemoryAllowed, memoryScopes = memoryScopes,

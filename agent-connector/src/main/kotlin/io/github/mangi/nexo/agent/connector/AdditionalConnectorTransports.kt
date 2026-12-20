@@ -259,7 +259,7 @@ class UnixSocketConnectorTransport(
     override suspend fun probe(): ConnectorHealth = runCatching {
         withContext(Dispatchers.IO) { withSocket { socket -> socket.connect(resolveSocketAddress(socketPath)) } }
         ConnectorHealth(true, "Unix Socket 可连接")
-    }.getOrElse { ConnectorHealth(false, it.message ?: "Unix Socket 连接失败") }
+    }.getOrElse { it.connectorProbeFailure("Unix Socket 连接失败") }
 
     override suspend fun invoke(request: ConnectorInvocation): ConnectorResult {
         security.authorize(descriptor, request, request.arguments.optBoolean("confirmed"))

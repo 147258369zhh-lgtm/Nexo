@@ -13,7 +13,7 @@ import org.json.JSONTokener
 
 /** Provider JSON 与 Nexo 稳定会话 DTO 之间的转换；脱敏不改变普通文本与工具批次。 */
 object AgentConversationCodec {
-    enum class Origin { FILE_CONTENT, WEB_CONTENT, EXTERNAL_TOOL, SENSITIVE_RESULT }
+    enum class Origin { FILE_CONTENT, WEB_CONTENT, EXTERNAL_TOOL, SENSITIVE_RESULT, SMS, NOTIFICATION, OCR, BROWSER }
     const val HISTORY_ORIGINS = "_nexo_data_origins"
     private val ORIGIN_NAMES = Origin.entries.mapTo(hashSetOf()) { it.name }
 

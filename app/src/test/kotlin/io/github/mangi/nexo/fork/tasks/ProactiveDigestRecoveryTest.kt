@@ -122,6 +122,33 @@ class ProactiveDigestRecoveryTest {
         override suspend fun activeTaskCount() = 0
     }
 
+    @Test fun unchangedDigestIsNotRepeatedAcrossDaysAndMediaIsRetained() = runBlocking(Dispatchers.IO) {
+        var clock = now
+        val governance = AttentionGovernanceEngine(context, clock = { clock }, zoneId = { zone })
+        governance.setDigestDeliveryChannel(DigestDeliveryChannel.CARD_ONLY)
+        governance.setCustomDigestTopics(listOf("topic"))
+        val repository = ProactiveProposalRepository(context, clock = { clock }, governance = governance)
+        var title = "first"
+        val provider = object : DigestTopicBriefingProvider {
+            override suspend fun fetchBriefings(topics: List<String>, nowMs: Long) = listOf(
+                DigestTopicBriefing("topic", listOf(DigestTopicHighlight(
+                    title, media = listOf(DigestMediaReference(DigestMediaType.CHART, "content://chart/1")),
+                ))),
+            )
+        }
+        val watcher = ProactiveContextWatcher(repository, source, { clock }, { zone }, provider)
+        val first = watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, clock)
+        assertTrue(first != null)
+        val media = org.json.JSONObject(first!!.actionPayloadJson).getJSONArray("topicBriefings")
+            .getJSONObject(0).getJSONArray("items").getJSONObject(0).getJSONArray("media").getJSONObject(0)
+        assertEquals("CHART", media.getString("type"))
+        assertEquals("content://chart/1", media.getString("uri"))
+        clock += 24 * 60 * 60 * 1000L
+        assertNull(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, clock))
+        title = "updated"
+        assertTrue(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, clock) != null)
+    }
+
     @Test fun aSourceThatCancelsWithoutThrowingStopsTheNextRead() = runBlocking(Dispatchers.IO) {
         var laterReads = 0
         val cancelled = object : ProactiveContextDataSource by source {
@@ -142,6 +169,43 @@ class ProactiveDigestRecoveryTest {
         assertTrue(job.isCancelled)
         assertEquals(0, laterReads)
         assertTrue(repository.listRecent().isEmpty())
+    }
+
+    @Test fun digestRetryPostsOnceAndDemotionDisablesBothChannels() = runBlocking(Dispatchers.IO) {
+        val governance = AttentionGovernanceEngine(context, { now }, { zone }, { false })
+        governance.setDigestDeliveryChannel(DigestDeliveryChannel.NOTIFICATION_AND_CHAT)
+        val repository = ProactiveProposalRepository(context, clock = { now }, governance = governance)
+        var chats = 0
+        var posts = 0
+        val delivery = object : ProactiveDigestDelivery {
+            override suspend fun deliverToDedicatedChat(
+                period: ProactiveDigestPeriod, title: String, markdownBody: String, nowMs: Long,
+            ) = ++chats > 1
+            override fun postDigestNotification(
+                period: ProactiveDigestPeriod, title: String, summary: String, fullBody: String, openDigestChat: Boolean,
+            ): Boolean {
+                posts++
+                return true
+            }
+        }
+        val watcher = ProactiveContextWatcher(repository, source, { now }, { zone }, digestDelivery = delivery)
+        val settings = governance.settings().copy(
+            morningDigestMinute = 480, eveningDigestEnabled = false,
+            upcomingContextEnabled = false, commitmentFollowUpEnabled = false, statusAlertEnabled = false,
+        )
+        val emitters = ProactiveEngagementEmitters(context, repository, proactiveEngagementSource(context))
+        suspend fun scan() = ProactiveDigestScan.run(
+            watcher, emitters, governance, settings, AttentionGovernancePrefs(context), now, manual = false,
+        ) { 0 }
+        assertTrue(runCatching { scan() }.exceptionOrNull() is java.io.IOException)
+        assertEquals(0, scan())
+        assertEquals(2, chats)
+        assertEquals(1, posts)
+        repeat(3) { governance.recordDismissed(ProactiveProposalCategory.DIGEST) }
+        val saved = watcher.compileAndSubmitDigest(ProactiveDigestPeriod.EVENING, now, bypassCooldown = true)
+        assertEquals(ProactiveDeliveryMode.DIGEST_BATCH.name, saved?.deliveryMode)
+        assertEquals(2, chats)
+        assertEquals(1, posts)
     }
 
     @Test fun cancelledOrFailedChatWriteIsRecoveredWithoutDuplicatingCardsOrMessages() = runBlocking(Dispatchers.IO) {

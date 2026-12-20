@@ -52,7 +52,7 @@ object AgentToolRequirements {
             "search_personal_orders", "terminal", "terminal_job", "terminal_daemon", "read_file", "file_sha256",
             "write_file", "deliver_file", "list_directory", "read_image", "edit_file", "stat_file", "glob_files", "grep_files",
             "make_directory", "copy_file", "move_file", "delete_file",
-            "project_workspace_status", "project_workspace_publish",
+            "project_workspace_status", "project_workspace_publish", "project_git",
         )
         register(
             RootRequirement.REQUIRED,

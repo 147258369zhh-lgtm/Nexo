@@ -39,6 +39,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class PendingApprovalInboxTest {
+    @Test fun switchingAndReopeningConversationNeverShowsOrphansOrAnotherApproval() = runBlocking {
+        val a = pending("a", "run-a")
+        val b = pending("b", "run-b")
+        val items = listOf(a, pending("missing", "unknown"), b)
+        val sessions = mapOf("run-a" to "A", "run-b" to "B")
+        suspend fun visible(id: String) = io.github.mangi.nexo.application.approval.approvalsForConversation(items, id) { run ->
+            sessions[run]?.let { io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalSessionId(it) }
+        }
+        assertEquals(listOf(a), visible("A"))
+        assertEquals(listOf(b), visible("B"))
+        assertTrue(visible("closed").isEmpty())
+        assertEquals(listOf(a), visible("A"))
+    }
+
 
     private val context get() = RuntimeEnvironment.getApplication()
     private val dispatchedCommands = mutableListOf<Pair<RunId, RunCommand>>()

@@ -5,6 +5,7 @@ import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.mangi.nexo.agent.web.WebHttpTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 /** Generic REST shares Nexo's bounded HTTP transport; verified vault headers are host-bound only. */
@@ -20,9 +21,10 @@ class RestConnectorTransport(
     override val descriptor = ConnectorDescriptor("rest:$endpoint", "REST", ConnectorKind.REST, "http-rest",
         listOf(ConnectorCapability("request", "HTTP 请求", "发送有界 REST 请求", destructive = true)))
     override suspend fun probe(): ConnectorHealth = runCatching {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         security.validateEndpoint(endpoint)
         ConnectorHealth(true, "REST 地址有效")
-    }.getOrElse { ConnectorHealth(false, it.message ?: "REST 地址无效") }
+    }.getOrElse { it.connectorProbeFailure("REST 地址无效") }
 
     override suspend fun invoke(request: ConnectorInvocation): ConnectorResult = withContext(Dispatchers.IO) {
         security.authorize(descriptor, request, request.arguments.optBoolean("confirmed"))

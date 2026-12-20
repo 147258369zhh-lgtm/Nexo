@@ -90,7 +90,7 @@ class ConversationQuestionWindowTest {
         val saved = fixture()
         val database = NexoDatabase.get(context)
         val dao = database.conversationDao()
-        val live = AgentConversationStore.load(context).conversationsById.getValue("primary")
+        val live = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.getValue("primary")
         val liveBefore = live.copy()
         assertFalse(live.messages.any { it.id == saved.question.id })
         val checkpointBefore = dao.contextCheckpoint("primary")

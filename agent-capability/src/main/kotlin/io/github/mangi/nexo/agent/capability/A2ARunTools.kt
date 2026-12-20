@@ -15,6 +15,8 @@ import org.json.JSONObject
 
 /** Reuses the configured peers, protocol client and existing A2A task/artifact store. */
 class A2ARunSnapshot(private val peers: List<A2AAgentEntity>) {
+    internal val configuredUrls get() = peers.map { it.endpointUrl }
+
     fun appendModelTools(destination: JSONArray) {
         peers.forEach { peer -> schemas(peer).forEach { destination.put(it) } }
     }

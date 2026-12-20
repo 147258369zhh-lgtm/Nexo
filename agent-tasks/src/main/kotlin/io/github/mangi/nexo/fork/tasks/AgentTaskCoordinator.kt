@@ -421,7 +421,7 @@ class AgentTaskCoordinator(
             workflowCheckpoint = checkpoint.copy(definitionFingerprint = definitionFingerprint),
             conditionMatchDeadline = (run.scheduleId != null || run.idempotencyKey.startsWith("and:") ||
                 run.idempotencyKey.startsWith("event:")).takeIf { it }?.let {
-                    saturatingAdd(run.createdAt, MATCH_WINDOW)
+                    saturatingAdd(dao.missedRunQueuedAt(run.id) ?: run.createdAt, MATCH_WINDOW)
                 },
         )
 

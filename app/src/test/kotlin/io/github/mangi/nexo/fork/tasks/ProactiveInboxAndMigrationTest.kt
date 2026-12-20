@@ -199,11 +199,47 @@ class ProactiveInboxAndMigrationTest {
         val second = repo.submit(draft.copy(ttlMs = 1_000L))
         assertNotNull(second.proposal)
 
-        // Expire & prune cleans stale entries.
+        // Expiration keeps terminal entries in history.
         now += 5_000L
         val pruned = repo.pruneExpired()
         assertTrue(pruned >= 1)
         assertTrue(repo.listActive().isEmpty())
+        now += 15L * 24L * 60L * 60L * 1_000L
+        repo.pruneExpired()
+        assertEquals(2, repo.listRecent().size)
+    }
+
+    @Test
+    fun threeUnansweredNotificationsDemoteOnceAndSilentOrSnoozedCardsDoNotCount() = runBlocking(Dispatchers.IO) {
+        val zone = ZoneId.of("Asia/Shanghai")
+        var now = ZonedDateTime.of(2026, 12, 5, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val engine = AttentionGovernanceEngine(context, { now }, { zone }, { false })
+        engine.setBudgets(10, 20)
+        engine.setDailyProactiveCap(10)
+        val sent = mutableListOf<String>()
+        val repo = ProactiveProposalRepository(context, { now }, engine, headsUpNotifier = { _, id, _, _ -> sent += id })
+        val category = ProactiveProposalCategory.EXPRESS
+        val draft = ProactiveProposalDraft(
+            "parcel", category, ProactiveProposalUrgency.HIGH, "包裹", "取件",
+            actionType = ProactiveActions.ACTION_COPY_CODE, actionPayloadJson = """{"code":"123"}""",
+            ttlMs = 1_000L, cooldownMs = 0L,
+        )
+        val snoozed = requireNotNull(repo.submit(draft).proposal)
+        repo.snooze(snoozed.id)
+        now += 2_000L
+        repo.submit(draft, allowHeadsUpNotification = false)
+        now += 2_000L
+        repo.listActive()
+        assertEquals(0, engine.consecutiveDismissals(category))
+        repeat(3) {
+            assertEquals(ProactiveDeliveryMode.HEADS_UP, repo.submit(draft).deliveryMode)
+            now += 2_000L
+        }
+        assertEquals(ProactiveDeliveryMode.DIGEST_BATCH, repo.submit(draft).deliveryMode)
+        assertEquals(4, sent.size)
+        assertEquals(0, repo.pruneExpired())
+        assertEquals(3, engine.consecutiveDismissals(category))
+        assertEquals(6, repo.listRecent().size)
     }
 
     @Test

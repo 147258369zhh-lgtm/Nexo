@@ -30,6 +30,7 @@ suspend fun MeetingStore<*>.participantHistory(
     messages: List<MeetingMessageEntity>,
     isHost: Boolean = true,
     includeOnDeviceHistory: Boolean = true,
+    imageCache: MutableMap<Pair<String, String>, String?> = mutableMapOf(),
 ): List<ConversationMessage> {
     val (db, dao) = storage(context)
     val input = db.withTransaction {
@@ -55,7 +56,7 @@ suspend fun MeetingStore<*>.participantHistory(
         HistoryInput(appended, compacted.orEmpty(), events)
     }
     return input.compacted + MeetingContextHistory.forParticipant(input.messages, profileName,
-        decodeMessageAttachments(context, input.attachmentEvents), isHost)
+        decodeMessageAttachments(context, input.attachmentEvents), isHost, imageCache)
 }
 
 suspend fun MeetingStore<*>.saveParticipantContext(

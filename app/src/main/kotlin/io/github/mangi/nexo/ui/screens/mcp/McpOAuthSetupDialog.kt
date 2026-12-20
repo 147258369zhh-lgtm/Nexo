@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
 import io.github.mangi.nexo.agent.mcp.McpOAuthAndroidFlow
 import io.github.mangi.nexo.agent.mcp.McpOAuthAndroidPhase
-import io.github.mangi.nexo.agent.mcp.McpAuthorizationBrowser
+import io.github.mangi.nexo.agent.browser.AuthorizationCoordinator
 import io.github.mangi.nexo.agent.mcp.restoredMcpDialogStatus
 import io.github.mangi.nexo.agent.mcp.McpOAuthError
 import io.github.mangi.nexo.agent.mcp.McpOAuthException
@@ -103,7 +103,7 @@ internal fun McpOAuthSetupDialog(
             try {
                 if (!readyToLaunch()) return@authorize
                 if (credentialPage != null) {
-                    McpAuthorizationBrowser.open(context, credentialPage, preferAppLink = true)
+                    AuthorizationCoordinator.openOAuth(context, credentialPage, preferAppLink = true)
                     return@authorize
                 }
                 attemptId = id
@@ -113,7 +113,7 @@ internal fun McpOAuthSetupDialog(
                     else McpOAuthAndroidFlow.begin(app, activeServer, enteredIssuer, enteredId, id, enteredSecret)
                 val current = McpOAuthAndroidFlow.status.value
                 if (current.belongsTo(server.id, id) && current.phase == McpOAuthAndroidPhase.AWAITING_BROWSER) {
-                    McpAuthorizationBrowser.open(context, url)
+                    AuthorizationCoordinator.openOAuth(context, url)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: McpOAuthException) {

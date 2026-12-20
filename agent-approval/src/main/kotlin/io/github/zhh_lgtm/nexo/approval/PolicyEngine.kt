@@ -60,6 +60,14 @@ object PolicyEngine {
             )
         }
 
+        if (request.actionName == "project_git" && "project_confirm_once" in request.extraTags) {
+            return PolicyDecision.AskUser(
+                reasonCode = "PROJECT_CONFIRM_ONCE", title = "确认本次项目操作",
+                who = actorLabel(request), what = whatLabel(request), target = targetLabel(request),
+                reason = "此操作会访问 GitHub 或覆盖工作副本内容，仅本次有效。",
+            )
+        }
+
         // Inbound MCP is a stateless external caller. No previous local consent carries over.
         if (request.origin == PolicyOrigin.MCP_REMOTE) {
             val decision = evaluateManual(request.copy(runSessionGranted = false))

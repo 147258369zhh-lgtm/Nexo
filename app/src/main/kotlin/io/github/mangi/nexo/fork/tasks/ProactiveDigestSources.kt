@@ -38,6 +38,7 @@ internal fun digestTopicProvider(context: Context): DigestTopicBriefingProvider 
                 WebToolsSettingsRepository.resolveRuntimeConfig(appContext)
             }.getOrNull() ?: WebToolsRuntimeConfig()
             AgentWebTools(
+                renderer = io.github.mangi.nexo.agent.web.UbuntuPageRenderer(appContext),
                 transport = WebHttpTransport(client),
                 runtimeConfig = { resolvedConfig },
             )

@@ -3,6 +3,10 @@ package io.github.mangi.nexo.agent.browser
 import android.app.Application
 import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.security.MessageDigest
 import java.net.URI
 import java.util.Locale
 import org.json.JSONArray
@@ -41,6 +45,27 @@ object BrowserCookieIsolation {
 
     @Volatile
     internal var processNameOverrideForTests: String? = null
+
+    /** Assign a fresh WebView to an account before it loads content or accesses WebView storage. */
+    fun assignAccountProfile(webView: WebView, accountId: String) {
+        assignAccountProfile(
+            accountId = accountId,
+            isSupported = { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) },
+            assign = { name -> WebViewCompat.setProfile(webView, name) },
+        )
+    }
+
+    internal fun assignAccountProfile(
+        accountId: String,
+        isSupported: () -> Boolean,
+        assign: (String) -> Unit,
+    ) {
+        require(accountId.isNotBlank()) { "Account ID must not be blank" }
+        check(isSupported()) { "WebView account isolation is unavailable" }
+        val digest = MessageDigest.getInstance("SHA-256").digest(accountId.toByteArray(Charsets.UTF_8))
+        val name = "nexo_account_" + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assign(name)
+    }
 
     fun isPluginLoginProcess(processName: String?): Boolean {
         val value = processName?.trim().orEmpty()

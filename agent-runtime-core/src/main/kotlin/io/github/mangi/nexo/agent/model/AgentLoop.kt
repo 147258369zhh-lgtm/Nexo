@@ -406,15 +406,20 @@ class AgentLoop<C>(
         )
     }
 
-    private fun appendToolReceipt(outcome: ToolOutcome) {
+    private suspend fun appendToolReceipt(outcome: ToolOutcome) {
         runController.dataBoundary.recordResult(outcome.call.name, outcome.result, outcome.call.argumentsJson)
         val result = outcome.result
         val wrapped = if (result.sensitive) result else {
             val transformed = io.github.mangi.nexo.agent.prompt.PromptRuntimeHooks
                 .transformToolResult(outcome.call.name, result.content, promptInjection)
-            if (transformed == result.content) result else result.copy(content = transformed)
+            if (transformed == result.content) result else result.copy(content = transformed, publicDocument = false)
         }
-        val prepared = runController.dataBoundary.prepareResult(outcome.call.name, wrapped, outcome.call.argumentsJson)
+        val extracted = ExternalDocumentExtraction.extract(
+            config, provider, runController, outcome.call, wrapped,
+            hasSensitiveContext = runController.dataBoundary.containsSensitiveData(),
+            onDeviceOnly = runController.isOnDeviceOnly,
+        )
+        val prepared = runController.dataBoundary.prepareResult(outcome.call.name, extracted, outcome.call.argumentsJson)
         appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, prepared))
     }
 

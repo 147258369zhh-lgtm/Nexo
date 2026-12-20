@@ -46,8 +46,9 @@ class RunDataBoundary {
         when {
             toolName in FILE_CONTENT_TOOLS -> origins.add(Origin.FILE_CONTENT)
             toolName in WEB_CONTENT_TOOLS -> origins.add(Origin.WEB_CONTENT)
-            isExternalTool(toolName) || isPersonalTextTool(toolName) || toolName == "cloud_document" -> origins.add(Origin.EXTERNAL_TOOL)
+            isExternalTool(toolName) || isPersonalTextTool(toolName) || toolName in setOf("cloud_document", "observe_screen") -> origins.add(Origin.EXTERNAL_TOOL)
         }
+        sourceOrigin(toolName)?.let(origins::add)
         if (sensitive) {
             origins.add(Origin.SENSITIVE_RESULT)
         }
@@ -59,7 +60,7 @@ class RunDataBoundary {
             toolName in FILE_CONTENT_TOOLS -> "file"
             toolName in WEB_CONTENT_TOOLS -> "web"
             isPersonalTextTool(toolName) || isSensitiveTool(toolName, argumentsJson) -> "personal data"
-            toolName == "cloud_document" -> "document or OCR"
+            toolName == "cloud_document" || toolName == "observe_screen" -> "document or OCR"
             isExternalTool(toolName) -> "external tool"
             else -> return result
         }
@@ -112,9 +113,10 @@ class RunDataBoundary {
                         when {
                             call.name in FILE_CONTENT_TOOLS -> origins.add(Origin.FILE_CONTENT)
                             call.name in WEB_CONTENT_TOOLS -> origins.add(Origin.WEB_CONTENT)
-                            isExternalTool(call.name) || isPersonalTextTool(call.name) || call.name == "cloud_document" -> origins.add(Origin.EXTERNAL_TOOL)
+                            isExternalTool(call.name) || isPersonalTextTool(call.name) || call.name in setOf("cloud_document", "observe_screen") -> origins.add(Origin.EXTERNAL_TOOL)
                         }
                     }
+                    sourceOrigin(call.name)?.let(origins::add)
                     if (effectiveSensitive) {
                         origins.add(Origin.SENSITIVE_RESULT)
                     }
@@ -190,11 +192,18 @@ class RunDataBoundary {
             "search_system_memories", "search_coloros_memories", "sync_coloros_memories_incremental",
             "search_memory_collections", "read_personal_item", "search_notifications", "read_notifications",
         )
+        private fun sourceOrigin(toolName: String): Origin? = when (toolName) {
+            "read_sms_code", "read_sms", "search_messages" -> Origin.SMS
+            "recent_notifications", "search_notification_history", "search_notifications", "read_notifications" -> Origin.NOTIFICATION
+            "cloud_document", "observe_screen" -> Origin.OCR
+            "browser_use", "fetch_url", "web_search" -> Origin.BROWSER
+            else -> null
+        }
         private val EXTERNAL_HOSTS = setOf(HostKind.MCP, HostKind.A2A, HostKind.CONNECTOR, HostKind.PLUGIN)
         private val LOCAL_TEXT_INPUT_TOOLS = setOf("input_text", "replace_text", "type_text", "paste_text")
         private val DATA_SENDING_TOOLS = setOf(
             "web_search", "browser_use", "open_uri", "input_text", "replace_text", "type_text", "paste_text",
-            "connector_call", "terminal", "terminal_job", "terminal_daemon", "project_workspace_publish",
+            "connector_call", "terminal", "terminal_job", "terminal_daemon", "project_workspace_publish", "project_git",
         )
 
         private fun isExternalTool(toolName: String): Boolean =

@@ -23,6 +23,8 @@ class McpRuntime(
     private val operations = connections.operations
     val recovery = McpContinuationRecovery(connections, clients, ask)
 
+    suspend fun configuredHttpUrls(): List<String> = McpRunDirectory.configuredHttpUrls(connections)
+
     suspend fun load(): McpRunDirectory = McpRunDirectory.load(connections, operations)
 
     fun bindings(directory: McpRunDirectory): List<RunHostBinding> =

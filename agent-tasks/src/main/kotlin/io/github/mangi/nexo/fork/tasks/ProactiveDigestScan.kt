@@ -52,7 +52,7 @@ object ProactiveDigestScan {
                 manual = manual,
             )
             if (duePeriod == null) return@withLock false
-            val recovered = !manual && watcher.recoverDigestChat(duePeriod, now)
+            val recovered = !manual && watcher.recoverDigest(duePeriod, now)
             val created = !recovered && watcher.compileAndSubmitDigest(duePeriod, now, bypassCooldown = manual) != null
             currentCoroutineContext().ensureActive()
             if (!manual && (created || recovered)) prefs.markDigestDay(duePeriod.name, dayIso)

@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BridgeEnvironmentTest {
+    @Test fun gitTokensNeverEnterPublicEnvironmentOrLauncherArguments() {
+        val secret = "synthetic-credential-42"
+        val bridge = BridgeEnvironment(mapOf("GH_TOKEN" to secret, "NEXO_GIT_TOKEN" to secret))
+        assertTrue(bridge.publicValues.isEmpty())
+        assertTrue(bridge.required)
+        assertFalse(bridge.wrap("launcher").contains(secret))
+        assertFalse(bridge.guest().any { it.contains(secret) })
+    }
+
     @Test fun privatePipeSurvivesCleanEnvironmentAndRestoresStdin() {
         val values = linkedMapOf(
             "NEXO_CLI_TOKEN" to " test'\\$ 1 ",

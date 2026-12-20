@@ -137,6 +137,7 @@ internal class AgentLocalTools(
         rootCommandExecutor.execute(command, timeoutMs, maxBytes).takeUnless { it.ok }?.exitCode
     }
     private val webTools = AgentWebTools(
+        renderer = io.github.mangi.nexo.agent.web.UbuntuPageRenderer(context),
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
         runtimeConfig = { WebToolsSettingsRepository.resolveRuntimeConfig(context) },
@@ -343,7 +344,9 @@ internal class AgentLocalTools(
                 "browser_use" -> browserToolHandler.execute(args, toolCall.id)
                 "web_search", "fetch_url" -> {
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
-                    else textResult(webTools.execute(toolCall.name, args))
+                    else webTools.executeReceipt(toolCall.name, args).let { receipt ->
+                        textResult(receipt.content).copy(publicDocument = receipt.publicDocument)
+                    }
                 }
                 "cloud_document", "cloud_media" -> AgentCloudTools.execute(context, toolCall, args,
                     artifactSubjectType, artifactSubjectId, projectWorkspace?.binding?.hostPath)

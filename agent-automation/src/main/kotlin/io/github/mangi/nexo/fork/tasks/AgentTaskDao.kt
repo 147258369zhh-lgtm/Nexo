@@ -155,6 +155,8 @@ interface AgentTaskDao : AgentTaskDispatchDao {
         UPDATE agent_task_runs
         SET state = 'QUEUED', updated_at = :now
         WHERE id = :runId AND state = 'WAITING_INPUT'
+          AND EXISTS (SELECT 1 FROM agent_task_attention WHERE run_id = :runId
+              AND kind = 'MISSED_RUN_DECISION' AND status = 'OPEN')
         """,
     )
     suspend fun queueMissedRunRow(runId: String, now: Long): Int
@@ -712,6 +714,15 @@ interface AgentTaskDao : AgentTaskDispatchDao {
                         asked++
                     } else {
                         skipped++
+                    }
+                    // A missed older occurrence must not suppress an independently timely slot.
+                    val timelySince = now.coerceAtLeast(Long.MIN_VALUE + TaskScheduleCalculator.ON_TIME_GRACE_MILLIS) -
+                        TaskScheduleCalculator.ON_TIME_GRACE_MILLIS
+                    val timelyCursor = if (timelySince == Long.MIN_VALUE) Long.MIN_VALUE else timelySince - 1
+                    val timely = TaskScheduleCalculator.nextOccurrence(rule, timelyCursor)
+                    if (timely != null && timely <= now && timely > decision.scheduledFor) {
+                        if (insertRunIfAbsent(queuedRunFor(schedule, timely, runIdFactory(), now)) >= 0) created++
+                        else skipped++
                     }
                     lastScheduledFor = now
                     nextRunAt = TaskScheduleCalculator.nextOccurrence(rule, now)

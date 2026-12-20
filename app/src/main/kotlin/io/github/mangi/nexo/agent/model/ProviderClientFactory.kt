@@ -75,7 +75,11 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
         val response = ProviderClientFactory.gateway.execute(
             request, group, runController.isOnDeviceOnly,
             pool = {
-                runController.preferredAlternates + NexoModelCatalog.gatewayPool(request.config, requirements(request), group)
+                if (request.purpose == ProviderRequestPurpose.TRANSCRIPT_REFINE && request.config.externalDocumentCloudAuthorized) {
+                    emptyList()
+                } else {
+                    runController.preferredAlternates + NexoModelCatalog.gatewayPool(request.config, requirements(request), group)
+                }
             },
             checkStop = { context.ensureActive(); runController.throwIfCancelled() },
             selectAccount = { candidate ->

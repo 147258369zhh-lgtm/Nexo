@@ -98,7 +98,7 @@ class AgentAppStateStoreDelegationTest {
             )
         }
 
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         awaitCondition {
             state.modelPickerState.providerGroups.any { g -> g.models.any { it.id == "model-2" && it.canSelect } }
         }

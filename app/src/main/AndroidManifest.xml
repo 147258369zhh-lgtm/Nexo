@@ -379,6 +379,7 @@
                 android:value="User-initiated interactive terminals, local Linux services and device automation tasks" />
         </service>
 
+        <receiver android:name="io.github.mangi.nexo.fork.tasks.TaskAttentionActionReceiver" android:exported="false" />
         <receiver android:name="io.github.mangi.nexo.fork.tasks.AutomationDeadlineReceiver" android:exported="false" />
         <receiver android:name="io.github.mangi.nexo.fork.tasks.AutomationSystemReceiver" android:exported="false">
             <intent-filter>

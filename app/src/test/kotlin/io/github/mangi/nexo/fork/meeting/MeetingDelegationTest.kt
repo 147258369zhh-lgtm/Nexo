@@ -46,6 +46,50 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class MeetingDelegationTest {
+    @Test fun blindComparisonRunsIndependentWorkersAndSummarizesAbsence() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        MeetingSettingsStore.get(context).update { it.copy(blindComparisonEnabled = true) }
+        val manager = requireNotNull(context.getSystemService(android.app.ActivityManager::class.java))
+        org.robolectric.Shadows.shadowOf(manager).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply {
+            availMem = 2L * 1024 * 1024 * 1024
+            threshold = 128L * 1024 * 1024
+            lowMemory = false
+        })
+        assertTrue("comparison fixture requires two slots", MeetingLoadLimit.current(context, 2) == 2)
+        val entered = AtomicInteger()
+        val bothEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val backend = object : Backend(planning = { error("blind comparison must not plan") }, failingParticipant = "coder") {
+            override suspend fun executeSuspend(context: android.content.Context, request: AgentRuntimeWire.RunRequest,
+                onEvent: (AgentEvent) -> Unit): AgentRuntimeWire.RunResult {
+                if (request.promptScope.stage == PromptStage.MEETING_WORK) {
+                    if (entered.incrementAndGet() == 2) bothEntered.complete(Unit)
+                    kotlinx.coroutines.withTimeout(5_000) { bothEntered.await() }
+                }
+                return super.executeSuspend(context, request, onEvent)
+            }
+        }
+        val outcome = MeetingRuntime.runTurnOutcome(context, room, "比较两种方案", runtime = backend)
+        assertEquals(MeetingTurnOutcome.PARTIAL, outcome)
+        assertEquals(0, backend.plans.get())
+        val workers = backend.requests.filter { it.promptScope.stage == PromptStage.MEETING_WORK }
+        assertEquals(setOf("explore", "coder"), workers.map { it.promptScope.meetingParticipant }.toSet())
+        assertTrue(workers.all { "比较两种方案" in it.prompt })
+        val summary = backend.requests.single { it.promptScope.stage == PromptStage.MEETING_SUMMARY }
+        assertTrue("本轮缺席" in summary.prompt)
+        assertTrue("explore completed assigned work" in summary.prompt)
+    }
+
+    @Test fun oversizedStageOutputIsRegisteredAndPreserved() {
+        val body = "完整内容".repeat(100)
+        val output = meetingStageOutput(context, "room", "task", body, 80)
+        val artifactId = Regex("artifact_[a-f0-9-]+").find(output)!!.value
+        val artifact = io.github.mangi.nexo.data.repository.WorkspaceArtifactStore(context).find(artifactId)!!
+        assertEquals("meeting", artifact.subjectType)
+        assertEquals("room", artifact.subjectId)
+        assertEquals(body, java.io.File(artifact.path).readText())
+        assertTrue(output.length <= 80)
+    }
+
     @Test fun stoppedParticipantCannotBecomeFailedWorkOrBeSummarized() = runBlocking(Dispatchers.IO) {
         val room = room()
         val stop = object : RuntimeException("stop"), io.github.zhh_lgtm.nexo.run.RunStopSignal {}

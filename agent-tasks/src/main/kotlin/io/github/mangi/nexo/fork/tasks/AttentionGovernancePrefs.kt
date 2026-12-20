@@ -329,6 +329,16 @@ class AttentionGovernancePrefs(context: Context) {
         sharedLastRunHealthFlow.value = health
     }
 
+    internal fun wasNotified(id: String): Boolean = synchronized(stateLock) {
+        prefs.getBoolean("posted_$id", false)
+    }
+
+    internal fun setNotified(id: String, posted: Boolean) = synchronized(stateLock) {
+        val editor = prefs.edit()
+        if (posted) editor.putBoolean("posted_$id", true) else editor.remove("posted_$id")
+        editor.apply()
+    }
+
     fun lastDigestDay(periodKey: String): String? = synchronized(stateLock) {
         prefs.getString("digest_day_$periodKey", null)
     }

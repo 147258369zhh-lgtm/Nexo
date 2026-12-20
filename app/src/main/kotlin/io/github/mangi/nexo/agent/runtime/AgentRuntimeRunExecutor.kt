@@ -149,6 +149,9 @@ internal class AgentRuntimeRunExecutor(
                 runController = runController,
                 chatHandoff = chatHandoff,
                 onMemoryConversationResolved = { memoryConversationId = it },
+                onPeerUrls = { urls ->
+                    RunPeerPresence.open(appContext, request.runId, urls)?.let(toolResources::retain)
+                },
                 onBeginExecution = {
                     executionDeadline = runBudgetGuard.watch(runController)
                     session.beginExecution()
@@ -200,7 +203,9 @@ internal class AgentRuntimeRunExecutor(
                         subagentTools = false, hostedWebSearchEnabled = false, supportsSearchSuggestions = false,
                     )
                 } else originalConfig
-                val config = baseConfig.copy(systemPrompt = NexoMemoryWorkspace.applyPersona(baseConfig.systemPrompt, prepared.personaStyle))
+                val config = DocumentExtractionSettings.apply(
+                    appContext, baseConfig, prepared.conversationId, prepared.trustedMemoryTurn,
+                ).copy(systemPrompt = NexoMemoryWorkspace.applyPersona(baseConfig.systemPrompt, prepared.personaStyle))
                 activeRouter.resumeMcpContinuationIfNeeded(config)
                 prepared.currentModel.set(config)
                 if (!runController.isOnDeviceOnly && activeRouter.plugin2Runtime.store.listOperational().any { rec ->
@@ -262,7 +267,14 @@ internal class AgentRuntimeRunExecutor(
                     additionalTools = activeRouter.runTools,
                     lazyToolCatalog = if (prepared.simpleChatMode) null else activeRouter.lazyToolCatalog,
                     toolFilter = activeRouter.access::filterSchemas,
-                    executionContext = if (prepared.simpleChatMode) null else activeRouter.localExecutor.terminalExecutionContext,
+                    executionContext = if (prepared.simpleChatMode) null else {
+                        val terminal = activeRouter.localExecutor.terminalExecutionContext
+                        val workspace = prepared.projectWorkspace
+                        if (workspace == null || !currentPermissions().terminalTools) terminal else {
+                            val guidance = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { workspace.rootGuidance() }
+                            terminal.copy(projectGuidance = guidance)
+                        }
+                    },
                     resumeToolResult = resumeHistoryOnly,
                     simpleChat = prepared.simpleChatMode,
                     promptScope = prepared.promptScope,

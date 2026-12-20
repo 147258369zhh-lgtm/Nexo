@@ -94,7 +94,7 @@ object NexoToolEffectClassifier {
         "skills_install_from_github", "skills_inspect_github", "app_state_control", "set_setting",
         "audio_record", "character_memory_generate",
         "delete_file",
-        "project_workspace_publish",
+        "project_workspace_publish", "project_git",
     )
 
     fun isKnownNativeTool(toolId: String): Boolean =

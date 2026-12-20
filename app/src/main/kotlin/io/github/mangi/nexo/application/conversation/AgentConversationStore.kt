@@ -23,7 +23,6 @@ import io.github.mangi.nexo.core.safeStackTrace
 import io.github.mangi.nexo.core.traceStartup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,8 +58,6 @@ internal object AgentConversationStore {
     )
 
     private val saveMutex = Mutex()
-
-    fun load(context: Context): Snapshot = runBlocking { loadForUi(context) }
 
     /** Startup and reload are cancellable; do not block an IO worker on a nested runBlocking. */
     suspend fun loadForUi(context: Context): Snapshot = withContext(Dispatchers.IO) {

@@ -88,7 +88,7 @@ class AgentAppStateConversationLoadingTest {
     fun preparationFailureSettlesRunAndPreservesSubmittedMessage() {
         installFixtureModel()
         seed("first" to conversation("first").copy(modelId = "fixture-pinned"))
-        val state = AgentAppState(context, scope, prepareRuntimeConfig = { error("fixture configuration unavailable") })
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }, prepareRuntimeConfig = { error("fixture configuration unavailable") })
         awaitLoaded(state, "first")
         awaitFixtureModel(state)
         assertTrue(state.sendCurrentMessage("保留这条任务"))
@@ -105,7 +105,7 @@ class AgentAppStateConversationLoadingTest {
         val input = (old.messages.single() as UserMessageUi).copy(promptOptimizedContent = "previous rewrite",
             promptOptimizationAttempted = true)
         seed("first" to old.copy(modelId = "fixture-pinned", messages = listOf(input)))
-        val state = AgentAppState(context, scope, prepareRuntimeConfig = { error("fixture configuration unavailable") })
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }, prepareRuntimeConfig = { error("fixture configuration unavailable") })
         awaitLoaded(state, "first")
         awaitFixtureModel(state)
         fun user() = state.homeState.messages.filterIsInstance<UserMessageUi>().single()
@@ -124,7 +124,7 @@ class AgentAppStateConversationLoadingTest {
         seed("first" to conversation("first").copy(modelId = "fixture-pinned"))
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val state = AgentAppState(context, scope, prepareRuntimeConfig = {
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }, prepareRuntimeConfig = {
             entered.countDown()
             check(release.await(5, TimeUnit.SECONDS))
             null
@@ -145,7 +145,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun fastConversationSwitchesKeepTheLastSelectionAndRestoreEveryBody() {
         seed("first" to conversation("first"), "second" to conversation("second"), "third" to conversation("third"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         state.selectConversation("second")
         state.selectConversation("third")
@@ -167,7 +167,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun deletingTheSelectedConversationLoadsTheNextConversation() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         state.deleteConversation("first")
 
@@ -180,7 +180,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun deletingAnUnloadedConversationKeepsOtherStoredConversationsIntact() {
         seed("first" to conversation("first"), "second" to conversation("second"), "third" to conversation("third"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         state.deleteConversation("second")
         awaitCondition { runBlocking { NexoDatabase.get(context).conversationDao().messageCount("second") == 0 } }
@@ -196,7 +196,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun loadingAnEarlierPageThenDeletingATurnPreservesTheEarlierPrefix() {
         seed("first" to conversation("first", count = 150))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         assertTrue(state.homeState.hasEarlierMessages)
         assertEquals(128, state.homeState.messages.size)
 
@@ -213,7 +213,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun searchAndExportIncludeMessagesOutsideTheLoadedWindow() {
         seed("first" to conversation("first"), "second" to conversation("second", count = 150))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         state.updateSearchQuery("second-message-0-end")
         awaitCondition { state.conversationPaneState.conversations.map { it.id } == listOf("second") }
@@ -228,7 +228,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun rapidSearchAndClearCannotPublishResultsFromAnEarlierQuery() {
         seed("first" to conversation("first"), "second" to conversation("second", count = 150))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         state.updateSearchQuery("second-message-0-end")
         state.updateSearchQuery("first-message-0-end")
         awaitCondition { state.conversationPaneState.conversations.map { it.id } == listOf("first") }
@@ -242,7 +242,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun repeatedPrefetchRequestsLoadOnlyOnePage() {
         seed("first" to conversation("first", count = 600))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         repeat(10) { state.loadEarlierMessages() }
         awaitCondition { !state.isLoadingEarlierMessages }
@@ -255,7 +255,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun switchingConversationCancelsAnOutstandingHistoryRead() {
         seed("first" to conversation("first", count = 600), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
 
         state.loadEarlierMessages()
         state.selectConversation("second")
@@ -271,7 +271,7 @@ class AgentAppStateConversationLoadingTest {
         val original = conversation("first", count = 300)
         val longMessage = UserMessageUi("first-100", "历史正文".repeat(6_000))
         seed("first" to original.copy(messages = original.messages.map { if (it.id == longMessage.id) longMessage else it }))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         NexoDatabase.get(context).getSupportWrapper().execSQL(
             "DELETE FROM agent_text_chunks WHERE owner_table = 'conversation_messages' AND owner_id = 'first-100'",
         )
@@ -296,7 +296,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun returningToTheLatestMessagesReleasesOldPagesWithoutDeletingHistory() {
         seed("first" to conversation("first", count = 600))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         repeat(3) {
             state.loadEarlierMessages()
             awaitCondition { !state.isLoadingEarlierMessages }
@@ -318,7 +318,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun scrollingBackToHistoryCancelsPageReleaseWithoutCancellingTheNextRead() {
         seed("first" to conversation("first", count = 600))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         repeat(3) {
             state.loadEarlierMessages()
             awaitCondition { !state.isLoadingEarlierMessages }
@@ -336,7 +336,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun concurrentResultsAndStopRemainBoundToTheirConversations() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val runs = state.runStoreForTest()
         state.registerRunForTest("run-a", "first")
         state.selectConversation("second")
@@ -367,7 +367,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun deletingAnActiveConversationWaitsForItsResultAndKeepsOtherRuns() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val runs = state.runStoreForTest()
         state.registerRunForTest("run-a", "first")
         state.selectConversation("second")
@@ -391,7 +391,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun backgroundQueueContinuesWithItsCompletedHistoryWhileAnotherConversationRuns() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val runs = state.runStoreForTest()
         state.registerRunForTest("run-a", "first")
         state.selectConversation("second")
@@ -420,7 +420,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun shareMergesTheLiveEditorInsteadOfTheStaleBusinessInputAndIsConsumedOnce() {
         seed("first" to conversation("first", count = 0))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val store = ConversationDraftRepository.get(context)
         val subject = ConversationSubject.chat("first")
         store.registerActive(store.open(subject)) { ConversationDraft("typed locally") }.use {
@@ -439,7 +439,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun incomingShareWithoutARestoredEditorOpensAnotherChatAndKeepsTheUnseenDraft() {
         seed("first" to conversation("first", count = 0))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val store = ConversationDraftRepository.get(context)
         val subject = ConversationSubject.chat("first")
         runBlocking { store.save(store.open(subject), ConversationDraft("unseen draft")).await() }
@@ -454,7 +454,7 @@ class AgentAppStateConversationLoadingTest {
         installFixtureModel()
         val id = "plugin-draft-fixture"
         seed(id to conversation(id, count = 0).copy(modelId = "fixture-pinned"))
-        val state = AgentAppState(context, scope, prepareRuntimeConfig = { error("fixture configuration unavailable") })
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }, prepareRuntimeConfig = { error("fixture configuration unavailable") })
         awaitLoaded(state, id)
         awaitFixtureModel(state)
 
@@ -491,7 +491,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun delayedInputAcknowledgementCannotClearANewerShareOrAnotherConversation() {
         seed("first" to conversation("first", count = 0))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         state.acceptSharedContent(IncomingShareRequest(text = "first share"))
         val previousId = state.conversationPaneState.selectedConversationId
         val previousVersion = state.homeState.inputSyncVersion
@@ -508,7 +508,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun rejectedBlankInputHasNoReceiptButAQueuedMessageIsAcceptedByItsOwningRun() {
         seed("first" to conversation("first"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         assertFalse(state.sendCurrentMessage(" \n "))
         state.registerRunForTest("running", "first")
         assertTrue(state.sendCurrentMessage("next task"))
@@ -520,7 +520,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun deletingAChatInvalidatesItsDraftAfterCommitAndKeepsTheSameIdMeetingDraft() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val store = ConversationDraftRepository.get(context)
         val old = store.open(ConversationSubject.chat("first"))
         val other = store.open(ConversationSubject.meeting("first"))
@@ -540,7 +540,7 @@ class AgentAppStateConversationLoadingTest {
     @Test
     fun slowImageResultIsDiscardedEvenWhenTheUserSwitchesAwayAndBackToTheSameChat() {
         seed("first" to conversation("first"), "second" to conversation("second"))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val uri = Uri.parse("content://draft-image/slow.png")
@@ -578,7 +578,7 @@ class AgentAppStateConversationLoadingTest {
         val previous = "assistant-fa2945f5951c8f096f360631"
         val current = "assistant-7d15208d748ede63288bbe24"
         seed("first" to conversation("first"), previous to conversation(previous, count = 1))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val key = "voice-conversation"
         val runId = "persisted-voice-run"
         val archived = AgentRunArchiveStore.ArchivedRun(
@@ -607,7 +607,7 @@ class AgentAppStateConversationLoadingTest {
         val previous = "assistant-fa2945f5951c8f096f360631"
         val current = "assistant-7d15208d748ede63288bbe24"
         seed(previous to conversation(previous, 1), current to conversation(current, 2))
-        val state = AgentAppState(context, scope)
+        val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })
         val opened = scope.async { state.openAssistantConversation("voice-conversation") }
         awaitCondition { opened.isCompleted }
         assertTrue(runBlocking { opened.await() })

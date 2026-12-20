@@ -249,15 +249,42 @@ class ProactiveContextWatcher(
                     JSONObject()
                         .put("topic", briefing.topic)
                         .put("highlights", JSONArray(briefing.highlights.map { it.title }))
+                        .put("items", JSONArray(briefing.highlights.map { item ->
+                            JSONObject().put("title", item.title).put("snippet", item.snippet).put("url", item.url)
+                                .put("media", JSONArray(item.media.map { reference ->
+                                    JSONObject().put("type", reference.type.name).put("uri", reference.uri)
+                                        .put("title", reference.title).put("mimeType", reference.mimeType)
+                                }))
+                        }))
                         .put("fallbackNote", briefing.fallbackNote.orEmpty()),
                 )
             }
         }
-        val channel = settings.digestDeliveryChannel
+        val fingerprint = proposalDedupKey(JSONObject()
+            .put("recap", JSONArray(recapLines))
+            .put("meetings", JSONArray(meetings.map { "${it.id}|${it.startAtMs}|${it.title}|${it.location}" }))
+            .put("travels", JSONArray(travels.map { "${it.id}|${it.departAtMs}|${it.title}|${it.number}|${it.origin}|${it.destination}" }))
+            .put("bills", JSONArray(bills.map { "${it.id}|${it.label}|${it.amountText}|${it.dueAtMs}" }))
+            .put("suggestions", JSONArray(activeNonDigest.map { "${it.id}|${it.status}|${it.deliveryMode}|${it.title}|${it.shortSummary}" }))
+            .put("tasks", activeTasks)
+            .put("topics", topicJson)
+            .toString())
+        if (!bypassCooldown) {
+            val previous = repository.mostRecentDigest()
+            val previousFingerprint = previous?.let {
+                parseProposalPayload(it.category, it.actionPayloadJson)?.optString("contentFingerprint")
+            }
+            if (!previousFingerprint.isNullOrEmpty() && previousFingerprint == fingerprint) return null
+        }
+        val dispatch = ProactiveDigestDispatch(repository, digestDelivery)
         val payload = JSONObject()
             .apply {
-                if (!bypassCooldown && channel.writesToDigestChat && digestDelivery != null) put("chatRequestedAt", nowMs)
+                if (!bypassCooldown && dispatch.canDeliver(nowMs)) {
+                    if (settings.digestDeliveryChannel.writesToDigestChat) put("chatRequestedAt", nowMs)
+                    if (settings.digestDeliveryChannel.sendsNotification) put("notificationRequestedAt", nowMs)
+                }
             }
+            .put("contentFingerprint", fingerprint)
             .put("period", period.name)
             .put("date", localDate.toString())
             .put("recapLines", JSONArray(recapLines))
@@ -297,46 +324,13 @@ class ProactiveContextWatcher(
         val submitResult = repository.submit(draft, allowHeadsUpNotification = false)
         val proposal = submitResult.proposal ?: return null
         currentCoroutineContext().ensureActive()
-        val delivery = digestDelivery ?: return proposal
-        val chatWritten = !channel.writesToDigestChat || tryProactiveSource {
-            delivery.deliverToDedicatedChat(period, title, digestBody, nowMs)
-        }.getOrDefault(false)
-        currentCoroutineContext().ensureActive()
-        if (submitResult.deliveryMode == ProactiveDeliveryMode.HEADS_UP) {
-            tryProactiveSource {
-                delivery.postDigestNotification(
-                    period = period,
-                    title = period.notificationTitle,
-                    summary = shortSummary,
-                    fullBody = digestBody,
-                    openDigestChat = channel.writesToDigestChat,
-                )
-            }
-        }
-        // An automatic scan can replay its durable card. A manual refresh has no stable retry key.
-        if (!bypassCooldown && !chatWritten) throw java.io.IOException("Digest chat write not confirmed")
+        dispatch.deliver(proposal, period, digestBody, nowMs, manual = bypassCooldown)
         return proposal
     }
 
-    /** Complete a scheduled chat write interrupted after proposal insertion, using the original body. */
-    internal suspend fun recoverDigestChat(period: ProactiveDigestPeriod, nowMs: Long): Boolean {
-        val settings = repository.governanceEngine().settings()
-        if (!settings.enabled || !settings.digestDeliveryChannel.writesToDigestChat) return false
+    internal suspend fun recoverDigest(period: ProactiveDigestPeriod, nowMs: Long): Boolean {
         val day = Instant.ofEpochMilli(nowMs).atZone(zoneId()).toLocalDate().toString()
-        val row = repository.latestDigest("digest:${period.name.lowercase()}:$day") ?: return false
-        if (row.status != ProactiveProposalStatus.PENDING.name || row.expiresAt?.let { it <= nowMs } == true) return false
-        val payload = parseProposalPayload(row.category, row.actionPayloadJson) ?: return false
-        val requestedAt = payload.optLong("chatRequestedAt", -1L)
-        if (requestedAt !in 0L..nowMs || payload.optString("period") != period.name || payload.optString("date") != day) {
-            return false
-        }
-        val body = payload.optString("body").takeIf { it.isNotBlank() } ?: return false
-        val delivery = digestDelivery ?: return false
-        currentCoroutineContext().ensureActive()
-        if (!delivery.deliverToDedicatedChat(period, row.title, body, requestedAt)) {
-            throw java.io.IOException("Digest chat recovery not confirmed")
-        }
-        return true
+        return ProactiveDigestDispatch(repository, digestDelivery).recover(period, day, nowMs)
     }
 
     companion object {

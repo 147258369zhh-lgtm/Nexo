@@ -168,21 +168,8 @@ object TaskScheduleCalculator {
         val next = nextOccurrence(rule, cursor) ?: return MissedRunDecision.Exhausted
         if (next > now) return MissedRunDecision.Scheduled(next)
         val onTimeSince = (now.coerceAtLeast(Long.MIN_VALUE + ON_TIME_GRACE_MILLIS)) - ON_TIME_GRACE_MILLIS
-        val timely = if (next >= onTimeSince) next else nextOccurrence(rule, cursorBefore(onTimeSince))
-        if (timely != null && timely <= now) {
-            // Prefer an on-time occurrence over a backlog rather than losing the current slot to catch-up.
-            return MissedRunDecision.RunNow(timely, nextOccurrence(rule, now))
-        }
-        return when (missedRunPolicy) {
-            MissedRunPolicy.RUN_ONCE -> MissedRunDecision.RunNow(
-                scheduledFor = next,
-                nextScheduledFor = nextOccurrence(rule, now),
-            )
-            MissedRunPolicy.ASK_USER -> MissedRunDecision.AskUser(next)
-            MissedRunPolicy.SKIP -> nextOccurrence(rule, now)
-                ?.let(MissedRunDecision::Scheduled)
-                ?: MissedRunDecision.Exhausted
-        }
+        if (next < onTimeSince) return MissedRunDecision.AskUser(next)
+        return MissedRunDecision.RunNow(next, nextOccurrence(rule, now))
     }
 
     private fun nextMonthly(rule: AgentScheduleRule, afterExclusive: Long): Long? {
