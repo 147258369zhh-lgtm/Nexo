@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,7 +115,7 @@ internal fun rememberLocalSpeechVoiceContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
+                            imageVector = NexoIcons.GraphicEq,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.primary,
                         )

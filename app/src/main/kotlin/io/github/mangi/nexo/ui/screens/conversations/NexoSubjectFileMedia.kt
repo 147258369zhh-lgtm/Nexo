@@ -16,13 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.HourglassEmpty
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,11 +90,11 @@ internal fun NexoSubjectFileMedia(file: SubjectInsightFile, category: NexoSubjec
             }
             else -> {
                 val icon = when {
-                    mediaCategory && state == SubjectFileMedia.Failed -> Icons.Rounded.ErrorOutline
-                    mediaCategory -> Icons.Rounded.HourglassEmpty
-                    file.directory -> Icons.Rounded.FolderOpen
-                    category == NexoSubjectFileCategory.CODE -> Icons.Rounded.Code
-                    else -> Icons.Rounded.Description
+                    mediaCategory && state == SubjectFileMedia.Failed -> NexoIcons.ErrorOutline
+                    mediaCategory -> NexoIcons.HourglassEmpty
+                    file.directory -> NexoIcons.FolderOpen
+                    category == NexoSubjectFileCategory.CODE -> NexoIcons.Code
+                    else -> NexoIcons.Description
                 }
                 Icon(icon, if (mediaCategory && state == SubjectFileMedia.Failed) "媒体预览不可用，原文件操作仍保留" else category.label,
                     Modifier.size(28.dp), tint = if (state == SubjectFileMedia.Failed) colors.onSurfaceVariantSummary else colors.primary)
@@ -108,7 +102,7 @@ internal fun NexoSubjectFileMedia(file: SubjectInsightFile, category: NexoSubjec
         }
         if (category == NexoSubjectFileCategory.VIDEO && media is SubjectFileMedia.Picture) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)
             .size(24.dp).background(Color.Black.copy(alpha = .6f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, "视频", Modifier.size(20.dp), tint = Color.White)
+            Icon(NexoIcons.PlayArrow, "视频", Modifier.size(20.dp), tint = Color.White)
         }
     }
 }

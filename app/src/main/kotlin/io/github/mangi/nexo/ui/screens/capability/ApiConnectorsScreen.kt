@@ -20,13 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Api
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -184,7 +178,7 @@ internal fun ApiConnectorsScreen(onBack: () -> Unit) {
         onBack = onBack,
         actions = {
             IconButton(enabled = !loading, onClick = { showAdd = true }) {
-                Icon(Icons.Rounded.Add, contentDescription = "添加 API 连接")
+                Icon(NexoIcons.Add, contentDescription = "添加 API 连接")
             }
         },
     ) {
@@ -196,7 +190,7 @@ internal fun ApiConnectorsScreen(onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PreferenceIcon(Icons.Rounded.Api)
+                    PreferenceIcon(NexoIcons.Api)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("OpenAPI 外部能力", style = MiuixTheme.textStyles.body2)
                         Text(
@@ -217,7 +211,7 @@ internal fun ApiConnectorsScreen(onBack: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        PreferenceIcon(Icons.Rounded.Link)
+                        PreferenceIcon(NexoIcons.Link)
                         Text("还没有 REST API 连接", style = MiuixTheme.textStyles.body1)
                         Text(
                             "支持 URL 导入、粘贴 JSON/YAML 规范或手动单接口创建，凭据与网页会话均加密隔离存储。",
@@ -264,7 +258,7 @@ internal fun ApiConnectorsScreen(onBack: () -> Unit) {
                 ArrowPreference(
                     title = "默认公网 HTTPS · 不跟随重定向",
                     summary = "自托管内网服务需显式开启私网开关；Cookie 仅由凭证保险箱按同域注入",
-                    startAction = { Icon(Icons.Rounded.Security, contentDescription = null) },
+                    startAction = { Icon(NexoIcons.Security, contentDescription = null) },
                     onClick = null,
                 )
             }
@@ -377,7 +371,7 @@ private fun ApiConnectorCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PreferenceIcon(Icons.Rounded.Api)
+                PreferenceIcon(NexoIcons.Api)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(connector.name, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(connector.baseUrl, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -424,7 +418,7 @@ private fun ApiConnectorDetailDialog(
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 590.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (credentialAvailable) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    if (credentialAvailable) NexoIcons.CheckCircle else NexoIcons.WarningAmber,
                     contentDescription = null,
                     tint = if (credentialAvailable) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error,
                 )

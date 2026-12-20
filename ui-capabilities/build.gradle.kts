@@ -8,6 +8,7 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 android {
     namespace = "io.github.zhh_lgtm.nexo.ui.capabilities"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig { minSdk = 33 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_25
@@ -33,7 +34,6 @@ android {
 
 dependencies {
     implementation(project(":ui-foundation"))
-    implementation(libs.material.icons.extended)
     api(libs.miuix.ui)
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

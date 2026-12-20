@@ -30,6 +30,11 @@ object MagpiePrivacy {
         chain.proceed(builder.build())
     }
 
+    internal fun startupKeyIfEnabled(
+        context: Context,
+        load: (Context) -> String = ::startupKey,
+    ): String? = if (enabled(context)) load(context) else null
+
     // Shared across process restarts to keep identical prompts byte-stable.
     // Only the independent HMAC key is stored, never the replacement dictionary.
     @Synchronized

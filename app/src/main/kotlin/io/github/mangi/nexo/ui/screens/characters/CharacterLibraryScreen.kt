@@ -11,12 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +78,7 @@ internal fun CharacterLibraryScreen(
                     size = 38.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Tune,
+                        icon = NexoIcons.Tune,
                         contentDescription = "指令注入",
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 19.dp,
@@ -95,7 +90,7 @@ internal fun CharacterLibraryScreen(
                     size = 38.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.FileUpload,
+                        icon = NexoIcons.FileUpload,
                         contentDescription = "导入角色卡",
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 19.dp,
@@ -107,7 +102,7 @@ internal fun CharacterLibraryScreen(
                     size = 38.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Add,
+                        icon = NexoIcons.Add,
                         contentDescription = "创建角色",
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 20.dp,
@@ -210,7 +205,7 @@ internal fun CharacterLibraryScreen(
                     ListEmptyState(
                         title = "还没有角色",
                         summary = "创建一个角色，或导入 PNG、JSON、CHARX 角色卡开始对话",
-                        icon = Icons.Rounded.Person,
+                        icon = NexoIcons.Person,
                         action = {
                             NexoEqualButtonRow(
                                 actions = listOf(
@@ -237,7 +232,7 @@ internal fun CharacterLibraryScreen(
                     ListEmptyState(
                         title = "没有找到匹配的角色",
                         summary = "换个关键词或筛选标签试试",
-                        icon = Icons.Rounded.SearchOff,
+                        icon = NexoIcons.SearchOff,
                     )
                 }
             }

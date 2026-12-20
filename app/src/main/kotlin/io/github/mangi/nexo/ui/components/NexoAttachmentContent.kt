@@ -23,8 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -276,7 +275,7 @@ private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean,
             error?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(it, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
-                    NexoMediaPill("外部打开", actions.open, icon = Icons.Rounded.OpenInNew)
+                    NexoMediaPill("外部打开", actions.open, icon = NexoIcons.OpenInNew)
                 }
             }
         }
@@ -312,7 +311,7 @@ private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean,
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.HourglassTop,
+                        imageVector = NexoIcons.HourglassTop,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = Color.White.copy(alpha = 0.85f),
@@ -328,7 +327,7 @@ private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean,
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = NexoIcons.PlayArrow,
                         contentDescription = "播放视频",
                         modifier = Modifier.size(28.dp),
                         tint = Color.White,
@@ -370,7 +369,7 @@ private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(it, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
-                NexoMediaPill("外部打开", actions.open, icon = Icons.Rounded.OpenInNew)
+                NexoMediaPill("外部打开", actions.open, icon = NexoIcons.OpenInNew)
             }
         }
     }

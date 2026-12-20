@@ -6,8 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -37,10 +36,10 @@ internal enum class MemoryWorkspacePage(val title: String) {
 }
 
 internal enum class MemoryWorkspaceLayer(val title: String, val summary: String, val icon: ImageVector) {
-    Personal("个人长期记忆", "长期事实、偏好与身份设定", Icons.Rounded.PersonOutline),
-    Project("项目记忆", "按项目沉淀架构、约定与结论", Icons.Rounded.FolderOpen),
-    Episodic("情景与事件", "每日情景胶囊与重要时间线事件", Icons.Rounded.EventNote),
-    Working("工作与经验", "会话上下文、任务进展与可复用经验", Icons.Rounded.Lightbulb),
+    Personal("个人长期记忆", "长期事实、偏好与身份设定", NexoIcons.PersonOutline),
+    Project("项目记忆", "按项目沉淀架构、约定与结论", NexoIcons.FolderOpen),
+    Episodic("情景与事件", "每日情景胶囊与重要时间线事件", NexoIcons.EventNote),
+    Working("工作与经验", "会话上下文、任务进展与可复用经验", NexoIcons.Lightbulb),
 }
 
 internal fun memoryWorkspaceScopeType(key: String): AgentMemoryScopeType? = when (key) {
@@ -119,27 +118,27 @@ internal fun LazyListScope.memoryWorkspaceHome(
     item("home_persona") {
         NexoSettingsSmallTitle("人格设定")
         MemoryWorkspaceChromeCard {
-            DetailListRow(DEFAULT_PERSONA_TITLE, personaSummary(persona), Icons.Rounded.PersonOutline,
+            DetailListRow(DEFAULT_PERSONA_TITLE, personaSummary(persona), NexoIcons.PersonOutline,
                 tone = NexoIconTone.MEMORY, onClick = { navigate(MemoryWorkspacePage.Persona) })
         }
     }
     item("home_learning") {
         NexoSettingsSmallTitle("自学习")
         MemoryWorkspaceChromeCard {
-            DetailListRow("Skill 进化与版本", "演进提案与版本历史", Icons.Rounded.AutoAwesome,
+            DetailListRow("Skill 进化与版本", "演进提案与版本历史", NexoIcons.AutoAwesome,
                 tone = NexoIconTone.MEMORY, onClick = { navigate(MemoryWorkspacePage.Skills) })
             MemoryWorkspaceDivider()
             DetailListRow("学习动态", when {
                 feedback == null -> "正在读取…"
                 feedback.isFailure -> "反馈暂不可读"
                 else -> feedback.getOrNull()?.firstOrNull()?.title ?: "暂无任务反馈"
-            }, Icons.Rounded.Feedback, tone = NexoIconTone.MEMORY,
+            }, NexoIcons.Feedback, tone = NexoIconTone.MEMORY,
                 onClick = { navigate(MemoryWorkspacePage.Learning) })
         }
     }
     item("home_sources") {
         MemoryWorkspaceChromeCard {
-            DetailListRow(MemoryWorkspacePage.Sources.title, icon = Icons.Rounded.History,
+            DetailListRow(MemoryWorkspacePage.Sources.title, icon = NexoIcons.History,
                 tone = NexoIconTone.MEMORY, onClick = { navigate(MemoryWorkspacePage.Sources) })
         }
     }
@@ -199,7 +198,7 @@ internal fun LazyListScope.memoryWorkspaceLearning(
     item("learning_skills") {
         NexoSettingsSmallTitle("Skill 进化与版本")
         MemoryWorkspaceCard {
-            DetailListRow("查看 Skill 进化与版本", "查看自学与已安装 Skill 的版本演进与历史回滚", Icons.Rounded.AutoAwesome,
+            DetailListRow("查看 Skill 进化与版本", "查看自学与已安装 Skill 的版本演进与历史回滚", NexoIcons.AutoAwesome,
                 tone = NexoIconTone.MEMORY, onClick = { navigate(MemoryWorkspacePage.Skills) })
         }
     }
@@ -219,7 +218,7 @@ internal fun LazyListScope.memoryWorkspaceLearning(
                     feedback == null -> "正在读取…"
                     feedback.isFailure -> "反馈读取失败"
                     else -> "暂无任务反馈"
-                }, summary = "有记录的任务反馈会显示在这里。", icon = Icons.Rounded.Feedback)
+                }, summary = "有记录的任务反馈会显示在这里。", icon = NexoIcons.Feedback)
                 if (feedback?.isFailure == true) MemoryWorkspaceButton("重试", retry)
             }
         }
@@ -230,7 +229,7 @@ internal fun LazyListScope.memoryWorkspaceLearning(
         ) { _, event ->
             MemoryWorkspaceCard {
                 DetailListRow(event.title, "${memoryScopeName(event.scope, names)} · ${memoryDate(event.updatedAt)}",
-                    Icons.Rounded.Feedback, tone = NexoIconTone.MEMORY)
+                    NexoIcons.Feedback, tone = NexoIconTone.MEMORY)
             }
         }
     }
@@ -251,7 +250,7 @@ internal fun MemoryWorkspacePersona(
     val canSave = !saving && persona?.isSuccess == true && draft.trim() != persona.getOrNull()
     MemoryWorkspaceCaption("设置 Nexo 在普通会话中的表达方式，不改变记忆、权限或工具。")
     MemoryWorkspaceCard {
-        DetailListRow(DEFAULT_PERSONA_TITLE, icon = Icons.Rounded.PersonOutline, tone = NexoIconTone.MEMORY)
+        DetailListRow(DEFAULT_PERSONA_TITLE, icon = NexoIcons.PersonOutline, tone = NexoIconTone.MEMORY)
         MemoryWorkspaceCaption(personaSummary(persona))
         if (persona?.isSuccess == true) {
             MemoryWorkspaceButton("编辑默认人格") {
@@ -263,7 +262,7 @@ internal fun MemoryWorkspacePersona(
     }
     NexoSettingsSmallTitle("角色档案")
     MemoryWorkspaceCard {
-        DetailListRow("角色人格与剧情", "与普通会话分开查看", Icons.Rounded.Face,
+        DetailListRow("角色人格与剧情", "与普通会话分开查看", NexoIcons.Face,
             tone = NexoIconTone.MEMORY, onClick = openRoles)
     }
     NexoWindowDialog(show = editing, title = "编辑默认人格", onDismissRequest = { if (!saving) editing = false }) {
@@ -294,12 +293,12 @@ internal fun LazyListScope.memoryWorkspaceRoles(characters: Map<String, String>,
     item("roles_intro") { MemoryWorkspaceCaption("角色记忆与 Nexo 的默认人格分开管理。") }
     if (characters.isEmpty()) item("roles_empty") {
         MemoryWorkspaceCard {
-            ListEmptyState(title = "暂无角色档案", summary = "已有角色会显示在这里。", icon = Icons.Rounded.Face)
+            ListEmptyState(title = "暂无角色档案", summary = "已有角色会显示在这里。", icon = NexoIcons.Face)
         }
     }
     items(characters.entries.toList(), key = { "role:${it.key}" }) { (id, name) ->
         MemoryWorkspaceCard {
-            DetailListRow(name, "查看角色记忆", Icons.Rounded.Face, tone = NexoIconTone.MEMORY, onClick = { open(id) })
+            DetailListRow(name, "查看角色记忆", NexoIcons.Face, tone = NexoIconTone.MEMORY, onClick = { open(id) })
         }
     }
 }
@@ -310,10 +309,10 @@ internal fun LazyListScope.memoryWorkspaceSources(
 ) {
     item("sources_existing") {
         MemoryWorkspaceChromeCard {
-            DetailListRow(MemoryWorkspacePage.Document.title, "只读档案", Icons.Rounded.Description,
+            DetailListRow(MemoryWorkspacePage.Document.title, "只读档案", NexoIcons.Description,
                 tone = NexoIconTone.MEMORY, onClick = openDocument)
             MemoryWorkspaceDivider()
-            DetailListRow(MemoryWorkspacePage.Import.title, "从历史文档或 Markdown 导入", Icons.Rounded.FileUpload,
+            DetailListRow(MemoryWorkspacePage.Import.title, "从历史文档或 Markdown 导入", NexoIcons.FileUpload,
                 tone = NexoIconTone.MEMORY, onClick = openImport)
         }
     }

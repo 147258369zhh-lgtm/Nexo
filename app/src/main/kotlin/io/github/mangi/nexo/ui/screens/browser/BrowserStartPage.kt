@@ -28,16 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.QrCodeScanner
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,7 +111,7 @@ internal fun BrowserStartPage(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Public,
+                        imageVector = NexoIcons.Public,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(20.dp),
@@ -181,7 +172,7 @@ internal fun BrowserStartPage(
                             maxLines = 1,
                         )
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            imageVector = NexoIcons.KeyboardArrowDown,
                             contentDescription = "切换搜索引擎",
                             tint = colors.primary,
                             modifier = Modifier.size(14.dp),
@@ -226,7 +217,7 @@ internal fun BrowserStartPage(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = NexoIcons.Close,
                                 contentDescription = "清除输入",
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(16.dp),
@@ -241,7 +232,7 @@ internal fun BrowserStartPage(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                imageVector = NexoIcons.MirroredArrowForward,
                                 contentDescription = "前往",
                                 tint = colors.onPrimary,
                                 modifier = Modifier.size(17.dp),
@@ -256,7 +247,7 @@ internal fun BrowserStartPage(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.QrCodeScanner,
+                                imageVector = NexoIcons.QrCodeScanner,
                                 contentDescription = "扫二维码",
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(19.dp),
@@ -317,7 +308,7 @@ internal fun BrowserStartPage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Bookmarks,
+                        imageVector = NexoIcons.Bookmarks,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(16.dp),
@@ -362,7 +353,7 @@ internal fun BrowserStartPage(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Add,
+                                            imageVector = NexoIcons.Add,
                                             contentDescription = "添加快捷方式",
                                             tint = colors.primary,
                                             modifier = Modifier.size(20.dp),
@@ -429,7 +420,7 @@ internal fun BrowserStartPage(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.History,
+                            imageVector = NexoIcons.History,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(16.dp),
@@ -498,7 +489,7 @@ internal fun BrowserStartPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+                imageVector = NexoIcons.AutoAwesome,
                 contentDescription = null,
                 tint = colors.primary.copy(alpha = 0.85f),
                 modifier = Modifier.size(14.dp),

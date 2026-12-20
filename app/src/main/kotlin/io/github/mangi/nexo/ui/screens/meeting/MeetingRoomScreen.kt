@@ -13,11 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -135,7 +131,7 @@ internal fun MeetingRoomScreen(
                     MeetingStatusBadge(status = roomState.room.status)
                     NexoIconButton(onClick = { topBarEditNonce++ }) {
                         Icon(
-                            imageVector = Icons.Rounded.Edit,
+                            imageVector = NexoIcons.Edit,
                             contentDescription = "编辑会议室",
                             modifier = Modifier.size(18.dp),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -509,7 +505,7 @@ private fun MeetingRoomContent(
                     ListEmptyState(
                         title = stringResource(R.string.meeting_room_no_messages),
                         summary = stringResource(R.string.meeting_room_topology_summary),
-                        icon = Icons.Rounded.Groups,
+                        icon = NexoIcons.Groups,
                         modifier = Modifier.align(Alignment.Center).padding(bottom = composerBottomInset),
                     )
                 } else {
@@ -589,7 +585,7 @@ private fun MeetingRoomContent(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = NexoIcons.PlayArrow,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp),
@@ -604,7 +600,7 @@ private fun MeetingRoomContent(
                         )
                         NexoCompactAction(
                             text = "改为追问",
-                            icon = Icons.Rounded.Close,
+                            icon = NexoIcons.Close,
                             onClick = { forceWorkflowRoundArmed = false },
                         )
                     }
@@ -758,7 +754,7 @@ private fun MeetingRoomContent(
 private fun MeetingRoomLoading(modifier: Modifier = Modifier) {
     ListEmptyState(
         title = stringResource(R.string.meeting_room_loading),
-        icon = Icons.Rounded.Groups,
+        icon = NexoIcons.Groups,
         modifier = modifier,
     )
 }

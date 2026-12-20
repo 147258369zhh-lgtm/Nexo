@@ -8,6 +8,7 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 android {
     namespace = "io.github.zhh_lgtm.nexo.ui.markdown"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig { minSdk = 33 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_25
@@ -32,7 +33,7 @@ android {
 }
 
 dependencies {
-    api("androidx.compose.foundation:foundation:1.12.0")
+    api("androidx.compose.foundation:foundation:1.13.0")
     api(libs.intellij.markdown)
     implementation(libs.jsoup)
     implementation(libs.kotlinx.coroutines.core)

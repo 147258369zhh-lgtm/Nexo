@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -227,7 +225,7 @@ private fun A2AInboundApprovalInboxCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.GppMaybe,
+                    icon = NexoIcons.GppMaybe,
                     tone = NexoIconTone.AUTOMATION,
                     accentColor = colors.primary,
                     size = 34.dp,
@@ -319,7 +317,7 @@ private fun PendingApprovalInboxCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(
-                    icon = if (isRedLine) Icons.Rounded.WarningAmber else Icons.Rounded.GppMaybe,
+                    icon = if (isRedLine) NexoIcons.WarningAmber else NexoIcons.GppMaybe,
                     tone = if (isRedLine) NexoIconTone.RISK else NexoIconTone.AUTOMATION,
                     accentColor = if (isRedLine) colors.error else colors.primary,
                     size = 34.dp,

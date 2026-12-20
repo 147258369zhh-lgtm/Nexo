@@ -3,8 +3,7 @@ package io.github.mangi.nexo.ui.pages.providers
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +76,7 @@ internal fun ServiceConnectionsScreen(section: String, onBack: () -> Unit) {
                 DetailListRow(
                     title = "网页会话与统一凭证",
                     subtitle = "管理网页登录 Cookie、账号密码与 API 令牌，供所有连接按域名复用",
-                    icon = Icons.Rounded.Lock,
+                    icon = NexoIcons.Lock,
                     tone = NexoIconTone.MODEL,
                     value = if (vaultCount > 0) "$vaultCount 项" else "管理",
                     onClick = { showVault = true },

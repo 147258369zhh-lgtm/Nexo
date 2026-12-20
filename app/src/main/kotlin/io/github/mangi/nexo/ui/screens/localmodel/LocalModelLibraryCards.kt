@@ -14,14 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,11 +61,11 @@ private val CatalogFilterOrder = listOf(
 )
 
 internal fun localModelTypeFallbackIcon(type: LocalModelTypeFilter): ImageVector = when (type) {
-    LocalModelTypeFilter.TEXT -> Icons.Rounded.ChatBubbleOutline
-    LocalModelTypeFilter.VISION -> Icons.Rounded.Image
-    LocalModelTypeFilter.ASR -> Icons.Rounded.Mic
-    LocalModelTypeFilter.TTS -> Icons.Rounded.GraphicEq
-    LocalModelTypeFilter.EMBEDDING -> Icons.Rounded.Hub
+    LocalModelTypeFilter.TEXT -> NexoIcons.ChatBubbleOutline
+    LocalModelTypeFilter.VISION -> NexoIcons.Image
+    LocalModelTypeFilter.ASR -> NexoIcons.Mic
+    LocalModelTypeFilter.TTS -> NexoIcons.GraphicEq
+    LocalModelTypeFilter.EMBEDDING -> NexoIcons.Hub
 }
 
 internal fun localModelTypeTint(type: LocalModelTypeFilter): Color = when (type) {
@@ -231,8 +224,8 @@ internal fun LocalPremiumModelsCard(
         kindLabel = { localModelTypeLabel(it) },
         tierLabel = { localCatalogTierLabel(it) },
         kindIcon = ::localModelTypeFallbackIcon,
-        startIcon = Icons.Rounded.PlayArrow,
-        downloadIcon = Icons.Rounded.Download,
+        startIcon = NexoIcons.PlayArrow,
+        downloadIcon = NexoIcons.Download,
         onDownload = { id -> presetsById[id]?.let(onDownload) },
         onStart = { id -> installedRecords[id]?.let(onStart) },
         chrome = AppLocalCatalogChrome,

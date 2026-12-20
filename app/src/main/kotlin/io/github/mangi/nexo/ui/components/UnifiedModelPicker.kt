@@ -26,16 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +107,7 @@ internal data class UnifiedModelSpecialOption(
     val title: String,
     val subtitle: String? = null,
     val selected: Boolean,
-    val icon: ImageVector = Icons.Rounded.AutoAwesome,
+    val icon: ImageVector = NexoIcons.AutoAwesome,
     val onClick: () -> Unit,
 )
 
@@ -456,12 +447,12 @@ internal fun UnifiedModelSearchBar(
         query = query, onQueryChange = onQueryChange, onSearch = {}, expanded = false, onExpandedChange = {},
         label = placeholder,
         leadingIcon = {
-            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Icon(NexoIcons.Search, null, Modifier.size(18.dp), MiuixTheme.colorScheme.onSurfaceVariantSummary)
         },
         trailingIcon = if (query.isNotEmpty()) {
             {
                 IconButton(onClick = { onQueryChange("") }, minWidth = 28.dp, minHeight = 28.dp) {
-                    Icon(Icons.Rounded.Close, "清除搜索", Modifier.size(16.dp), MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Icon(NexoIcons.Close, "清除搜索", Modifier.size(16.dp), MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
         } else null,
@@ -546,7 +537,7 @@ private fun UnifiedModelProviderHeaderRow(
     ) {
         UnifiedBrandAvatar(
             logoRes = logoRes,
-            fallbackIcon = Icons.Rounded.Dns,
+            fallbackIcon = NexoIcons.Dns,
             tint = scheme.primary,
             size = 28.dp,
             cornerRadius = 8.dp,
@@ -595,7 +586,7 @@ private fun UnifiedModelProviderHeaderRow(
             )
         }
         Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
+            imageVector = NexoIcons.KeyboardArrowDown,
             contentDescription = if (expanded) "收起" else "展开",
             tint = scheme.onSurfaceVariantSummary.copy(alpha = 0.78f),
             modifier = Modifier
@@ -771,9 +762,9 @@ private fun UnifiedSlimModelRow(
                             maxLines = 1,
                         )
                     }
-                    if (item.supportsTools) UnifiedCapabilityMicroBadge(Icons.Rounded.Build, "工具")
-                    if (item.supportsVision) UnifiedCapabilityMicroBadge(Icons.Rounded.Visibility, "视觉")
-                    if (item.supportsReasoning) UnifiedCapabilityMicroBadge(Icons.Rounded.Psychology, "思考")
+                    if (item.supportsTools) UnifiedCapabilityMicroBadge(NexoIcons.Build, "工具")
+                    if (item.supportsVision) UnifiedCapabilityMicroBadge(NexoIcons.Visibility, "视觉")
+                    if (item.supportsReasoning) UnifiedCapabilityMicroBadge(NexoIcons.Psychology, "思考")
                 }
             }
         }
@@ -801,6 +792,6 @@ private fun UnifiedSelectedCheckBadge() {
         modifier = Modifier.size(20.dp).clip(CircleShape).background(MiuixTheme.colorScheme.primary),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Check, "已选中", Modifier.size(13.dp), MiuixTheme.colorScheme.onPrimary)
+        Icon(NexoIcons.Check, "已选中", Modifier.size(13.dp), MiuixTheme.colorScheme.onPrimary)
     }
 }

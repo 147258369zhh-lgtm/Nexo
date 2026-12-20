@@ -9,13 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +52,7 @@ private val cardMargin = Modifier.padding(horizontal = 16.dp).padding(bottom = N
 internal fun McpHostEntry(onOpen: () -> Unit) {
     val state by McpServerHost.state.collectAsStateWithLifecycle()
     NexoSettingsCard(cardMargin) {
-        DetailListRow("本地 MCP", state.address ?: "让受信任的助手使用本机工具", Icons.Rounded.Dns,
+        DetailListRow("本地 MCP", state.address ?: "让受信任的助手使用本机工具", NexoIcons.Dns,
             tone = NexoIconTone.TOOL, value = when {
                 state.starting -> "启动中"
                 state.address != null -> "运行中"
@@ -115,13 +109,13 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
                         else -> "启动后可从通知栏停止服务"
                     }, enabled = ready && !state.starting, onCheckedChange = { host.setEnabled(app, it) })
                 val address = state.address ?: if (!lan) "http://127.0.0.1:${LocalMcpHost.PORT}/mcp" else null
-                if (address != null) DetailListRow("服务地址", address, Icons.Rounded.ContentCopy,
+                if (address != null) DetailListRow("服务地址", address, NexoIcons.ContentCopy,
                     value = "复制", showChevron = false, onClick = { copy(address, false) })
-                DetailListRow("访问令牌", "用于客户端的 Bearer 鉴权", Icons.Rounded.Key, value = "复制",
+                DetailListRow("访问令牌", "用于客户端的 Bearer 鉴权", NexoIcons.Key, value = "复制",
                     enabled = ready, showChevron = false, onClick = {
                         action("无法读取令牌，请尝试重置") { copy(withContext(Dispatchers.IO) { host.token(app) }, true) }
                     })
-                DetailListRow("重置令牌", icon = Icons.Rounded.Refresh, enabled = ready, onClick = { rotate = true })
+                DetailListRow("重置令牌", icon = NexoIcons.Refresh, enabled = ready, onClick = { rotate = true })
                 NexoSettingsSwitchPreference(checked = lan, title = "允许局域网访问",
                     summary = if (running) "先停止服务再切换" else "需选择与当前 Wi-Fi 地址匹配的 HTTPS 服务器证书",
                     enabled = ready && !running && activity != null,
@@ -142,14 +136,14 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
         item {
             NexoSettingsSmallTitle("允许使用的工具", modifier = Modifier.padding(start = 4.dp))
             NexoSettingsCard(cardMargin) {
-                DetailListRow("基础工具", "时间与时区、日期间隔、文本统计", Icons.Rounded.Schedule, value = "只读")
+                DetailListRow("基础工具", "时间与时区、日期间隔、文本统计", NexoIcons.Schedule, value = "只读")
                 NexoSettingsSwitchPreference(settings.device, { enabled -> configure { it.copy(device = enabled) } },
                     "设备状态", summary = "仅系统版本、电量和充电状态", enabled = ready)
             }
         }
         item {
             NexoSettingsCard(cardMargin) {
-                DetailListRow("调用记录", "最近 24 小时", Icons.Rounded.History, onClick = { history = true })
+                DetailListRow("调用记录", "最近 24 小时", NexoIcons.History, onClick = { history = true })
             }
         }
     }
@@ -180,7 +174,7 @@ internal fun McpServerCallsScreen(onBack: () -> Unit) {
     MiuixScaffoldPage(title = "调用记录", onBack = onBack) {
         item { NexoSettingsSmallTitle("最近 24 小时 · 最多 400 条", modifier = Modifier.padding(start = 4.dp)) }
         if (calls.isEmpty()) item {
-            NexoSettingsCard(cardMargin) { DetailListRow("暂无调用记录", icon = Icons.Rounded.History) }
+            NexoSettingsCard(cardMargin) { DetailListRow("暂无调用记录", icon = NexoIcons.History) }
         }
         items(calls) { entry ->
             val name = LocalMcpTool.entries.firstOrNull { it.id == entry.tool }?.id ?:

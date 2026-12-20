@@ -81,7 +81,7 @@ internal object AgentConversationStore {
         current: Map<String, AgentConversationPersistence.Content>,
         previous: Map<String, AgentConversationPersistence.Content>,
         branchDrafts: List<ConversationBranchDraft> = emptyList(),
-        deletedConversationIds: Set<String>? = null,
+        deletedConversationIds: Set<String> = emptySet(),
     ) {
         val appContext = context.applicationContext
         saveMutex.withLock {

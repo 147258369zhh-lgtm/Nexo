@@ -21,11 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TravelExplore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -262,7 +258,7 @@ internal fun ModelProviderListScreen(
                         subtitle = "跟随语音设置中的默认 ASR / TTS",
                         selected = modelRoleSettings.localVoiceModelId == null,
                         logoRes = null,
-                        fallbackIcon = Icons.Rounded.Block,
+                        fallbackIcon = NexoIcons.Block,
                         trailingCheck = true,
                         onClick = {
                             showLocalVoicePicker = false
@@ -418,7 +414,7 @@ internal fun ModelProviderListScreen(
                 val running = batchProbeJob?.isActive == true
                 NexoCompactAction(
                     text = if (running) "取消 $batchProbeProgress/$batchProbeTotal" else "检测",
-                    icon = if (running) Icons.Rounded.Block else Icons.Rounded.Refresh,
+                    icon = if (running) NexoIcons.Block else NexoIcons.Refresh,
                     enabled = running || catalogSnapshot.loadState == CatalogLoadState.LOADED,
                     onClick = ::runModelProbeBatch,
                     modifier = Modifier.padding(end = 12.dp),
@@ -502,7 +498,7 @@ internal fun ModelProviderListScreen(
                                 title = "已有独立图片连接",
                                 summary = "旧版图片接口",
                                 leadingIcon = {
-                                    NexoIconTile(Icons.Rounded.Image, tone = NexoIconTone.TOOL, size = 32.dp, glyphSize = 18.dp)
+                                    NexoIconTile(NexoIcons.Image, tone = NexoIconTone.TOOL, size = 32.dp, glyphSize = 18.dp)
                                 },
                                 onClick = { onNavigate(AppRoute.ExistingImageConnection) },
                             )
@@ -636,7 +632,7 @@ internal fun ModelProviderListScreen(
                     ProviderActionRow(
                         title = "从 models.dev 添加",
                         leadingIcon = {
-                            NexoIconTile(Icons.Rounded.TravelExplore, tone = NexoIconTone.MODEL, size = 32.dp, glyphSize = 18.dp)
+                            NexoIconTile(NexoIcons.TravelExplore, tone = NexoIconTone.MODEL, size = 32.dp, glyphSize = 18.dp)
                         },
                         onClick = { onNavigate(AppRoute.CommunityCatalog) },
                     )
@@ -671,7 +667,7 @@ internal fun ModelProviderListScreen(
                             title = "恢复已删除的内置服务商（${restorableBuiltIns.size}）",
                             summary = restorableBuiltIns.take(3).joinToString(" · ") { it.name },
                             leadingIcon = {
-                                NexoIconTile(Icons.Rounded.Refresh, tone = NexoIconTone.SYSTEM, size = 32.dp, glyphSize = 18.dp)
+                                NexoIconTile(NexoIcons.Refresh, tone = NexoIconTone.SYSTEM, size = 32.dp, glyphSize = 18.dp)
                             },
                             onClick = { showRestoreBuiltInsDialog = true },
                         )

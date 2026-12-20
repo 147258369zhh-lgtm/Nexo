@@ -1,10 +1,7 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.DataUsage
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -146,12 +143,12 @@ internal class RelayMetricsState {
             ?: balanceFields.firstOrNull()
         NexoSettingsSmallTitle("站方账单 · ${selected.name.ifBlank { "当前账户" }}")
         MetricStatGrid(listOf(
-            MetricStat("站方实扣", actual?.value ?: "—", if (actual == null && result != null) "站方未返回实扣" else "Key 累计 · 非本机预估", Icons.Rounded.Payments),
-            MetricStat("站方余额", primaryBalance?.value ?: "—", primaryBalance?.label ?: "未取得余额", Icons.Rounded.AccountBalanceWallet),
+            MetricStat("站方实扣", actual?.value ?: "—", if (actual == null && result != null) "站方未返回实扣" else "Key 累计 · 非本机预估", NexoIcons.Payments),
+            MetricStat("站方余额", primaryBalance?.value ?: "—", primaryBalance?.label ?: "未取得余额", NexoIcons.AccountBalanceWallet),
         ))
         val additional = balanceFields.filterNot { it == primaryBalance } + result?.usage.orEmpty().filterNot { it == actual }
         if (additional.isNotEmpty()) {
-            MetricStatGrid(additional.map { MetricStat(it.label, it.value, "站方提供", Icons.Rounded.DataUsage) })
+            MetricStatGrid(additional.map { MetricStat(it.label, it.value, "站方提供", NexoIcons.DataUsage) })
         }
         NexoSettingsCard(Modifier.padding(horizontal = 16.dp)) {
             BasicComponent(

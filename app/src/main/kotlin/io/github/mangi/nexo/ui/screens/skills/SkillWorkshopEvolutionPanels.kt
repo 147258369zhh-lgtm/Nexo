@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MoreHoriz
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +62,7 @@ internal fun SkillWorkshopPendingDiffBadge(pendingCount: Int) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
+            imageVector = NexoIcons.AutoAwesome,
             contentDescription = null,
             modifier = Modifier.size(11.dp),
             tint = StatusRunning,
@@ -130,7 +127,7 @@ internal fun LazyListScope.skillEvolvedInstalledSection(
                     title = item.title.ifBlank { item.skillId },
                     subtitle = statusBits.joinToString(" · "),
                     preview = item.description.takeIf(String::isNotBlank),
-                    icon = Icons.Rounded.History,
+                    icon = NexoIcons.History,
                     tone = NexoIconTone.MEMORY,
                     value = if (item.latestVersion > 0) "v${item.latestVersion}" else "待采纳",
                     onClick = { onOpenHistory(item) },
@@ -208,7 +205,7 @@ internal fun WorkshopMenu(label: String, enabled: Boolean, items: List<DropdownI
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.padding(end = 6.dp)) {
         val content: @Composable () -> Unit = {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = label, modifier = Modifier.size(22.dp))
+            Icon(NexoIcons.MoreHoriz, contentDescription = label, modifier = Modifier.size(22.dp))
         }
         if (LocalNexoDesignTokens.current.skin.isGlass) {
             NexoGlassIconButton(onClick = { expanded = true }, enabled = enabled, selected = expanded, size = 44.dp) { content() }

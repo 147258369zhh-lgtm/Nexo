@@ -1,8 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,7 +24,7 @@ fun MiuixBackButton(
         size = 38.dp,
     ) {
         NexoSculptedIcon(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            icon = NexoIcons.MirroredArrowBack,
             contentDescription = stringResource(R.string.action_back),
             tint = MiuixTheme.colorScheme.onSurface,
             size = 20.dp,

@@ -15,8 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -163,7 +162,7 @@ internal fun CloudToolsSettingsScreen(
                 if (store.message != null) {
                     ListEmptyState(
                         title = store.message.orEmpty(),
-                        icon = Icons.Rounded.ErrorOutline,
+                        icon = NexoIcons.ErrorOutline,
                         action = {
                             TextButton(stringResource(R.string.cloud_tools_retry), onClick = store::reload,
                                 enabled = !store.loading)

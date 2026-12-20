@@ -18,9 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -263,7 +261,7 @@ internal fun PromptModuleMetaCard(
                         )
                     }
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = NexoIcons.KeyboardArrowDown,
                         contentDescription = if (protocolExpanded) "收起" else "展开",
                         tint = colors.onSurfaceVariantSummary,
                         modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = protocolChevron },
@@ -473,7 +471,7 @@ internal fun PromptBlockPositionExtras(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = NexoIcons.DeleteOutline,
                             contentDescription = "删除示例轮次",
                             tint = MiuixTheme.colorScheme.error,
                         )
@@ -658,7 +656,7 @@ internal fun PromptRegexRuleCard(
                 Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onDelete) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = NexoIcons.DeleteOutline,
                         contentDescription = "删除正则",
                         tint = MiuixTheme.colorScheme.error,
                     )

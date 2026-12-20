@@ -26,15 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Key
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -185,12 +177,12 @@ internal fun MagpieHeroGatewayCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
+                        Icon(NexoIcons.Dns, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
                         Text(gatewayProviderName, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("管理已同步模型", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary)
+                        Icon(NexoIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -216,7 +208,7 @@ private fun HeroKpiPill(label: String, value: String, modifier: Modifier = Modif
 @Composable
 internal fun MagpieBrandRow(
     @DrawableRes logoRes: Int?,
-    fallbackIcon: ImageVector = Icons.Rounded.Hub,
+    fallbackIcon: ImageVector = NexoIcons.Hub,
     accent: Color,
     title: String,
     subtitle: String,
@@ -277,7 +269,7 @@ internal fun MagpieBrandRow(
                     StatusBadge(tagText, accent)
                 }
                 Icon(
-                    Icons.Rounded.Add,
+                    NexoIcons.Add,
                     contentDescription = "接入",
                     tint = colors.onSurfaceVariantSummary,
                     modifier = Modifier.size(16.dp),
@@ -384,7 +376,7 @@ internal fun MagpieRoutingAndCheckinCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = NexoIcons.CheckCircle,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(18.dp),
@@ -638,7 +630,7 @@ internal fun MagpiePoolAccountRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
-                    imageVector = Icons.Rounded.Edit,
+                    imageVector = NexoIcons.Edit,
                     contentDescription = "编辑别名",
                     tint = colors.onSurfaceVariantSummary.copy(alpha = 0.72f),
                     modifier = Modifier
@@ -714,7 +706,7 @@ internal fun MagpiePoolAccountRow(
                 onCheckedChange = onToggleEnabled,
             )
             Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
+                imageVector = NexoIcons.DeleteOutline,
                 contentDescription = "移除账号",
                 tint = colors.error.copy(alpha = 0.88f),
                 modifier = Modifier

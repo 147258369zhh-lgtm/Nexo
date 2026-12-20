@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Language
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,8 +117,8 @@ internal fun ProviderIcon(
             ?: if (isLocalRuntimeProvider(provider)) R.drawable.brand_logo_local else null
     }
     val fallback = when (provider) {
-        is CustomProviderSetting -> Icons.Rounded.Dns
-        else -> Icons.Rounded.Language
+        is CustomProviderSetting -> NexoIcons.Dns
+        else -> NexoIcons.Language
     }
     UnifiedBrandAvatar(
         logoRes = logo,
@@ -182,7 +179,7 @@ internal fun ProviderActionRow(
             }
         }
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = NexoIcons.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(17.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),

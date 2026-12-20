@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Sync
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +86,7 @@ internal fun ColorOsBreenoSyncCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = false)
+                    NexoIconTile(NexoIcons.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = false)
                     Text(
                         text = "ColorOS 小布记忆同步",
                         modifier = Modifier.weight(1f),
@@ -159,7 +158,7 @@ internal fun ColorOsBreenoSyncCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NexoIconTile(Icons.Rounded.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = state.hookEnabled)
+                NexoIconTile(NexoIcons.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = state.hookEnabled)
                 Text(
                     text = "ColorOS 小布记忆同步",
                     modifier = Modifier.weight(1f),

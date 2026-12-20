@@ -28,6 +28,35 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class NexoWebArtworkStorageTest {
+    @Test fun verifiedMediaStreamsBeyond32MiBAndStaysWithinTheRun() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val workspace = TerminalPrivateStorage.workspace(context.filesDir).apply { mkdirs() }
+        val source = File(workspace, "video.html").apply {
+            writeText("<video src='movie.mp4'></video><img src='other.png'>")
+        }
+        val media = File(workspace, "movie.mp4")
+        val bytes = 33L * 1024 * 1024
+        java.io.RandomAccessFile(media, "rw").use {
+            it.seek(bytes - 1)
+            it.write(42)
+        }
+        val other = File(workspace, "other.png").apply { writeText("foreign") }
+        val ledger = NexoArtifactLedger(context)
+        val parent = ledger.record(ArtifactRecord(id = "video-src", runId = "video-run",
+            path = source.name, label = source.name, kind = "file", status = ArtifactStatus.VERIFIED,
+            createdAt = 1, location = "workspace", mediaType = "text/html"))
+        ledger.record(parent.copy(id = "movie", path = media.name, label = media.name, mediaType = "video/mp4"))
+        ledger.record(parent.copy(id = "foreign", runId = "other-run", path = other.name, label = other.name, mediaType = "image/png"))
+        val snapshot = NexoWebArtworkStore.prepareArtifact(context, parent.id)
+        val copied = File(snapshot.root, media.name)
+        assertEquals(bytes, copied.length())
+        java.io.RandomAccessFile(copied, "r").use {
+            it.seek(bytes - 1)
+            assertEquals(42, it.read())
+        }
+        org.junit.Assert.assertFalse(File(snapshot.root, other.name).exists())
+    }
+
     @Test fun savedZipKeepsItsOwnerAndIdenticalUserAndArchiveCopies() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val authority = "nexo.artwork.export.test"

@@ -12,14 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -160,7 +153,7 @@ fun SystemEnhanceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.AdminPanelSettings, tone = NexoIconTone.RISK, size = 40.dp, glyphSize = 21.dp)
+                    NexoIconTile(NexoIcons.AdminPanelSettings, tone = NexoIconTone.RISK, size = 40.dp, glyphSize = 21.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             "系统接管",
@@ -254,7 +247,7 @@ fun SystemEnhanceScreen(
                     summary = if (capabilities.root.isGranted) "快速重启系统框架" else "需要 Root",
                     startAction = {
                         NexoIconTile(
-                            icon = Icons.Rounded.PowerSettingsNew,
+                            icon = NexoIcons.PowerSettingsNew,
                             tone = NexoIconTone.RISK,
                             enabled = !requestingSoftReboot,
                             modifier = Modifier.padding(end = 4.dp),
@@ -301,11 +294,11 @@ fun SystemEnhanceScreen(
                     MiuixTheme.colorScheme.onSurface,
                 ),
             ) {
-                EnhanceFeatureRow(Icons.Rounded.PhoneAndroid, stringResource(R.string.capability_root_device), "高速截屏与虚拟屏")
+                EnhanceFeatureRow(NexoIcons.PhoneAndroid, stringResource(R.string.capability_root_device), "高速截屏与虚拟屏")
                 NexoHairlineDivider(startInset = 62.dp, endInset = 16.dp)
-                EnhanceFeatureRow(Icons.Rounded.Storage, stringResource(R.string.capability_root_data), "应用数据读写")
+                EnhanceFeatureRow(NexoIcons.Storage, stringResource(R.string.capability_root_data), "应用数据读写")
                 NexoHairlineDivider(startInset = 62.dp, endInset = 16.dp)
-                EnhanceFeatureRow(Icons.Rounded.Terminal, stringResource(R.string.capability_root_linux), "Chroot 原生隔离")
+                EnhanceFeatureRow(NexoIcons.Terminal, stringResource(R.string.capability_root_linux), "Chroot 原生隔离")
             }
         }
         if (category == 1) item(key = "hook-features") {
@@ -403,7 +396,7 @@ private fun RootAndLsposedHealthCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 NexoIconTile(
-                    icon = if (xposedConnected) Icons.Rounded.VerifiedUser else Icons.Rounded.Extension,
+                    icon = if (xposedConnected) NexoIcons.VerifiedUser else NexoIcons.Extension,
                     tone = if (xposedConnected) NexoIconTone.AUTOMATION else NexoIconTone.SYSTEM,
                     size = 38.dp,
                     glyphSize = 20.dp,

@@ -180,6 +180,7 @@ android {
     }
     namespace = "io.github.mangi.nexo"
     compileSdk = 37
+    compileSdkMinor = 2
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
@@ -421,10 +422,10 @@ dependencies {
     // Hook 侧用 XposedInterface.getRemotePreferences 读取当前进程持有的配置缓存。
     implementation(libs.libxposed.service)
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.material)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.nav)
     implementation(libs.miuix.preference)
-    implementation(libs.material.icons.extended)
     implementation(libs.androidx.navigationevent)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

@@ -19,12 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.PushPin
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,7 +108,7 @@ internal fun MeetingRoomsScreen(
         actions = {
             IconButton(onClick = { showCreate = true }) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = NexoIcons.Add,
                     contentDescription = stringResource(R.string.meeting_room_create),
                 )
             }
@@ -128,7 +123,7 @@ internal fun MeetingRoomsScreen(
                     ListEmptyState(
                         title = stringResource(R.string.meeting_rooms_empty_title),
                         summary = stringResource(R.string.meeting_rooms_empty_summary),
-                        icon = Icons.Rounded.Groups,
+                        icon = NexoIcons.Groups,
                         action = {
                             TextButton(
                                 text = stringResource(R.string.meeting_room_create),
@@ -163,7 +158,7 @@ internal fun MeetingRoomsScreen(
                                         },
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.PushPin,
+                                            imageVector = NexoIcons.PushPin,
                                             contentDescription = stringResource(
                                                 if (room.pinnedAt == null) R.string.meeting_room_pin else R.string.meeting_room_unpin,
                                             ),
@@ -883,7 +878,7 @@ private fun ModelOverrideRow(
                 fontWeight = FontWeight.Medium,
             )
             NexoSculptedIcon(
-                icon = Icons.Rounded.ChevronRight,
+                icon = NexoIcons.ChevronRight,
                 contentDescription = null,
                 size = 17.dp,
                 tint = MiuixTheme.colorScheme.primary,
@@ -934,7 +929,7 @@ private fun ModelOptionRow(
         }
         if (selected) {
             NexoSculptedIcon(
-                icon = Icons.Rounded.Check,
+                icon = NexoIcons.Check,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 size = 18.dp,

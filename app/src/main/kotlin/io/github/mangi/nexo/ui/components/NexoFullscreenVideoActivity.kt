@@ -24,13 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,7 +178,7 @@ private fun FullscreenVideo(request: NexoVideoSession.Request, playback: NexoMed
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(error, style = MiuixTheme.textStyles.footnote2)
-                NexoMediaPill("外部打开", actions.open, icon = Icons.Rounded.OpenInNew)
+                NexoMediaPill("外部打开", actions.open, icon = NexoIcons.OpenInNew)
             }
         }
         AnimatedVisibility(
@@ -203,7 +197,7 @@ private fun FullscreenVideo(request: NexoVideoSession.Request, playback: NexoMed
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    imageVector = if (playback.playing) NexoIcons.Pause else NexoIcons.PlayArrow,
                     contentDescription = if (playback.playing) "暂停" else "播放",
                     modifier = Modifier.size(32.dp),
                     tint = Color.White,
@@ -221,9 +215,9 @@ private fun FullscreenVideo(request: NexoVideoSession.Request, playback: NexoMed
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                NexoMediaPill("保存视频", { interactionTick++; actions.save() }, icon = Icons.Rounded.Download, iconOnly = true, enabled = !actions.saving)
-                NexoMediaPill("分享视频", { interactionTick++; actions.share() }, icon = Icons.Rounded.Share, iconOnly = true)
-                NexoMediaPill("退出全屏", exit, icon = Icons.Rounded.FullscreenExit, iconOnly = true)
+                NexoMediaPill("保存视频", { interactionTick++; actions.save() }, icon = NexoIcons.Download, iconOnly = true, enabled = !actions.saving)
+                NexoMediaPill("分享视频", { interactionTick++; actions.share() }, icon = NexoIcons.Share, iconOnly = true)
+                NexoMediaPill("退出全屏", exit, icon = NexoIcons.FullscreenExit, iconOnly = true)
             }
         }
         AnimatedVisibility(

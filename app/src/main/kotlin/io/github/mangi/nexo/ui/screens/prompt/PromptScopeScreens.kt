@@ -8,11 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Search
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,7 +155,7 @@ internal fun PromptScopeTargetsScreen(
                                     }
                                 }
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    imageVector = NexoIcons.MirroredKeyboardArrowRight,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp).padding(top = 2.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -299,7 +295,7 @@ private fun PromptModelScopeTargetsScreen(
                             ) {
                                 UnifiedBrandAvatar(
                                     logoRes = logoRes,
-                                    fallbackIcon = Icons.Rounded.Dns,
+                                    fallbackIcon = NexoIcons.Dns,
                                     tint = MiuixTheme.colorScheme.primary,
                                     size = 32.dp,
                                     cornerRadius = 9.dp,
@@ -321,7 +317,7 @@ private fun PromptModelScopeTargetsScreen(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    imageVector = NexoIcons.MirroredKeyboardArrowRight,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -503,7 +499,7 @@ internal fun PromptScopePickerScreen(
                 PromptEmptyState(
                     title = stringResource(R.string.prompt_injection_no_templates),
                     summary = stringResource(R.string.prompt_injection_no_templates_summary),
-                    icon = Icons.Rounded.Search,
+                    icon = NexoIcons.Search,
                 )
             }
         } else {
@@ -532,7 +528,7 @@ internal fun PromptScopePickerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
                                 PromptIconBadge(
-                                    icon = Icons.Rounded.CheckCircle,
+                                    icon = NexoIcons.CheckCircle,
                                     tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

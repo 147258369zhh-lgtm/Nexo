@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Settings
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +65,7 @@ internal fun MemoryWorkspaceSettingsMenu(
     Box(Modifier.padding(end = 6.dp)) {
         val gear: @Composable () -> Unit = {
             Icon(
-                imageVector = Icons.Rounded.Settings,
+                imageVector = NexoIcons.Settings,
                 contentDescription = "记忆设置与管理",
                 modifier = Modifier.size(20.dp),
                 tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,

@@ -16,16 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -80,11 +71,11 @@ internal fun LocalModelSlotIcon(slot: LocalModelSlotState) {
         ?: slot.items.firstOrNull { it.id == slot.selectedId }
         ?: slot.items.firstOrNull()
     val (fallbackIcon, tint) = when (slot.category) {
-        LocalModelSlotCategory.TEXT -> Icons.Rounded.ChatBubbleOutline to Color(0xFF2E6BFF)
-        LocalModelSlotCategory.VISION -> Icons.Rounded.Image to Color(0xFF8B5CF6)
-        LocalModelSlotCategory.ASR -> Icons.Rounded.Mic to Color(0xFF10B981)
-        LocalModelSlotCategory.TTS -> Icons.Rounded.GraphicEq to Color(0xFFF59E0B)
-        LocalModelSlotCategory.EMBEDDING -> Icons.Rounded.Hub to Color(0xFF06B6D4)
+        LocalModelSlotCategory.TEXT -> NexoIcons.ChatBubbleOutline to Color(0xFF2E6BFF)
+        LocalModelSlotCategory.VISION -> NexoIcons.Image to Color(0xFF8B5CF6)
+        LocalModelSlotCategory.ASR -> NexoIcons.Mic to Color(0xFF10B981)
+        LocalModelSlotCategory.TTS -> NexoIcons.GraphicEq to Color(0xFFF59E0B)
+        LocalModelSlotCategory.EMBEDDING -> NexoIcons.Hub to Color(0xFF06B6D4)
     }
     UnifiedBrandAvatar(
         logoRes = current?.let { localModelBrandLogoRes(it.name) ?: localModelBrandLogoRes(it.id) },
@@ -225,9 +216,9 @@ internal fun LocalModelNotice(
     onDismiss: (() -> Unit)? = null,
 ) {
     val (icon, tint) = when (tone) {
-        LocalModelNoticeTone.INFO -> Icons.Rounded.Security to MiuixTheme.colorScheme.primary
-        LocalModelNoticeTone.SUCCESS -> Icons.Rounded.CheckCircle to StatusSuccess
-        LocalModelNoticeTone.ERROR -> Icons.Rounded.WarningAmber to MiuixTheme.colorScheme.error
+        LocalModelNoticeTone.INFO -> NexoIcons.Security to MiuixTheme.colorScheme.primary
+        LocalModelNoticeTone.SUCCESS -> NexoIcons.CheckCircle to StatusSuccess
+        LocalModelNoticeTone.ERROR -> NexoIcons.WarningAmber to MiuixTheme.colorScheme.error
     }
     Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(
@@ -255,7 +246,7 @@ internal fun LocalModelNotice(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = NexoIcons.Close,
                             contentDescription = stringResource(R.string.local_models_clear_download),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.size(16.dp),

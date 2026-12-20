@@ -9,12 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Terminal
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -156,12 +151,12 @@ internal fun LinuxFilesScreen(
         when {
             linuxDistribution == null -> {
                 item(key = "invalid-distribution") {
-                    StateMessage(stringResource(R.string.linux_files_invalid_distribution), Icons.Rounded.ErrorOutline)
+                    StateMessage(stringResource(R.string.linux_files_invalid_distribution), NexoIcons.ErrorOutline)
                 }
             }
             !installed -> {
                 item(key = "not-installed") {
-                    StateMessage(stringResource(R.string.linux_files_not_installed), Icons.Rounded.Terminal)
+                    StateMessage(stringResource(R.string.linux_files_not_installed), NexoIcons.Terminal)
                 }
             }
             openFilePath != null -> {
@@ -221,19 +216,19 @@ internal fun LinuxFilesScreen(
                         }
                         LinuxFileExplorer.ReadResult.Binary -> {
                             item(key = "viewer-binary") {
-                                StateMessage(stringResource(R.string.linux_files_binary_hint), Icons.AutoMirrored.Rounded.InsertDriveFile)
+                                StateMessage(stringResource(R.string.linux_files_binary_hint), NexoIcons.MirroredInsertDriveFile)
                             }
                         }
                         LinuxFileExplorer.ReadResult.NotFile -> {
                             item(key = "viewer-not-file") {
-                                StateMessage(stringResource(R.string.linux_files_error_not_file), Icons.Rounded.ErrorOutline)
+                                StateMessage(stringResource(R.string.linux_files_error_not_file), NexoIcons.ErrorOutline)
                             }
                         }
                         LinuxFileExplorer.ReadResult.Unreadable,
                         LinuxFileExplorer.ReadResult.CommandFailed,
                         LinuxFileExplorer.ReadResult.NotInstalled -> {
                             item(key = "viewer-error") {
-                                StateMessage(stringResource(R.string.linux_files_error_unreadable), Icons.Rounded.ErrorOutline)
+                                StateMessage(stringResource(R.string.linux_files_error_unreadable), NexoIcons.ErrorOutline)
                             }
                         }
                         null -> item(key = "viewer-loading") { LoadingRow() }
@@ -265,7 +260,7 @@ internal fun LinuxFilesScreen(
                 when {
                     listError != null -> {
                         item(key = "list-error") {
-                            StateMessage(stringResource(listError ?: R.string.linux_files_error_unreadable), Icons.Rounded.ErrorOutline)
+                            StateMessage(stringResource(listError ?: R.string.linux_files_error_unreadable), NexoIcons.ErrorOutline)
                         }
                     }
                     currentEntries == null -> {
@@ -273,7 +268,7 @@ internal fun LinuxFilesScreen(
                     }
                     currentEntries.isEmpty() -> {
                         item(key = "list-empty") {
-                            StateMessage(stringResource(R.string.linux_files_empty), Icons.Rounded.FolderOpen)
+                            StateMessage(stringResource(R.string.linux_files_empty), NexoIcons.FolderOpen)
                         }
                     }
                     else -> {
@@ -360,7 +355,7 @@ private fun FileRow(
             summary = summary,
             startAction = {
                 Icon(
-                    imageVector = if (isDir) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+                    imageVector = if (isDir) NexoIcons.Folder else NexoIcons.MirroredInsertDriveFile,
                     contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp).size(24.dp),
                     tint = if (isDir) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,

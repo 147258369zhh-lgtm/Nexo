@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -18,7 +20,6 @@ import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -408,57 +409,73 @@ internal class BrowserBlobDownloadBridge(
     private val fileTransferBridge: BrowserFileTransferBridge,
     private val fallbackRootProvider: () -> File?,
 ) {
-    private data class PendingBlob(
-        val fileName: String,
-        val mimeType: String,
-        val sourceUrl: String,
-        val expiresAtMs: Long,
-    )
+    private class PendingBlob(val writer: BrowserDownloadWriter) {
+        var expires = SystemClock.elapsedRealtime() + BLOB_REQUEST_TTL_MS
+    }
 
-    private val pending = ConcurrentHashMap<String, PendingBlob>()
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val pending = mutableMapOf<String, PendingBlob>()
 
+    @Synchronized
     fun mintRequest(fileName: String, mimeType: String, sourceUrl: String): String {
-        pruneExpired()
-        val reqId = "blob_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        pending[reqId] = PendingBlob(
-            fileName = fileName.ifBlank { "download" },
-            mimeType = mimeType.ifBlank { "application/octet-stream" },
-            sourceUrl = sourceUrl.take(320),
-            expiresAtMs = System.currentTimeMillis() + BLOB_REQUEST_TTL_MS,
+        require(sourceUrl.trim().startsWith("blob:", ignoreCase = true)) { "BLOB_SOURCE_REQUIRED" }
+        val id = UUID.randomUUID().toString()
+        pending[id] = PendingBlob(
+            BrowserDownloadWriter(fileTransferBridge, fileName, mimeType, sourceUrl.take(320), fallbackRootProvider()),
         )
-        return reqId
+        handler.postDelayed({ expire(id) }, BLOB_REQUEST_TTL_MS)
+        return id
+    }
+
+    @Synchronized
+    private fun expire(id: String) {
+        val ticket = pending[id] ?: return
+        val remaining = ticket.expires - SystemClock.elapsedRealtime()
+        if (remaining > 0) handler.postDelayed({ expire(id) }, remaining)
+        else pending.remove(id)?.writer?.close()
     }
 
     @JavascriptInterface
-    fun deliver(reqId: String?, fileName: String?, mimeType: String?, base64Data: String?) {
-        val id = reqId?.trim().orEmpty()
-        if (id.isEmpty()) return
-        val ticket = pending.remove(id) ?: return
-        if (System.currentTimeMillis() > ticket.expiresAtMs) return
-        val payload = base64Data.orEmpty()
-        if (payload.isEmpty()) return
-        fileTransferBridge.saveBase64Download(
-            base64Data = payload,
-            suggestedFileName = fileName?.takeIf(String::isNotBlank) ?: ticket.fileName,
-            mimeType = mimeType?.takeIf(String::isNotBlank) ?: ticket.mimeType,
-            sourceUrl = ticket.sourceUrl,
-            fallbackRootDir = fallbackRootProvider(),
-        )
+    @Synchronized
+    fun deliverChunk(reqId: String?, base64Chunk: String?, done: Boolean): Boolean {
+        val ticket = pending[reqId] ?: return false
+        if (SystemClock.elapsedRealtime() >= ticket.expires) {
+            pending.remove(reqId)?.writer?.close()
+            return false
+        }
+        return try {
+            require(!base64Chunk.isNullOrEmpty() && base64Chunk.length <= MAX_ENCODED_CHUNK)
+            ticket.writer.decode(base64Chunk, 0, true)
+            if (done) {
+                pending.remove(reqId)
+                ticket.writer.use { it.publish() }
+            } else {
+                ticket.expires = SystemClock.elapsedRealtime() + BLOB_REQUEST_TTL_MS
+            }
+            true
+        } catch (failure: Exception) {
+            pending.remove(reqId)
+            ticket.writer.reject(failure)
+            false
+        }
     }
 
     @JavascriptInterface
+    @Synchronized
     fun fail(reqId: String?, reason: String?) {
-        val id = reqId?.trim().orEmpty()
-        if (id.isNotEmpty()) pending.remove(id)
+        val writer = pending.remove(reqId)?.writer ?: return
+        if (reason == "DOWNLOAD_TOO_LARGE") writer.reject(java.io.IOException(reason)) else writer.close()
     }
 
-    private fun pruneExpired() {
-        val now = System.currentTimeMillis()
-        pending.entries.removeIf { it.value.expiresAtMs < now }
+    @Synchronized
+    fun cancelAll() {
+        pending.values.forEach { it.writer.close() }
+        pending.clear()
     }
 
     companion object {
         const val JS_BRIDGE_NAME = "__nexoBlobBridge"
         private const val BLOB_REQUEST_TTL_MS = 30_000L
+        private const val MAX_ENCODED_CHUNK = 1024 * 1024
     }
 }

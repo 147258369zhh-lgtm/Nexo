@@ -406,6 +406,44 @@ func TestNexoMiMoAccountJSONAndCookieJar(t *testing.T) {
 	}
 }
 
+func TestNexoWorkBuddyModelsFetchOnEmptyCacheAndMergeAgents(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/v3/config" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":{"models":[{"id":"glm-5.4","name":"GLM 5.4","supportsImages":false}],"agents":[{"name":"chat","models":["glm-5.4","new-chat"]},{"name":"other","models":["new-agent"]}]}}`)
+	}))
+	defer server.Close()
+	previousSite := nexoWBSiteCN
+	nexoWBSiteCN.endpoint = server.URL
+	nexoWBModelsMu.Lock()
+	previousModels := nexoWBModels[NexoWorkBuddyID]
+	delete(nexoWBModels, NexoWorkBuddyID)
+	nexoWBModelsMu.Unlock()
+	t.Cleanup(func() {
+		nexoWBSiteCN = previousSite
+		nexoWBModelsMu.Lock()
+		if previousModels == nil {
+			delete(nexoWBModels, NexoWorkBuddyID)
+		} else {
+			nexoWBModels[NexoWorkBuddyID] = previousModels
+		}
+		nexoWBModelsMu.Unlock()
+	})
+	auth, _ := json.Marshal(nexoWBAuth{Access: "test"})
+	provider := buildNexoWorkBuddyProvider(NexoWorkBuddyID, []nexoCNRecord{{Auth: auth}})
+	models := provider.Account.models()
+	if len(models) != 3 || models[0].ID != "glm-5.4" || models[0].Name != "GLM 5.4" || models[0].Images || models[1].ID != "new-chat" || models[2].ID != "new-agent" {
+		t.Fatalf("unexpected models: %+v", models)
+	}
+	_ = provider.Account.models()
+	if requests.Load() != 1 {
+		t.Fatalf("expected one request, got %d", requests.Load())
+	}
+}
+
 func TestNexoWorkBuddyHeadersAndTransport(t *testing.T) {
 	var gotAuth, gotUA, gotAgentType string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

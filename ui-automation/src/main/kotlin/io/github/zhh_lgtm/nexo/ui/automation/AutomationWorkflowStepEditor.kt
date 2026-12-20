@@ -1,13 +1,7 @@
 package io.github.zhh_lgtm.nexo.ui.automation
 
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +13,11 @@ public enum class StepAction(val canCreate: Boolean = true) {
 }
 
 private val StepAction.icon get() = when (this) {
-    StepAction.AGENT -> Icons.Rounded.SupportAgent
-    StepAction.SKILL, StepAction.CLI, StepAction.CAPABILITY, StepAction.PLUGIN2 -> Icons.Rounded.Extension
-    StepAction.WAIT -> Icons.Rounded.HourglassTop
-    StepAction.CONDITION -> Icons.AutoMirrored.Rounded.CallSplit
-    StepAction.NOTIFY -> Icons.Rounded.Notifications
+    StepAction.AGENT -> NexoIcons.SupportAgent
+    StepAction.SKILL, StepAction.CLI, StepAction.CAPABILITY, StepAction.PLUGIN2 -> NexoIcons.Extension
+    StepAction.WAIT -> NexoIcons.HourglassTop
+    StepAction.CONDITION -> NexoIcons.MirroredCallSplit
+    StepAction.NOTIFY -> NexoIcons.Notifications
 }
 
 data class StepEditorSkill(val id: String, val name: String)
@@ -86,14 +80,14 @@ fun <C, Step> AutomationWorkflowStepEditor(
         }
         if (step.kind == StepAction.CONDITION) {
             item(key = "step_condition") {
-                AutomationEditorSectionCard("判断条件", Icons.AutoMirrored.Rounded.CallSplit, chrome) {
+                AutomationEditorSectionCard("判断条件", NexoIcons.MirroredCallSplit, chrome) {
                     condition(step.conditions) { step = step.copy(conditions = it) }
                     number("不满足时跳过后续步骤数", step.skipOnFalse, 0..20, 1) { step = step.copy(skipOnFalse = it) }
                 }
             }
         }
         item(key = "step_control") {
-            AutomationEditorSectionCard("执行控制", Icons.Rounded.Tune, chrome) {
+            AutomationEditorSectionCard("执行控制", NexoIcons.Tune, chrome) {
                 if (step.kind != StepAction.CONDITION) {
                     chrome.Dropdown(
                         title = "循环方式",

@@ -23,13 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Search
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +140,7 @@ internal fun McpWorkshopPresetCatalog(
                 onValueChange = { query = it.take(120) },
                 label = "搜索服务",
                 useLabelAsPlaceholder = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                leadingIcon = { Icon(NexoIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -221,7 +215,7 @@ internal fun McpWorkshopPresetCatalog(
         }
         if (directory != null && groups.isEmpty()) item(key = "empty-presets") {
             NexoSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                ListEmptyState(title = "没有匹配的服务", icon = Icons.Rounded.Search)
+                ListEmptyState(title = "没有匹配的服务", icon = NexoIcons.Search)
             }
         }
         orderedGroups.forEach { group ->
@@ -297,7 +291,7 @@ private fun McpAddOptionsMenu(
     Box(Modifier.padding(end = 6.dp)) {
         NexoIconButton(onClick = { expanded = true }, enabled = enabled, holdDownState = expanded,
             minWidth = 44.dp, minHeight = 44.dp) {
-            Icon(Icons.Rounded.MoreHoriz, "手动添加与配置迁移", modifier = Modifier.size(22.dp))
+            Icon(NexoIcons.MoreHoriz, "手动添加与配置迁移", modifier = Modifier.size(22.dp))
         }
         val dropdownColors = nexoGlassDropdownColors()
         NexoWindowListPopup(
@@ -349,7 +343,7 @@ internal fun McpWorkshopServerRow(
         chrome = AppMcpConnectionChrome,
         leading = {
             if (entry != null) ConnectorCatalogGlyph(entry)
-            else NexoIconTile(preset?.group?.icon ?: Icons.Rounded.Hub, tone = preset?.group?.tone ?: NexoIconTone.TOOL,
+            else NexoIconTile(preset?.group?.icon ?: NexoIcons.Hub, tone = preset?.group?.tone ?: NexoIconTone.TOOL,
                 size = 40.dp, glyphSize = 21.dp)
         },
         onClick = onClick,
@@ -357,10 +351,10 @@ internal fun McpWorkshopServerRow(
 }
 
 private val McpPresetGroup.icon: ImageVector get() = when (this) {
-    McpPresetGroup.OFFICE -> Icons.Rounded.Description
-    McpPresetGroup.SEARCH -> Icons.Rounded.Search
-    McpPresetGroup.DEVELOPER -> Icons.Rounded.Code
-    McpPresetGroup.DATA -> Icons.Rounded.BarChart
+    McpPresetGroup.OFFICE -> NexoIcons.Description
+    McpPresetGroup.SEARCH -> NexoIcons.Search
+    McpPresetGroup.DEVELOPER -> NexoIcons.Code
+    McpPresetGroup.DATA -> NexoIcons.BarChart
 }
 
 private val McpPresetGroup.tone: NexoIconTone get() = when (this) {

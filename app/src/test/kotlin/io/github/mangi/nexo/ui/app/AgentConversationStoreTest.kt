@@ -757,13 +757,13 @@ class AgentConversationStoreTest {
                 titles = mapOf("conv-1" to "hello"),
                 updatedAt = mapOf("conv-1" to 1L),
             )
-            AgentConversationStore.save(
-                context = context,
-                selectedConversationId = null,
-                conversationsById = emptyMap(),
-                titles = emptyMap(),
-                updatedAt = emptyMap(),
-            )
+            val empty = AgentConversationStore.Snapshot(null, emptyMap(), emptyMap(), emptyMap())
+            // An uninitialized writer cannot infer a deletion from a transient empty UI.
+            AgentConversationPersistence().save(context, empty)
+            val baseline = AgentConversationStore.loadForUi(context)
+            assertEquals(setOf("conv-1"), baseline.conversationsById.keys)
+            // Once the writer knows conv-1, removing it from the UI is a real deletion.
+            AgentConversationPersistence(baseline).save(context, empty)
         }
 
         val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
@@ -878,6 +878,10 @@ class AgentConversationStoreTest {
             titles = mapOf("ui-conv" to "主会话"),
             updatedAt = mapOf("ui-conv" to 10L),
         )
+        dao.insertConversations(listOf(ConversationEntity("external", "background", false, createdAt = 1L, updatedAt = 1L)))
+        AgentConversationPersistence().save(context, initial)
+        assertTrue(dao.conversationExists("external"))
+        dao.deleteConversation("external")
         val persistence = AgentConversationPersistence(initial)
         persistence.save(context, initial)
 

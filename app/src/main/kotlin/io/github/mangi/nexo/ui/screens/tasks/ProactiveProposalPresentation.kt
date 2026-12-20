@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +73,7 @@ internal fun MusePermissionHealthCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = if (allReady) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    imageVector = if (allReady) NexoIcons.CheckCircle else NexoIcons.WarningAmber,
                     contentDescription = null,
                     tint = if (allReady) colors.primary else colors.onSurfaceVariantSummary,
                 )

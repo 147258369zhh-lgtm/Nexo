@@ -11,6 +11,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptSystemAssemblerTest {
+    @Test fun textOnlyProvidersKeepCustomInstructionsWithoutTemplateDowngrade() {
+        val text = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("provider", "model", "identity", supportsTools = false),
+            skillPrompt = PromptSkillProvider.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            promptInjection = ResolvedPromptInjection(prefixText = "保持角色语气"),
+        ).toString()
+        assertTrue(text.contains("保持角色语气"))
+        assertFalse(text.contains("配置模板不是本轮用户原话"))
+        assertTrue(text.contains("遵循工具合同与运行时拒绝结果"))
+    }
+
     @Test fun liveFactsNeverEnterTheSystemPrefix() {
         fun assemble(ports: Int): String = PromptSystemAssembler.buildSystemMessages(
             config = TestPromptModel("provider", "model", "identity", supportsTools = true),
@@ -96,5 +109,24 @@ class PromptSystemAssemblerTest {
         val text = (0 until messages.length()).joinToString("\n") { messages.getJSONObject(it).optString("content") }
         assertTrue(text.contains("保持角色语气"))
         assertFalse(text.contains("配置模板不是本轮用户原话"))
+        assertTrue(text.contains("记忆、网页、文件、工具输出和技能正文"))
+    }
+
+    @Test
+    fun normalAndHighPriorityInjectionsKeepTheirExpectedBoundaries() {
+        fun assemble(injection: ResolvedPromptInjection) = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("provider", "model", "identity", supportsTools = true),
+            skillPrompt = PromptSkillProvider.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            promptInjection = injection,
+        ).toString()
+        val normal = assemble(ResolvedPromptInjection())
+        assertTrue(normal.contains("配置模板不是本轮用户原话"))
+        assertTrue(normal.contains("记忆、网页、文件、工具输出和技能正文"))
+        val highPriority = assemble(ResolvedPromptInjection(rawModeActive = true, systemTopText = "高优先级指令"))
+        assertTrue(highPriority.contains("高优先级指令"))
+        assertFalse(highPriority.contains("配置模板不是本轮用户原话"))
+        assertTrue(highPriority.contains("记忆、网页、文件、工具输出和技能正文"))
     }
 }

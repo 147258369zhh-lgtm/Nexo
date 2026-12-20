@@ -7,12 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HourglassTop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -190,11 +185,11 @@ private fun RequestDetailLine(text: String) {
 }
 
 private fun requestStatusIcon(status: String) = when (status) {
-    AgentMetricStatus.SUCCEEDED -> Icons.Rounded.CheckCircle
-    AgentMetricStatus.FAILED -> Icons.Rounded.ErrorOutline
-    AgentMetricStatus.CANCELLED -> Icons.Rounded.Cancel
-    AgentMetricStatus.INTERRUPTED -> Icons.Rounded.Block
-    else -> Icons.Rounded.HourglassTop
+    AgentMetricStatus.SUCCEEDED -> NexoIcons.CheckCircle
+    AgentMetricStatus.FAILED -> NexoIcons.ErrorOutline
+    AgentMetricStatus.CANCELLED -> NexoIcons.Cancel
+    AgentMetricStatus.INTERRUPTED -> NexoIcons.Block
+    else -> NexoIcons.HourglassTop
 }
 
 @Composable

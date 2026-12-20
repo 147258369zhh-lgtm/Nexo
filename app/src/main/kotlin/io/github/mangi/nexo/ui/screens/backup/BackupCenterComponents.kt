@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.DriveFileMove
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,7 +121,7 @@ internal fun EtaMigrationGuideCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            NexoIconTile(Icons.Rounded.DriveFileMove, tone = NexoIconTone.SYSTEM, size = 34.dp, glyphSize = 18.dp)
+            NexoIconTile(NexoIcons.DriveFileMove, tone = NexoIconTone.SYSTEM, size = 34.dp, glyphSize = 18.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "从 Eta 迁移",
@@ -273,7 +271,7 @@ internal fun BackupOverviewCard(
     Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NexoIconTile(Icons.Rounded.Backup, tone = NexoIconTone.DATA, size = 42.dp, glyphSize = 22.dp)
+                NexoIconTile(NexoIcons.Backup, tone = NexoIconTone.DATA, size = 42.dp, glyphSize = 22.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("自动备份", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(

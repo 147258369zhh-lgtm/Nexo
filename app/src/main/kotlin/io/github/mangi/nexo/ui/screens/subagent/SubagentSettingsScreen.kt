@@ -12,11 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Extension
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -361,7 +357,7 @@ internal fun SubagentSettingsScreen(
                     size = 38.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Add,
+                        icon = NexoIcons.Add,
                         contentDescription = "新建子 Agent",
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 20.dp,
@@ -374,7 +370,7 @@ internal fun SubagentSettingsScreen(
                     size = 38.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Edit,
+                        icon = NexoIcons.Edit,
                         contentDescription = "编辑子 Agent",
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 19.dp,
@@ -795,7 +791,7 @@ internal fun SubagentSettingsScreen(
                         ListEmptyState(
                             title = "还没有自定义 Agent",
                             summary = "定义专属职责、工具权限与独立运行模型",
-                            icon = Icons.Rounded.Extension,
+                            icon = NexoIcons.Extension,
                             action = {
                                 NexoUniformDialogButton(
                                     action = NexoDialogActionSpec(
@@ -890,7 +886,7 @@ private fun SubagentProfileRow(
             )
         }
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = NexoIcons.ChevronRight,
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             modifier = Modifier.size(18.dp),

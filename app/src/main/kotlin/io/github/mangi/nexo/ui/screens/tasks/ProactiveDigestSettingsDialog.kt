@@ -22,11 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -115,7 +111,7 @@ internal fun CompactDigestTimeWheelDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                    Icon(NexoIcons.Schedule, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape((7f * cornerScale).dp))
@@ -324,7 +320,7 @@ internal fun DigestDeliveryChannelDialog(
                         }
                         Text(channel.summary, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (isSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    if (isSelected) Icon(NexoIcons.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                 }
             }
             MiuixDialogActions(confirmText = "完成", cancelText = "取消", onCancel = onDismiss, onConfirm = onDismiss)
@@ -367,7 +363,7 @@ internal fun DigestCustomTopicsDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(topic, style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Rounded.Close, contentDescription = "移除主题", tint = accent, modifier = Modifier.size(14.dp))
+                            Icon(NexoIcons.Close, contentDescription = "移除主题", tint = accent, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -383,7 +379,7 @@ internal fun DigestCustomTopicsDialog(
                 )
                 NexoCompactAction(
                     text = "添加",
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                     selected = draft.isNotBlank() && !atCapacity,
                     enabled = draft.isNotBlank() && !atCapacity,
                     onClick = {

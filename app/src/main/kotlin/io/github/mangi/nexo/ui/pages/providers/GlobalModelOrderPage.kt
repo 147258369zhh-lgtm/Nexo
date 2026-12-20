@@ -13,11 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DeleteOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -90,7 +86,7 @@ internal fun GlobalModelOrderPage(
                 ) {
                     NexoCompactAction(
                         text = if (remainingAddableCount > 0 && canAdd) "添加模型 ($remainingAddableCount)" else "添加模型",
-                        icon = Icons.Rounded.Add,
+                        icon = NexoIcons.Add,
                         enabled = !savingOrder,
                         onClick = onAddClick,
                         modifier = Modifier.weight(1f),
@@ -98,7 +94,7 @@ internal fun GlobalModelOrderPage(
                     if (staleCount > 0) {
                         DestructiveCompactAction(
                             text = "清理失效项 ($staleCount)",
-                            icon = Icons.Rounded.DeleteOutline,
+                            icon = NexoIcons.DeleteOutline,
                             enabled = !savingOrder,
                             onClick = {
                                 val cleaned = pruneUnavailableAndStaleCandidates(
@@ -245,10 +241,10 @@ private fun CandidateModelRow(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ModelOrderIcon(Icons.Rounded.ArrowUpward, "向前移动", onMoveUp)
-            ModelOrderIcon(Icons.Rounded.ArrowDownward, "向后移动", onMoveDown)
+            ModelOrderIcon(NexoIcons.ArrowUpward, "向前移动", onMoveUp)
+            ModelOrderIcon(NexoIcons.ArrowDownward, "向后移动", onMoveDown)
             ModelOrderIcon(
-                icon = Icons.Rounded.DeleteOutline,
+                icon = NexoIcons.DeleteOutline,
                 description = "从模型顺序移除",
                 click = onRemove,
                 destructive = row.isStale,

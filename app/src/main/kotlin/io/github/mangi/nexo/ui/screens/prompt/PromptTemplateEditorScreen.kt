@@ -25,11 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -580,7 +576,7 @@ private fun PromptBlockEditor(
                     onCheckedChange = { onChange(block.copy(enabled = it)) },
                 )
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = NexoIcons.KeyboardArrowDown,
                     contentDescription = if (expanded) "收起" else "展开",
                     tint = colors.onSurfaceVariantSummary,
                     modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = chevron },
@@ -773,14 +769,14 @@ private fun PromptBlockEditor(
                             )
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = stringResource(R.string.prompt_injection_move_up))
+                                Icon(NexoIcons.ArrowUpward, contentDescription = stringResource(R.string.prompt_injection_move_up))
                             }
                             IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = stringResource(R.string.prompt_injection_move_down))
+                                Icon(NexoIcons.ArrowDownward, contentDescription = stringResource(R.string.prompt_injection_move_down))
                             }
                             IconButton(onClick = onDelete) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    imageVector = NexoIcons.DeleteOutline,
                                     contentDescription = stringResource(R.string.prompt_injection_remove_block),
                                     tint = colors.error,
                                 )

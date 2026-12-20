@@ -10,13 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Storage
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -168,7 +162,7 @@ internal fun LocalModelLaunchCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Memory,
+                    icon = NexoIcons.Memory,
                     tone = NexoIconTone.MODEL,
                     size = 38.dp,
                     glyphSize = 20.dp,
@@ -201,21 +195,21 @@ internal fun LocalModelLaunchCard(
                 LocalLaunchMetric(
                     value = models.size.toString(),
                     label = stringResource(R.string.local_models_metric_installed),
-                    icon = Icons.Rounded.Storage,
+                    icon = NexoIcons.Storage,
                     modifier = Modifier.weight(1f),
                 )
                 Box(Modifier.size(width = 0.5.dp, height = 30.dp).background(colors.outline.copy(alpha = 0.14f)))
                 LocalLaunchMetric(
                     value = formatLocalModelBytes(total),
                     label = stringResource(R.string.local_models_metric_storage),
-                    icon = Icons.Rounded.Download,
+                    icon = NexoIcons.Download,
                     modifier = Modifier.weight(1f),
                 )
                 Box(Modifier.size(width = 0.5.dp, height = 30.dp).background(colors.outline.copy(alpha = 0.14f)))
                 LocalLaunchMetric(
                     value = if (snapshot.measured) formatLocalModelBytes(snapshot.availableRamBytes) else "—",
                     label = stringResource(R.string.local_models_metric_available_memory),
-                    icon = Icons.Rounded.Speed,
+                    icon = NexoIcons.Speed,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -232,7 +226,7 @@ internal fun LocalModelLaunchCard(
                     val recordType = record?.let(::localModelType)
                     UnifiedBrandAvatar(
                         logoRes = record?.let { localModelBrandLogoRes(it.displayName) ?: localModelBrandLogoRes(it.id) },
-                        fallbackIcon = recordType?.let(::localModelTypeFallbackIcon) ?: Icons.Rounded.Memory,
+                        fallbackIcon = recordType?.let(::localModelTypeFallbackIcon) ?: NexoIcons.Memory,
                         tint = recordType?.let(::localModelTypeTint) ?: colors.primary,
                         size = 40.dp,
                         cornerRadius = 11.dp,
@@ -258,7 +252,7 @@ internal fun LocalModelLaunchCard(
                     }
                     when {
                         downloadActive -> LocalCompactAction(
-                            icon = Icons.Rounded.Stop,
+                            icon = NexoIcons.Stop,
                             description = stringResource(R.string.local_models_cancel_download),
                             enabled = !busy,
                             danger = true,
@@ -266,7 +260,7 @@ internal fun LocalModelLaunchCard(
                             onClick = onCancelDownload,
                         )
                         active -> LocalCompactAction(
-                            icon = Icons.Rounded.Stop,
+                            icon = NexoIcons.Stop,
                             description = if (busy) stringResource(R.string.local_models_runtime_stopping) else "停止",
                             enabled = !busy,
                             danger = true,
@@ -274,7 +268,7 @@ internal fun LocalModelLaunchCard(
                             onClick = { onStop(requireNotNull(record)) },
                         )
                         else -> LocalCompactAction(
-                            icon = if (record == null) Icons.Rounded.Download else Icons.Rounded.PlayArrow,
+                            icon = if (record == null) NexoIcons.Download else NexoIcons.PlayArrow,
                             description = when {
                                 busy -> stringResource(R.string.local_models_runtime_starting)
                                 record == null -> stringResource(R.string.local_models_download)

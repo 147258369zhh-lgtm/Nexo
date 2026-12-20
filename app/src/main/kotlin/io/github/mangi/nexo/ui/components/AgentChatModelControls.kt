@@ -27,8 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -307,7 +306,7 @@ internal fun AgentContextUsageButton(
                 }
                 AttachmentPopupOption(
                     title = "上下文预算设置",
-                    icon = Icons.Rounded.Tune,
+                    icon = NexoIcons.Tune,
                     accent = colors.primary,
                     hasChildren = true,
                 ) {

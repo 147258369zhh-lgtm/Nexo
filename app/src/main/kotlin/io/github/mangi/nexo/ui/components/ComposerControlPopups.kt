@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,10 +129,10 @@ internal val WorkflowMode.accent: Color
 
 internal val WorkflowMode.semanticIcon: ImageVector
     get() = when (this) {
-        WorkflowMode.SIMPLE -> Icons.Rounded.ChatBubbleOutline
-        WorkflowMode.CHAT -> Icons.Rounded.AutoAwesome
+        WorkflowMode.SIMPLE -> NexoIcons.ChatBubbleOutline
+        WorkflowMode.CHAT -> NexoIcons.AutoAwesome
         WorkflowMode.PLAN -> TargetBullseyeIcon
-        WorkflowMode.GOAL -> Icons.Rounded.AllInclusive
+        WorkflowMode.GOAL -> NexoIcons.AllInclusive
     }
 
 internal val WorkflowMode.popupBrief: String
@@ -160,9 +159,9 @@ internal val AgentPermissionMode.accent: Color
 
 internal val AgentPermissionMode.semanticIcon: ImageVector
     get() = when (this) {
-        AgentPermissionMode.FULL_ACCESS -> Icons.Rounded.Bolt
-        AgentPermissionMode.SMART_APPROVAL -> Icons.Rounded.CheckCircle
-        AgentPermissionMode.MANUAL_APPROVAL -> Icons.Rounded.Shield
+        AgentPermissionMode.FULL_ACCESS -> NexoIcons.Bolt
+        AgentPermissionMode.SMART_APPROVAL -> NexoIcons.CheckCircle
+        AgentPermissionMode.MANUAL_APPROVAL -> NexoIcons.Shield
     }
 
 internal val AgentPermissionMode.settingsLabel: String
@@ -258,7 +257,7 @@ internal fun ComposerPopupHeader(
         if (onClose != null) {
             NexoGlassIconButton(onClick = onClose, size = 26.dp, elevated = false) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = NexoIcons.Close,
                     contentDescription = stringResource(R.string.action_close),
                     modifier = Modifier.size(14.dp),
                     tint = colors.onSurfaceVariantSummary,
@@ -350,9 +349,9 @@ internal fun ComposerPopupOptionRow(
             }
         }
         if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = "已选择", modifier = Modifier.size(15.dp), tint = accent)
+            Icon(NexoIcons.Check, contentDescription = "已选择", modifier = Modifier.size(15.dp), tint = accent)
         } else if (hasChildren) {
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary.copy(alpha = 0.78f))
+            Icon(NexoIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary.copy(alpha = 0.78f))
         }
     }
 }
@@ -390,7 +389,7 @@ internal fun ThinkingEffortLevelBadge(effort: ReasoningEffort, selected: Boolean
         contentAlignment = Alignment.Center,
     ) {
         if (effort == ReasoningEffort.DEFAULT) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = glyphTint)
+            Icon(NexoIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = glyphTint)
         } else {
             ThinkingSignalBarsCanvas(effort = effort, tint = glyphTint, modifier = Modifier.size(16.dp))
         }

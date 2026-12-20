@@ -13,13 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Timer
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -408,25 +402,25 @@ internal fun ConversationInsightsScreen(
                             label = "预估费用",
                             value = costText,
                             detail = if (distinctModelCount > 0) "$distinctModelCount 个模型 · ${usages.sumOf { it.requestAttempts }} 请求" else "暂无计费模型",
-                            icon = Icons.Rounded.Payments,
+                            icon = NexoIcons.Payments,
                         ),
                         MetricStat(
                             label = "Token 用量",
                             value = totalTokens?.let(::compactMetric) ?: "—",
                             detail = "入 ${inputTokens?.let(::compactMetric) ?: "—"} · 出 ${outputTokens?.let(::compactMetric) ?: "—"} · 缓存 $cacheRate",
-                            icon = Icons.Rounded.DataUsage,
+                            icon = NexoIcons.DataUsage,
                         ),
                         MetricStat(
                             label = "运行与速率",
                             value = "${records.size} 次",
                             detail = "$successRate · $speedText",
-                            icon = Icons.Rounded.Speed,
+                            icon = NexoIcons.Speed,
                         ),
                         MetricStat(
                             label = "上下文与工具",
                             value = latestContext,
                             detail = "工具调用 $toolCalls 次 · ${files.size} 个文件",
-                            icon = Icons.Rounded.Timer,
+                            icon = NexoIcons.Timer,
                         ),
                     ),
                 )
@@ -515,7 +509,7 @@ internal fun ConversationInsightsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        top.yukonga.miuix.kmp.basic.Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
+                        top.yukonga.miuix.kmp.basic.Icon(NexoIcons.Bolt, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text("当前任务运行中", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
                             Text("点击跳转到运行概览查看实时轮次与工具状态", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -594,6 +588,6 @@ internal fun ConversationInsightsScreen(
 @Composable
 private fun InsightFileEmpty(title: String, summary: String) {
     Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        ListEmptyState(title = title, summary = summary, icon = Icons.Rounded.Description)
+        ListEmptyState(title = title, summary = summary, icon = NexoIcons.Description)
     }
 }

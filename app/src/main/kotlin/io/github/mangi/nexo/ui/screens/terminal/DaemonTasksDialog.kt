@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -111,7 +109,7 @@ private fun DaemonTaskRow(
                 )
             }
             RowIconAction(
-                icon = Icons.AutoMirrored.Rounded.Article,
+                icon = NexoIcons.MirroredArticle,
                 contentDescription = stringResource(
                     if (logsExpanded) R.string.terminal_daemon_hide_logs else R.string.terminal_daemon_view_logs,
                 ),
@@ -125,7 +123,7 @@ private fun DaemonTaskRow(
             )
             if (task.running) {
                 RowIconAction(
-                    icon = Icons.Rounded.Stop,
+                    icon = NexoIcons.Stop,
                     contentDescription = stringResource(R.string.terminal_stop),
                     tint = colors.error,
                     onClick = { onStop(task.id) },

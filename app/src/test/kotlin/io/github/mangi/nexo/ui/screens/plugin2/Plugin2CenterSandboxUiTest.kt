@@ -2,11 +2,7 @@ package io.github.mangi.nexo.ui.screens.plugin2
 
 import io.github.mangi.nexo.agent.plugin2.Plugin2ForgePromptBuilder
 import android.app.Application
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Engineering
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.PhotoCamera
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import io.github.mangi.nexo.agent.plugin2.Plugin2LiveSpaceInfo
 import io.github.mangi.nexo.agent.plugin2.Plugin2ManifestParser
 import io.github.mangi.nexo.agent.plugin2.Plugin2Record
@@ -123,9 +119,9 @@ class Plugin2CenterSandboxUiTest {
         assertEquals("已停用", resolveMiniAppStatusBadge(record.copy(enabled = false), safeMode = false).label)
         assertEquals("已熔断", resolveMiniAppStatusBadge(record.copy(trippedReason = "err"), safeMode = false).label)
 
-        assertEquals(Icons.Rounded.Map, resolveMiniAppSemanticIcon(record))
-        assertEquals(Icons.Rounded.Engineering, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "engineering"))))
-        assertEquals(Icons.Rounded.Analytics, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "analytics"))))
-        assertEquals(Icons.Rounded.PhotoCamera, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "camera"))))
+        assertEquals(NexoIcons.Map, resolveMiniAppSemanticIcon(record))
+        assertEquals(NexoIcons.Engineering, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "engineering"))))
+        assertEquals(NexoIcons.Analytics, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "analytics"))))
+        assertEquals(NexoIcons.PhotoCamera, resolveMiniAppSemanticIcon(record.copy(manifest = manifest.copy(icon = "camera"))))
     }
 }

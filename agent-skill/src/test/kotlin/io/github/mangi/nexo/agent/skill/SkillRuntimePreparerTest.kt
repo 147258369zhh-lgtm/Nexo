@@ -67,6 +67,44 @@ class SkillRuntimePreparerTest {
         assertEquals("untouched", File(outside, "secret").readText())
     }
 
+    @Test fun defaultLimitsPermitLargeInstalledResourcesAndPreserveDigestFormat() {
+        val fixture = fixture()
+        val large = File(fixture.entry.rootPath, "assets/large.bin")
+        large.outputStream().buffered().use { output ->
+            val block = ByteArray(1024 * 1024) { (it % 251).toByte() }
+            repeat(33) { output.write(block) }
+        }
+        val result = fixture.preparer.prepare(fixture.entry, fixture.workspace, "/workspace")
+        assertEquals(large.length(), File(result.androidPath, "assets/large.bin").length())
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        File(fixture.entry.rootPath).walkTopDown().filter { it.isFile }.toList()
+            .sortedBy { it.relativeTo(File(fixture.entry.rootPath)).invariantSeparatorsPath }.forEach { file ->
+                val relative = file.relativeTo(File(fixture.entry.rootPath)).invariantSeparatorsPath
+                digest.update(relative.toByteArray(Charsets.UTF_8))
+                digest.update(0.toByte())
+                digest.update(file.length().toString().toByteArray(Charsets.UTF_8))
+                digest.update(0.toByte())
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+            }
+        assertEquals(digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }, result.contentSha256)
+        assertEquals(result, fixture.preparer.prepare(fixture.entry, fixture.workspace, "/workspace"))
+    }
+
+    @Test fun totalLimitRejectsResourcesWithoutLeavingStagingFiles() {
+        val fixture = fixture()
+        File(fixture.entry.rootPath, "assets/extra.bin").writeBytes(ByteArray(1024))
+        val preparer = SkillRuntimePreparer(fixture.skillsRoot, maxFileBytes = 2048, maxTotalBytes = 1024)
+        assertThrows(IllegalArgumentException::class.java) { preparer.prepare(fixture.entry, fixture.workspace, "/workspace") }
+        assertTrue(fixture.workspace.walkTopDown().none { it.name.startsWith(".prepare-") })
+    }
+
     private fun fixture(): Fixture {
         val base = temporary.newFolder()
         val root = File(base, "skills").apply { mkdir() }

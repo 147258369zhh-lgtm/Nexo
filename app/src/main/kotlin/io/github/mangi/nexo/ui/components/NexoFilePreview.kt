@@ -22,17 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,7 +153,7 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
                     contentAlignment = Alignment.Center,
                 ) {
                     if (docKind == DocumentCardKind.GENERIC) {
-                        Icon(Icons.Rounded.InsertDriveFile, null, Modifier.size(20.dp), tint = colors.primary)
+                        Icon(NexoIcons.InsertDriveFile, null, Modifier.size(20.dp), tint = colors.primary)
                     } else {
                         Text(
                             text = badgeText,
@@ -196,20 +186,20 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
         ) {
             when {
                 isOffice -> {
-                    NexoMediaPill("用 WPS / 系统应用打开", onClick = { launchExternal(false) }, icon = Icons.Rounded.OpenInNew, enabled = !busy, selected = true)
-                    NexoMediaPill(if (busy) "处理中" else "保存", icon = Icons.Rounded.Download, iconOnly = true, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
-                    NexoMediaPill("分享", icon = Icons.Rounded.Share, iconOnly = true, enabled = !busy, onClick = { launchExternal(true) })
+                    NexoMediaPill("用 WPS / 系统应用打开", onClick = { launchExternal(false) }, icon = NexoIcons.OpenInNew, enabled = !busy, selected = true)
+                    NexoMediaPill(if (busy) "处理中" else "保存", icon = NexoIcons.Download, iconOnly = true, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
+                    NexoMediaPill("分享", icon = NexoIcons.Share, iconOnly = true, enabled = !busy, onClick = { launchExternal(true) })
                 }
                 isPdf -> {
-                    if (allowPreview) NexoMediaPill("预览 PDF", onClick = { preview = true }, icon = Icons.Rounded.Visibility, selected = true)
-                    NexoMediaPill("外部打开", icon = Icons.Rounded.OpenInNew, enabled = !busy, onClick = { launchExternal(false) })
-                    NexoMediaPill(if (busy) "处理中" else "保存", icon = Icons.Rounded.Download, iconOnly = true, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
-                    NexoMediaPill("分享", icon = Icons.Rounded.Share, iconOnly = true, enabled = !busy, onClick = { launchExternal(true) })
+                    if (allowPreview) NexoMediaPill("预览 PDF", onClick = { preview = true }, icon = NexoIcons.Visibility, selected = true)
+                    NexoMediaPill("外部打开", icon = NexoIcons.OpenInNew, enabled = !busy, onClick = { launchExternal(false) })
+                    NexoMediaPill(if (busy) "处理中" else "保存", icon = NexoIcons.Download, iconOnly = true, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
+                    NexoMediaPill("分享", icon = NexoIcons.Share, iconOnly = true, enabled = !busy, onClick = { launchExternal(true) })
                 }
                 else -> {
-                    if (allowPreview) NexoMediaPill("预览", onClick = { preview = true }, icon = Icons.Rounded.Visibility)
-                    NexoMediaPill("打开", icon = Icons.Rounded.OpenInNew, enabled = !busy, onClick = { launchExternal(false) })
-                    NexoMediaPill(if (busy) "处理中" else "保存", icon = Icons.Rounded.Download, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
+                    if (allowPreview) NexoMediaPill("预览", onClick = { preview = true }, icon = NexoIcons.Visibility)
+                    NexoMediaPill("打开", icon = NexoIcons.OpenInNew, enabled = !busy, onClick = { launchExternal(false) })
+                    NexoMediaPill(if (busy) "处理中" else "保存", icon = NexoIcons.Download, enabled = !busy, onClick = { save.launch(safeAttachmentName(source.label)) })
                 }
             }
         }
@@ -516,10 +506,10 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                         }
                     }
                 }, minWidth = 36.dp, minHeight = 36.dp) {
-                    Icon(Icons.Rounded.OpenInNew, "外部打开", Modifier.size(18.dp), tint = colors.onSurface)
+                    Icon(NexoIcons.OpenInNew, "外部打开", Modifier.size(18.dp), tint = colors.onSurface)
                 }
                 IconButton(onClick = onDismiss, minWidth = 36.dp, minHeight = 36.dp) {
-                    Icon(Icons.Rounded.Close, "关闭预览", Modifier.size(20.dp), tint = colors.onSurface)
+                    Icon(NexoIcons.Close, "关闭预览", Modifier.size(20.dp), tint = colors.onSurface)
                 }
             }
             Box(
@@ -540,7 +530,7 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                                     Toast.makeText(context, "没有可打开 PDF 的外部应用", Toast.LENGTH_SHORT).show()
                                 }
                             }
-                        }, icon = Icons.Rounded.OpenInNew, selected = true)
+                        }, icon = NexoIcons.OpenInNew, selected = true)
                     }
                     pageBitmap != null -> {
                         val bmp = pageBitmap!!
@@ -575,18 +565,18 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        NexoMediaPill("上一页", { page = (page - 1).coerceAtLeast(0) }, icon = Icons.Rounded.ChevronLeft, iconOnly = true, enabled = page > 0)
+                        NexoMediaPill("上一页", { page = (page - 1).coerceAtLeast(0) }, icon = NexoIcons.ChevronLeft, iconOnly = true, enabled = page > 0)
                         Text(
                             text = "第 ${page + 1} / ${active.pageCount} 页",
                             style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                             color = colors.onSurface,
                         )
-                        NexoMediaPill("下一页", { page = (page + 1).coerceAtMost(active.pageCount - 1) }, icon = Icons.Rounded.ChevronRight, iconOnly = true, enabled = page < active.pageCount - 1)
+                        NexoMediaPill("下一页", { page = (page + 1).coerceAtMost(active.pageCount - 1) }, icon = NexoIcons.ChevronRight, iconOnly = true, enabled = page < active.pageCount - 1)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        NexoMediaPill("缩小", { zoom = (zoom - 0.3f).coerceAtLeast(1f) }, icon = Icons.Rounded.ZoomOut, iconOnly = true, enabled = zoom > 1.01f)
+                        NexoMediaPill("缩小", { zoom = (zoom - 0.3f).coerceAtLeast(1f) }, icon = NexoIcons.ZoomOut, iconOnly = true, enabled = zoom > 1.01f)
                         Text("${(zoom * 100).toInt()}%", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-                        NexoMediaPill("放大", { zoom = (zoom + 0.3f).coerceAtMost(2.5f) }, icon = Icons.Rounded.ZoomIn, iconOnly = true, enabled = zoom < 2.49f)
+                        NexoMediaPill("放大", { zoom = (zoom + 0.3f).coerceAtMost(2.5f) }, icon = NexoIcons.ZoomIn, iconOnly = true, enabled = zoom < 2.49f)
                     }
                 }
             }

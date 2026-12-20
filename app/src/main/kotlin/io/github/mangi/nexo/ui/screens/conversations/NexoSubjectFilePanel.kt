@@ -13,14 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -143,7 +136,7 @@ internal fun NexoSubjectFilePanel(
                     text = "导入",
                     onClick = onImport,
                     enabled = !busy,
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                 )
             }
             if (visibleFiles.any { !it.directory && it.readable }) {
@@ -154,7 +147,7 @@ internal fun NexoSubjectFilePanel(
                         if (!multiSelect) selectedIds = emptySet()
                     },
                     selected = multiSelect,
-                    icon = Icons.Rounded.Checklist,
+                    icon = NexoIcons.Checklist,
                 )
             }
             NexoIconButton(
@@ -162,7 +155,7 @@ internal fun NexoSubjectFilePanel(
                 enabled = !busy && !loading,
             ) {
                 Icon(
-                    Icons.Rounded.Refresh,
+                    NexoIcons.Refresh,
                     contentDescription = "刷新文件",
                     modifier = Modifier.size(18.dp),
                 )
@@ -222,7 +215,7 @@ internal fun NexoSubjectFilePanel(
                         text = "批量分享",
                         selected = true,
                         enabled = !busy && chosen.isNotEmpty(),
-                        icon = Icons.Rounded.Share,
+                        icon = NexoIcons.Share,
                         onClick = {
                             if (chosen.isNotEmpty()) {
                                 onBatchShare?.invoke(chosen) ?: onShare(chosen.first())
@@ -260,7 +253,7 @@ internal fun NexoSubjectFilePanel(
                             else -> "当前会话暂无文件"
                         },
                         summary = if (sourceTab == 2) "模型生成或工具落盘的文件会出现在这里" else "可从设备导入文档、图片或代码作为上下文",
-                        icon = Icons.Rounded.Description,
+                        icon = NexoIcons.Description,
                     )
                     if (importEnabled && sourceTab != 2) {
                         NexoCompactAction(
@@ -268,7 +261,7 @@ internal fun NexoSubjectFilePanel(
                             onClick = onImport,
                             enabled = !busy,
                             selected = true,
-                            icon = Icons.Rounded.Add,
+                            icon = NexoIcons.Add,
                         )
                     }
                 }
@@ -418,7 +411,7 @@ private fun SubjectFileFlatRow(
             ) {
                 if (checked) {
                     Icon(
-                        Icons.Rounded.Check,
+                        NexoIcons.Check,
                         contentDescription = null,
                         tint = colors.onPrimary,
                         modifier = Modifier.size(14.dp),
@@ -428,7 +421,7 @@ private fun SubjectFileFlatRow(
         } else {
             NexoIconButton(onClick = onMoreClick, enabled = !busy) {
                 Icon(
-                    Icons.Rounded.MoreVert,
+                    NexoIcons.MoreVert,
                     contentDescription = "更多操作",
                     modifier = Modifier.size(18.dp),
                     tint = colors.onSurfaceVariantActions,

@@ -29,10 +29,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.ErrorOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -542,7 +539,7 @@ internal fun StructuredUserInputBody(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
+                            imageVector = NexoIcons.ErrorOutline,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
                             tint = colors.error,
@@ -695,7 +692,7 @@ internal fun DecisionOption(
             if (selected) {
                 if (multiple) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = NexoIcons.Check,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = tokens.onAccent,
@@ -710,7 +707,7 @@ internal fun DecisionOption(
                 }
             } else if (isCustomOption) {
                 Icon(
-                    imageVector = Icons.Rounded.EditNote,
+                    imageVector = NexoIcons.EditNote,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                     tint = scheme.onSurfaceVariantSummary,

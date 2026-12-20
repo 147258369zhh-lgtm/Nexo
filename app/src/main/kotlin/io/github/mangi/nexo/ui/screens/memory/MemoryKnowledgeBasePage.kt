@@ -20,15 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.UploadFile
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -233,17 +225,17 @@ internal fun MemoryKnowledgeBaseScreen(
                     KnowledgeBaseRepository.parseColumns(currentTable).forEach { col -> rowFieldDrafts[col] = "" }
                     showAddRowDialog = true
                 }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "新增记录")
+                    Icon(NexoIcons.Add, contentDescription = "新增记录")
                 }
             } else if (selectedTab == 0) {
                 NexoIconButton(enabled = !busy, onClick = {
                     runCatching { filePicker.launch(arrayOf("*/*")) }
                 }) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = "导入本地文件")
+                    Icon(NexoIcons.UploadFile, contentDescription = "导入本地文件")
                 }
             } else {
                 NexoIconButton(onClick = { showCreateTableDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "新建微表")
+                    Icon(NexoIcons.Add, contentDescription = "新建微表")
                 }
             }
         },
@@ -543,7 +535,7 @@ internal fun MemoryKnowledgeBaseScreen(
                                 }
                             }
                             NexoIconButton(onClick = { scope.launch { KnowledgeBaseRepository.deleteRow(context, row.id) } }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除行", modifier = Modifier.size(18.dp))
+                                Icon(NexoIcons.DeleteOutline, contentDescription = "删除行", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -580,7 +572,7 @@ internal fun MemoryKnowledgeBaseScreen(
                         ) {
                             NexoCompactAction(
                                 text = "导入资料",
-                                icon = Icons.Rounded.UploadFile,
+                                icon = NexoIcons.UploadFile,
                                 enabled = !busy,
                                 horizontalPadding = 5.dp,
                                 modifier = Modifier.weight(1f),
@@ -588,7 +580,7 @@ internal fun MemoryKnowledgeBaseScreen(
                             )
                             NexoCompactAction(
                                 text = "网页剪藏",
-                                icon = Icons.Rounded.Language,
+                                icon = NexoIcons.Language,
                                 enabled = !busy,
                                 horizontalPadding = 5.dp,
                                 modifier = Modifier.weight(1f),
@@ -596,7 +588,7 @@ internal fun MemoryKnowledgeBaseScreen(
                             )
                             NexoCompactAction(
                                 text = "新建笔记",
-                                icon = Icons.Rounded.EditNote,
+                                icon = NexoIcons.EditNote,
                                 enabled = !busy,
                                 horizontalPadding = 5.dp,
                                 modifier = Modifier.weight(1f),
@@ -676,7 +668,7 @@ internal fun MemoryKnowledgeBaseScreen(
                                 DetailListRow(
                                     title = doc.title,
                                     subtitle = "${conversionLabel(doc.conversionMode)} · ${doc.chunkCount} 块 · ${doc.charCount} 字 · $dateLabel",
-                                    icon = if (doc.sourceType == "web_clip") Icons.Rounded.Language else Icons.Rounded.Description,
+                                    icon = if (doc.sourceType == "web_clip") NexoIcons.Language else NexoIcons.Description,
                                     tone = NexoIconTone.MEMORY,
                                     onClick = {
                                         if (!doc.hasKnowledgeOriginal) readingId = doc.id
@@ -688,7 +680,7 @@ internal fun MemoryKnowledgeBaseScreen(
                             }
                             if (doc.hasKnowledgeOriginal) {
                                 NexoIconButton(onClick = { readingId = doc.id }) {
-                                Icon(Icons.Rounded.LibraryBooks, contentDescription = "在 Nexo 阅读")
+                                Icon(NexoIcons.LibraryBooks, contentDescription = "在 Nexo 阅读")
                                 }
                             }
                         }
@@ -703,7 +695,7 @@ internal fun MemoryKnowledgeBaseScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     NexoSettingsSmallTitle("结构化微表")
-                    NexoCompactAction("新建微表", icon = Icons.Rounded.Add, onClick = { showCreateTableDialog = true })
+                    NexoCompactAction("新建微表", icon = NexoIcons.Add, onClick = { showCreateTableDialog = true })
                 }
             }
             if (tables.isEmpty()) {
@@ -719,7 +711,7 @@ internal fun MemoryKnowledgeBaseScreen(
                         DetailListRow(
                             title = table.name,
                             subtitle = table.description.ifBlank { "字段：${cols.joinToString(" · ")}" },
-                            icon = Icons.Rounded.TableChart,
+                            icon = NexoIcons.TableChart,
                             tone = NexoIconTone.MEMORY,
                             onClick = { selectedTable = table },
                         )

@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Settings
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,7 +139,7 @@ internal fun AgentComposerSettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Settings,
+                        icon = NexoIcons.Settings,
                         contentDescription = null,
                         size = 18.dp,
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -250,7 +248,7 @@ private fun ComposerSettingsOption(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = NexoIcons.Check,
                     contentDescription = "已选择",
                     modifier = Modifier.size(14.dp),
                     tint = scheme.onPrimary,

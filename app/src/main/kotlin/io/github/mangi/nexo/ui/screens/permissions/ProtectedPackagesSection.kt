@@ -11,13 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.Shield
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -119,7 +113,7 @@ internal fun OptionBHardRedLinesCard() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            NexoIconTile(Icons.Rounded.Shield, tone = NexoIconTone.RISK)
+            NexoIconTile(NexoIcons.Shield, tone = NexoIconTone.RISK)
             Text(
                 text = "4 条安全红线始终本地确认",
                 style = MiuixTheme.textStyles.body1,
@@ -128,7 +122,7 @@ internal fun OptionBHardRedLinesCard() {
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                 contentDescription = if (expanded) "收起" else "展开",
                 modifier = Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -216,7 +210,7 @@ internal fun ProtectedPackagesSection() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            NexoIconTile(Icons.Rounded.GppGood, tone = NexoIconTone.RISK)
+            NexoIconTile(NexoIcons.GppGood, tone = NexoIconTone.RISK)
             Text(
                 text = "支付/金融应用强制确认",
                 style = MiuixTheme.textStyles.body1,
@@ -261,7 +255,7 @@ internal fun ProtectedPackagesSection() {
                         minHeight = 40.dp,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = NexoIcons.Close,
                             contentDescription = "移除 $displayName",
                             modifier = Modifier.size(18.dp),
                             tint = colors.onSurfaceVariantActions,
@@ -289,7 +283,7 @@ internal fun ProtectedPackagesSection() {
         ) {
             NexoCompactAction(
                 text = "添加受保护应用",
-                icon = Icons.Rounded.Add,
+                icon = NexoIcons.Add,
                 enabled = !saving,
                 onClick = {
                     draftPackage = ""

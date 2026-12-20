@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dns
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -264,7 +262,7 @@ private fun ModelSheetContent(
                 minHeight = 32.dp,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = NexoIcons.Close,
                     contentDescription = "关闭模型选择",
                     modifier = Modifier.size(17.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -340,7 +338,7 @@ internal fun ModelBrandMark(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Dns,
+                imageVector = NexoIcons.Dns,
                 contentDescription = null,
                 modifier = Modifier.size(size * 0.56f),
                 tint = MiuixTheme.colorScheme.primary,

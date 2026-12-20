@@ -7,8 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,9 +95,9 @@ internal fun LazyListScope.memoryActivityContent(activity: MemoryActivityMonth, 
     }
     items(events, key = { it.key }) { event ->
         val icon = when (event.kind) {
-            MemoryActivity.Kind.Write -> Icons.Rounded.Edit
-            MemoryActivity.Kind.Use -> Icons.Rounded.Visibility
-            MemoryActivity.Kind.Archive -> Icons.Rounded.Archive
+            MemoryActivity.Kind.Write -> NexoIcons.Edit
+            MemoryActivity.Kind.Use -> NexoIcons.Visibility
+            MemoryActivity.Kind.Archive -> NexoIcons.Archive
         }
         val tone = when (event.kind) {
             MemoryActivity.Kind.Write -> NexoIconTone.MODEL
@@ -133,7 +132,7 @@ private fun MemoryActivityCalendar(activity: MemoryActivityMonth, selected: Loca
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 NexoIconButton(onClick = { onMonth(month.minusMonths(1)) }, minWidth = 42.dp, minHeight = 42.dp) {
-                    Icon(Icons.Rounded.ChevronLeft, "上个月")
+                    Icon(NexoIcons.ChevronLeft, "上个月")
                 }
                 Text(
                     text = "${month.year}年${month.monthValue}月",
@@ -143,7 +142,7 @@ private fun MemoryActivityCalendar(activity: MemoryActivityMonth, selected: Loca
                     fontWeight = FontWeight.SemiBold,
                 )
                 NexoIconButton(onClick = { onMonth(month.plusMonths(1)) }, minWidth = 42.dp, minHeight = 42.dp) {
-                    Icon(Icons.Rounded.ChevronRight, "下个月")
+                    Icon(NexoIcons.ChevronRight, "下个月")
                 }
             }
             Row(Modifier.fillMaxWidth()) {

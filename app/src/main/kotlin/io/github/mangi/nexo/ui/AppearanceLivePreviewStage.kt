@@ -16,11 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.UnfoldLess
-import androidx.compose.material.icons.rounded.UnfoldMore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -340,7 +336,7 @@ private fun PreviewStageHeader(
         NexoCompactAction(text = "重置", onClick = onResetAll)
         NexoCompactAction(
             text = "",
-            icon = if (compact) Icons.Rounded.UnfoldMore else Icons.Rounded.UnfoldLess,
+            icon = if (compact) NexoIcons.UnfoldMore else NexoIcons.UnfoldLess,
             onClick = onToggleCompact,
             modifier = Modifier.semantics { contentDescription = if (compact) "展开主题预览" else "收起主题预览" },
         )
@@ -551,7 +547,7 @@ private fun MiniUiCraftAndControlsCard(
         ) {
             CompositionLocalProvider(LocalNexoSettingsVisuals provides true) {
                 NexoIconTile(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = NexoIcons.AutoAwesome,
                     tone = NexoIconTone.MODEL,
                     size = iconSlotSize,
                     glyphSize = (iconSlotSize - 2.dp).coerceAtLeast(15.dp),
@@ -751,7 +747,7 @@ private fun MiniPetAndWallpaperStrip(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Pets,
+                    imageVector = NexoIcons.Pets,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp).alpha(0.45f),
                     tint = colors.onSurfaceVariantSummary,

@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -87,7 +85,7 @@ internal fun RelayCapabilitiesGuideSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = NexoIcons.Add,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp),
@@ -110,7 +108,7 @@ internal fun RelayCapabilitiesGuideSection(
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        imageVector = NexoIcons.MirroredKeyboardArrowRight,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
                         modifier = Modifier.size(18.dp),

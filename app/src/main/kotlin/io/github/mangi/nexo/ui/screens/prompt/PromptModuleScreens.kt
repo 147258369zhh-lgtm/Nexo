@@ -13,12 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Upload
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +84,7 @@ internal fun PromptCreateTemplateSheet(
                 DetailListRow(
                     title = "空白行为方案",
                     subtitle = "自定义名称、注入位置与作用范围",
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                     tone = NexoIconTone.SYSTEM,
                     onClick = {
                         onDismiss()
@@ -107,7 +102,7 @@ internal fun PromptCreateTemplateSheet(
                 DetailListRow(
                     title = "从文件导入",
                     subtitle = "支持 Nexo 模组 JSON、GitHub 多模型 ZIP、酒馆预设、MD / TXT",
-                    icon = Icons.Rounded.Download,
+                    icon = NexoIcons.Download,
                     tone = NexoIconTone.TOOL,
                     onClick = {
                         onDismiss()
@@ -122,7 +117,7 @@ internal fun PromptCreateTemplateSheet(
                     DetailListRow(
                         title = scaffold.title,
                         subtitle = scaffold.subtitle,
-                        icon = Icons.Rounded.AutoAwesome,
+                        icon = NexoIcons.AutoAwesome,
                         tone = NexoIconTone.MODEL,
                         onClick = {
                             onDismiss()
@@ -218,7 +213,7 @@ internal fun PromptSingleExportSheet(
                 DetailListRow(
                     title = "导出模型模组 (.json)",
                     subtitle = "完整保留模型匹配规则、协议兼容、正则管线与所有指令块",
-                    icon = Icons.Rounded.Upload,
+                    icon = NexoIcons.Upload,
                     tone = NexoIconTone.MODEL,
                     onClick = {
                         activeTemplate = template
@@ -229,7 +224,7 @@ internal fun PromptSingleExportSheet(
                 DetailListRow(
                     title = stringResource(R.string.prompt_injection_export_md),
                     subtitle = "人类可读文档格式，适合版本管理与文本分享",
-                    icon = Icons.Rounded.Description,
+                    icon = NexoIcons.Description,
                     tone = NexoIconTone.DATA,
                     onClick = {
                         activeTemplate = template
@@ -240,7 +235,7 @@ internal fun PromptSingleExportSheet(
                 DetailListRow(
                     title = stringResource(R.string.prompt_injection_export_txt),
                     subtitle = "纯文本导出，适合直接复制粘贴",
-                    icon = Icons.Rounded.Description,
+                    icon = NexoIcons.Description,
                     tone = NexoIconTone.SYSTEM,
                     onClick = {
                         activeTemplate = template

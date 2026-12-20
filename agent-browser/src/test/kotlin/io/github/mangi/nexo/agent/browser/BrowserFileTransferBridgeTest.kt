@@ -28,6 +28,146 @@ class BrowserFileTransferBridgeTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test fun blobChunksWriteToDiskAndCancelOrRejectWithoutPublishing() {
+        val downloads = tempFolder.newFolder("streamed-blobs")
+        val bridge = BrowserFileTransferBridge(maxDownloadBytes = 5)
+        bridge.setDownloadRootDir(downloads)
+        val receiver = BrowserBlobDownloadBridge(bridge) { downloads }
+        fun ticket() = receiver.mintRequest("result.bin", "application/octet-stream", "blob:https://example.test/id")
+        fun send(id: String, data: String, done: Boolean = false) = receiver.deliverChunk(id, data, done)
+        val first = ticket()
+        send(first, "YWJj")
+        assertEquals(3L, downloads.listFiles()!!.single().length())
+        assertTrue(bridge.snapshotDownloads().isEmpty())
+        receiver.fail(first, "cancelled")
+        assertTrue(downloads.listFiles()!!.isEmpty())
+        assertFalse(send(first, "ZA==", true))
+        val second = ticket()
+        send(second, "YWJj")
+        assertFalse(send(second, "YWJj", true))
+        assertEquals("DOWNLOAD_TOO_LARGE", bridge.snapshotDownloads().first().error)
+        assertTrue(downloads.listFiles()!!.isEmpty())
+        val third = ticket()
+        send(third, "YWJj")
+        assertTrue(send(third, "ZGU=", true))
+        assertFalse(send(third, "ZGU=", true))
+        assertEquals("abcde", downloads.listFiles()!!.single().readText())
+        assertEquals("result.bin", downloads.listFiles()!!.single().name)
+    }
+
+    @Test fun blobTicketsExpireAfterInactivityAndResetDiscardsAllPartialFiles() {
+        val downloads = tempFolder.newFolder("expire-blobs")
+        val bridge = BrowserFileTransferBridge().also { it.setDownloadRootDir(downloads) }
+        val receiver = BrowserBlobDownloadBridge(bridge) { downloads }
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun start(): String = receiver.mintRequest("file.bin", "application/octet-stream", "blob:origin/id")
+            .also { assertTrue(receiver.deliverChunk(it, "YWJj", false)) }
+        val renewed = start()
+        val stale = start()
+        looper.idleFor(java.time.Duration.ofSeconds(20))
+        assertTrue(receiver.deliverChunk(renewed, "YWJj", false))
+        looper.idleFor(java.time.Duration.ofSeconds(11))
+        assertEquals(6L, downloads.listFiles()!!.single().length())
+        assertFalse(receiver.deliverChunk(stale, "YWJj", true))
+        looper.idleFor(java.time.Duration.ofSeconds(20))
+        assertTrue(downloads.listFiles()!!.isEmpty())
+        val ids = listOf(start(), start())
+        receiver.cancelAll()
+        ids.forEach { assertFalse(receiver.deliverChunk(it, "YWJj", true)) }
+        assertTrue(downloads.listFiles()!!.isEmpty())
+        assertTrue(bridge.snapshotDownloads().isEmpty())
+    }
+
+    @Test fun dataUrlsPreserveBinaryEscapesAndUtf8AcrossChunkBoundaries() {
+        val downloads = tempFolder.newFolder("percent-data")
+        val bridge = BrowserFileTransferBridge()
+        bridge.setDownloadRootDir(downloads)
+        val prefix = "a".repeat(65535)
+        val saved = bridge.captureDataUrlDownloadSync("data:application/octet-stream," + prefix + "文字%FF+%00")
+        val bytes = (prefix + "文字").toByteArray() + byteArrayOf(-1, 43, 0)
+        org.junit.Assert.assertArrayEquals(bytes, File(saved.filePath).readBytes())
+        val invalid = bridge.captureDataUrlDownloadSync("data:text/plain,%0")
+        assertEquals("DATA_DECODE_FAILED", invalid.error)
+        assertEquals(1, downloads.listFiles()!!.size)
+    }
+
+    @Test
+    fun uploadDefaultAllowsFilesAbove32MiBAndExplicitLimitStillApplies() {
+        val workspace = tempFolder.newFolder("large-quota-upload")
+        val file = File(workspace, "large.bin")
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(33L * 1024 * 1024) }
+        val defaultBridge = BrowserFileTransferBridge()
+        defaultBridge.setAllowedUploadRoots(listOf(workspace))
+        assertTrue(defaultBridge.resolveAuthorizedUploadFile("large.bin").isSuccess)
+        var blocks = 0
+        val result = defaultBridge.executeUpload(
+            JSONObject().put("selector", "#upload").put("path", "large.bin"),
+            evaluate = { script ->
+                if (script.contains("chunks.push(bytes)")) {
+                    assertTrue(script.contains("new Blob([bytes])"))
+                    blocks++
+                }
+                JSONObject().put("file_count", 1).put("size_bytes", file.length())
+            },
+            waitAfterClick = { error("No FileProvider URI") },
+        )
+        assertEquals("chunked_data_transfer", result.getString("method"))
+        assertEquals(44, blocks)
+        val limited = BrowserFileTransferBridge(maxDownloadBytes = 1024L, maxUploadBytes = 1024L)
+        limited.setAllowedUploadRoots(listOf(workspace))
+        assertEquals("UPLOAD_FILE_TOO_LARGE", limited.resolveAuthorizedUploadFile("large.bin").exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun chunkedUploadRejectsFileThatGrowsPastQuota() {
+        val workspace = tempFolder.newFolder("growing-upload")
+        val file = File(workspace, "growing.bin")
+        val initialSize = BrowserFileTransferBridge.MAX_INLINE_UPLOAD_BYTES + 1
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(initialSize) }
+        val bridge = BrowserFileTransferBridge(maxDownloadBytes = initialSize, maxUploadBytes = initialSize)
+        bridge.setAllowedUploadRoots(listOf(workspace))
+        val failure = assertThrows(BrowserSessionFailure::class.java) {
+            bridge.executeUpload(JSONObject().put("selector", "#upload").put("path", "growing.bin"), { script ->
+                if (script.contains("ready: true")) {
+                    java.io.RandomAccessFile(file, "rw").use { it.setLength(initialSize + 1) }
+                }
+                JSONObject().put("ready", true).put("file_count", 1)
+            }, {})
+        }
+        assertEquals("UPLOAD_NOT_CONSUMED", failure.code)
+    }
+
+    @Test
+    fun dataUrlPreservesLiteralPlusAndRejectsPayloadOverConfiguredLimit() {
+        val downloads = tempFolder.newFolder("data-url-downloads")
+        val bridge = BrowserFileTransferBridge(maxDownloadBytes = 4)
+        bridge.setDownloadRootDir(downloads)
+        val saved = bridge.captureDataUrlDownloadSync("data:text/plain,a+b")
+        assertEquals("completed", saved.status)
+        assertEquals("a+b", File(saved.filePath).readText())
+        val rejected = bridge.captureDataUrlDownloadSync("data:text/plain,12345")
+        assertEquals("DOWNLOAD_TOO_LARGE", rejected.error)
+    }
+
+    @Test
+    fun base64BlobStreamsLargePayloadAndEnforcesRouteQuota() {
+        val downloads = tempFolder.newFolder("blob-stream-downloads")
+        val payload = ByteArray(17 * 1024 * 1024) { (it % 251).toByte() }
+        val encoded = android.util.Base64.encodeToString(payload, android.util.Base64.NO_WRAP)
+        val bridge = BrowserFileTransferBridge(maxDownloadBytes = payload.size.toLong())
+        bridge.setDownloadRootDir(downloads)
+        val saved = bridge.saveBase64Download(encoded, "export.bin", "application/octet-stream", "blob:https://example.test/id")
+        assertEquals("completed", saved.status)
+        assertEquals(payload.size.toLong(), File(saved.filePath).length())
+        assertTrue(File(saved.filePath).readBytes().contentEquals(payload))
+
+        val limited = BrowserFileTransferBridge(maxDownloadBytes = payload.size.toLong() - 1)
+        limited.setDownloadRootDir(downloads)
+        val rejected = limited.saveBase64Download(encoded, "too-large.bin", sourceUrl = "blob:https://example.test/id")
+        assertEquals("DOWNLOAD_TOO_LARGE", rejected.error)
+        assertFalse(File(downloads, ".too-large.bin.part").exists())
+    }
+
     @Test
     fun uploadResolutionAllowsWorkspaceFilesAndRejectsTraversalOrOutsideRoots() {
         val workspace = tempFolder.newFolder("workspace")
@@ -90,6 +230,39 @@ class BrowserFileTransferBridgeTest {
         assertEquals("report.pdf", bridge.sanitizeFileName("../../evil/report.pdf", "http://127.0.0.1/dl", "application/pdf"))
         assertEquals("export.csv", bridge.sanitizeFileName(null, "http://127.0.0.1/files/export", "text/csv"))
         assertFalse(bridge.sanitizeFileName("a\\..\\b\u0000c.txt", "http://127.0.0.1/", "text/plain").contains(".."))
+    }
+
+    @Test
+    fun downloadStreamsBeyond32MiBAndHonorsConfiguredQuota() {
+        val downloadsDir = tempFolder.newFolder("large-downloads")
+        val size = 33L * 1024 * 1024
+        val bridge = BrowserFileTransferBridge(maxDownloadBytes = size)
+        bridge.setDownloadRootDir(downloadsDir)
+        ServerSocket(0, 4, InetAddress.getLoopbackAddress()).use { server ->
+            val serverThread = Thread {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val output = socket.getOutputStream()
+                    output.write("HTTP/1.1 200 OK\r\nContent-Length: $size\r\nConnection: close\r\n\r\n".toByteArray())
+                    val chunk = ByteArray(64 * 1024)
+                    repeat((size / chunk.size).toInt()) { output.write(chunk) }
+                }
+            }.apply { isDaemon = true; start() }
+            val result = bridge.captureDownloadSync("http://127.0.0.1:${server.localPort}/large.bin")
+            serverThread.join(10_000L)
+            assertEquals("completed", result.status)
+            assertEquals(size, result.sizeBytes)
+            assertEquals(size, File(result.filePath).length())
+        }
+        val limited = BrowserFileTransferBridge(maxDownloadBytes = size - 1)
+        limited.setDownloadRootDir(downloadsDir)
+        val rejected = limited.captureDownloadSync("http://127.0.0.1:1/large.bin", contentLength = size)
+        assertEquals("failed", rejected.status)
+        assertEquals("DOWNLOAD_TOO_LARGE", rejected.error)
     }
 
     @Test

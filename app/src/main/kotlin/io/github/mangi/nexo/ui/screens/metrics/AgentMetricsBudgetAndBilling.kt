@@ -21,10 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Savings
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +77,7 @@ internal fun AgentMetricsBudgetCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Savings,
+                    icon = NexoIcons.Savings,
                     tone = NexoIconTone.MODEL,
                     accentColor = Color(0xFF2AA978),
                     size = 28.dp,
@@ -245,7 +242,7 @@ internal fun UpstreamBalancesDeck(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NexoIconTile(
-                    icon = Icons.Rounded.AccountBalanceWallet,
+                    icon = NexoIcons.AccountBalanceWallet,
                     tone = NexoIconTone.MODEL,
                     accentColor = Color(0xFF4C7CF3),
                     size = 28.dp,
@@ -420,7 +417,7 @@ internal fun ModelCostBreakdownCard(
     NexoSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Payments, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                Icon(NexoIcons.Payments, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text("模型费用与用量拆解", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (rows.any { !it.hasPrice }) {

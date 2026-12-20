@@ -27,8 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreHoriz
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -915,7 +914,7 @@ internal fun Plugin2PageHost(
                     navigationIcon = { MiuixBackButton(onClick = onBack) },
                     actions = {
                         IconButton(onClick = { showMenuSheet = true }) {
-                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "应用菜单")
+                            Icon(NexoIcons.MoreHoriz, contentDescription = "应用菜单")
                         }
                     },
                 )

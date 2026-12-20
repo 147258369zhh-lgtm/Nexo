@@ -10,14 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlayCircle
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -96,7 +89,7 @@ fun AutomationOverviewCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                chrome.IconTile(Icons.Rounded.Bolt, emphasized = true, size = 36.dp, glyphSize = 20.dp)
+                chrome.IconTile(NexoIcons.Bolt, emphasized = true, size = 36.dp, glyphSize = 20.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("运行设置", style = MiuixTheme.textStyles.main, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -110,7 +103,7 @@ fun AutomationOverviewCard(
                     positive = state.monitorRunning,
                 )
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                     contentDescription = if (expanded) "收起运行设置" else "展开运行设置",
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -280,21 +273,21 @@ fun AutomationTaskCard(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         chrome.Action(
                             text = if (state.enabled) "暂停" else "恢复",
-                            icon = if (state.enabled) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            icon = if (state.enabled) NexoIcons.Pause else NexoIcons.PlayArrow,
                             onClick = onToggle,
                         )
                     }
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         chrome.Action(
                             text = "立即运行",
-                            icon = Icons.Rounded.PlayCircle,
+                            icon = NexoIcons.PlayCircle,
                             onClick = onRun,
                         )
                     }
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         chrome.Action(
                             text = "复制",
-                            icon = Icons.Rounded.ContentCopy,
+                            icon = NexoIcons.ContentCopy,
                             onClick = onDuplicate,
                         )
                     }

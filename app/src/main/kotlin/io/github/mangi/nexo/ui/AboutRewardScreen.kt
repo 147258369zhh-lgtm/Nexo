@@ -28,14 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.SystemUpdate
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -225,35 +218,35 @@ internal fun AboutRewardScreen(
                 BasicComponent(
                     title = stringResource(R.string.ui_about_version_title),
                     summary = version,
-                    startAction = { NexoIconTile(Icons.Rounded.Info, accentColor = Color(0xFF3478F6)) },
+                    startAction = { NexoIconTile(NexoIcons.Info, accentColor = Color(0xFF3478F6)) },
                 )
                 NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_update_title),
                     summary = if (checkingUpdate) stringResource(R.string.ui_about_update_checking) else null,
                     enabled = !checkingUpdate,
                     onClick = onCheckUpdate,
-                    startAction = { NexoIconTile(Icons.Rounded.SystemUpdate, accentColor = Color(0xFF26AD60)) },
+                    startAction = { NexoIconTile(NexoIcons.SystemUpdate, accentColor = Color(0xFF26AD60)) },
                 )
                 if (onOpenThanks != null) NexoSettingsArrowPreference(
                     title = stringResource(R.string.about_wall_title),
                     onClick = onOpenThanks,
-                    startAction = { NexoIconTile(Icons.Rounded.AutoAwesome, accentColor = Color(0xFF7256DA)) },
+                    startAction = { NexoIconTile(NexoIcons.AutoAwesome, accentColor = Color(0xFF7256DA)) },
                 )
                 if (onOpenLogs != null) NexoSettingsArrowPreference(
                     title = stringResource(R.string.about_recent_logs),
                     onClick = onOpenLogs,
-                    startAction = { NexoIconTile(Icons.Rounded.ReceiptLong, tone = io.github.mangi.nexo.ui.components.NexoIconTone.TOOL) },
+                    startAction = { NexoIconTile(NexoIcons.ReceiptLong, tone = io.github.mangi.nexo.ui.components.NexoIconTone.TOOL) },
                 )
                 NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_feedback_title),
                     onClick = onFeedback,
-                    startAction = { NexoIconTile(Icons.Rounded.BugReport, accentColor = Color(0xFFF28A26)) },
+                    startAction = { NexoIconTile(NexoIcons.BugReport, accentColor = Color(0xFFF28A26)) },
                 )
                 NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_join_qq_group),
                     summary = stringResource(R.string.ui_about_qq_group_number, "1107693849"),
                     onClick = onQqGroup,
-                    startAction = { NexoIconTile(Icons.Rounded.Forum, accentColor = Color(0xFF3478F6)) },
+                    startAction = { NexoIconTile(NexoIcons.Forum, accentColor = Color(0xFF3478F6)) },
                 )
             }
         }
@@ -367,7 +360,7 @@ private fun RewardCard() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            NexoIconTile(Icons.Rounded.Favorite, accentColor = if (back) Color(0xFF1677FF) else Color(0xFF07C160))
+            NexoIconTile(NexoIcons.Favorite, accentColor = if (back) Color(0xFF1677FF) else Color(0xFF07C160))
             Text(faceLabel, style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(

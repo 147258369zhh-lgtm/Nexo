@@ -9,28 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -303,7 +282,7 @@ internal fun SettingsScreen(
                     label = stringResource(R.string.settings_find_label),
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = NexoIcons.Search,
                             contentDescription = stringResource(R.string.settings_find_label),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier
@@ -314,7 +293,7 @@ internal fun SettingsScreen(
                     trailingIcon = if (settingsQuery.isNotEmpty()) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = NexoIcons.Close,
                                 contentDescription = "清除搜索",
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier
@@ -361,19 +340,19 @@ internal fun SettingsScreen(
                 ArrowPreference(
                     title = "云端模型与路由",
                     summary = providerSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Cloud, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.Cloud, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                 )
                 ArrowPreference(
                     title = "本地离线模型",
                     summary = localModelsSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Memory, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.Memory, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.LocalModels) },
                 )
                 ArrowPreference(
                     title = "语音与多模态",
                     summary = speechSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.AutoAwesome, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.AutoAwesome, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.CapabilitySettings) },
                 )
             }
@@ -386,42 +365,42 @@ internal fun SettingsScreen(
                 ArrowPreference(
                     title = "记忆与自学习",
                     summary = memorySummary,
-                    startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.MenuBook, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.MirroredMenuBook, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.Memory) },
                 )
                 ArrowPreference(
                     title = "角色库",
-                    startAction = { SettingsIcon(Icons.Rounded.Face, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.Face, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.Characters) },
                 )
                 ArrowPreference(
                     title = "指令注入",
-                    startAction = { SettingsIcon(Icons.Rounded.EditNote, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.EditNote, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.PromptInjection) },
                 )
                 ArrowPreference(
                     title = "子智能体",
-                    startAction = { SettingsIcon(Icons.Rounded.AccountTree, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.AccountTree, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.Subagents) },
                 )
                 ArrowPreference(
                     title = "扩展中心",
-                    startAction = { SettingsIcon(Icons.Rounded.Apps, tint = SettingsIconColors.Green) },
+                    startAction = { SettingsIcon(NexoIcons.Apps, tint = SettingsIconColors.Green) },
                     onClick = { onNavigate(AppRoute.CapabilityCenter) },
                 )
                 ArrowPreference(
                     title = "主动助手",
-                    startAction = { SettingsIcon(Icons.Rounded.NotificationsActive, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.NotificationsActive, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.ProactiveAssistant) },
                 )
                 ArrowPreference(
                     title = "自动任务",
-                    startAction = { SettingsIcon(Icons.Rounded.Schedule, tint = SettingsIconColors.Yellow) },
+                    startAction = { SettingsIcon(NexoIcons.Schedule, tint = SettingsIconColors.Yellow) },
                     onClick = { onNavigate(AppRoute.TaskCenter) },
                 )
                 ArrowPreference(
                     title = "运行统计与费用",
-                    startAction = { SettingsIcon(Icons.Rounded.BarChart, tint = SettingsIconColors.Green) },
+                    startAction = { SettingsIcon(NexoIcons.BarChart, tint = SettingsIconColors.Green) },
                     onClick = { onNavigate(AppRoute.AgentMetrics) },
                 )
             }
@@ -434,7 +413,7 @@ internal fun SettingsScreen(
                 ArrowPreference(
                     title = "权限与安全",
                     summary = securitySummary,
-                    startAction = { SettingsIcon(Icons.Rounded.VerifiedUser, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.VerifiedUser, tint = SettingsIconColors.Blue) },
                     endActions = {
                         NexoStatusPill(
                             text = if (pendingCount > 0) "待批 $pendingCount" else "收件箱",
@@ -450,18 +429,18 @@ internal fun SettingsScreen(
                 ArrowPreference(
                     title = "Linux 环境与远程开发",
                     summary = linuxSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Terminal, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.Terminal, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },
                 )
                 ArrowPreference(
                     title = "Tailscale 组网",
-                    startAction = { SettingsIcon(Icons.Rounded.Hub, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.Hub, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.TailscaleNetwork) },
                 )
                 ArrowPreference(
                     title = "Root 与系统增强",
                     summary = rootEnhanceSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.AdminPanelSettings, tint = SettingsIconColors.Green) },
+                    startAction = { SettingsIcon(NexoIcons.AdminPanelSettings, tint = SettingsIconColors.Green) },
                     onClick = { onNavigate(AppRoute.SystemEnhance) },
                 )
             }
@@ -474,25 +453,25 @@ internal fun SettingsScreen(
                 ArrowPreference(
                     title = "外观与材质",
                     summary = appearanceSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Palette, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.Palette, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.AppearanceSettings) },
                 )
                 ArrowPreference(
                     title = "文件与归档",
                     summary = archiveSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.FolderOpen, tint = SettingsIconColors.Orange) },
+                    startAction = { SettingsIcon(NexoIcons.FolderOpen, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.Workspace) },
                 )
                 ArrowPreference(
                     title = "备份、恢复与迁移",
                     summary = backupSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Backup, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.Backup, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.DataBackup) },
                 )
                 ArrowPreference(
                     title = "关于、更新与诊断",
                     summary = appVersionSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Info, tint = SettingsIconColors.Blue) },
+                    startAction = { SettingsIcon(NexoIcons.Info, tint = SettingsIconColors.Blue) },
                     onClick = { onNavigate(AppRoute.About) },
                 )
             }

@@ -8,12 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -210,7 +205,7 @@ internal fun CloudDriveScreen(is115: Boolean, onBack: () -> Unit) {
                         singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !working,
                         modifier = Modifier.fillMaxWidth())
                 }
-                DetailListRow("打开官方开放平台", icon = Icons.Rounded.Cloud, enabled = !working, onClick = {
+                DetailListRow("打开官方开放平台", icon = NexoIcons.Cloud, enabled = !working, onClick = {
                     val url = if (is115) "https://open.115.com/" else "https://www.123pan.com/developer"
                     if (!openMailCloudProviderPage(context, url)) message = "无法打开浏览器：$url"
                 })
@@ -226,12 +221,12 @@ internal fun CloudDriveScreen(is115: Boolean, onBack: () -> Unit) {
         if (grant != null && qr == null) item {
             NexoSettingsGroup {
                 if (!showSetup) {
-                    DetailListRow("检查连接并浏览文件", icon = Icons.Rounded.Cloud, enabled = !working,
+                    DetailListRow("检查连接并浏览文件", icon = NexoIcons.Cloud, enabled = !working,
                         onClick = { browse(folderId, folders) })
-                    DetailListRow("重新授权", icon = Icons.Rounded.Refresh, enabled = !working,
+                    DetailListRow("重新授权", icon = NexoIcons.Refresh, enabled = !working,
                         onClick = { reauthorizing = true; message = null })
                 }
-                DetailListRow("移除本机凭据", icon = Icons.Rounded.LinkOff, enabled = !working, onClick = {
+                DetailListRow("移除本机凭据", icon = NexoIcons.LinkOff, enabled = !working, onClick = {
                     run("未能移除凭据") {
                         withContext(Dispatchers.IO) { credentialAliases.delete(secrets) }
                         grant = null; rows = null; folders = emptyList(); next = null
@@ -247,7 +242,7 @@ internal fun CloudDriveScreen(is115: Boolean, onBack: () -> Unit) {
             }
             items(rows.orEmpty(), key = { it.id }) { entry ->
                 NexoSettingsGroup {
-                    DetailListRow(entry.name, icon = if (entry.isFolder) Icons.Rounded.Folder else Icons.Rounded.Description,
+                    DetailListRow(entry.name, icon = if (entry.isFolder) NexoIcons.Folder else NexoIcons.Description,
                         enabled = !working, onClick = (if (entry.isFolder) ({ browse(entry.id, folders + entry) }) else null))
                 }
             }

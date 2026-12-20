@@ -28,11 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Lightbulb
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -176,8 +172,8 @@ private fun AgentWorkHeader(
             Icon(
                 imageVector = when {
                     runningTool != null -> iconForTool(runningTool.toolName)
-                    working -> Icons.Rounded.Lightbulb
-                    else -> Icons.Rounded.Checklist
+                    working -> NexoIcons.Lightbulb
+                    else -> NexoIcons.Checklist
                 },
                 contentDescription = null,
                 modifier = Modifier.size(15.dp),
@@ -257,7 +253,7 @@ private fun AgentWorkStepNode(
             }
 
             is ThinkingMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Lightbulb,
+                icon = NexoIcons.Lightbulb,
                 tone = if (message.isStreaming) WorkNodeTone.Running else WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -269,7 +265,7 @@ private fun AgentWorkStepNode(
             }
 
             is ToolSummaryMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Build,
+                icon = NexoIcons.Build,
                 tone = WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -458,7 +454,7 @@ internal fun ExpandChevron(
         label = "expand_chevron",
     )
     Icon(
-        imageVector = Icons.Rounded.ChevronRight,
+        imageVector = NexoIcons.ChevronRight,
         contentDescription = contentDescription,
         modifier = modifier
             .size(14.dp)

@@ -25,7 +25,7 @@ object WebArtworkStore {
     // Resource copies are streamed to the staging directory. The limit protects disk usage,
     // while allowing ordinary artwork assets above the old 32 MiB cutoff.
     private const val MAX_RESOURCE = 128L * 1024 * 1024
-    private const val MAX_BUNDLE = 96L * 1024 * 1024
+    private const val MAX_BUNDLE = 256L * 1024 * 1024
     private val idPattern = Regex("[a-f0-9]{64}")
     private val publicationLock = Any()
     private val references = listOf(

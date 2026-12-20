@@ -9,14 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +99,7 @@ internal fun McpOAuthReauthWarningBanner(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.WarningAmber,
+            imageVector = NexoIcons.WarningAmber,
             contentDescription = null,
             tint = StatusError,
             modifier = Modifier.size(20.dp),
@@ -179,7 +172,7 @@ internal fun McpWarmStdioSessionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Bolt,
+                imageVector = NexoIcons.Bolt,
                 contentDescription = null,
                 tint = iconTint,
                 modifier = Modifier.size(18.dp),
@@ -203,7 +196,7 @@ internal fun McpWarmStdioSessionRow(
         ) {
             NexoCompactAction(
                 text = if (isStdio) "重启并刷新会话" else "重启本地服务",
-                icon = Icons.Rounded.RestartAlt,
+                icon = NexoIcons.RestartAlt,
                 enabled = !working && server.enabled,
                 onClick = onRestartSession,
             )
@@ -227,7 +220,7 @@ internal fun McpExecutionBindingPicker(
                 NexoCompactAction(
                     text = label,
                     selected = selected,
-                    icon = if (selected) Icons.Rounded.Check else null,
+                    icon = if (selected) NexoIcons.Check else null,
                     enabled = enabled,
                     onClick = { onTarget(value) },
                 )
@@ -240,7 +233,7 @@ internal fun McpExecutionBindingPicker(
                     NexoCompactAction(
                         text = label,
                         selected = selected,
-                        icon = if (selected) Icons.Rounded.Check else null,
+                        icon = if (selected) NexoIcons.Check else null,
                         enabled = enabled,
                         onClick = { onBackend(value) },
                     )
@@ -278,7 +271,7 @@ internal fun McpToolDebugDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NexoIconTile(Icons.Rounded.Science, tone = NexoIconTone.TOOL)
+                NexoIconTile(NexoIcons.Science, tone = NexoIconTone.TOOL)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("调用参数", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                     Text("JSON", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -304,7 +297,7 @@ internal fun McpToolDebugDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Icon(
-                                if (debugFailed) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                if (debugFailed) NexoIcons.ErrorOutline else NexoIcons.CheckCircle,
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp),
                                 tint = if (debugFailed) MiuixTheme.colorScheme.error else NexoIconTone.SYSTEM.accent,

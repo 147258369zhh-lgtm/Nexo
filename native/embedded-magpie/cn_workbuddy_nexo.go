@@ -525,7 +525,8 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 				cached := slices.Clone(nexoWBModels[site.id])
 				nexoWBModelsMu.Unlock()
 				if len(cached) == 0 {
-					return site.fallbackModels()
+					models, _ := fetchNexoWBModels(context.Background(), site, active)
+					return models
 				}
 				return cached
 			},

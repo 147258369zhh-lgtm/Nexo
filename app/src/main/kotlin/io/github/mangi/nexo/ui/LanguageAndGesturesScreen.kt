@@ -1,9 +1,7 @@
 package io.github.mangi.nexo.ui
 
 import android.widget.Toast
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.SwipeUp
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +52,7 @@ internal fun LanguageAndGesturesScreen(
             NexoSettingsSectionTitle(stringResource(R.string.settings_language))
             NexoSettingsGroup {
                 LanguagePreference(
-                    startAction = { NexoIconTile(Icons.Rounded.Language, tone = NexoIconTone.MODEL) },
+                    startAction = { NexoIconTile(NexoIcons.Language, tone = NexoIconTone.MODEL) },
                 )
             }
         }
@@ -64,7 +62,7 @@ internal fun LanguageAndGesturesScreen(
                 NexoSettingsSwitchPreference(
                     title = stringResource(R.string.appearance_swipe_dismiss),
                     checked = appearance.swipeDismissEnabled,
-                    startAction = { NexoIconTile(Icons.Rounded.SwipeUp, tone = NexoIconTone.TOOL) },
+                    startAction = { NexoIconTile(NexoIcons.SwipeUp, tone = NexoIconTone.TOOL) },
                     onCheckedChange = { enabled ->
                         saveAppearance { it.copy(swipeDismissEnabled = enabled) }
                     },
@@ -72,7 +70,7 @@ internal fun LanguageAndGesturesScreen(
                 NexoSettingsSwitchPreference(
                     title = stringResource(R.string.appearance_predictive_back),
                     checked = appearance.predictiveBackEnabled,
-                    startAction = { NexoIconTile(Icons.Rounded.SwipeUp, tone = NexoIconTone.AUTOMATION) },
+                    startAction = { NexoIconTile(NexoIcons.SwipeUp, tone = NexoIconTone.AUTOMATION) },
                     onCheckedChange = { enabled ->
                         saveAppearance { it.copy(predictiveBackEnabled = enabled) }
                     },

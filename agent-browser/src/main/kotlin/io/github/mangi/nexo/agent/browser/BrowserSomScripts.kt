@@ -331,15 +331,11 @@ internal object BrowserSomScripts {
     fun readBlobToBridgeScript(
         reqId: String,
         blobUrl: String,
-        fileName: String,
-        mimeType: String,
         maxBytes: Long,
     ): String = """
         (function() {
           var reqId = ${JSONObject.quote(reqId)};
           var blobUrl = ${JSONObject.quote(blobUrl)};
-          var fileName = ${JSONObject.quote(fileName)};
-          var fallbackMime = ${JSONObject.quote(mimeType)};
           var maxBytes = $maxBytes;
           function fail(reason) {
             try { if (window.__nexoBlobBridge) window.__nexoBlobBridge.fail(reqId, String(reason || 'BLOB_READ_FAILED')); } catch (_) {}
@@ -351,17 +347,24 @@ internal object BrowserSomScripts {
           }).then(function(blob) {
             if (!blob || blob.size <= 0) throw new Error('BLOB_EMPTY');
             if (blob.size > maxBytes) throw new Error('DOWNLOAD_TOO_LARGE');
-            var reader = new FileReader();
-            reader.onloadend = function() {
-              try {
-                var dataUrl = String(reader.result || '');
-                var comma = dataUrl.indexOf(',');
-                var b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-                window.__nexoBlobBridge.deliver(reqId, fileName, blob.type || fallbackMime, b64);
-              } catch (err) { fail(err && err.message ? err.message : 'BLOB_DELIVER_ERROR'); }
-            };
-            reader.onerror = function() { fail('BLOB_READ_ERROR'); };
-            reader.readAsDataURL(blob);
+            var chunkBytes = 768 * 1024;
+            var offset = 0;
+            function sendNext() {
+              var reader = new FileReader();
+              reader.onload = function() {
+                try {
+                  var dataUrl = String(reader.result || '');
+                  var comma = dataUrl.indexOf(',');
+                  var b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+                  offset += chunkBytes;
+                  if (!window.__nexoBlobBridge.deliverChunk(reqId, b64, offset >= blob.size)) return;
+                  if (offset < blob.size) sendNext();
+                } catch (err) { fail(err && err.message ? err.message : 'BLOB_DELIVER_ERROR'); }
+              };
+              reader.onerror = function() { fail('BLOB_READ_ERROR'); };
+              reader.readAsDataURL(blob.slice(offset, Math.min(offset + chunkBytes, blob.size)));
+            }
+            sendNext();
           }).catch(function(err) { fail(err && err.message ? err.message : 'BLOB_FETCH_ERROR'); });
         })();
     """.trimIndent()

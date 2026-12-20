@@ -2,8 +2,7 @@ package io.github.mangi.nexo.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,7 +135,7 @@ internal fun DetailListRow(
                 }
                 if (effectiveShowChevron) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        imageVector = NexoIcons.MirroredKeyboardArrowRight,
                         contentDescription = null,
                         modifier = Modifier.size(if (glass) 18.dp else 16.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

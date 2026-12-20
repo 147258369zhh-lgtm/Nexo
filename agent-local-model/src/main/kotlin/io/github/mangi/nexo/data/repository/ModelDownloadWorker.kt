@@ -210,14 +210,24 @@ abstract class ModelDownloadWorker(
         // 进度回调每 4 MiB 一次，这里限制通知刷新频率，避免刷爆 NotificationManager。
         if (lastForegroundAt?.let { now - it < 1_000 } == true) return
         lastForegroundAt = now
-        try {
-            setForeground(createForegroundInfo(name, progress))
-        } catch (blocked: ForegroundServiceStartNotAllowedException) {
-            throw blocked
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
+        runForegroundNotification({ failure ->
             logger.warn("Cannot start download foreground notification: ${failure.javaClass.simpleName}")
+        }) {
+            setForeground(createForegroundInfo(name, progress))
         }
+    }
+}
+
+internal suspend fun runForegroundNotification(onUnavailable: (Exception) -> Unit, start: suspend () -> Unit) {
+    try {
+        start()
+    } catch (blocked: ForegroundServiceStartNotAllowedException) {
+        throw blocked
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: SecurityException) {
+        onUnavailable(failure)
+    } catch (failure: IllegalStateException) {
+        onUnavailable(failure)
     }
 }

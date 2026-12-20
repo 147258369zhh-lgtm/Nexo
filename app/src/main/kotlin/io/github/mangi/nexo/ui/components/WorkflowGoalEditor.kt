@@ -14,10 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -222,7 +219,7 @@ internal fun WorkflowGoalEditor(
                                     elevated = false,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = NexoIcons.Close,
                                         contentDescription = "删除验收条件",
                                         modifier = Modifier.size(15.dp),
                                         tint = colors.onSurfaceVariantSummary,
@@ -245,7 +242,7 @@ internal fun WorkflowGoalEditor(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = NexoIcons.Add,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                                 tint = colors.primary,
@@ -327,7 +324,7 @@ internal fun WorkflowGoalEditor(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Info,
+                            imageVector = NexoIcons.Info,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                             tint = colors.primary,

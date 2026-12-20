@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Hub
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -101,7 +100,7 @@ internal fun LazyListScope.installedMcpConnectionItems(
                 ListEmptyState(
                     title = stringResource(R.string.mcp_empty_title),
                     summary = stringResource(R.string.mcp_empty_summary),
-                    icon = Icons.Rounded.Hub,
+                    icon = NexoIcons.Hub,
                     action = { NexoTextButton(text = stringResource(R.string.mcp_add_server), onClick = onAdd) },
                 )
             }
@@ -121,8 +120,8 @@ internal object AppMcpConnectionChrome : McpConnectionChrome {
     @Composable
     override fun HubTile(risk: Boolean, overview: Boolean) {
         val tone = if (risk) NexoIconTone.RISK else NexoIconTone.TOOL
-        if (overview) NexoIconTile(Icons.Rounded.Hub, tone = tone, size = 42.dp, glyphSize = 22.dp)
-        else NexoIconTile(Icons.Rounded.Hub, tone = tone)
+        if (overview) NexoIconTile(NexoIcons.Hub, tone = tone, size = 42.dp, glyphSize = 22.dp)
+        else NexoIconTile(NexoIcons.Hub, tone = tone)
     }
 
     @Composable

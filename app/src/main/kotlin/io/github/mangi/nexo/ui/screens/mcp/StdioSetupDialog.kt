@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +86,7 @@ internal fun StdioSetupDialog(entry: ConnectorCatalogEntry, onDismiss: () -> Uni
                         NexoCompactAction(
                             text = label,
                             selected = selected,
-                            icon = if (selected) Icons.Rounded.Check else null,
+                            icon = if (selected) NexoIcons.Check else null,
                             enabled = !saving,
                             onClick = { linuxBackend = value },
                         )

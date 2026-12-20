@@ -13,7 +13,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -28,13 +27,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Share
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -247,11 +240,11 @@ internal fun NexoImagePreview(
                                     scope.launch { horizontal.scrollTo(0); vertical.scrollTo(0) }
                                 }, selected = requestedScale == nativeScale)
                                 NexoMediaPill("缩小图片", { requestedScale = (scale / 1.5f).coerceIn(minScale, maxScale) },
-                                    icon = Icons.Rounded.ZoomOut, iconOnly = true, enabled = scale > minScale + .001f)
+                                    icon = NexoIcons.ZoomOut, iconOnly = true, enabled = scale > minScale + .001f)
                                 Text("${(scale * 100).toInt()}%", modifier = Modifier.widthIn(min = 38.dp),
                                     style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                                 NexoMediaPill("放大图片", { requestedScale = (scale * 1.5f).coerceIn(minScale, maxScale) },
-                                    icon = Icons.Rounded.ZoomIn, iconOnly = true, enabled = scale < maxScale - .001f)
+                                    icon = NexoIcons.ZoomIn, iconOnly = true, enabled = scale < maxScale - .001f)
                             }
                         }
                     }
@@ -275,7 +268,7 @@ internal fun NexoImagePreview(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                         if (artifactId != null) {
-                            ImageFileAction(Icons.Rounded.ContentCopy, "复制图片") {
+                            ImageFileAction(NexoIcons.ContentCopy, "复制图片") {
                                 scope.launch {
                                     runCatching { access.shareUri(artifactId) }.onSuccess { (shared, _) ->
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -285,10 +278,10 @@ internal fun NexoImagePreview(
                                 }
                             }
                         }
-                        ImageFileAction(Icons.Rounded.Download, if (saving) "保存中" else "保存图片", enabled = !saving) {
+                        ImageFileAction(NexoIcons.Download, if (saving) "保存中" else "保存图片", enabled = !saving) {
                             saveLauncher.launch(safeMediaName(label, if (artifactId != null) "png" else extensionFor(context, uri)))
                         }
-                        ImageFileAction(Icons.Rounded.Share, "分享图片") {
+                        ImageFileAction(NexoIcons.Share, "分享图片") {
                             scope.launch {
                                 runCatching {
                                     if (artifactId != null) access.launch(artifactId, share = true)
@@ -296,7 +289,7 @@ internal fun NexoImagePreview(
                                 }.onFailure { toast(context, "无法分享图片") }
                             }
                         }
-                        ImageFileAction(Icons.Rounded.OpenInNew, "外部打开") {
+                        ImageFileAction(NexoIcons.OpenInNew, "外部打开") {
                             scope.launch {
                                 runCatching {
                                     if (artifactId != null) access.launch(artifactId, share = false)
@@ -305,7 +298,7 @@ internal fun NexoImagePreview(
                             }
                         }
                     }
-                    PreviewAction(Icons.Rounded.Close, "关闭预览", onClick = onDismiss)
+                    PreviewAction(NexoIcons.Close, "关闭预览", onClick = onDismiss)
                 }
             }
         }

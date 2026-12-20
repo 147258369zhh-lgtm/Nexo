@@ -29,9 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -648,7 +646,7 @@ private fun AssistantDuplexStatusRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
-                imageVector = if (muted) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                imageVector = if (muted) NexoIcons.Mic else NexoIcons.MicOff,
                 contentDescription = if (muted) "恢复双工监听" else "静音双工监听",
                 tint = colors.inputPrimary,
                 modifier = Modifier.size(14.dp),

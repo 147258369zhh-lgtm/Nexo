@@ -38,22 +38,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AddTask
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -346,7 +331,7 @@ private fun RetryNoticeAction(messageId: String, retry: suspend (String) -> Retr
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp), tint = colors.primary)
+        Icon(NexoIcons.Refresh, null, Modifier.size(16.dp), tint = colors.primary)
         Text(if (checking) "核对中…" else "重试", color = colors.primary, style = MiuixTheme.textStyles.footnote1)
     }
     review?.let { result ->
@@ -425,7 +410,7 @@ private fun UserMessageBubble(
                     val actionContent: @Composable () -> Unit = {
                         FlowRow(modifier = Modifier.widthIn(max = 280.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             MessageTooltipAction(
-                                icon = Icons.Rounded.ContentCopy,
+                                icon = NexoIcons.ContentCopy,
                                 label = stringResource(R.string.ui_copy_4edd1d),
                                 onClick = {
                                     @Suppress("DEPRECATION")
@@ -436,7 +421,7 @@ private fun UserMessageBubble(
                             )
                             if (allowChanges) {
                                 MessageTooltipAction(
-                                    icon = Icons.Rounded.Edit,
+                                    icon = NexoIcons.Edit,
                                     label = stringResource(R.string.ui_edit_a7f814),
                                     onClick = {
                                         tooltipState.dismiss()
@@ -444,7 +429,7 @@ private fun UserMessageBubble(
                                     },
                                 )
                                 MessageTooltipAction(
-                                    icon = Icons.Rounded.Delete,
+                                    icon = NexoIcons.Delete,
                                     label = stringResource(R.string.ui_delete_3755f5),
                                     onClick = {
                                         tooltipState.dismiss()
@@ -452,11 +437,11 @@ private fun UserMessageBubble(
                                     },
                                 )
                                 onFork?.let { fork ->
-                                    MessageTooltipAction(icon = Icons.AutoMirrored.Rounded.CallSplit, label = stringResource(R.string.branch_create),
+                                    MessageTooltipAction(icon = NexoIcons.MirroredCallSplit, label = stringResource(R.string.branch_create),
                                         onClick = { tooltipState.dismiss(); fork() })
                                 }
                                 onCreateTask?.let { create ->
-                                    MessageTooltipAction(icon = Icons.Rounded.AddTask, label = stringResource(R.string.chat_create_automation),
+                                    MessageTooltipAction(icon = NexoIcons.AddTask, label = stringResource(R.string.chat_create_automation),
                                         onClick = { tooltipState.dismiss(); create() })
                                 }
                             }
@@ -574,7 +559,7 @@ private fun UserMessageBubble(
                 minHeight = AnswerActionSize,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
+                    imageVector = NexoIcons.ExpandMore,
                     contentDescription = stringResource(
                         if (expanded) R.string.conversation_optimized_prompt_collapse
                         else R.string.conversation_optimized_prompt_expand,
@@ -670,7 +655,7 @@ private fun ContextCompactionMarker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Compress,
+                imageVector = NexoIcons.Compress,
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.dp)
@@ -691,7 +676,7 @@ private fun ContextCompactionMarker(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!message.running) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp),
+            if (!message.running) Icon(NexoIcons.ChevronRight, null, Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
@@ -1001,7 +986,7 @@ private fun CandidateSwitcher(
             .padding(horizontal = 2.dp),
     ) {
         AnswerActionButton(
-            icon = Icons.Rounded.ChevronLeft,
+            icon = NexoIcons.ChevronLeft,
             contentDescription = stringResource(R.string.chat_previous_candidate),
             onClick = { onSelect(selected - 1) },
             enabled = enabled && selected > 0,
@@ -1015,7 +1000,7 @@ private fun CandidateSwitcher(
             modifier = Modifier.widthIn(min = 28.dp),
         )
         AnswerActionButton(
-            icon = Icons.Rounded.ChevronRight,
+            icon = NexoIcons.ChevronRight,
             contentDescription = stringResource(R.string.chat_next_candidate),
             onClick = { onSelect(selected + 1) },
             enabled = enabled && selected < count - 1,
@@ -1088,7 +1073,7 @@ internal fun ThinkingRow(
         ) {
             if (!compact) {
                 Icon(
-                    imageVector = Icons.Rounded.Lightbulb,
+                    imageVector = NexoIcons.Lightbulb,
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
@@ -1248,7 +1233,7 @@ private fun RunTraceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Check,
+            imageVector = NexoIcons.Check,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = MiuixTheme.colorScheme.primary,
@@ -1261,7 +1246,7 @@ private fun RunTraceRow(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = NexoIcons.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
@@ -1334,7 +1319,7 @@ private fun SuggestionChipsRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = NexoIcons.AutoAwesome,
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = MiuixTheme.colorScheme.primary

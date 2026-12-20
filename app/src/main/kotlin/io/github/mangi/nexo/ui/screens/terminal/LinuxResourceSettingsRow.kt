@@ -5,8 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,7 +36,7 @@ internal fun LinuxResourceSettingsRow(context: Context) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        DetailListRow(title = "资源限制", icon = Icons.Rounded.Tune, tone = NexoIconTone.TOOL,
+        DetailListRow(title = "资源限制", icon = NexoIcons.Tune, tone = NexoIconTone.TOOL,
             value = "${limits.memoryMb} MiB · ${limits.maxShells} 个命令", onClick = {
                 cpu = limits.cpuSeconds.toString(); memory = limits.memoryMb.toString(); parallel = limits.maxShells.toString(); error = null; visible = true
             })

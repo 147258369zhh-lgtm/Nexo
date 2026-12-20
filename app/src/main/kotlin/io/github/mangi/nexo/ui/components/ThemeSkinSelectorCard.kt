@@ -16,12 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Palette
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -115,7 +110,7 @@ fun ThemeSkinSelectorCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NexoIconTile(
-                icon = Icons.Rounded.Palette,
+                icon = NexoIcons.Palette,
                 tone = NexoIconTone.MEMORY,
                 size = 24.dp,
             )
@@ -166,7 +161,7 @@ fun ThemeSkinSelectorCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    imageVector = NexoIcons.MirroredKeyboardArrowRight,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(14.dp),
@@ -290,7 +285,7 @@ private fun SkinPreviewTile(
                     ),
             )
             Icon(
-                imageVector = if (isGlassPreview) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                imageVector = if (isGlassPreview) NexoIcons.AutoAwesome else NexoIcons.Layers,
                 contentDescription = null,
                 tint = if (selected) colors.primary else colors.onSurfaceVariantSummary,
                 modifier = Modifier
@@ -331,7 +326,7 @@ private fun SkinPreviewTile(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = NexoIcons.Check,
                         contentDescription = null,
                         tint = tokens.onAccent,
                         modifier = Modifier.size(12.dp),

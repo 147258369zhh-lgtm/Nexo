@@ -7,8 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Hub
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,7 +138,7 @@ internal fun magpieBrandLogoRes(idOrAgent: String): Int =
 @Composable
 internal fun UnifiedBrandAvatar(
     @DrawableRes logoRes: Int?,
-    fallbackIcon: ImageVector = Icons.Rounded.Hub,
+    fallbackIcon: ImageVector = NexoIcons.Hub,
     tint: Color = Color(0xFF2E6BFF),
     size: Dp = 36.dp,
     cornerRadius: Dp = 10.dp,

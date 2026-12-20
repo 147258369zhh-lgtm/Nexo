@@ -35,17 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Search
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -166,7 +156,7 @@ internal fun AutomationTimeWheelPicker(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Schedule,
+                    imageVector = NexoIcons.Schedule,
                     contentDescription = null,
                     tint = accent,
                     modifier = Modifier.size(18.dp),
@@ -655,7 +645,7 @@ internal fun AutomationAdvancedNumber(
                 color = colors.onSurface,
             )
             AutomationStepPillButton(
-                icon = Icons.Rounded.Remove,
+                icon = NexoIcons.Remove,
                 description = "减少$title",
                 enabled = value > range.first,
                 cornerScale = cornerScale,
@@ -684,7 +674,7 @@ internal fun AutomationAdvancedNumber(
                 )
             }
             AutomationStepPillButton(
-                icon = Icons.Rounded.Add,
+                icon = NexoIcons.Add,
                 description = "增加$title",
                 enabled = value < range.last,
                 cornerScale = cornerScale,
@@ -1026,7 +1016,7 @@ internal fun AutomationLocationSelectorCard(
                 color = colors.onSurfaceVariantSummary,
             )
             Icon(
-                imageVector = if (showManualFields) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                imageVector = if (showManualFields) NexoIcons.KeyboardArrowUp else NexoIcons.KeyboardArrowDown,
                 contentDescription = null,
                 tint = colors.onSurfaceVariantSummary,
                 modifier = Modifier.size(16.dp),
@@ -1097,7 +1087,7 @@ private fun MiniLocationRadarBadge(
             )
         }
         Icon(
-            imageVector = if (hasValidCoords) Icons.Rounded.LocationOn else Icons.Rounded.Map,
+            imageVector = if (hasValidCoords) NexoIcons.LocationOn else NexoIcons.Map,
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(22.dp),
@@ -1264,7 +1254,7 @@ private fun AutomationInteractiveMapSheet(
                             .clickable(onClick = ::searchAddress),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = "搜索地点", tint = accent, modifier = Modifier.size(19.dp))
+                        Icon(NexoIcons.Search, contentDescription = "搜索地点", tint = accent, modifier = Modifier.size(19.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -1273,7 +1263,7 @@ private fun AutomationInteractiveMapSheet(
                             .clickable(onClick = ::locateCurrentDevice),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = "定位当前位置", tint = accent, modifier = Modifier.size(19.dp))
+                        Icon(NexoIcons.MyLocation, contentDescription = "定位当前位置", tint = accent, modifier = Modifier.size(19.dp))
                     }
                 }
                 NexoFieldCaption("支持搜索地点、城市或输入 纬度,经度")

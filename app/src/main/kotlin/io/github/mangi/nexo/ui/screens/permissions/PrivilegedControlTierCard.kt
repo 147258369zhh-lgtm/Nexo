@@ -19,13 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Wifi
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -179,7 +173,7 @@ internal fun PrivilegedControlTierCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Smartphone,
+                    icon = NexoIcons.Smartphone,
                     tone = when (stateTone) {
                         NexoStatusTone.Danger -> NexoIconTone.RISK
                         NexoStatusTone.Warning -> NexoIconTone.MEMORY
@@ -249,7 +243,7 @@ internal fun PrivilegedControlTierCard(
         // Tier 1: Root (single source of truth; replaces standalone root row)
         NexoHairlineDivider(startInset = 56.dp, endInset = 16.dp)
         PrivilegedChannelRow(
-            icon = Icons.Rounded.AdminPanelSettings,
+            icon = NexoIcons.AdminPanelSettings,
             tone = NexoIconTone.RISK,
             title = "Root 特权",
             subtitle = null,
@@ -288,7 +282,7 @@ internal fun PrivilegedControlTierCard(
             else -> NexoStatusTone.Neutral
         }
         PrivilegedChannelRow(
-            icon = Icons.Rounded.Wifi,
+            icon = NexoIcons.Wifi,
             tone = NexoIconTone.MODEL,
             title = "无线调试 (ADB)",
             subtitle = wirelessAdb.message.takeIf { wirelessAdb.paired && it.isNotBlank() },
@@ -361,7 +355,7 @@ internal fun PrivilegedControlTierCard(
             PermissionStatusUi.Missing
         }
         PrivilegedChannelRow(
-            icon = Icons.Rounded.AccessibilityNew,
+            icon = NexoIcons.AccessibilityNew,
             tone = NexoIconTone.SYSTEM,
             title = "无障碍服务",
             subtitle = accessibilityItem?.summary?.takeIf(String::isNotBlank),
@@ -520,7 +514,7 @@ private fun PrivilegedChannelRow(
                     }
                     trailingChevronExpanded != null -> {
                         Icon(
-                            imageVector = if (trailingChevronExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (trailingChevronExpanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,

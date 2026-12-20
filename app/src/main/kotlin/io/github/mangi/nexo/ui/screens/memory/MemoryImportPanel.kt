@@ -4,8 +4,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -51,7 +50,7 @@ internal fun MemoryImportPanel(context: Context, onDone: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MemoryWorkspaceChromeCard {
-            DetailListRow("选择 Markdown 文件", icon = Icons.Rounded.FolderOpen, enabled = !busy) {
+            DetailListRow("选择 Markdown 文件", icon = NexoIcons.FolderOpen, enabled = !busy) {
                 pickFile.launch(arrayOf("text/markdown", "text/plain", "application/octet-stream"))
             }
         }

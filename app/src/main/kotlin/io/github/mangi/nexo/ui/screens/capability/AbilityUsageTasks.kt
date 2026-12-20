@@ -4,9 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -71,7 +69,7 @@ internal fun LazyListScope.abilityTaskContent(
         items(tasks.take(A2A_TASK_PREVIEW_LIMIT), key = { "ability_task:${it.localId}" }) { task ->
             NexoSettingsGroup {
                 DetailListRow(names[task.agentId] ?: "A2A 任务", "${taskStatusLabel(task)} · ${abilityDateTime(task.updatedAt)}",
-                    if (task.errorCode != null || task.cancelUnconfirmed) Icons.Rounded.WarningAmber else Icons.Rounded.Groups,
+                    if (task.errorCode != null || task.cancelUnconfirmed) NexoIcons.WarningAmber else NexoIcons.Groups,
                     tone = NexoIconTone.AUTOMATION, onClick = { onSelect(task) })
             }
         }
@@ -79,12 +77,12 @@ internal fun LazyListScope.abilityTaskContent(
     item("usage_a2a_tasks_link") {
         NexoSettingsGroup {
             when (state) {
-                AbilityTasksState.Loading -> DetailListRow("正在读取 A2A 任务", icon = Icons.Rounded.Groups)
-                AbilityTasksState.Failed -> DetailListRow("A2A 任务读取失败", "点按重试", Icons.Rounded.WarningAmber, onClick = onRetry)
+                AbilityTasksState.Loading -> DetailListRow("正在读取 A2A 任务", icon = NexoIcons.Groups)
+                AbilityTasksState.Failed -> DetailListRow("A2A 任务读取失败", "点按重试", NexoIcons.WarningAmber, onClick = onRetry)
                 is AbilityTasksState.Loaded -> DetailListRow(
                     if (tasks.isEmpty()) "尚无 A2A 任务" else "A2A 任务与产物",
                     if (tasks.isEmpty()) "到 A2A 页面查看任务入口" else "在 A2A 页面打开「任务」查看任务和产物",
-                    Icons.Rounded.Groups, tone = NexoIconTone.AUTOMATION, onClick = onOpenA2a,
+                    NexoIcons.Groups, tone = NexoIconTone.AUTOMATION, onClick = onOpenA2a,
                 )
             }
         }

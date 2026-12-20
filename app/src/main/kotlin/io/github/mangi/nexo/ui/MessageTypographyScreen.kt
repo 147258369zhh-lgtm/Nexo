@@ -20,12 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.UnfoldLess
-import androidx.compose.material.icons.rounded.UnfoldMore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -203,7 +198,7 @@ internal fun MessageTypographyScreen(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NexoIconTile(icon = Icons.Rounded.Tune, tone = NexoIconTone.TOOL)
+                    NexoIconTile(icon = NexoIcons.Tune, tone = NexoIconTone.TOOL)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Markdown 细节微调",
@@ -228,7 +223,7 @@ internal fun MessageTypographyScreen(onBack: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (expandMarkdownDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (expandMarkdownDetails) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                             contentDescription = if (expandMarkdownDetails) "收起 Markdown 细节微调" else "展开 Markdown 细节微调",
                             modifier = Modifier.size(17.dp),
                             tint = colors.onSurfaceVariantActions,
@@ -365,7 +360,7 @@ private fun TypographyLivePreview(
                 NexoCompactAction(
                     "",
                     onClick = onToggleCompact,
-                    icon = if (compact) Icons.Rounded.UnfoldMore else Icons.Rounded.UnfoldLess,
+                    icon = if (compact) NexoIcons.UnfoldMore else NexoIcons.UnfoldLess,
                     modifier = Modifier.semantics { contentDescription = if (compact) "展开预览" else "紧凑预览" },
                 )
             }

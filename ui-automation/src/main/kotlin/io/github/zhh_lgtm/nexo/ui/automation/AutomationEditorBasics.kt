@@ -7,12 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.ManageSearch
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -94,7 +89,7 @@ fun LazyListScope.automationEditorBasicsItems(
     item(key = "editor_header") { AutomationEditorHeader(header(), chrome) }
     item(key = "editor_basics") {
         val state = basics()
-        AutomationEditorSectionCard("任务", Icons.Rounded.EditNote, chrome) {
+        AutomationEditorSectionCard("任务", NexoIcons.EditNote, chrome) {
             chrome.Field(state.title, onTitleChange, "任务名称", lines = 1)
             chrome.Field(state.prompt, onPromptChange, "任务目标与输出要求", lines = 3)
             state.memory?.let { memory ->
@@ -127,7 +122,7 @@ fun LazyListScope.automationEditorBasicsItems(
     }
     if (quickMode) item(key = "quick_schedule") {
         val state = quickSchedule()
-        AutomationEditorSectionCard("执行时间", Icons.Rounded.Schedule, chrome) {
+        AutomationEditorSectionCard("执行时间", NexoIcons.Schedule, chrome) {
             chrome.ScheduleSwitch("按时间执行", if (state.timed) "每天执行" else "仅手动执行", state.timed, onTimedChange)
             if (state.timed) chrome.TimeWheel(state.hour, state.minute, onTimeChange)
             chrome.Action("更多设置", "其他时间、事件、多步骤与工具", true, onMoreSettings)
@@ -135,7 +130,7 @@ fun LazyListScope.automationEditorBasicsItems(
     }
     item(key = "editor_preview") {
         val state = preview()
-        AutomationEditorSectionCard("保存前查看", Icons.Rounded.FactCheck, chrome) {
+        AutomationEditorSectionCard("保存前查看", NexoIcons.FactCheck, chrome) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${state.whenText} · ${state.title.ifBlank { "未命名任务" }}", style = MiuixTheme.textStyles.body2)
                 Text(state.prompt.ifBlank { "请填写任务目标与输出要求" }, style = MiuixTheme.textStyles.footnote1,
@@ -152,7 +147,7 @@ fun LazyListScope.automationEditorBasicsItems(
     }
     item(key = "editor_check") {
         val state = setupCheck()
-        AutomationEditorSectionCard("运行前检查", Icons.Rounded.ManageSearch, chrome) {
+        AutomationEditorSectionCard("运行前检查", NexoIcons.ManageSearch, chrome) {
             chrome.Action(
                 title = if (state.checking) "正在检查" else "检查当前配置",
                 summary = state.result ?: "检查任务、模型设置与记忆来源",
@@ -173,7 +168,7 @@ private fun AutomationEditorHeader(state: AutomationEditorHeaderState, chrome: A
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             chrome.HeaderIconTile(
-                icon = if (state.timed) Icons.Rounded.Schedule else Icons.Rounded.Bolt,
+                icon = if (state.timed) NexoIcons.Schedule else NexoIcons.Bolt,
                 size = 40.dp,
                 glyphSize = 21.dp,
             )

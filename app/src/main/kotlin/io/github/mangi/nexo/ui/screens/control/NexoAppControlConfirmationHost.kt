@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -142,7 +139,7 @@ internal fun NexoAppControlConfirmationHost() {
                         )
                     } else {
                         NexoIconTile(
-                            icon = if (isHighRisk) Icons.Rounded.WarningAmber else Icons.Rounded.GppMaybe,
+                            icon = if (isHighRisk) NexoIcons.WarningAmber else NexoIcons.GppMaybe,
                             tone = if (isHighRisk) NexoIconTone.RISK else NexoIconTone.AUTOMATION,
                             accentColor = bannerAccent,
                             size = 40.dp,
@@ -222,7 +219,7 @@ internal fun NexoAppControlConfirmationHost() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Info,
+                            imageVector = NexoIcons.Info,
                             contentDescription = null,
                             tint = scheme.error,
                             modifier = Modifier.padding(top = 1.dp),

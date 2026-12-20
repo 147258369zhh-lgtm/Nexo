@@ -16,10 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Settings
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -154,10 +151,10 @@ internal fun CapabilitySettingsScreen(
         },
         actions = {
             NexoIconButton(onClick = { info = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "厂家能力指南")
+                Icon(NexoIcons.Info, contentDescription = "厂家能力指南")
             }
             NexoIconButton(onClick = { advanced = true }, modifier = Modifier.padding(end = 8.dp)) {
-                Icon(Icons.Rounded.Settings, contentDescription = "能力高级设置")
+                Icon(NexoIcons.Settings, contentDescription = "能力高级设置")
             }
         },
         overlay = {
@@ -489,7 +486,7 @@ private fun ProviderGuideRow(
             )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = NexoIcons.MirroredKeyboardArrowRight,
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
             modifier = Modifier.size(18.dp),

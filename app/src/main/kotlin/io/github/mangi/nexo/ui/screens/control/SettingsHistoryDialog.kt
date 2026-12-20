@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -98,10 +95,10 @@ internal fun SettingsHistoryDialog(onDismiss: () -> Unit) {
                                         } finally { busy = null }
                                     }
                                 }, enabled = busy == null) {
-                                    Icon(Icons.AutoMirrored.Rounded.Undo, "撤销设置", Modifier.size(19.dp), tint = scheme.primary)
+                                    Icon(NexoIcons.MirroredUndo, "撤销设置", Modifier.size(19.dp), tint = scheme.primary)
                                 }
                             }
-                            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            Icon(if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                                 if (expanded) "收起" else "查看变化", Modifier.size(17.dp), tint = scheme.onSurfaceVariantSummary)
                         }
                         if (expanded) {

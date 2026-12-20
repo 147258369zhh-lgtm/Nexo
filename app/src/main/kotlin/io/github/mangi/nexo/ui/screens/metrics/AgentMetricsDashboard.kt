@@ -17,15 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Cached
-import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,10 +179,10 @@ internal fun AgentTaskRunSummaryDeck(
     val avgDuration = if (duration.isEmpty()) "—" else formatMilliseconds(duration.sum() / duration.size)
 
     MetricStatGrid(listOf(
-        MetricStat("运行与结果", "${records.size} 次", "$success 成功 · $failure 失败 · $active 进行中", Icons.Rounded.Timer),
-        MetricStat("平均耗时", avgDuration, "${metrics.sumOf { it.requestAttempts }} 请求 · ${metrics.sumOf { it.retries }} 重试", Icons.Rounded.Replay),
-        MetricStat("工具执行", "${metrics.sumOf { it.toolCalls }} 次", "失败 ${metrics.sumOf { it.failedTools }} · 未结算 ${metrics.sumOf { it.unresolvedTools }}", Icons.Rounded.Bolt),
-        MetricStat("审批请求", approvals?.toString() ?: "—", if (approvals == null) "当前筛选不可归属" else "整次运行计数", Icons.Rounded.Tune),
+        MetricStat("运行与结果", "${records.size} 次", "$success 成功 · $failure 失败 · $active 进行中", NexoIcons.Timer),
+        MetricStat("平均耗时", avgDuration, "${metrics.sumOf { it.requestAttempts }} 请求 · ${metrics.sumOf { it.retries }} 重试", NexoIcons.Replay),
+        MetricStat("工具执行", "${metrics.sumOf { it.toolCalls }} 次", "失败 ${metrics.sumOf { it.failedTools }} · 未结算 ${metrics.sumOf { it.unresolvedTools }}", NexoIcons.Bolt),
+        MetricStat("审批请求", approvals?.toString() ?: "—", if (approvals == null) "当前筛选不可归属" else "整次运行计数", NexoIcons.Tune),
     ))
     MonitoringBreakdown("运行状态", listOf(
         Triple("成功", success, Color(0xFF18C895)), Triple("失败", failure, Color(0xFFF45C76)),
@@ -247,24 +239,24 @@ internal fun AgentUnifiedOverviewDeck(
             if (requests.isEmpty()) "运行吞吐" else "请求吞吐",
             if (requests.isEmpty()) runSpeed else speed,
             "请求 ${metrics.sumOf { it.requestAttempts }} · 重试 ${metrics.sumOf { it.retries }}",
-            Icons.Rounded.Speed,
+            NexoIcons.Speed,
         ),
         MetricStat(
             "审批请求",
             approvals?.toString() ?: "—",
             if (approvals == null) "当前筛选不可归属" else "整次运行计数",
-            Icons.Rounded.Tune,
+            NexoIcons.Tune,
         ),
     ))
 
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                NexoIconTile(Icons.Rounded.Cached, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(4), size = 28.dp, glyphSize = 16.dp)
+                NexoIconTile(NexoIcons.Cached, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(4), size = 28.dp, glyphSize = 16.dp)
                 Text("缓存命中 $cacheRate · 读取 ${number(readTokens)} · 写入 ${number(total { it.cacheWriteTokens })}", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                NexoIconTile(Icons.Rounded.DataUsage, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(0), size = 28.dp, glyphSize = 16.dp)
+                NexoIconTile(NexoIcons.DataUsage, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(0), size = 28.dp, glyphSize = 16.dp)
                 Text("${models.map { it.providerId to it.modelId }.distinct().size} 个模型 · 用量完整 ${metrics.count { it.usageComplete }}/${metrics.size} · 压缩 ${metrics.sumOf { it.completedCompactions }} 次 · 预估 $money ($priceCoverage/${models.size} · 公开 $referenceCoverage)", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
             }
         }
@@ -317,19 +309,19 @@ internal fun AgentMetricsOverview(records: List<MetricRun>, models: List<MetricM
     val priceCoverage = models.count { it.price != null }
     val referenceCoverage = models.count { it.price?.revision?.startsWith("models.dev:") == true }
     MetricStatGrid(listOf(
-        MetricStat("总 Token", number(total { it.reportedTotalTokens() }), "输入 ${number(total(::metricReportedInput))} · 输出 ${number(output)}", Icons.Rounded.DataUsage),
-        MetricStat("预估费用", if(costAvailable) money ?: "费用未知" else "暂不可用", "单价快照 $priceCoverage/${models.size} · 公开参考 $referenceCoverage", Icons.Rounded.Payments),
-        MetricStat(if(requests.isEmpty()) "运行吞吐" else "请求吞吐", if(requests.isEmpty()) runSpeed else speed, if(requests.isEmpty()) "已报告输出 / 运行耗时" else "已报告输出 / 请求耗时", Icons.Rounded.Speed),
-        MetricStat("平均运行耗时", if(duration.isEmpty()) "—" else formatMilliseconds(duration.sum()/duration.size), "${records.size} 次运行", Icons.Rounded.Timer),
+        MetricStat("总 Token", number(total { it.reportedTotalTokens() }), "输入 ${number(total(::metricReportedInput))} · 输出 ${number(output)}", NexoIcons.DataUsage),
+        MetricStat("预估费用", if(costAvailable) money ?: "费用未知" else "暂不可用", "单价快照 $priceCoverage/${models.size} · 公开参考 $referenceCoverage", NexoIcons.Payments),
+        MetricStat(if(requests.isEmpty()) "运行吞吐" else "请求吞吐", if(requests.isEmpty()) runSpeed else speed, if(requests.isEmpty()) "已报告输出 / 运行耗时" else "已报告输出 / 请求耗时", NexoIcons.Speed),
+        MetricStat("平均运行耗时", if(duration.isEmpty()) "—" else formatMilliseconds(duration.sum()/duration.size), "${records.size} 次运行", NexoIcons.Timer),
     ))
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                NexoIconTile(Icons.Rounded.Cached, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(4), size = 28.dp, glyphSize = 16.dp)
+                NexoIconTile(NexoIcons.Cached, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(4), size = 28.dp, glyphSize = 16.dp)
                 Text("缓存命中 $cacheRate · 读取 ${number(readTokens)} · 写入 ${number(total { it.cacheWriteTokens })}", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                NexoIconTile(Icons.Rounded.DataUsage, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(0), size = 28.dp, glyphSize = 16.dp)
+                NexoIconTile(NexoIcons.DataUsage, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL, accentColor = metricAccent(0), size = 28.dp, glyphSize = 16.dp)
                 Text("${models.map { it.providerId to it.modelId }.distinct().size} 个模型 · 用量完整 ${metrics.count { it.usageComplete }}/${metrics.size} · 压缩 ${metrics.sumOf { it.completedCompactions }} 次", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
             }
         }
@@ -344,10 +336,10 @@ internal fun AgentMetricsMonitoring(records: List<MetricRun>, metrics: List<Agen
     val active = records.count { it.status == AgentMetricStatus.RUNNING }
     val approvals = approvalMetrics?.sumOf { it.approvalRequests }
     MetricStatGrid(listOf(
-        MetricStat("运行结果", "$success 成功", "$failure 失败 · $active 运行中", Icons.Rounded.Tune),
-        MetricStat("请求与重试", metrics.sumOf { it.requestAttempts }.toString(), "${metrics.sumOf { it.retries }} 次重试", Icons.Rounded.Replay),
-        MetricStat("工具执行", metrics.sumOf { it.toolCalls }.toString(), "${metrics.sumOf { it.unresolvedTools }} 项未结算", Icons.Rounded.Bolt),
-        MetricStat("审批请求", approvals?.toString() ?: "—", if (approvals == null) "模型筛选下无法精确归属" else "整次运行计数，不重复累加模型", Icons.Rounded.Tune),
+        MetricStat("运行结果", "$success 成功", "$failure 失败 · $active 运行中", NexoIcons.Tune),
+        MetricStat("请求与重试", metrics.sumOf { it.requestAttempts }.toString(), "${metrics.sumOf { it.retries }} 次重试", NexoIcons.Replay),
+        MetricStat("工具执行", metrics.sumOf { it.toolCalls }.toString(), "${metrics.sumOf { it.unresolvedTools }} 项未结算", NexoIcons.Bolt),
+        MetricStat("审批请求", approvals?.toString() ?: "—", if (approvals == null) "模型筛选下无法精确归属" else "整次运行计数，不重复累加模型", NexoIcons.Tune),
     ))
     MonitoringBreakdown("运行状态", listOf(
         Triple("成功", success, Color(0xFF18C895)), Triple("失败", failure, Color(0xFFF45C76)),
@@ -576,7 +568,7 @@ internal fun AgentRunMetricsCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Box(Modifier.size(36.dp).background(statusColor.copy(alpha = .13f), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
                     Icon(
-                        if (record.status == AgentMetricStatus.RUNNING) Icons.Rounded.Speed else Icons.Rounded.DataUsage,
+                        if (record.status == AgentMetricStatus.RUNNING) NexoIcons.Speed else NexoIcons.DataUsage,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(18.dp),

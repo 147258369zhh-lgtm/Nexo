@@ -164,6 +164,53 @@ class CharacterCardCodecTest {
     }
 
     @Test
+    fun charxStreamsLargeUnusedEntryAndKeepsCard() {
+        val archive = ByteArrayOutputStream().use { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(ZipEntry("unused.bin"))
+                val chunk = ByteArray(64 * 1024)
+                repeat(528) { zip.write(chunk) }
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("card.json"))
+                zip.write("""{"name":"large archive"}""".toByteArray())
+                zip.closeEntry()
+            }
+            bytes.toByteArray()
+        }
+        val temp = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val result = CharacterCardCharx.read(archive.inputStream(), temp)
+            assertEquals("large archive", result.card.name)
+            assertTrue(temp.listFiles().orEmpty().isEmpty())
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun charxRejectsOversizedExtractedArchiveAndCleansStaging() {
+        val archive = ByteArrayOutputStream().use { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(ZipEntry("unused.bin"))
+                val chunk = ByteArray(64 * 1024)
+                repeat(2049) { zip.write(chunk) }
+                zip.closeEntry()
+            }
+            bytes.toByteArray()
+        }
+        val temp = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val error = org.junit.Assert.assertThrows(CharacterCardException::class.java) {
+                CharacterCardCharx.read(archive.inputStream(), temp)
+            }
+            assertEquals("CARD_TOO_LARGE", error.code)
+            assertTrue(temp.listFiles().orEmpty().isEmpty())
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun standaloneSillyTavernLorebookJsonImportsAndMergesIntoCard() {
         val lorebookJson = """{
           "name":"魔法设定集",

@@ -14,16 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -163,14 +154,14 @@ internal fun LazyListScope.toolBoundarySettingsContent(
                     title = stringResource(R.string.system_tools_browser),
                     summary = "内置浏览器操控",
                     key = Prefs.Keys.AGENT_BROWSER_TOOLS,
-                    icon = Icons.Rounded.Language,
+                    icon = NexoIcons.Language,
                     tone = NexoIconTone.MODEL,
                 ),
                 ToolToggleSpec(
                     title = stringResource(R.string.settings_virtual_display_title),
                     summary = virtualDisplayReadinessSummary(rootGranted, xposedConnected),
                     key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
-                    icon = Icons.Rounded.Layers,
+                    icon = NexoIcons.Layers,
                     tone = NexoIconTone.SYSTEM,
                     statusBadge = vdBadgeText to vdBadgeTone,
                 ),
@@ -178,28 +169,28 @@ internal fun LazyListScope.toolBoundarySettingsContent(
                     title = stringResource(R.string.ui_enable_device_direct_tools_e2d595),
                     summary = "点击、输入与截屏",
                     key = Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS,
-                    icon = Icons.Rounded.Smartphone,
+                    icon = NexoIcons.Smartphone,
                     tone = NexoIconTone.SYSTEM,
                 ),
                 ToolToggleSpec(
                     title = stringResource(R.string.ui_allow_reading_of_sensitive_device_information_feaec0),
                     summary = "剪贴板、通知与位置",
                     key = Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS,
-                    icon = Icons.Rounded.Visibility,
+                    icon = NexoIcons.Visibility,
                     tone = NexoIconTone.MODEL,
                 ),
                 ToolToggleSpec(
                     title = stringResource(R.string.ui_allow_sensitive_device_operation_3d42ea),
                     summary = "启停应用与系统设置",
                     key = Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS,
-                    icon = Icons.Rounded.GppMaybe,
+                    icon = NexoIcons.GppMaybe,
                     tone = NexoIconTone.AUTOMATION,
                 ),
                 ToolToggleSpec(
                     title = stringResource(R.string.ui_enable_terminal_file_tools_18bb43),
                     summary = "工作区与 Ubuntu 命令",
                     key = Prefs.Keys.AGENT_TERMINAL_TOOLS,
-                    icon = Icons.Rounded.Terminal,
+                    icon = NexoIcons.Terminal,
                     tone = NexoIconTone.TOOL,
                 ),
             ),
@@ -215,7 +206,7 @@ internal fun LazyListScope.toolBoundarySettingsContent(
                     summary = "查看全部工具能力说明与参数概览",
                     startAction = {
                         PreferenceIcon(
-                            icon = Icons.Rounded.Build,
+                            icon = NexoIcons.Build,
                             tone = NexoIconTone.TOOL,
                             modifier = Modifier.padding(end = 4.dp),
                         )
@@ -228,7 +219,7 @@ internal fun LazyListScope.toolBoundarySettingsContent(
                 summary = "独立全屏视图管理所有精细工具开关",
                 startAction = {
                     PreferenceIcon(
-                        icon = Icons.Rounded.Tune,
+                        icon = NexoIcons.Tune,
                         tone = NexoIconTone.AUTOMATION,
                         modifier = Modifier.padding(end = 4.dp),
                     )
@@ -289,7 +280,7 @@ internal fun DebugDiagnosticsCard() {
             summary = "$runtimeQuery · $dbCompact",
             startAction = {
                 PreferenceIcon(
-                    icon = Icons.Rounded.Dashboard,
+                    icon = NexoIcons.Dashboard,
                     tone = if (snapshot.serviceConnected) NexoIconTone.SYSTEM else NexoIconTone.MODEL,
                     modifier = Modifier.padding(end = 4.dp),
                 )

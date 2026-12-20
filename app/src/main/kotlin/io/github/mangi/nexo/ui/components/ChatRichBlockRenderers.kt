@@ -9,8 +9,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,11 +190,11 @@ internal fun ChatRichBlockCard(
     val shape = remember(cardRadius) { smoothShape(cardRadius) }
     val supportsInteractiveLock = kind == ChatRichBlockKind.THREE_D || kind == ChatRichBlockKind.HTML
     val icon: ImageVector = when (kind) {
-        ChatRichBlockKind.MERMAID -> Icons.Rounded.AccountTree
-        ChatRichBlockKind.CHART -> Icons.Rounded.BarChart
-        ChatRichBlockKind.SVG -> Icons.Rounded.AutoAwesome
-        ChatRichBlockKind.HTML -> Icons.Rounded.Language
-        ChatRichBlockKind.THREE_D -> Icons.Rounded.ViewInAr
+        ChatRichBlockKind.MERMAID -> NexoIcons.AccountTree
+        ChatRichBlockKind.CHART -> NexoIcons.BarChart
+        ChatRichBlockKind.SVG -> NexoIcons.AutoAwesome
+        ChatRichBlockKind.HTML -> NexoIcons.Language
+        ChatRichBlockKind.THREE_D -> NexoIcons.ViewInAr
     }
     Column(
         modifier = modifier.fillMaxWidth()
@@ -222,7 +221,7 @@ internal fun ChatRichBlockCard(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Icon(
-                        imageVector = if (interactLocked) Icons.Rounded.TouchApp else Icons.Rounded.OpenWith,
+                        imageVector = if (interactLocked) NexoIcons.TouchApp else NexoIcons.OpenWith,
                         contentDescription = if (interactLocked) "释放滚动" else "锁定操控",
                         tint = if (interactLocked) colors.primary else colors.onSurfaceVariantSummary,
                         modifier = Modifier.size(12.dp),
@@ -258,12 +257,12 @@ internal fun ChatRichBlockCard(
                     } else fullscreen = true
                 },
                 minWidth = 30.dp, minHeight = 30.dp,
-            ) { Icon(Icons.Rounded.Fullscreen, "全屏", Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary) }
+            ) { Icon(NexoIcons.Fullscreen, "全屏", Modifier.size(16.dp), tint = colors.onSurfaceVariantSummary) }
             IconButton(
                 onClick = { @Suppress("DEPRECATION") clipboard.setText(AnnotatedString(code)); copied = true },
                 minWidth = 30.dp, minHeight = 30.dp,
             ) {
-                Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, "复制源码", Modifier.size(14.dp),
+                Icon(if (copied) NexoIcons.Check else NexoIcons.ContentCopy, "复制源码", Modifier.size(14.dp),
                     tint = if (copied) colors.primary else colors.onSurfaceVariantSummary)
             }
         }
@@ -302,7 +301,7 @@ internal fun ChatRichBlockCard(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).nexoGlassSurface(cornerRadius = 20.dp, elevated = true).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(kind.title, Modifier.weight(1f), style = MiuixTheme.textStyles.body2.copy(fontWeight = headerWeight))
                     IconButton(onClick = { fullscreen = false }, minWidth = 36.dp, minHeight = 36.dp) {
-                        Icon(Icons.Rounded.Close, "关闭全屏", Modifier.size(20.dp), tint = colors.onSurface)
+                        Icon(NexoIcons.Close, "关闭全屏", Modifier.size(20.dp), tint = colors.onSurface)
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 4.dp).clip(shape)) {

@@ -57,7 +57,9 @@ class AgentConversationPersistenceTest {
             assertTrue(originalWrite.await())
             assertTrue(persistedBeforeReceipt.get())
             val restored = snapshot(mapOf("restored" to state("restored")))
-            AgentConversationPersistence().save(context, restored)
+            // Simulate the replace operation performed by archive import, with a known pre-restore baseline.
+            AgentConversationPersistence(first).save(context, restored)
+            assertEquals(setOf("restored"), AgentConversationStore.loadForUi(context).conversationsById.keys)
             queue.replaceRestoreBaseline(restored)
             queue.resumeAfterRestore()
             assertTrue(queue.enqueue(restored.copy(titles = mapOf("restored" to "Updated")), afterCommit = null) { }.await())

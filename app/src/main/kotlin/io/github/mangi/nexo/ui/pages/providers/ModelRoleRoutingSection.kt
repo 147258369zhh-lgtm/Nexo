@@ -16,19 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +78,7 @@ internal fun ModelRoleRoutingSection(
             mutedValue = primary == null,
             modelId = primary?.model?.id,
             sourceType = primary?.provider?.sourceType,
-            fallbackIcon = Icons.Rounded.AutoAwesome,
+            fallbackIcon = NexoIcons.AutoAwesome,
             onClick = onOpenFallbackChain,
         )
         NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
@@ -101,7 +89,7 @@ internal fun ModelRoleRoutingSection(
             mutedValue = selectedAuxiliary == null,
             modelId = selectedAuxiliary?.model?.id,
             sourceType = selectedAuxiliary?.provider?.sourceType,
-            fallbackIcon = Icons.Rounded.Bolt,
+            fallbackIcon = NexoIcons.Bolt,
             onClick = { onPickRole(ModelRolePickerTarget.AUXILIARY) },
         )
         NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
@@ -120,7 +108,7 @@ internal fun ModelRoleRoutingSection(
             mutedValue = explicitVision == null,
             modelId = explicitVision?.model?.id,
             sourceType = explicitVision?.provider?.sourceType,
-            fallbackIcon = Icons.Rounded.Visibility,
+            fallbackIcon = NexoIcons.Visibility,
             onClick = { onPickRole(ModelRolePickerTarget.VISION_FALLBACK) },
         )
         NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
@@ -132,7 +120,7 @@ internal fun ModelRoleRoutingSection(
             mutedValue = voiceLabel.isBlank(),
             modelId = null,
             sourceType = null,
-            fallbackIcon = Icons.Rounded.RecordVoiceOver,
+            fallbackIcon = NexoIcons.RecordVoiceOver,
             onClick = onPickLocalVoice,
         )
         NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
@@ -143,7 +131,7 @@ internal fun ModelRoleRoutingSection(
             mutedValue = eligibleFallbackCount == 0,
             modelId = null,
             sourceType = null,
-            fallbackIcon = Icons.Rounded.SwapHoriz,
+            fallbackIcon = NexoIcons.SwapHoriz,
             onClick = onOpenFallbackChain,
         )
     }
@@ -154,7 +142,7 @@ internal fun ModelRoleRoutingSection(
             title = "上下文压缩",
             value = compaction.first,
             muted = compaction.second,
-            icon = Icons.Rounded.Compress,
+            icon = NexoIcons.Compress,
             tone = NexoIconTone.TOOL,
             onClick = { onPickRole(ModelRolePickerTarget.COMPACTION) },
         )
@@ -164,7 +152,7 @@ internal fun ModelRoleRoutingSection(
             title = "记忆提取",
             value = memory.first,
             muted = memory.second,
-            icon = Icons.Rounded.Memory,
+            icon = NexoIcons.Memory,
             tone = NexoIconTone.MEMORY,
             onClick = { onPickRole(ModelRolePickerTarget.MEMORY) },
         )
@@ -174,7 +162,7 @@ internal fun ModelRoleRoutingSection(
             title = "自学习",
             value = learning.first,
             muted = learning.second,
-            icon = Icons.Rounded.School,
+            icon = NexoIcons.School,
             tone = NexoIconTone.AUTOMATION,
             onClick = { onPickRole(ModelRolePickerTarget.LEARNING) },
         )
@@ -184,12 +172,12 @@ internal fun ModelRoleRoutingSection(
             title = "语音整理",
             value = transcript.first,
             muted = transcript.second,
-            icon = Icons.Rounded.GraphicEq,
+            icon = NexoIcons.GraphicEq,
             tone = NexoIconTone.MODEL,
             onClick = { onPickRole(ModelRolePickerTarget.TRANSCRIPT) },
         )
         listOf(
-            Triple("悬浮助手", ModelRolePickerTarget.FLOATING_ASSISTANT, Icons.Rounded.SupportAgent to NexoIconTone.AUTOMATION),
+            Triple("悬浮助手", ModelRolePickerTarget.FLOATING_ASSISTANT, NexoIcons.SupportAgent to NexoIconTone.AUTOMATION),
         ).forEach { (title, target, visual) ->
             NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
             val role = requireNotNull(target.entryRole)
@@ -222,7 +210,7 @@ internal fun ModelRoleRoutingSection(
             title = "悬浮助手思考等级",
             startAction = {
                 NexoIconTile(
-                    icon = Icons.Rounded.Psychology,
+                    icon = NexoIcons.Psychology,
                     tone = NexoIconTone.MODEL,
                     size = 30.dp,
                     glyphSize = 16.dp,
@@ -320,7 +308,7 @@ private fun CoreRoleRow(
             }
         }
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = NexoIcons.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(17.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
@@ -373,7 +361,7 @@ private fun CompactOverrideRow(
             overflow = TextOverflow.Ellipsis,
         )
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = NexoIcons.ChevronRight,
             contentDescription = null,
             modifier = Modifier.size(17.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),

@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import io.github.mangi.nexo.ui.components.smoothShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Info
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +90,7 @@ internal fun ToolCard(
                 color = MiuixTheme.colorScheme.onSurfaceVariantActions, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (action != null) IconButton(onClick = { showDescription = true }) {
-                Icon(Icons.Rounded.Info, stringResource(R.string.ui_description_named, tool.title), Modifier.size(17.dp))
+                Icon(NexoIcons.Info, stringResource(R.string.ui_description_named, tool.title), Modifier.size(17.dp))
             }
         }
     }

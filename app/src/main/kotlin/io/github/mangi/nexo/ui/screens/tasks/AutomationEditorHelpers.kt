@@ -9,15 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -165,7 +157,7 @@ internal fun AutomationWorkflowStepRow(
                 )
             }
             Icon(
-                Icons.Rounded.ChevronRight,
+                NexoIcons.ChevronRight,
                 contentDescription = "编辑步骤",
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.size(18.dp),
@@ -176,9 +168,9 @@ internal fun AutomationWorkflowStepRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.End,
         ) {
-            AutomationCompactIconButton(Icons.Rounded.ArrowUpward, "上移步骤", canMoveUp, onMoveUp)
-            AutomationCompactIconButton(Icons.Rounded.ArrowDownward, "下移步骤", canMoveDown, onMoveDown)
-            AutomationCompactIconButton(Icons.Rounded.DeleteOutline, "删除步骤", true, onDelete, danger = true)
+            AutomationCompactIconButton(NexoIcons.ArrowUpward, "上移步骤", canMoveUp, onMoveUp)
+            AutomationCompactIconButton(NexoIcons.ArrowDownward, "下移步骤", canMoveDown, onMoveDown)
+            AutomationCompactIconButton(NexoIcons.DeleteOutline, "删除步骤", true, onDelete, danger = true)
         }
     }
 }
@@ -264,7 +256,7 @@ internal fun WorkflowStepEditor(initial: WorkflowStep, onBack: () -> Unit, onSav
         onSave = onSave,
         page = { onCommit, content ->
             MiuixScaffoldPage("编辑步骤", onBack, actions = {
-                IconButton(onClick = onCommit) { Icon(Icons.Rounded.Check, "保存步骤") }
+                IconButton(onClick = onCommit) { Icon(NexoIcons.Check, "保存步骤") }
             }, content = content)
         },
         number = { label, value, range, delta, change -> AutomationNumber(label, value, range, delta, change) },
@@ -331,7 +323,7 @@ private fun AutomationGroupedConditionEditor(
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("子条件 ${index + 1} · 第 ${depth + 1} 层", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-            AutomationCompactIconButton(Icons.Rounded.DeleteOutline, "删除子条件", true, onDelete, danger = true)
+            AutomationCompactIconButton(NexoIcons.DeleteOutline, "删除子条件", true, onDelete, danger = true)
         }
         AutomationConditionNode(value, depth) { onChange(it) }
     }
@@ -395,7 +387,7 @@ internal fun TaskDependencyPicker(
         DetailListRow(
             title = task.title,
             subtitle = if (selected) "完成后参与触发" else "未选择",
-            icon = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            icon = if (selected) NexoIcons.CheckCircle else NexoIcons.RadioButtonUnchecked,
             tone = if (selected) NexoIconTone.SYSTEM else NexoIconTone.MODEL,
             onClick = {
                 onSelectedIdsChange(
@@ -441,7 +433,7 @@ internal fun AutomationMessage(message: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+        Icon(NexoIcons.ErrorOutline, contentDescription = null, tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(19.dp))
         Text(message, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
     }
 }

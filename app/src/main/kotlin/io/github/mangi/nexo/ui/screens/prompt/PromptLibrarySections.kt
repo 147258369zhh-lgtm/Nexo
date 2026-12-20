@@ -5,17 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -68,9 +58,9 @@ internal fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
                     title = check.title,
                     subtitle = check.detail,
                     icon = when (check.status) {
-                        PromptSelfCheckStatus.PASS -> Icons.Rounded.CheckCircle
-                        PromptSelfCheckStatus.WARN -> Icons.Rounded.WarningAmber
-                        PromptSelfCheckStatus.FAIL -> Icons.Rounded.ErrorOutline
+                        PromptSelfCheckStatus.PASS -> NexoIcons.CheckCircle
+                        PromptSelfCheckStatus.WARN -> NexoIcons.WarningAmber
+                        PromptSelfCheckStatus.FAIL -> NexoIcons.ErrorOutline
                     },
                     tone = when (check.status) {
                         PromptSelfCheckStatus.PASS -> NexoIconTone.SYSTEM
@@ -92,7 +82,7 @@ internal fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
                 DetailListRow(
                     title = "未发现结构问题",
                     subtitle = "指令将按全局、服务商、模型、角色、会话和子 Agent 等作用域逐层装配。",
-                    icon = Icons.Rounded.CheckCircle,
+                    icon = NexoIcons.CheckCircle,
                     tone = NexoIconTone.SYSTEM,
                 )
             } else {
@@ -106,9 +96,9 @@ internal fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
                         },
                         subtitle = issue.message,
                         icon = when (issue.level) {
-                            PromptIssueLevel.ERROR -> Icons.Rounded.ErrorOutline
-                            PromptIssueLevel.WARNING -> Icons.Rounded.WarningAmber
-                            PromptIssueLevel.INFO -> Icons.Rounded.Info
+                            PromptIssueLevel.ERROR -> NexoIcons.ErrorOutline
+                            PromptIssueLevel.WARNING -> NexoIcons.WarningAmber
+                            PromptIssueLevel.INFO -> NexoIcons.Info
                         },
                         tone = when (issue.level) {
                             PromptIssueLevel.ERROR -> NexoIconTone.RISK
@@ -132,11 +122,11 @@ internal fun LazyListScope.governanceItems(store: PromptInjectionUiStore) {
         SmallTitle("覆盖通道")
         Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp)) {
             val channels = listOf(
-                Triple("普通对话", "会话级指令、角色指令、服务商与模型指令共同生效", Icons.Rounded.Forum to NexoIconTone.MODEL),
-                Triple("会议室", "主持人与参与者可分别绑定，不混用身份", Icons.Rounded.Groups to NexoIconTone.SYSTEM),
-                Triple("子 Agent", "按 Profile 继承并可追加独立指令", Icons.Rounded.SupportAgent to NexoIconTone.TOOL),
-                Triple("角色与剧情", "角色卡主指令、后置规则和世界书分开记录", Icons.Rounded.Face to NexoIconTone.MEMORY),
-                Triple("自动任务", "任务触发时只加载该自动化作用域指令", Icons.Rounded.Schedule to NexoIconTone.AUTOMATION),
+                Triple("普通对话", "会话级指令、角色指令、服务商与模型指令共同生效", NexoIcons.Forum to NexoIconTone.MODEL),
+                Triple("会议室", "主持人与参与者可分别绑定，不混用身份", NexoIcons.Groups to NexoIconTone.SYSTEM),
+                Triple("子 Agent", "按 Profile 继承并可追加独立指令", NexoIcons.SupportAgent to NexoIconTone.TOOL),
+                Triple("角色与剧情", "角色卡主指令、后置规则和世界书分开记录", NexoIcons.Face to NexoIconTone.MEMORY),
+                Triple("自动任务", "任务触发时只加载该自动化作用域指令", NexoIcons.Schedule to NexoIconTone.AUTOMATION),
             )
             channels.forEachIndexed { idx, (title, summary, iconPair) ->
                 if (idx > 0) NexoHairlineDivider(startInset = 56.dp, endInset = 14.dp)
@@ -225,7 +215,7 @@ internal fun LazyListScope.bindingOverviewItems(
                 DetailListRow(
                     title = stringResource(R.string.prompt_injection_global),
                     subtitle = stringResource(R.string.prompt_injection_global_summary),
-                    icon = Icons.Rounded.Public,
+                    icon = NexoIcons.Public,
                     tone = NexoIconTone.SYSTEM,
                     value = store.bindingFor(PromptTarget.GLOBAL)?.let { binding ->
                         store.template(binding.templateId)?.name

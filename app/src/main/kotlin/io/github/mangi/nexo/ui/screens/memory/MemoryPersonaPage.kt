@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -547,7 +545,7 @@ internal fun MemoryPersonaPage(
                         minHeight = 36.dp,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = NexoIcons.Add,
                             contentDescription = "添加长期守则",
                             tint = scheme.primary,
                             modifier = Modifier.size(20.dp),
@@ -608,7 +606,7 @@ internal fun MemoryPersonaPage(
                             minHeight = 34.dp,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = NexoIcons.DeleteOutline,
                                 contentDescription = "删除守则",
                                 tint = scheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(18.dp),

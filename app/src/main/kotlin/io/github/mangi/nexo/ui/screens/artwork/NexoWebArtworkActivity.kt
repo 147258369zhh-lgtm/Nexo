@@ -29,11 +29,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Share
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,9 +165,9 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                 Text(bundle.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = if (bundle.entry.endsWith(".html", true)) MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Normal) else MiuixTheme.textStyles.headline2)
                 NexoCompactAction(text = if (showSource) "预览" else "源码", onClick = { showSource = !showSource })
-                NexoCompactAction(text = "", icon = Icons.Rounded.PhotoCamera, modifier = Modifier.semantics { contentDescription = "保存PNG截图" }, enabled = !busy && !showSource, onClick = { savePng.launch("Nexo-截图-${bundle.id.take(10)}.png") })
-                NexoCompactAction(text = "", icon = Icons.Rounded.Download, modifier = Modifier.semantics { contentDescription = "保存完整作品" }, enabled = !busy, onClick = { save.launch("Nexo-作品-${bundle.id.take(10)}.zip") })
-                NexoCompactAction(text = "", icon = Icons.Rounded.Share, modifier = Modifier.semantics { contentDescription = "分享作品" }, enabled = !busy, onClick = {
+                NexoCompactAction(text = "", icon = NexoIcons.PhotoCamera, modifier = Modifier.semantics { contentDescription = "保存PNG截图" }, enabled = !busy && !showSource, onClick = { savePng.launch("Nexo-截图-${bundle.id.take(10)}.png") })
+                NexoCompactAction(text = "", icon = NexoIcons.Download, modifier = Modifier.semantics { contentDescription = "保存完整作品" }, enabled = !busy, onClick = { save.launch("Nexo-作品-${bundle.id.take(10)}.zip") })
+                NexoCompactAction(text = "", icon = NexoIcons.Share, modifier = Modifier.semantics { contentDescription = "分享作品" }, enabled = !busy, onClick = {
                     lifecycleScope.launch {
                         busy = true
                         try {

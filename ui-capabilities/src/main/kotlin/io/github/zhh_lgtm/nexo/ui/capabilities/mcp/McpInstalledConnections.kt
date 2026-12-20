@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ChevronRight
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -176,7 +174,7 @@ private fun McpServerListCard(server: McpInstalledConnection, chrome: McpConnect
                 }
             }
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = NexoIcons.ChevronRight,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -253,7 +251,7 @@ fun McpWorkshopRow(
             }
             if (trailingStatus) chrome.StatusPill(text = status.first, tone = status.second)
             if (working) InfiniteProgressIndicator(size = 18.dp)
-            else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(19.dp),
+            else Icon(NexoIcons.MirroredKeyboardArrowRight, contentDescription = null, modifier = Modifier.size(19.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
     }

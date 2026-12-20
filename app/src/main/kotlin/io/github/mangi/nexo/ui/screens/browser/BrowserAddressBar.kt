@@ -19,28 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FindInPage
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LibraryAdd
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,14 +107,14 @@ internal fun BrowserAddressBar(
     ) {
         if (showStartPageChrome) {
             BrowserControlButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                icon = NexoIcons.MirroredArrowBack,
                 description = stringResource(R.string.action_back),
                 enabled = true,
                 onClick = onExit,
             )
             Spacer(Modifier.weight(1f))
             BrowserControlButton(
-                icon = Icons.Rounded.Bookmarks,
+                icon = NexoIcons.Bookmarks,
                 description = "书签与历史",
                 enabled = true,
                 onClick = onOpenBookmarksHistory,
@@ -175,14 +154,14 @@ internal fun BrowserAddressBar(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 BrowserControlButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    icon = NexoIcons.MirroredArrowBack,
                     description = stringResource(if (snapshot.canGoBack) R.string.browser_back else R.string.action_back),
                     enabled = true,
                     onClick = if (snapshot.canGoBack) onBack else onExit,
                 )
                 if (snapshot.canGoForward) {
                     BrowserControlButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        icon = NexoIcons.MirroredArrowForward,
                         description = stringResource(R.string.browser_forward),
                         enabled = true,
                         onClick = onForward,
@@ -208,7 +187,7 @@ internal fun BrowserAddressBar(
                     if (snapshot.url.startsWith("https://")) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.Lock,
+                            imageVector = NexoIcons.Lock,
                             contentDescription = null,
                             modifier = Modifier.size(12.dp),
                             tint = colors.onSurfaceVariantSummary.copy(alpha = 0.72f),
@@ -216,7 +195,7 @@ internal fun BrowserAddressBar(
                     }
                 } else {
                     Icon(
-                        imageVector = if (snapshot.url.startsWith("https://")) Icons.Rounded.Lock else Icons.Rounded.Language,
+                        imageVector = if (snapshot.url.startsWith("https://")) NexoIcons.Lock else NexoIcons.Language,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
                         tint = colors.onSurfaceVariantSummary,
@@ -396,7 +375,7 @@ internal fun BrowserTabStrip(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = NexoIcons.Close,
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
                             tint = colors.onSurfaceVariantSummary,
@@ -416,7 +395,7 @@ internal fun BrowserTabStrip(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = NexoIcons.Add,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                     tint = colors.onSurface,
@@ -435,7 +414,7 @@ private fun BrowserRefreshButton(
     val description = stringResource(if (loading) R.string.browser_stop_loading else R.string.browser_refresh)
     NexoCompactAction(
         text = "",
-        icon = if (loading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+        icon = if (loading) NexoIcons.Close else NexoIcons.Refresh,
         enabled = enabled,
         modifier = Modifier.semantics { contentDescription = description },
         onClick = onClick,
@@ -455,7 +434,7 @@ private fun BrowserSubmitAction(
             exit = fadeOut() + slideOutHorizontally { it / 2 },
         ) {
             BrowserControlButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                icon = NexoIcons.MirroredArrowForward,
                 description = stringResource(R.string.browser_search_or_address),
                 enabled = focused && canSubmit,
                 onClick = onGo,
@@ -510,7 +489,7 @@ private fun BrowserOverflowMenu(
 
     Box {
         BrowserControlButton(
-            icon = Icons.Rounded.MoreVert,
+            icon = NexoIcons.MoreVert,
             description = stringResource(R.string.action_more),
             onClick = { expanded = true },
         )
@@ -523,25 +502,25 @@ private fun BrowserOverflowMenu(
         ) {
             val quickRow1 = listOf(
                 BrowserQuickTile(
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                     label = "新标签",
                     enabled = !actionPending && snapshot.tabs.size < AgentBrowserSession.MAX_TABS,
                     onClick = { dismissAndRun(onNewTab) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.Home,
+                    icon = NexoIcons.Home,
                     label = "主页",
                     enabled = !actionPending,
                     onClick = { dismissAndRun(onGoHome) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.Shield,
+                    icon = NexoIcons.Shield,
                     label = "去广告",
                     active = adBlockEnabled,
                     onClick = { dismissAndRun(onToggleAdBlock) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.DarkMode,
+                    icon = NexoIcons.DarkMode,
                     label = "深色页",
                     active = darkWebEnabled,
                     onClick = { dismissAndRun(onToggleDarkWeb) },
@@ -549,25 +528,25 @@ private fun BrowserOverflowMenu(
             )
             val quickRow2 = listOf(
                 BrowserQuickTile(
-                    icon = Icons.Rounded.Computer,
+                    icon = NexoIcons.Computer,
                     label = "桌面版",
                     active = desktopMode,
                     enabled = !actionPending,
                     onClick = { dismissAndRun(onToggleDesktopMode) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.QrCodeScanner,
+                    icon = NexoIcons.QrCodeScanner,
                     label = "扫一扫",
                     enabled = !actionPending,
                     onClick = { dismissAndRun(onScanQr) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.Bookmarks,
+                    icon = NexoIcons.Bookmarks,
                     label = "书签",
                     onClick = { dismissAndRun(onOpenBookmarksHistory) },
                 ),
                 BrowserQuickTile(
-                    icon = Icons.Rounded.FindInPage,
+                    icon = NexoIcons.FindInPage,
                     label = "查找",
                     enabled = isHttpPage,
                     onClick = { dismissAndRun(onStartFindInPage) },
@@ -636,7 +615,7 @@ private fun BrowserOverflowMenu(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (snapshot.isAgentTakeover) {
                         BrowserMenuActionRow(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = NexoIcons.MirroredArrowBack,
                             label = stringResource(R.string.browser_finish_takeover),
                             highlight = true,
                             onClick = { dismissAndRun(onFinishTakeover) },
@@ -644,45 +623,45 @@ private fun BrowserOverflowMenu(
                     }
                     if (isHttpPage) {
                         BrowserMenuActionRow(
-                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            icon = NexoIcons.MirroredMenuBook,
                             label = "阅读模式",
                             enabled = !actionPending,
                             onClick = { dismissAndRun(onOpenReaderMode) },
                         )
                         BrowserMenuActionRow(
-                            icon = Icons.Rounded.LibraryAdd,
+                            icon = NexoIcons.LibraryAdd,
                             label = "剪藏到知识库",
                             enabled = !actionPending,
                             onClick = { dismissAndRun(onClipToKnowledgeBase) },
                         )
                     }
                     BrowserMenuActionRow(
-                        icon = Icons.Rounded.Search,
+                        icon = NexoIcons.Search,
                         label = "搜索引擎：$searchEngineLabel",
                         onClick = { dismissAndRun(onChooseSearchEngine) },
                     )
                     if (isHttpPage) {
                         BrowserMenuActionRow(
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            icon = NexoIcons.MirroredOpenInNew,
                             label = stringResource(R.string.browser_open_external),
                             onClick = { dismissAndRun(onOpenExternal) },
                         )
                     }
                     BrowserMenuActionRow(
-                        icon = Icons.Rounded.Info,
+                        icon = NexoIcons.Info,
                         label = "页面信息 / 调试",
                         onClick = { dismissAndRun(onShowPageInfo) },
                     )
                     if (snapshot.available) {
                         BrowserMenuActionRow(
-                            icon = Icons.Rounded.Close,
+                            icon = NexoIcons.Close,
                             label = stringResource(R.string.browser_close_page),
                             enabled = !actionPending,
                             onClick = { dismissAndRun(onClosePage) },
                         )
                     }
                     BrowserMenuActionRow(
-                        icon = Icons.Rounded.DeleteSweep,
+                        icon = NexoIcons.DeleteSweep,
                         label = stringResource(R.string.browser_clear_shared_data),
                         destructive = true,
                         enabled = !actionPending,

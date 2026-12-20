@@ -1,88 +1,50 @@
-# Nexo UI Design Baseline
+# Nexo UI 设计规范
 
-This document records the Stage 3 read-only design baseline. It is a constraint
-for later UI work, not permission to reskin existing screens. Changes stay within
-the requested page and component scope, preserve current behavior, and keep both
-existing skins available.
+本规范约束 Stage 3 的增量改动。沿用现有主题令牌和一级导航，保留 Clear、Frosted 与经典界面，完整保留外观滑块、字体、宠物 215 和 3D 粒子形态。设置只重点整理权限与安全、系统与环境两栏。已有用户偏好优先，视觉修偏不得改变功能、权限或数据语义。
 
-## Controls and touch targets
+## 视觉与交互
 
-- Reuse the existing design tokens and components before adding a new style.
-- Keep the established button height and hit area consistent across a page. The
-  visible button may be compact, but the interactive hit target must remain at
-  least the platform touch minimum (48 dp where a new target is needed).
-- Keep icon-only actions as icon buttons with a tooltip/content description. Do
-  not replace familiar icons with text-only rounded controls.
-- Use `tnum` for numeric values, counters, prices, timestamps, and other columns
-  that need stable digit alignment.
-- Use `NexoSingleLineText` for labels that must stay on one line. Provide an
-  ellipsis or another existing overflow treatment rather than allowing text to
-  change the control's height.
+1. **核心原则**：增量定点修偏，保留液态玻璃（Clear / Frosted）与经典界面双皮肤，保留用户全部外观 DIY 滑块（主题色、底色色差、卡片/输入框圆角、字号行距、界面缩放、壁纸、宠物）。
+2. **按钮视觉高度与热区标尺**：
+   - 行内紧凑按钮：**视觉高 `28dp`**（透明点击热区 ≥ `48dp`）；
+   - 卡片小按钮：**视觉高 `32dp`**（热区 ≥ `48dp`）；
+   - 主按钮 / 弹窗双钮：**视觉高 `40dp`**（热区 ≥ `48dp`）；
+   - 圆角跟随「外观与材质」用户设置滑块，绝不出现“矮胖/臃肿删除按钮”。
+3. **全局硬性数字对齐与单行超长防折行规范（`NexoSingleLineText`）**：
+   - 所有数字、计数、余额、耗时、延迟、Token 数强制启用等宽数字 **`fontFeatureSettings = "tnum"`**；
+   - 列表右侧元数据（如提供商页 `77 个模型` / `3 个模型`、账户余额/积分、统计中心数值）强制使用**固定列宽 + 右对齐栅格**，右侧操作按钮与数值永远保持固定锚点，**严禁左侧长文本把行撑成两行或把右侧按钮挤歪/挤掉**；
+   - **单行超长智能横向滚动（`NexoSingleLineText`，基于 Compose `basicMarquee` + 左右渐隐边缘羽化 Fade Edge）**：
+     - 所有受限单行标题/标签/小字统一锁死 `maxLines = 1, softWrap = false` + `Modifier.weight(1f)`，彻底消灭“有的行 1 行、有的行 2 行参差不齐”；
+     - **焦点/关键单行自动轻滚**：顶栏会话标题、模型选择胶囊当前模型名、项目状态条（`项目名 · 分支`）、正在执行的动作提示条、语音播放栏标题、当前高亮选中行，文本超出宽度时自动启用优雅跑马灯（起始停顿 `2000ms`、速度 `30dp/s`、渐隐边缘、有限循环如 `2` 轮防长期眼花）；
+     - **多行同屏普通列表未选中行**：默认单行末尾柔和省略保持整齐不眼花，**点选/聚焦/按住时立刻激活横向跑马灯看全称**；
+     - **强硬 120Hz 省电门控**：任何跑马灯在列表滚动中、页面被遮挡或退后台时一律 `iterations = 0`（0 帧休眠），绝不空转耗电。
+4. **全系弹窗 5 种标准形态（彻底弃用贴底宽大白板与宽大顶横把手）**：
+   - 统一采用**紧凑内边距（`12–14dp`）、四边留白极薄的悬浮圆角卡片**（消除短标题上方大片废白），支持 Glasmio 式拖拽与内部滚动顺滑交接 + 避让输入法后自动还原高度；
+   - ① 结构化追问卡（关闭即最小化至输入框正上方常驻恢复条，绝不卡死）；
+   - ② 精修风险审批卡（去丑粗顶条，清晰突出四条红线风险要素与影响范围）；
+   - ③ 居中轻量确认框；
+   - ④ 紧凑悬浮模型选择窗；
+   - ⑤ **近全屏极细边框富媒体主动简报窗**（四边极细边距，约占屏 `92%–95%`，支持图文卡/图表/链接预览/附件引用，严禁把主动简报塞进聊天流）；
+   - 禁用原生 `AlertDialog.Builder` 与散乱 `Toast.makeText`。
+5. **色彩语义参考**：保留用户主题色与清透翡翠绿运行/成功态色系（`#1B9B56`），深色聊天主舞台保持柔和层级反差，保护护眼阅读体验。
+6. **四大通知与浮窗出口零重叠分工**：
+   - **原生流体云（主力）**：`setRequestPromotedOngoing(true)`，只显示「模型名 + 当前动作」，熄屏/锁屏不泄提问原文；
+   - **下滑通知中心**：严格收敛为 **1 张精简主进度卡**（单行标题 + 当前步骤 +「暂停 / 停止」文字操作，不重绘装饰大 Bitmap）；
+   - **顶部横幅（Heads-up）**：仅限四条红线审批、无人值守卡住、虚拟屏 `164` 敏感页/验证码红点预警（仅弹一次）；
+   - **自绘悬浮窗**：原生流体云生效后不再叠画普通任务胶囊；仅保留**上/左/右零边框纯屏幕虚拟屏小窗**（旁挂透明折叠小箭头 `›` 展开控制，遇 `164` 敏感/卡点右上角亮红点；放大接管态同样上/左/右零边框，仅底部留干净操作栏「停止任务 / 交回 AI 继续」）。
+7. **120Hz 渲染与省电硬红线**：
+   - 聊天 `LazyColumn` **0 个活 `WebView`**；
+   - 滚动、页面返回转场、遮挡或退后台期间，壁纸动态渲染、3D 粒子、宠物动画与高开销玻璃折射强制 **0 帧休眠**；
+   - 单遍 `LayerBackdrop`，禁止气泡逐条实时折射 Shader。
 
-## Dialogs
+## 模块归属（路线 A，U1 至 U6）
 
-Nexo uses five dialog purposes. New dialogs must choose one purpose and follow
-the existing component, action order, dismissal, and state-restoration behavior:
+- 所有新增通用控件必须放入 `:ui-foundation`。包括 `NexoIcons`、`NexoSingleLineText`、28/32/40 dp 按钮、等宽数字右对齐列、五种紧凑悬浮窗和统一非阻塞 Toast/Snackbar 宿主。禁止在 `:app/ui` 新建通用底座。
+- 新建或整块重做的业务面板必须放入对应的 `:ui-*`。成品画布、项目三 Tab 工作台、聊天浏览器轨迹归 `:ui-chat`，终端交互归 `:ui-terminal`，提供商行归 `:ui-providers`，自动化与简报归 `:ui-automation`，能力与权限归 `:ui-capabilities`，增量 Markdown 归 `:ui-markdown`，统计视图归 `:ui-metrics`。新面板在 App 端仅接状态流、回调和宿主能力。
+- 既有 App UI 页面原地定点修偏和瘦身，不批量搬家。以 `5b6eafe8` 的 `app/src/main/kotlin/io/github/mangi/nexo/ui` 下 512 个文件、165551 行为基准，阶段结束时总行数须净下降。禁止压缩排版凑数。零新增架构豁免、冻结文件回弹、重复运行时类和违规依赖。
+- UI 通过应用服务和状态流读写，严禁直接写 DAO、宿主私库或 Runtime 单例。第三方插件不得进入设置或 UI 进程。
 
-1. **Confirm**: a short, reversible decision with explicit cancel and confirm.
-2. **Destructive confirm**: an irreversible or high-impact action with explicit
-   risk wording and a distinct destructive action.
-3. **Input**: a small, focused value entry with validation and an explicit save
-   or apply action.
-4. **Selection**: choose one option from a bounded set, preserving the current
-   value and closing after a valid choice.
-5. **Progress/status**: show an in-flight or completed operation, with cancel,
-   retry, or close only when that operation supports it.
+## 验收
 
-Do not use a dialog as a substitute for a page, nest dialogs, or silently treat
-an error as success. Dialogs must remain isolated to the owning route/session.
-
-## Notifications and refresh
-
-- All user-visible notifications leave through the app's existing notification
-  outlet. Feature code emits a semantic event/state; it does not create an
-  unrelated toast, notification channel, or duplicate delivery path.
-- Notification content must respect the current conversation/session and the
-  selected quiet or do-not-disturb policy. Deduplication and expiry remain the
-  responsibility of the existing outlet.
-- A background completion may update the owning screen through its state flow,
-  but must not write directly into the primary chat transcript.
-
-## Motion and refresh-rate policy
-
-- 120 Hz-specific motion is gated by the device/display capability and the
-  existing power/performance policy. Unsupported displays use the same behavior
-  at a lower refresh rate.
-- Do not force 120 Hz, keep an always-on animation loop, or add a new polling
-  timer merely for visual polish. Prefer state-driven and lifecycle-aware
-  animation with cancellation on pause/disposal.
-- Performance changes must preserve content, touch behavior, accessibility, and
-  the current skin.
-
-## Skins and customization
-
-- Keep both existing Nexo skins functional and selectable. A new component must
-  resolve colors, typography, shapes, and elevation from the active skin tokens.
-- Preserve the existing DIY slider/customization path. Do not replace it with a
-  fixed preset, remove its value persistence, or make it depend on one skin.
-- Do not perform a global icon replacement, broad typography rewrite, or
-  unrelated screen restyling as part of a local feature change.
-
-## Scope and verification
-
-Before merging a Stage 3 UI change, check the affected route in both skins and
-at narrow and normal widths. Verify loading, empty, error, disabled, long-text,
-dialog, notification, and back/restore states where applicable. Confirm that
-button heights and hit areas remain stable, numeric columns use `tnum`,
-single-line labels do not reflow controls, and any 120 Hz path is capability
-gated.
-
-## Stage 3 UI module ownership (Route A)
-
-- New shared design-system primitives belong in `:ui-foundation` only. This includes the `NexoIcons` facade, `NexoSingleLineText`, the 28/32/40 dp button primitives with their touch targets, right-aligned `tnum` columns, the five compact floating dialog patterns, and the shared Toast/Snackbar host. Do not add shared foundation controls under `:app/ui`.
-- New or substantially rebuilt business UI panels belong in their responsibility-matched `:ui-*` module. Artifacts preview, project-mode three-tab workbench, in-chat browser trace stage, proactive rich-media presentation, provider right-aligned rows, incremental Markdown, and metrics views use `:ui-chat`, `:ui-providers`, `:ui-automation`, `:ui-terminal`, `:ui-capabilities`, `:ui-markdown`, `:ui-metrics`, or `:ui-foundation` as appropriate. `:app/ui` remains a thin shell for state-flow wiring and callback injection.
-- Existing legacy pages under `:app/ui` are changed in place only for the requested focused correction or slimming. Stage 3 does not trigger a broad move or file split. The final Stage 3 review must show a net decrease in `:app/ui` source lines and zero new `checkNexoArchitecture` exemptions.
-
-## Milestone review mailbox
-
-Before moving from one Stage 3 milestone to the next, perform a read-only check of `F:\NEXO\_safety\stage3\REVIEW_NOTES.md`. If it exists and contains an `[OPEN]` item, verify that item against the source, fix confirmed issues, and annotate the same item with `[FIXED <commit>]` before continuing. A missing file or a file with no `[OPEN]` items allows normal progression.
+按两套皮肤、深浅色、长文本、窄屏和字号缩放检查对齐、触控、焦点、语义与正文对比度。区分 JVM、Robolectric、Compose 和 PHY110 实测结果，构建通过不能替代视觉和帧率检查。
+每次进入下个里程碑前先只读检查 `F:\NEXO\_safety\stage3\REVIEW_NOTES.md`。遇到实际 `[OPEN]` 逐项核实，修复并验证后在原条目标记 `[FIXED]` 和本地提交号。没有待处理条目时正常推进。

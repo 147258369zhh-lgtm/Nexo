@@ -2,9 +2,7 @@ package io.github.mangi.nexo.ui.appearance
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RestartAlt
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +22,7 @@ import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference as Over
 import io.github.mangi.nexo.ui.components.NexoSettingsSliderPreference as SliderPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference as SwitchPreference
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 @Composable
 internal fun DiyMaterialOpticsSection(
@@ -68,14 +66,14 @@ internal fun DiyMaterialOpticsSection(
     DiyCollapsibleSection(
         title = "玻璃材质、圆角、切边与投影",
         badge = "透度 ${opacityDraft.roundToInt()}% · 圆角 ${cornerDraft.roundToInt()}% · 切边 ${borderDraft.roundToInt()}%",
-        icon = Icons.Rounded.Palette,
+        icon = NexoIcons.Palette,
         tone = NexoIconTone.TOOL,
         expanded = expanded,
         onToggle = { expanded = !expanded },
         headerAction = {
             NexoCompactAction(
                 text = "重置材质",
-                icon = Icons.Rounded.RestartAlt,
+                icon = NexoIcons.RestartAlt,
                 onClick = {
                     callbacks.update("已重置卡片材质参数") { current ->
                         current.copy(

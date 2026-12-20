@@ -11,14 +11,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.CompareArrows
-import androidx.compose.material.icons.rounded.PushPin
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,7 +171,7 @@ internal fun LearningSettingsScreen(
             2 -> policyListState
             else -> maintenancePanel?.listState ?: policyListState
         },
-        actions = { IconButton(onClick = { MemoryMaintenanceScheduler.enqueue(context, manual = true); mutationError = "已安排整理" }) { Icon(Icons.Rounded.Refresh, contentDescription = "立即整理") } },
+        actions = { IconButton(onClick = { MemoryMaintenanceScheduler.enqueue(context, manual = true); mutationError = "已安排整理" }) { Icon(NexoIcons.Refresh, contentDescription = "立即整理") } },
         aboveContent = {
             Column {
                 moduleTabs()
@@ -277,7 +270,7 @@ internal fun LearningSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NexoIconTile(Icons.Rounded.Psychology, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = enabled)
+                        NexoIconTile(NexoIcons.Psychology, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = enabled)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("学习策略", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                             Text(if (enabled) "自动积累经验" else "已关闭", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -373,7 +366,7 @@ internal fun LearningSettingsScreen(
                     ListEmptyState(
                         title = "没有待启用经验",
                         summary = "审核通过的经验会显示在这里",
-                        icon = Icons.Rounded.Psychology,
+                        icon = NexoIcons.Psychology,
                     )
                 }
             }
@@ -404,7 +397,7 @@ internal fun LearningSettingsScreen(
                     ListEmptyState(
                         title = "尚未确认长期规则",
                         summary = "确认候选后可成为长期规则",
-                        icon = Icons.Rounded.Psychology,
+                        icon = NexoIcons.Psychology,
                     )
                 }
             }
@@ -430,8 +423,8 @@ private fun CandidateCard(candidate: LearningCandidateView, scopeNames: Map<Stri
         DetailListRow(title = candidate.title, preview = candidate.content,
             subtitle = "${io.github.mangi.nexo.ui.screens.memory.memoryScopeName(candidate.scope, scopeNames)} · ${candidate.status.displayName()} · ${candidate.kind.displayName()} · 置信度 ${(candidate.confidence * 100).toInt()}%",
             icon = if (candidate.conflicts.isNotEmpty() || candidate.status == LearningStatus.CONFLICT) {
-                Icons.Rounded.CompareArrows
-            } else Icons.Rounded.FactCheck,
+                NexoIcons.CompareArrows
+            } else NexoIcons.FactCheck,
             tone = if (candidate.conflicts.isNotEmpty() || candidate.status == LearningStatus.CONFLICT) {
                 io.github.mangi.nexo.ui.components.NexoIconTone.RISK
             } else {
@@ -539,7 +532,7 @@ private fun RuleCard(rule: LearningRuleView, scopeNames: Map<String, String>, on
     ) {
         DetailListRow(title = rule.title, preview = rule.content,
             subtitle = "${io.github.mangi.nexo.ui.screens.memory.memoryScopeName(rule.scope, scopeNames)} · v${rule.currentVersion} · ${if (rule.active) "生效" else "已归档"}${if (rule.pinned) " · 已固定" else ""}",
-            icon = if (rule.pinned) Icons.Rounded.PushPin else Icons.Rounded.History, onClick = onClick)
+            icon = if (rule.pinned) NexoIcons.PushPin else NexoIcons.History, onClick = onClick)
     }
 }
 

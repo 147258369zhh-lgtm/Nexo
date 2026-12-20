@@ -19,14 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -247,7 +240,7 @@ internal fun ProactiveAssistantScreen(
                 NexoSettingsSmallTitle(text = title, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 NexoCompactAction(
                     text = "立即扫描",
-                    icon = Icons.Rounded.Refresh,
+                    icon = NexoIcons.Refresh,
                     selected = settings.enabled,
                     enabled = settings.enabled,
                     onClick = ::triggerManualGeneration,
@@ -263,7 +256,7 @@ internal fun ProactiveAssistantScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        NexoIconTile(Icons.Rounded.AutoAwesome, tone = NexoIconTone.AUTOMATION, size = 36.dp, glyphSize = 19.dp)
+                        NexoIconTile(NexoIcons.AutoAwesome, tone = NexoIconTone.AUTOMATION, size = 36.dp, glyphSize = 19.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("当前很安静，暂无待处理建议", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                             Text(
@@ -310,7 +303,7 @@ internal fun ProactiveAssistantScreen(
                             fontWeight = FontWeight.Medium,
                         )
                         Icon(
-                            imageVector = if (expandAllInbox) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (expandAllInbox) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.primary,
                         )
@@ -344,7 +337,7 @@ internal fun ProactiveAssistantScreen(
                             )
                         }
                         Icon(
-                            imageVector = if (expandSilentBatch) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (expandSilentBatch) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -542,7 +535,7 @@ private fun MuseBasicBroadcastGroup(
     NexoSettingsGroup {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NexoIconTile(Icons.Rounded.AutoAwesome, tone = if (settings.enabled) NexoIconTone.AUTOMATION else NexoIconTone.MODEL, size = 40.dp, glyphSize = 22.dp)
+                NexoIconTile(NexoIcons.AutoAwesome, tone = if (settings.enabled) NexoIconTone.AUTOMATION else NexoIconTone.MODEL, size = 40.dp, glyphSize = 22.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("主动助手", style = MiuixTheme.textStyles.main, fontWeight = FontWeight.SemiBold)
@@ -728,7 +721,7 @@ private fun MuseProposalCard(
             ) {
                 NexoCompactAction(
                     text = copy.primaryButtonLabel,
-                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                    icon = NexoIcons.MirroredArrowForward,
                     selected = true,
                     enabled = enabled,
                     onClick = onExecute,
@@ -736,13 +729,13 @@ private fun MuseProposalCard(
                 Spacer(Modifier.weight(1f))
                 NexoCompactAction(
                     text = "稍后",
-                    icon = Icons.Rounded.Schedule,
+                    icon = NexoIcons.Schedule,
                     enabled = enabled,
                     onClick = onSnooze,
                 )
                 NexoCompactAction(
                     text = "忽略",
-                    icon = Icons.Rounded.Close,
+                    icon = NexoIcons.Close,
                     enabled = enabled,
                     onClick = onDismiss,
                 )

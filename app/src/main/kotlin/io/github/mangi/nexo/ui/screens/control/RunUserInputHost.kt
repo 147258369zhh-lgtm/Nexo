@@ -19,10 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -155,7 +152,7 @@ internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false
                 )
             } else {
                 NexoIconTile(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = NexoIcons.AutoAwesome,
                     tone = NexoIconTone.AUTOMATION,
                     accentColor = accent,
                     size = 34.dp,
@@ -208,7 +205,7 @@ internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false
                         color = accent,
                     )
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        imageVector = NexoIcons.KeyboardArrowUp,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(14.dp),
@@ -352,7 +349,7 @@ internal fun RunUserInputHost(
                             )
                         } else {
                             NexoIconTile(
-                                icon = Icons.Rounded.AutoAwesome,
+                                icon = NexoIcons.AutoAwesome,
                                 tone = NexoIconTone.AUTOMATION,
                                 accentColor = accent,
                                 size = 40.dp,
@@ -413,7 +410,7 @@ internal fun RunUserInputHost(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                imageVector = NexoIcons.KeyboardArrowDown,
                                 contentDescription = "收起到悬浮条",
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(18.dp),

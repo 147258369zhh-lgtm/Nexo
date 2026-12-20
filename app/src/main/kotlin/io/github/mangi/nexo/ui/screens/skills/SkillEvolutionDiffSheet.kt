@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.History
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +67,7 @@ internal fun SkillEvolutionPendingDraftRow(
         title = draft.title,
         preview = draft.summary,
         subtitle = "${skillEvolutionTriggerLabel(draft.evidence.triggerKind)} · +${draft.addedLines} / -${draft.removedLines}",
-        icon = Icons.Rounded.AutoAwesome,
+        icon = NexoIcons.AutoAwesome,
         tone = NexoIconTone.MEMORY,
         value = "待采纳",
         onClick = onClick,
@@ -378,7 +376,7 @@ internal fun SkillImmutableHistoryEntryRow(
     DetailListRow(
         title = "Diff 变更与一键回滚",
         subtitle = "待采纳提案 $pendingDraftCount 项 · SHA-256 不可变快照 $versionCount 个",
-        icon = Icons.Rounded.History,
+        icon = NexoIcons.History,
         tone = NexoIconTone.MEMORY,
         value = if (pendingDraftCount > 0) "查看 Diff" else "历史",
         onClick = onClick,

@@ -15,7 +15,6 @@ import kotlinx.coroutines.sync.withLock
 /** 只在事务提交后推进保存基线，不持有输入草稿、待发送图片等临时 UI 状态。 */
 internal class AgentConversationPersistence(initial: AgentConversationStore.Snapshot? = null) {
     private val mutex = Mutex()
-    private val hasBaseline = initial != null
     // 未对齐的会话不进入基线，首次保存按新会话整段写入，重排 sort_index。
     private var saved = initial?.let { snapshot -> project(snapshot, emptyMap()) - snapshot.unalignedConversationIds }.orEmpty()
     // 跟踪 UI 已知会话集合，避免盲删后台任务（如 Proactive / 定时摘要）直接写入 Room 的新会话。
@@ -23,13 +22,9 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
 
     suspend fun save(context: Context, snapshot: AgentConversationStore.Snapshot) = mutex.withLock {
         val current = project(snapshot, saved)
-        val explicitDeleted = if (hasBaseline || knownIds.isNotEmpty() || snapshot.deletedConversationIds.isNotEmpty()) {
-            (knownIds - current.keys) + snapshot.deletedConversationIds
-        } else {
-            null
-        }
+        val explicitDeleted = (knownIds - current.keys) + snapshot.deletedConversationIds
         // Retire recovery markers before deleting a room row, so a crash cannot resurrect it.
-        for (id in explicitDeleted.orEmpty()) {
+        for (id in explicitDeleted) {
             if (id.startsWith("draft-")) ConversationDraftRepository.get(context).untrackPending(id).await()
         }
         AgentConversationStore.saveChanges(

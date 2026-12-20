@@ -17,13 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddTask
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Forum
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -151,7 +145,7 @@ internal fun MeetingCompactSpeechCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = if (isSummary) Icons.Rounded.AutoAwesome else Icons.Rounded.Forum,
+                        imageVector = if (isSummary) NexoIcons.AutoAwesome else NexoIcons.Forum,
                         contentDescription = null,
                         tint = badgeAccent,
                         modifier = Modifier.size(11.5.dp),
@@ -190,7 +184,7 @@ internal fun MeetingCompactSpeechCard(
                     ) {
                         if (info.hasCodeBlock) {
                             Icon(
-                                imageVector = Icons.Rounded.Code,
+                                imageVector = NexoIcons.Code,
                                 contentDescription = null,
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(11.dp),
@@ -240,7 +234,7 @@ internal fun MeetingCompactSpeechCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
+                    imageVector = NexoIcons.ExpandMore,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier
@@ -356,7 +350,7 @@ internal fun MeetingCompactSpeechCard(
                     onExtractTask?.let { extract ->
                         MeetingSummaryDockButton(
                             label = "提取为自动任务",
-                            icon = Icons.Rounded.AddTask,
+                            icon = NexoIcons.AddTask,
                             accent = NexoIconTone.AUTOMATION.accent,
                             primary = true,
                             onClick = extract,
@@ -366,7 +360,7 @@ internal fun MeetingCompactSpeechCard(
                 if (expanded && digest != null) {
                     MeetingSummaryDockButton(
                         label = "收起全文",
-                        icon = Icons.Rounded.ExpandLess,
+                        icon = NexoIcons.ExpandLess,
                         accent = colors.onSurfaceVariantSummary,
                         primary = false,
                         onClick = onToggleExpanded,

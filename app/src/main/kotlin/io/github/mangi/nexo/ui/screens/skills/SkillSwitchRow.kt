@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,7 +148,7 @@ internal fun SkillSwitchRow(
                     size = 34.dp,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreHoriz,
+                        imageVector = NexoIcons.MoreHoriz,
                         contentDescription = stringResource(R.string.skills_more_named, skill.name),
                         modifier = Modifier.size(20.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -194,7 +191,7 @@ internal fun SkillSwitchRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (hasEvolutionHistory && skill.versions.isNotEmpty()) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = NexoIcons.AutoAwesome,
                     contentDescription = null,
                     modifier = Modifier.padding(end = 5.dp).size(15.dp),
                     tint = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
@@ -244,7 +241,7 @@ internal fun SkillSwitchRow(
         reviewLabel?.let { label ->
             Row(modifier = Modifier.padding(top = 5.dp)) {
                 Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
+                    imageVector = NexoIcons.WarningAmber,
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = if (enabled) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.disabledOnSecondaryVariant,

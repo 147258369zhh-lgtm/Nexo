@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -200,7 +199,7 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
                 PromptEmptyState(
                     title = "尚未选择可用模型",
                     summary = "请先在模型提供商中启用至少一个服务商和模型，即可预览实际装配结果。",
-                    icon = Icons.Rounded.Visibility,
+                    icon = NexoIcons.Visibility,
                 )
             }
         }
@@ -214,7 +213,7 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
                     PromptEmptyState(
                         title = "当前条件无生效片段",
                         summary = "所选模型、阶段与范围下没有启用的绑定模板或自动匹配模组。",
-                        icon = Icons.Rounded.Visibility,
+                        icon = NexoIcons.Visibility,
                     )
                 }
             }

@@ -20,16 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FolderShared
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Terminal
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -211,7 +202,7 @@ internal fun RemoteDevQuickCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Code,
+                    icon = NexoIcons.Code,
                     tone = NexoIconTone.AUTOMATION,
                     size = 34.dp,
                     glyphSize = 18.dp,
@@ -242,7 +233,7 @@ internal fun RemoteDevQuickCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = NexoIcons.Refresh,
                         contentDescription = stringResource(R.string.remote_dev_refresh),
                         tint = if (localBusy) colors.disabledOnSecondaryVariant else colors.onSurfaceVariantActions,
                         modifier = Modifier.size(18.dp),
@@ -301,7 +292,7 @@ internal fun RemoteDevQuickCard(
                         if (ssh.sshPackageMissing) {
                             NexoCompactAction(
                                 text = if (installingSsh) "安装中" else "安装 SSH",
-                                icon = Icons.Rounded.Download,
+                                icon = NexoIcons.Download,
                                 selected = true,
                                 enabled = actionEnabled,
                                 onClick = ::installSshPackage,
@@ -309,7 +300,7 @@ internal fun RemoteDevQuickCard(
                         } else {
                             NexoCompactAction(
                                 text = stringResource(if (ssh.running) R.string.remote_dev_ssh_stop else R.string.remote_dev_ssh_start),
-                                icon = Icons.Rounded.Terminal,
+                                icon = NexoIcons.Terminal,
                                 selected = ssh.running,
                                 enabled = actionEnabled,
                                 onClick = { runServiceAction { if (ssh.running) service.stopSsh() else service.startSsh() } },
@@ -317,19 +308,19 @@ internal fun RemoteDevQuickCard(
                         }
                         NexoCompactAction(
                             text = "公钥",
-                            icon = Icons.Rounded.Key,
+                            icon = NexoIcons.Key,
                             enabled = !localBusy,
                             onClick = ::openKeysDialog,
                         )
                         NexoCompactAction(
                             text = stringResource(R.string.remote_dev_copy),
-                            icon = Icons.Rounded.ContentCopy,
+                            icon = NexoIcons.ContentCopy,
                             enabled = ssh.sshCommand.isNotBlank(),
                             onClick = { copyText("SSH", ssh.sshCommand) },
                         )
                         NexoCompactAction(
                             text = stringResource(R.string.remote_dev_copy_vscode),
-                            icon = Icons.Rounded.Code,
+                            icon = NexoIcons.Code,
                             enabled = ssh.vscodeSnippet.isNotBlank(),
                             onClick = { copyText("VS Code", ssh.vscodeSnippet) },
                         )
@@ -368,14 +359,14 @@ internal fun RemoteDevQuickCard(
                     ) {
                         NexoCompactAction(
                             text = stringResource(if (webDav.running) R.string.remote_dev_webdav_stop else R.string.remote_dev_webdav_start),
-                            icon = Icons.Rounded.FolderShared,
+                            icon = NexoIcons.FolderShared,
                             selected = webDav.running,
                             enabled = actionEnabled,
                             onClick = { runServiceAction { if (webDav.running) service.stopWebDav() else service.startWebDav() } },
                         )
                         NexoCompactAction(
                             text = stringResource(R.string.remote_dev_copy_webdav),
-                            icon = Icons.Rounded.ContentCopy,
+                            icon = NexoIcons.ContentCopy,
                             enabled = webDav.running && !webDav.ephemeralPassword.isNullOrBlank(),
                             onClick = { copyText("WebDAV", webDav.credentialsClipboardText()) },
                         )
@@ -520,13 +511,13 @@ private fun RemoteDevPortItemRow(
         )
         PortMiniChip(
             text = stringResource(R.string.remote_dev_open),
-            icon = Icons.Rounded.OpenInBrowser,
+            icon = NexoIcons.OpenInBrowser,
             emphasized = true,
             onClick = onOpen,
         )
         PortMiniChip(
             text = stringResource(R.string.remote_dev_copy),
-            icon = Icons.Rounded.ContentCopy,
+            icon = NexoIcons.ContentCopy,
             emphasized = false,
             onClick = onCopy,
         )
@@ -625,7 +616,7 @@ private fun SshAuthorizedKeysDialog(
                 }
                 NexoCompactAction(
                     text = "清空公钥",
-                    icon = Icons.Rounded.DeleteOutline,
+                    icon = NexoIcons.DeleteOutline,
                     onClick = onClearAll,
                 )
             }

@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CompareArrows
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +58,7 @@ internal fun MemoryConflictInboxPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NexoIconTile(Icons.Rounded.CheckCircle, tone = NexoIconTone.SYSTEM, size = 50.dp, glyphSize = 24.dp)
+                NexoIconTile(NexoIcons.CheckCircle, tone = NexoIconTone.SYSTEM, size = 50.dp, glyphSize = 24.dp)
                 Text("暂无待处理的记忆冲突", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
                 Text(
                     "无冲突记忆已自动生效；仅当新提取事实与现有有效记忆矛盾时才会进入此处。",
@@ -85,7 +83,7 @@ internal fun MemoryConflictInboxPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NexoIconTile(Icons.Rounded.CompareArrows, tone = NexoIconTone.RISK, size = 34.dp, glyphSize = 18.dp)
+                        NexoIconTile(NexoIcons.CompareArrows, tone = NexoIconTone.RISK, size = 34.dp, glyphSize = 18.dp)
                         Column(Modifier.weight(1f)) {
                             Text(candidate.topic, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                             Text(

@@ -141,7 +141,7 @@ internal fun Modifier.nexoLiveGlassBackdrop(
                         }
                     }
                 },
-                highlight = null,
+
             )
     }
     return this.then(blurMod)

@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Warning
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -106,9 +103,9 @@ internal fun MeetingRoutePreview(
     ) {
         Icon(
             imageVector = when {
-                warning -> Icons.Rounded.Warning
-                workflowTitle != null && !workflowFollowUp -> Icons.Rounded.AutoAwesome
-                else -> Icons.AutoMirrored.Rounded.Send
+                warning -> NexoIcons.Warning
+                workflowTitle != null && !workflowFollowUp -> NexoIcons.AutoAwesome
+                else -> NexoIcons.MirroredSend
             },
             contentDescription = null,
             tint = if (warning) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,

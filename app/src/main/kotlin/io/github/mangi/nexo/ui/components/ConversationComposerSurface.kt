@@ -21,8 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,7 +138,7 @@ internal fun ComposerStopButton(
         elevated = false,
     ) {
         NexoSculptedIcon(
-            icon = Icons.Rounded.Stop,
+            icon = NexoIcons.Stop,
             contentDescription = contentDescription,
             size = 18.dp,
             tint = MiuixTheme.colorScheme.onSurface,

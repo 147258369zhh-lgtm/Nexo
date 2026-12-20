@@ -5,8 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -54,7 +53,7 @@ internal fun ProjectWorkingCopiesDialog(context: Context, project: ProjectEntity
             }
             if (loadState == ProjectDetailsDataLoadState.Loaded) items(rows, key = { it.relativePath }) { copy ->
                 DetailListRow(title = java.text.SimpleDateFormat("MM-dd HH:mm", LocalConfiguration.current.locales[0]).format(java.util.Date(copy.createdAt)),
-                    icon = Icons.Rounded.FolderOpen, tone = NexoIconTone.DATA, onClick = { onOpen(copy.relativePath) })
+                    icon = NexoIcons.FolderOpen, tone = NexoIconTone.DATA, onClick = { onOpen(copy.relativePath) })
             }
         }
     }

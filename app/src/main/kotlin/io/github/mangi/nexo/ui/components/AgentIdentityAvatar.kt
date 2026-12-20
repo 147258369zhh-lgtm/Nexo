@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,7 +48,7 @@ internal fun AgentIdentityAvatar(
     displayName: String,
     seed: String = displayName,
     size: Dp = 40.dp,
-    icon: ImageVector? = Icons.Rounded.AutoAwesome,
+    icon: ImageVector? = NexoIcons.AutoAwesome,
     statusColor: Color? = null,
     statusDescription: String? = null,
     selected: Boolean = false,

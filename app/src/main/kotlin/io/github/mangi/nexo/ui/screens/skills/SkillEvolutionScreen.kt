@@ -2,8 +2,7 @@ package io.github.mangi.nexo.ui.screens.skills
 
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
@@ -103,7 +102,7 @@ private fun LegacySkillEvolutionScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(recipes) { notice = SkillEvolution.notice(context) }
     MiuixScaffoldPage("Skill 进化", onBack, actions = {
-        IconButton(onClick = { SkillEvolution.enqueue(context, immediate = true); message = "已加入整理队列" }) { Icon(Icons.Rounded.Refresh, "整理 Skill 证据") }
+        IconButton(onClick = { SkillEvolution.enqueue(context, immediate = true); message = "已加入整理队列" }) { Icon(NexoIcons.Refresh, "整理 Skill 证据") }
     }, overlay = {
         if (sheetSkillId != null) {
             SkillEvolutionDiffSheet(
@@ -163,7 +162,7 @@ private fun LegacySkillEvolutionScreen(onBack: () -> Unit) {
             endActions = { IconButton(onClick = {
                 SkillEvolution.dismissNotice(context)
                 notice = null
-            }) { Icon(Icons.Rounded.Close, "关闭通知") } },
+            }) { Icon(NexoIcons.Close, "关闭通知") } },
         ) } }
         if (pendingDrafts.isNotEmpty()) {
             item { SmallTitle("待采纳 Diff 提案 · ${pendingDrafts.size}") }
@@ -181,12 +180,12 @@ private fun LegacySkillEvolutionScreen(onBack: () -> Unit) {
             activeHistoryTarget = item.skillId to item.title.ifBlank { item.skillId }
         }
         item { SmallTitle("能力候选 · ${recipes.size}") }
-        if (recipes.isEmpty() && evolvedInstalled.isEmpty()) item { ListEmptyState(title = "暂无能力候选", summary = "从任务结果提炼，或在会话输入「生成 Skill：用途和做法」", icon = Icons.Rounded.AutoAwesome) }
+        if (recipes.isEmpty() && evolvedInstalled.isEmpty()) item { ListEmptyState(title = "暂无能力候选", summary = "从任务结果提炼，或在会话输入「生成 Skill：用途和做法」", icon = NexoIcons.AutoAwesome) }
         recipes.forEach { recipe -> item(key = recipe.id) {
             var evidence by remember(recipe.updatedAt) { mutableIntStateOf(0) }
             LaunchedEffect(recipe.updatedAt) { evidence = withContext(Dispatchers.IO) { SkillEvolution.evidenceForDraft(context, recipe).size } }
             DetailListRow(recipe.title, "${skillRecipeState(recipe.state)} · $evidence / ${SkillEvolution.evidenceRequired(recipe)} 个来源 · ${skillScopeLabel(recipe.scope)}",
-                Icons.Rounded.AutoAwesome, preview = recipe.description,
+                NexoIcons.AutoAwesome, preview = recipe.description,
                 value = if (recipe.version > 0) "v${recipe.version}${if (recipe.state == "update_butler_approved") " · 待更新" else ""}" else null,
                 onClick = { selected = recipe })
         } }
@@ -262,7 +261,7 @@ internal fun SkillRecipeDetail(initial: SkillRecipe, onBack: () -> Unit) {
             enabled = !busy && recipe.state !in setOf("rejected", "merged", "conflict", "locked") &&
                 eligibleEvidence >= SkillEvolution.evidenceRequired(recipe),
             onClick = { action { SkillEvolution.publish(context, recipe.id, recipe.updatedAt, body) } },
-        ) { Icon(Icons.Rounded.Check, if (recipe.version > 0) "确认更新" else "确认启用") }
+        ) { Icon(NexoIcons.Check, if (recipe.version > 0) "确认更新" else "确认启用") }
     }, overlay = {
         if (showDiffSheet) {
             SkillEvolutionDiffSheet(
@@ -317,7 +316,7 @@ internal fun SkillRecipeDetail(initial: SkillRecipe, onBack: () -> Unit) {
                 SkillEvolution.isUserDraft(source) -> "用户要求生成"
                 else -> "成功执行证据"
             }; "used_success" -> "调用后完成"; "used_failure" -> "调用后未完成"; else -> "来源记录" }
-            DetailListRow(label, sourceRun.ifBlank { source.runId }, Icons.Rounded.ReceiptLong, preview = task.ifBlank { source.detail })
+            DetailListRow(label, sourceRun.ifBlank { source.runId }, NexoIcons.ReceiptLong, preview = task.ifBlank { source.detail })
             proof?.optJSONArray("context_tools")?.let { tools ->
                 val names = (0 until tools.length()).map { tools.optString(it) }.filter(String::isNotBlank)
                 BasicComponent(title = "已核验工具回执", summary = names.joinToString("、") + "\n只证明原任务的工具返回成功，不证明拟稿已试跑，也不增加任何权限。")
@@ -333,7 +332,7 @@ internal fun SkillRecipeDetail(initial: SkillRecipe, onBack: () -> Unit) {
         }
         versions.forEach { version -> item(key = "version:${version.version}") {
             val canRestore = version.version < recipe.version && recipe.state !in setOf("conflict", "paused", "merged", "rejected")
-            DetailListRow("v${version.version}", if (canRestore) "恢复为新版本" else "已发布记录", Icons.Rounded.History,
+            DetailListRow("v${version.version}", if (canRestore) "恢复为新版本" else "已发布记录", NexoIcons.History,
                 onClick = { if (!busy && canRestore) restoreTarget = version })
         } }
         restoreTarget?.let { version -> item {

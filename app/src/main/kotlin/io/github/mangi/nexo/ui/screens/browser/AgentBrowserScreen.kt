@@ -16,10 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.QrCodeScanner
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -568,8 +565,8 @@ internal fun AgentBrowserScreen(
                     Box(Modifier.matchParentSize().background(tokens.surfaceElevated, smoothShape(22.dp)))
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NexoCompactAction(text = stringResource(R.string.browser_scan_qr), icon = Icons.Rounded.QrCodeScanner, enabled = !actionPending, onClick = onScanQr)
-                    NexoCompactAction(text = stringResource(R.string.browser_finish_takeover), icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
+                    NexoCompactAction(text = stringResource(R.string.browser_scan_qr), icon = NexoIcons.QrCodeScanner, enabled = !actionPending, onClick = onScanQr)
+                    NexoCompactAction(text = stringResource(R.string.browser_finish_takeover), icon = NexoIcons.MirroredArrowBack, onClick = onBack)
                 }
             }
         }
@@ -781,7 +778,7 @@ internal fun AgentBrowserScreen(
                         }
                         if (selected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = NexoIcons.Check,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = MiuixTheme.colorScheme.primary,

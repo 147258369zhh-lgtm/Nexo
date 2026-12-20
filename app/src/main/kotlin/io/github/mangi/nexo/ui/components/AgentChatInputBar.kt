@@ -77,19 +77,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.ManageSearch
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Videocam
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -735,7 +723,7 @@ internal fun AgentChatInputBar(
                                 elevated = false,
                             ) {
                                 NexoSculptedIcon(
-                                    icon = Icons.Rounded.Close,
+                                    icon = NexoIcons.Close,
                                     contentDescription = stringResource(R.string.ui_cancel_edit_c698df),
                                     size = ComposerActionGlyphSize,
                                     tint = MiuixTheme.colorScheme.onSurface,
@@ -1226,23 +1214,23 @@ internal fun DirectMediaOptions(subject: ConversationSubject?, canGenerate: Bool
         ?.defaultMusicGeneration
     val generateHint = "请先输入描述，且不要附加文件"
     val choose: (ComposerMediaAction) -> Unit = { value -> option = value.takeUnless { it == option } }
-    DirectMediaOptionRow(Icons.Rounded.Image, "本次生图", if (canGenerate) "使用当前描述，不切换会话模型" else generateHint,
+    DirectMediaOptionRow(NexoIcons.Image, "本次生图", if (canGenerate) "使用当前描述，不切换会话模型" else generateHint,
         option == ComposerMediaAction.Generate, accent, canGenerate) { choose(ComposerMediaAction.Generate) }
     if (persistedSubject != null) {
-        DirectMediaOptionRow(Icons.Rounded.AutoFixHigh, "本次改图", "使用会话文件中已导入的图片或作品",
+        DirectMediaOptionRow(NexoIcons.AutoFixHigh, "本次改图", "使用会话文件中已导入的图片或作品",
             option == ComposerMediaAction.Edit, accent, canGenerate) { choose(ComposerMediaAction.Edit) }
     }
-    DirectMediaOptionRow(Icons.Rounded.Videocam, "本次文生视频", if (textVideoSupported) "选择本次使用的视频模型" else "请接入视频模型并开启云端视频生成",
+    DirectMediaOptionRow(NexoIcons.Videocam, "本次文生视频", if (textVideoSupported) "选择本次使用的视频模型" else "请接入视频模型并开启云端视频生成",
         option == ComposerMediaAction.TextVideo, accent, canGenerate && textVideoSupported) { choose(ComposerMediaAction.TextVideo) }
     if (persistedSubject != null) {
-        DirectMediaOptionRow(Icons.Rounded.Videocam, "本次图生视频", if (imageVideoSupported) "选择已导入图片和模型" else "请接入视频模型并开启云端视频生成",
+        DirectMediaOptionRow(NexoIcons.Videocam, "本次图生视频", if (imageVideoSupported) "选择已导入图片和模型" else "请接入视频模型并开启云端视频生成",
             option == ComposerMediaAction.ImageVideo, accent, canGenerate && imageVideoSupported) { choose(ComposerMediaAction.ImageVideo) }
-        DirectMediaOptionRow(Icons.Rounded.ManageSearch, "查询媒体任务", "查询当前会话的原任务，不重新提交生成",
+        DirectMediaOptionRow(NexoIcons.ManageSearch, "查询媒体任务", "查询当前会话的原任务，不重新提交生成",
             option == ComposerMediaAction.Status, accent, canQuery) { choose(ComposerMediaAction.Status) }
     }
-    DirectMediaOptionRow(Icons.Rounded.MusicNote, "本次生成音乐", if (musicSelection == null) "请设置默认音乐模型并启用音乐生成" else "使用当前描述，生成约 30 秒的 MP3",
+    DirectMediaOptionRow(NexoIcons.MusicNote, "本次生成音乐", if (musicSelection == null) "请设置默认音乐模型并启用音乐生成" else "使用当前描述，生成约 30 秒的 MP3",
         option == ComposerMediaAction.Music, accent, canGenerate && musicSelection != null) { choose(ComposerMediaAction.Music) }
-    DirectMediaOptionRow(Icons.Rounded.RecordVoiceOver, "本次配音", if (speechProvider == null) "请先配置语音合成服务" else "把当前文字直接生成 WAV",
+    DirectMediaOptionRow(NexoIcons.RecordVoiceOver, "本次配音", if (speechProvider == null) "请先配置语音合成服务" else "把当前文字直接生成 WAV",
         option == ComposerMediaAction.Speech, accent, canGenerate && speechProvider != null) { choose(ComposerMediaAction.Speech) }
     if (option == ComposerMediaAction.Status && canQuery && persistedSubject != null) {
         SessionMediaTaskChoices(persistedSubject, onSubmit)
@@ -1250,8 +1238,8 @@ internal fun DirectMediaOptions(subject: ConversationSubject?, canGenerate: Bool
         NexoTextField(value = taskId, onValueChange = { taskId = it.take(128) }, label = "原任务 ID", singleLine = true,
             modifier = Modifier.fillMaxWidth())
         val valid = RuntimeDirectMediaActions.validTaskId(taskId.trim())
-        DirectMediaOptionRow(Icons.Rounded.Image, "查询图片任务", null, false, accent, valid) { onSubmit(Action.Status(false, taskId.trim())) }
-        DirectMediaOptionRow(Icons.Rounded.Videocam, "查询视频任务", null, false, accent, valid) { onSubmit(Action.Status(true, taskId.trim())) }
+        DirectMediaOptionRow(NexoIcons.Image, "查询图片任务", null, false, accent, valid) { onSubmit(Action.Status(false, taskId.trim())) }
+        DirectMediaOptionRow(NexoIcons.Videocam, "查询视频任务", null, false, accent, valid) { onSubmit(Action.Status(true, taskId.trim())) }
     } else if (canGenerate) when (option) {
         ComposerMediaAction.Generate -> DirectImageModelChoices(edit = false) { onSubmit(Action.Image(it)) }
         ComposerMediaAction.Edit -> persistedSubject?.let { selected ->
@@ -1266,11 +1254,11 @@ internal fun DirectMediaOptions(subject: ConversationSubject?, canGenerate: Bool
             }
         }
         ComposerMediaAction.Music -> musicSelection?.let { selection ->
-            DirectMediaOptionRow(Icons.Rounded.MusicNote, "生成音乐", "可按描述包含人声", false, accent, true) { onSubmit(Action.Music(selection)) }
-            DirectMediaOptionRow(Icons.Rounded.MusicNote, "生成纯配乐", "不含人声", false, accent, true) { onSubmit(Action.Music(selection, instrumental = true)) }
+            DirectMediaOptionRow(NexoIcons.MusicNote, "生成音乐", "可按描述包含人声", false, accent, true) { onSubmit(Action.Music(selection)) }
+            DirectMediaOptionRow(NexoIcons.MusicNote, "生成纯配乐", "不含人声", false, accent, true) { onSubmit(Action.Music(selection, instrumental = true)) }
         }
         ComposerMediaAction.Speech -> speechProvider?.let { provider ->
-            DirectMediaOptionRow(Icons.Rounded.RecordVoiceOver, "生成配音", provider.name, false, accent, true) { onSubmit(Action.Speech(provider)) }
+            DirectMediaOptionRow(NexoIcons.RecordVoiceOver, "生成配音", provider.name, false, accent, true) { onSubmit(Action.Speech(provider)) }
         }
         ComposerMediaAction.Status, null -> Unit
     }
@@ -1327,7 +1315,7 @@ private fun SessionMediaTaskChoices(subject: ConversationSubject, onSubmit: (Act
                 SubjectMediaTasksRepository.Entry.Status.UNKNOWN -> "未确认"
             }
             DirectMediaOptionRow(
-                icon = if (task.video) Icons.Rounded.Videocam else Icons.Rounded.Image,
+                icon = if (task.video) NexoIcons.Videocam else NexoIcons.Image,
                 title = "${if (task.video) "视频" else "图片"} · $label",
                 summary = task.id,
                 selected = false,
@@ -1363,7 +1351,7 @@ private fun DirectMediaImageChoices(subject: ConversationSubject, onSelected: @C
         else -> {
             ComposerPopupSectionLabel("选择要编辑的原图（最近 24 张）", accent)
             choices.forEach { (id, label) ->
-                DirectMediaOptionRow(Icons.Rounded.Image, label, "", selected == id, accent, true) {
+                DirectMediaOptionRow(NexoIcons.Image, label, "", selected == id, accent, true) {
                     selected = id.takeUnless { it == selected }
                 }
             }
@@ -1387,11 +1375,11 @@ private fun DirectVideoModelChoices(
     models.sortedByDescending { VideoModelBinding(it.provider.id, it.model.id) == default }.forEach { (provider, model) ->
         val binding = VideoModelBinding(provider.id, model.id)
         val isDefault = binding == default
-        DirectMediaOptionRow(Icons.Rounded.Videocam, model.displayName, if (isDefault) "${provider.name} · 默认" else provider.name,
+        DirectMediaOptionRow(NexoIcons.Videocam, model.displayName, if (isDefault) "${provider.name} · 默认" else provider.name,
             isDefault, accent, true) { onSubmit(Action.Video(model.modelId, artifactId, binding)) }
     }
     legacyModel?.let { model ->
-        DirectMediaOptionRow(Icons.Rounded.Videocam, model, "原有百炼云端连接", false, accent, true) { onSubmit(Action.Video(model, artifactId)) }
+        DirectMediaOptionRow(NexoIcons.Videocam, model, "原有百炼云端连接", false, accent, true) { onSubmit(Action.Video(model, artifactId)) }
     }
 }
 
@@ -1415,7 +1403,7 @@ private fun DirectImageModelChoices(edit: Boolean, onSubmit: (ImageModelBinding)
                 val binding = ImageModelBinding(provider.id, model.id)
                 val default = binding == if (edit) policy.defaultImageEditing else policy.defaultImageGeneration
                 DirectMediaOptionRow(
-                    icon = Icons.Rounded.Image,
+                    icon = NexoIcons.Image,
                     title = model.displayName.ifBlank { model.modelId },
                     summary = if (default) "${provider.name} · 默认${if (edit) "改图" else "生图"}" else provider.name,
                     selected = default,
@@ -1495,7 +1483,7 @@ internal fun PendingImageStrip(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = NexoIcons.Close,
                             contentDescription = stringResource(R.string.ui_remove_image_089db3),
                             modifier = Modifier.size(11.dp),
                             tint = Color.White,

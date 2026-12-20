@@ -13,11 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.annotation.DrawableRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Dns
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -133,7 +129,7 @@ internal fun FallbackModelPickerPage(
                     option = UnifiedModelSpecialOption(
                         title = clearTitle,
                         selected = selected == null,
-                        icon = Icons.Rounded.Block,
+                        icon = NexoIcons.Block,
                         onClick = onClear,
                     ),
                     modifier = Modifier.padding(horizontal = pageHorizontal, vertical = 4.dp),
@@ -185,7 +181,7 @@ internal fun FallbackPickerRow(
     subtitle: String?,
     selected: Boolean,
     @DrawableRes logoRes: Int?,
-    fallbackIcon: ImageVector = Icons.Rounded.Dns,
+    fallbackIcon: ImageVector = NexoIcons.Dns,
     avatarSize: Dp = 30.dp,
     trailingCheck: Boolean = false,
     trailingChevron: Boolean = false,
@@ -203,7 +199,7 @@ internal fun FallbackPickerRow(
         UnifiedBrandAvatar(
             logoRes = logoRes,
             fallbackIcon = fallbackIcon,
-            tint = if (fallbackIcon == Icons.Rounded.Block) scheme.onSurfaceVariantSummary else scheme.primary,
+            tint = if (fallbackIcon == NexoIcons.Block) scheme.onSurfaceVariantSummary else scheme.primary,
             size = avatarSize,
             cornerRadius = if (avatarSize >= 34.dp) 10.dp else 9.dp,
         )
@@ -229,14 +225,14 @@ internal fun FallbackPickerRow(
         }
         if (selected && trailingCheck) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = NexoIcons.Check,
                 contentDescription = null,
                 tint = scheme.primary,
                 modifier = Modifier.size(18.dp),
             )
         } else if (trailingChevron) {
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = NexoIcons.ChevronRight,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
                 modifier = Modifier.size(17.dp),

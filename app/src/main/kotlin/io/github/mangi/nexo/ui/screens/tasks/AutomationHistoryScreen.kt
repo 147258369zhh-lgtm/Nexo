@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -208,7 +206,7 @@ internal fun AutomationHistoryScreen(run: AgentTaskRunEntity, onBack: () -> Unit
     MiuixScaffoldPage("运行详情", onBack, actions = {
         if (current?.state?.terminal == false) IconButton(onClick = {
             scope.launch { AutomationTaskActions.cancelRun(context, run.id) }
-        }) { Icon(Icons.Rounded.Stop, "停止任务") }
+        }) { Icon(NexoIcons.Stop, "停止任务") }
     }) {
         item(key = "run_summary") {
             val state = current ?: run
@@ -288,7 +286,7 @@ internal fun AutomationHistoryScreen(run: AgentTaskRunEntity, onBack: () -> Unit
                     DetailListRow(
                         artifact.label,
                         if (artifact.status == ArtifactStatus.VERIFIED) "打开文件" else "文件暂不可用",
-                        Icons.Rounded.InsertDriveFile,
+                        NexoIcons.InsertDriveFile,
                         onClick = { showFiles = true },
                     )
                 }

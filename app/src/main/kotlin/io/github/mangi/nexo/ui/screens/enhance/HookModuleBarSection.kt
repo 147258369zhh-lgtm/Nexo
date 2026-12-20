@@ -9,16 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.Assistant
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.ScreenshotMonitor
-import androidx.compose.material.icons.rounded.SmartToy
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -180,7 +171,7 @@ private fun AuxiliaryHookBreakersCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NexoIconTile(
-                icon = Icons.Rounded.MonitorHeart,
+                icon = NexoIcons.MonitorHeart,
                 tone = if (trippedCount > 0) NexoIconTone.RISK else NexoIconTone.SYSTEM,
                 size = 34.dp,
                 glyphSize = 18.dp,
@@ -211,7 +202,7 @@ private fun AuxiliaryHookBreakersCard(
                     )
             }
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                 contentDescription = if (expanded) "收起" else "展开",
                 modifier = Modifier.size(20.dp),
                 tint = colors.onSurfaceVariantActions,
@@ -405,12 +396,12 @@ private fun statusTone(status: HookModuleHealthStatus): NexoStatusTone = when (s
 }
 
 private fun moduleIcon(id: HookModuleId): ImageVector = when (id) {
-    HookModuleId.BREENO_TAKEOVER -> Icons.Rounded.Assistant
-    HookModuleId.XIAOAI_TAKEOVER -> Icons.Rounded.SmartToy
-    HookModuleId.ACCESSIBILITY_KEEP_ALIVE -> Icons.Rounded.Accessibility
-    HookModuleId.VIRTUAL_DISPLAY_UNLOCK -> Icons.Rounded.Layers
-    HookModuleId.COLOROS_BREENO_MEMORY_SYNC -> Icons.Rounded.Memory
-    HookModuleId.ALLOW_SCREENSHOT_FLAG_SECURE -> Icons.Rounded.ScreenshotMonitor
+    HookModuleId.BREENO_TAKEOVER -> NexoIcons.Assistant
+    HookModuleId.XIAOAI_TAKEOVER -> NexoIcons.SmartToy
+    HookModuleId.ACCESSIBILITY_KEEP_ALIVE -> NexoIcons.Accessibility
+    HookModuleId.VIRTUAL_DISPLAY_UNLOCK -> NexoIcons.Layers
+    HookModuleId.COLOROS_BREENO_MEMORY_SYNC -> NexoIcons.Memory
+    HookModuleId.ALLOW_SCREENSHOT_FLAG_SECURE -> NexoIcons.ScreenshotMonitor
 }
 
 private fun moduleIconTone(id: HookModuleId): NexoIconTone = when (id) {

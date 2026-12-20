@@ -261,11 +261,26 @@ class SkillVersionService(
         if (archive.length() > MAX_ARCHIVE_FILE_BYTES) {
             return SkillVersionRestoreOutcome.Failure("版本归档超过恢复大小限制")
         }
-        // Read the verified archive before the pre-restore backup can prune the oldest version.
-        val archiveBytes = runCatching { archive.readBytes() }.getOrElse {
-            return SkillVersionRestoreOutcome.Failure("无法读取版本归档")
+        // A pre-restore backup can prune this version. Keep a bounded private copy until installation ends.
+        val staging = runCatching { store.newArchiveFile() }.getOrElse {
+            return SkillVersionRestoreOutcome.Failure("无法创建临时版本归档")
         }
-        val actualSha = sha256(archiveBytes)
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            archive.inputStream().buffered().use { input ->
+                java.security.DigestOutputStream(staging.outputStream().buffered(), digest).use { out ->
+                    copyBounded(input, out, MAX_ARCHIVE_FILE_BYTES)
+                }
+            }
+            restoreVerified(backup, staging, digest.digest().toHex())
+        } catch (failure: java.io.IOException) {
+            SkillVersionRestoreOutcome.Failure("无法读取版本归档")
+        } finally {
+            if (!staging.delete() && staging.exists()) android.util.Log.w("SkillVersionService", "临时版本归档清理失败")
+        }
+    }
+
+    private fun restoreVerified(backup: SkillVersionBackup, staging: File, actualSha: String): SkillVersionRestoreOutcome {
         if (actualSha != backup.archiveSha256) {
             return SkillVersionRestoreOutcome.Failure("版本归档校验失败，已拒绝恢复")
         }
@@ -277,7 +292,7 @@ class SkillVersionService(
         }
         val result = runCatching {
             installer.installLocalZip(
-                openStream = { archiveBytes.inputStream() },
+                openStream = { staging.inputStream() },
                 replaceUserSkill = true,
                 expectedReplacementId = backup.skillId,
                 expectedArchiveSha256 = actualSha,
@@ -345,11 +360,12 @@ class SkillVersionService(
                         if (fileCount > MAX_FILES) throw IllegalStateException("Skill 文件过多，无法备份")
                         val size = Files.size(path)
                         if (size > MAX_SINGLE_FILE_BYTES) throw IllegalStateException("Skill 单文件过大，无法备份")
-                        totalBytes += size
-                        if (totalBytes > MAX_ARCHIVE_INPUT_BYTES) throw IllegalStateException("Skill 内容过大，无法备份")
+                        if (totalBytes + size > MAX_ARCHIVE_INPUT_BYTES) throw IllegalStateException("Skill 内容过大，无法备份")
                         val relative = root.toPath().relativize(path).toString().replace('\\', '/')
                         zip.putNextEntry(ZipEntry(relative))
-                        path.toFile().inputStream().buffered().use { input -> copyBounded(input, zip) }
+                        totalBytes += path.toFile().inputStream().buffered().use { input ->
+                            copyBounded(input, zip, minOf(MAX_SINGLE_FILE_BYTES, MAX_ARCHIVE_INPUT_BYTES - totalBytes))
+                        }
                         zip.closeEntry()
                     }
             }
@@ -359,13 +375,17 @@ class SkillVersionService(
         return outputFile.length()
     }
 
-    private fun copyBounded(input: InputStream, output: java.io.OutputStream) {
+    private fun copyBounded(input: InputStream, output: java.io.OutputStream, limit: Long): Long {
+        var copied = 0L
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
+            copied += count
+            if (copied > limit) throw java.io.IOException("版本归档超过大小限制")
             output.write(buffer, 0, count)
         }
+        return copied
     }
 
     private fun sha256(file: File): String {
@@ -380,9 +400,6 @@ class SkillVersionService(
             digest.digest().toHex()
         }
     }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
     private fun ByteArray.toHex(): String =
         joinToString("") { byte ->

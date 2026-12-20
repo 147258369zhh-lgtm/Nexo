@@ -8,8 +8,7 @@ import io.github.mangi.nexo.application.model.collectUnavailableModels
 import io.github.mangi.nexo.data.repository.ProviderLoginPhase
 import io.github.mangi.nexo.data.repository.providerLoginStore
 import android.widget.Toast
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -436,7 +435,7 @@ private fun ProviderDetailStatusCard(
             if (unavailableCount > 0 && !probingModels) {
                 DestructiveCompactAction(
                     text = if (deletingUnavailable) "正在删除不可用模型…" else "删除不可用 ($unavailableCount)",
-                    icon = Icons.Rounded.DeleteOutline,
+                    icon = NexoIcons.DeleteOutline,
                     enabled = !checking && !deletingUnavailable,
                     onClick = onDeleteUnavailable,
                     modifier = Modifier.fillMaxWidth(),

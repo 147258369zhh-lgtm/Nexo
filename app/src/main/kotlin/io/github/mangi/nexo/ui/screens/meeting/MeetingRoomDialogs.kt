@@ -18,13 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,25 +86,25 @@ internal fun MeetingRoomManagementDialog(
                 NexoSettingsArrowPreference(
                     title = "编辑会议室",
                     summary = "修改名称、切换协作流程、增减成员、更换模型与主持人",
-                    startAction = { MeetingManageActionIcon(Icons.Rounded.Edit, MiuixTheme.colorScheme.primary) },
+                    startAction = { MeetingManageActionIcon(NexoIcons.Edit, MiuixTheme.colorScheme.primary) },
                     onClick = onEditRoom,
                 )
                 if (onStartNewWorkflowRound != null) {
                     NexoSettingsArrowPreference(
                         title = "开启新一轮工作流",
                         summary = "下一条消息将按完整协作阶段重新执行",
-                        startAction = { MeetingManageActionIcon(Icons.Rounded.PlayArrow, StatusSuccess) },
+                        startAction = { MeetingManageActionIcon(NexoIcons.PlayArrow, StatusSuccess) },
                         onClick = onStartNewWorkflowRound,
                     )
                 }
                 NexoSettingsArrowPreference(
                     title = "会议室参数设置",
-                    startAction = { MeetingManageActionIcon(Icons.Rounded.Settings, MiuixTheme.colorScheme.primary) },
+                    startAction = { MeetingManageActionIcon(NexoIcons.Settings, MiuixTheme.colorScheme.primary) },
                     onClick = onOpenSettings,
                 )
                 NexoSettingsArrowPreference(
                     title = "导出完整会议记录",
-                    startAction = { MeetingManageActionIcon(Icons.Rounded.Download, StatusSuccess) },
+                    startAction = { MeetingManageActionIcon(NexoIcons.Download, StatusSuccess) },
                     onClick = onExport,
                 )
             }
@@ -514,7 +508,7 @@ internal fun EditorModelRow(
                 fontWeight = FontWeight.Medium,
             )
             NexoSculptedIcon(
-                icon = Icons.Rounded.ChevronRight,
+                icon = NexoIcons.ChevronRight,
                 contentDescription = null,
                 size = 17.dp,
                 tint = MiuixTheme.colorScheme.primary,
@@ -564,7 +558,7 @@ internal fun EditorPresetRow(
         }
         if (selected) {
             NexoSculptedIcon(
-                icon = Icons.Rounded.Check,
+                icon = NexoIcons.Check,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 size = 18.dp,

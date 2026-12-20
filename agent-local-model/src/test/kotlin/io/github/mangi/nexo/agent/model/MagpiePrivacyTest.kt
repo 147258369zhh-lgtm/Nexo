@@ -18,6 +18,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class MagpiePrivacyTest {
+    @Test fun apiProcessOnlyLoadsTheRedactionKeyWhenRequested() {
+        val context = RuntimeEnvironment.getApplication()
+        var calls = 0
+        fun start() = MagpiePrivacy.startupKeyIfEnabled(context) { calls++; "test-key" }
+        assertEquals(null, start())
+        assertEquals(0, calls)
+        try {
+            MagpiePrivacy.setEnabled(context, true)
+            assertEquals("test-key", start())
+        } finally {
+            MagpiePrivacy.setEnabled(context, false)
+        }
+        assertEquals(null, start())
+        assertEquals(1, calls)
+    }
+
     @Test fun aLiveClientReadsTheSwitchAndNeverTrustsCallerHeaders() {
         val context = RuntimeEnvironment.getApplication()
         EmbeddedMagpieDaemon.initialize(context)

@@ -32,21 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.Link
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -392,18 +378,18 @@ private fun AttachmentPopupMain(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                AttachmentQuickTile("图片", Icons.Rounded.Image, NexoIconTone.DATA.accent, onImage, Modifier.weight(1f))
-                AttachmentQuickTile("文件", Icons.Rounded.Description, NexoIconTone.MODEL.accent, onFile, Modifier.weight(1f))
+                AttachmentQuickTile("图片", NexoIcons.Image, NexoIconTone.DATA.accent, onImage, Modifier.weight(1f))
+                AttachmentQuickTile("文件", NexoIcons.Description, NexoIconTone.MODEL.accent, onFile, Modifier.weight(1f))
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                AttachmentQuickTile("文件夹", Icons.Rounded.FolderOpen, NexoIconTone.MEMORY.accent, onFolder, Modifier.weight(1f))
-                AttachmentQuickTile("路径", Icons.Rounded.Link, NexoIconTone.SYSTEM.accent, onPath, Modifier.weight(1f))
+                AttachmentQuickTile("文件夹", NexoIcons.FolderOpen, NexoIconTone.MEMORY.accent, onFolder, Modifier.weight(1f))
+                AttachmentQuickTile("路径", NexoIcons.Link, NexoIconTone.SYSTEM.accent, onPath, Modifier.weight(1f))
             }
             if (onPasteClipboard != null) {
-                AttachmentQuickTile("粘贴剪贴板", Icons.Rounded.ContentPaste, NexoIconTone.AUTOMATION.accent, onPasteClipboard, Modifier.fillMaxWidth())
+                AttachmentQuickTile("粘贴剪贴板", NexoIcons.ContentPaste, NexoIconTone.AUTOMATION.accent, onPasteClipboard, Modifier.fillMaxWidth())
             }
         }
         val hasExtensions = onDirectMedia != null || onKnowledgeBase != null || onMcp != null || onSkills != null
@@ -414,10 +400,10 @@ private fun AttachmentPopupMain(
                 color = colors.onSurface.copy(alpha = 0.08f),
             )
             Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
-                if (onDirectMedia != null) AttachmentPopupOption("直接媒体", Icons.Rounded.Image, NexoIconTone.DATA.accent, true, onDirectMedia)
-                if (onKnowledgeBase != null) AttachmentPopupOption("知识库", Icons.Rounded.LibraryBooks, NexoIconTone.MEMORY.accent, true, onKnowledgeBase)
-                if (onMcp != null) AttachmentPopupOption("MCP", Icons.Rounded.Hub, NexoIconTone.AUTOMATION.accent, true, onMcp)
-                if (onSkills != null) AttachmentPopupOption("技能", Icons.Rounded.Extension, NexoIconTone.SYSTEM.accent, true, onSkills)
+                if (onDirectMedia != null) AttachmentPopupOption("直接媒体", NexoIcons.Image, NexoIconTone.DATA.accent, true, onDirectMedia)
+                if (onKnowledgeBase != null) AttachmentPopupOption("知识库", NexoIcons.LibraryBooks, NexoIconTone.MEMORY.accent, true, onKnowledgeBase)
+                if (onMcp != null) AttachmentPopupOption("MCP", NexoIcons.Hub, NexoIconTone.AUTOMATION.accent, true, onMcp)
+                if (onSkills != null) AttachmentPopupOption("技能", NexoIcons.Extension, NexoIconTone.SYSTEM.accent, true, onSkills)
             }
         }
     }
@@ -500,7 +486,7 @@ private fun AttachmentPopupSubHeader(title: String, onBack: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(
-            Icons.Rounded.ChevronLeft,
+            NexoIcons.ChevronLeft,
             contentDescription = stringResource(R.string.action_back),
             modifier = Modifier.size(18.dp),
             tint = colors.onSurfaceVariantSummary,
@@ -591,7 +577,7 @@ private fun AttachmentPopupChildren(title: String, entries: List<DropdownItem>, 
                 )
                 if (item.selected) {
                     Icon(
-                        Icons.Rounded.Check,
+                        NexoIcons.Check,
                         contentDescription = "已选择",
                         modifier = Modifier.size(15.dp),
                         tint = colors.primary,
@@ -655,9 +641,9 @@ internal fun PendingFileReferenceStrip(
             ) {
                 Icon(
                     imageVector = if (reference.kind == AgentFileReferenceKind.Directory) {
-                        Icons.Rounded.FolderOpen
+                        NexoIcons.FolderOpen
                     } else {
-                        Icons.Rounded.Description
+                        NexoIcons.Description
                     },
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
@@ -680,7 +666,7 @@ internal fun PendingFileReferenceStrip(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = NexoIcons.Close,
                         contentDescription = stringResource(R.string.ui_remove_file_reference_04bbfc),
                         modifier = Modifier.size(15.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -768,9 +754,9 @@ internal fun SentFileReferenceFlow(
             ) {
                 Icon(
                     imageVector = if (reference.kind == AgentFileReferenceKind.Directory) {
-                        Icons.Rounded.FolderOpen
+                        NexoIcons.FolderOpen
                     } else {
-                        Icons.Rounded.Description
+                        NexoIcons.Description
                     },
                     contentDescription = null,
                     modifier = Modifier.size(17.dp),

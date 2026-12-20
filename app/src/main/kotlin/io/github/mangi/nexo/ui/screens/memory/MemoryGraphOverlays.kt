@@ -26,16 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,7 +144,7 @@ internal fun MemoryGraphTopHud(
                         }
                     },
                 )
-                GraphHudIconButton(Icons.Rounded.Close, "关闭搜索", glass, onClick = onCloseSearch)
+                GraphHudIconButton(NexoIcons.Close, "关闭搜索", glass, onClick = onCloseSearch)
             } else {
                 Row(
                     modifier = Modifier.weight(1f).padding(start = 2.dp),
@@ -163,8 +154,8 @@ internal fun MemoryGraphTopHud(
                     Text("记忆关系图谱", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text("${state.visibleNodeCount}·${state.visibleEdgeCount}", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary, maxLines = 1)
                 }
-                GraphHudIconButton(Icons.Rounded.Search, "搜索图谱", glass, onClick = onOpenSearch)
-                GraphHudIconButton(Icons.Rounded.Tune, "显示与物理设置", glass, selected = state.showSettingsBar, onClick = onToggleSettingsBar)
+                GraphHudIconButton(NexoIcons.Search, "搜索图谱", glass, onClick = onOpenSearch)
+                GraphHudIconButton(NexoIcons.Tune, "显示与物理设置", glass, selected = state.showSettingsBar, onClick = onToggleSettingsBar)
             }
         }
 
@@ -315,7 +306,7 @@ internal fun MemoryGraphMicroDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "适应视野", tint = scheme.onSurface, modifier = Modifier.size(16.dp))
+            Icon(NexoIcons.CenterFocusStrong, contentDescription = "适应视野", tint = scheme.onSurface, modifier = Modifier.size(16.dp))
             Text("适应屏幕", fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
@@ -362,7 +353,7 @@ internal fun MemoryGraphInspectorSheet(
                 NexoIconTile(icon = nodeIcon(node), accentColor = accent, size = 36.dp, glyphSize = 19.dp)
                 Text(node.label, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            GraphHudIconButton(Icons.Rounded.Close, "取消选中", glass, onClick = onDismiss)
+            GraphHudIconButton(NexoIcons.Close, "取消选中", glass, onClick = onDismiss)
         }
 
         // Concise 2-3 non-overlapping badges (Node Type + Scope + accurate neighbor count)
@@ -448,7 +439,7 @@ internal fun MemoryGraphEmptyState(
                 .then(if (glass) Modifier.nexoGlassSurface(24.dp) else Modifier.nexoControlSurface(24.dp))
                 .padding(horizontal = 24.dp, vertical = 22.dp),
         ) {
-            NexoIconTile(icon = Icons.Rounded.Hub, accentColor = scheme.primary, size = 44.dp, glyphSize = 24.dp)
+            NexoIconTile(icon = NexoIcons.Hub, accentColor = scheme.primary, size = 44.dp, glyphSize = 24.dp)
             val title = when {
                 isFiltered -> "当前筛选下暂无关联节点"
                 documents -> "本地知识库为空"
@@ -507,16 +498,16 @@ internal fun nodeKindLabel(node: MemoryGraphNode): String = when (node.kind) {
 }
 
 internal fun nodeIcon(node: MemoryGraphNode): ImageVector = when (node.kind) {
-    MemoryGraphNodeKind.PROJECT -> Icons.Rounded.Folder
-    MemoryGraphNodeKind.CORE -> Icons.Rounded.Hub
-    MemoryGraphNodeKind.SESSION -> Icons.Rounded.Event
-    MemoryGraphNodeKind.ENTITY -> Icons.Rounded.Lightbulb
+    MemoryGraphNodeKind.PROJECT -> NexoIcons.Folder
+    MemoryGraphNodeKind.CORE -> NexoIcons.Hub
+    MemoryGraphNodeKind.SESSION -> NexoIcons.Event
+    MemoryGraphNodeKind.ENTITY -> NexoIcons.Lightbulb
     MemoryGraphNodeKind.MEMORY -> when (node.domain) {
-        MemoryDomain.USER -> Icons.Rounded.Person
-        MemoryDomain.PROJECT -> Icons.Rounded.Folder
-        MemoryDomain.EVENT, MemoryDomain.TASK -> Icons.Rounded.Event
-        MemoryDomain.EXPERIENCE -> Icons.Rounded.Lightbulb
-        MemoryDomain.KNOWLEDGE, null -> Icons.Rounded.Hub
+        MemoryDomain.USER -> NexoIcons.Person
+        MemoryDomain.PROJECT -> NexoIcons.Folder
+        MemoryDomain.EVENT, MemoryDomain.TASK -> NexoIcons.Event
+        MemoryDomain.EXPERIENCE -> NexoIcons.Lightbulb
+        MemoryDomain.KNOWLEDGE, null -> NexoIcons.Hub
     }
 }
 

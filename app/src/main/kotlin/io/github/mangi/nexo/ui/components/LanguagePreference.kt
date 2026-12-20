@@ -1,8 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
 import android.os.LocaleList
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Language
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue

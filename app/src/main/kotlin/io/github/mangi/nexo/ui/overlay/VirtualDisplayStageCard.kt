@@ -16,16 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TouchApp
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +103,7 @@ internal fun VirtualDisplayBadge(snapshot: VirtualDisplaySnapshot, accent: Color
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.clip(smoothShape(12.dp)).background(accent.copy(alpha = 0.12f))
             .padding(horizontal = 7.dp, vertical = 4.dp)) {
-        Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
+        Icon(NexoIcons.Layers, contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
         Text(stageStatus(snapshot), modifier = Modifier.widthIn(max = 92.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurface)
     }
@@ -321,7 +312,7 @@ internal fun VirtualDisplayStageSection(
                     }
                 }
                 StageIconButton(
-                    icon = if (expandedPreview) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    icon = if (expandedPreview) NexoIcons.FullscreenExit else NexoIcons.Fullscreen,
                     label = stringResource(if (expandedPreview) R.string.vd_back_preview else R.string.vd_enlarge_preview),
                     accent = accent,
                     modifier = Modifier.size(30.dp),
@@ -330,7 +321,7 @@ internal fun VirtualDisplayStageSection(
                 )
                 if (onCollapse != null) {
                     StageIconButton(
-                        Icons.Rounded.ExpandLess,
+                        NexoIcons.ExpandLess,
                         stringResource(R.string.overlay_virtual_collapse),
                         accent,
                         modifier = Modifier.size(30.dp),
@@ -494,7 +485,7 @@ internal fun VirtualDisplayStageSection(
         Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val action = Modifier.weight(1f).fillMaxHeight()
             StageIconButton(
-                icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                icon = if (paused) NexoIcons.PlayArrow else NexoIcons.Pause,
                 label = stringResource(if (paused) R.string.overlay_resume else R.string.overlay_pause),
                 accent = accent,
                 modifier = action,
@@ -504,9 +495,9 @@ internal fun VirtualDisplayStageSection(
             )
             StageIconButton(
                 icon = when {
-                    snapshot.userControlling -> Icons.Rounded.PlayArrow
-                    canRetry -> Icons.Rounded.Refresh
-                    else -> Icons.Rounded.TouchApp
+                    snapshot.userControlling -> NexoIcons.PlayArrow
+                    canRetry -> NexoIcons.Refresh
+                    else -> NexoIcons.TouchApp
                 },
                 label = stringResource(
                     when {
@@ -529,7 +520,7 @@ internal fun VirtualDisplayStageSection(
                 },
             )
             StageIconButton(
-                icon = Icons.Rounded.MoreHoriz,
+                icon = NexoIcons.MoreHoriz,
                 label = stringResource(if (more) R.string.vd_less else R.string.vd_more),
                 accent = accent,
                 modifier = action,

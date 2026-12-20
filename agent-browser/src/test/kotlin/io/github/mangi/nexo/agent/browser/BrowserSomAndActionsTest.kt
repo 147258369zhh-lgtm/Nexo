@@ -283,18 +283,18 @@ class BrowserSomAndActionsTest {
 
         // 2. blob: bridge enforces one-shot nonce reqId.
         val blobBridge = BrowserBlobDownloadBridge(bridge) { downloadsDir }
-        blobBridge.deliver("forged-id", "evil.txt", "text/plain", b64)
+        blobBridge.deliverChunk("forged-id", b64, true)
         assertEquals("Forged reqId must be ignored", 1, completed.size)
 
         val validReq = blobBridge.mintRequest("export.json", "application/json", "blob:https://example.com/uuid-1")
         val jsonB64 = Base64.encodeToString("""{"ok":true}""".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        blobBridge.deliver(validReq, "export.json", "application/json", jsonB64)
+        blobBridge.deliverChunk(validReq, jsonB64, true)
         assertEquals(2, completed.size)
         assertEquals("export.json", completed.last().fileName)
         assertEquals("""{"ok":true}""", File(completed.last().filePath).readText())
 
         // Replay of same reqId is ignored.
-        blobBridge.deliver(validReq, "export.json", "application/json", jsonB64)
+        blobBridge.deliverChunk(validReq, jsonB64, true)
         assertEquals(2, completed.size)
 
         // 3. UA stealth stripping removes "; wv)" cleanly.

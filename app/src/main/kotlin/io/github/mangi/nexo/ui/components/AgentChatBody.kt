@@ -21,8 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -1003,7 +1002,7 @@ private fun AgentNewConversationPill(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 NexoSculptedIcon(
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                     contentDescription = null,
                     size = 17.dp,
                     tint = colors.primary,

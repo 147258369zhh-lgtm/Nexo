@@ -44,6 +44,23 @@ class SkillVersionServiceTest {
     }
 
     @Test
+    fun largeAssetSurvivesVersionRestoreWithoutTemporaryArchives() {
+        val id = "large-version"
+        createSkill(id, "asset")
+        val asset = File(skillsRoot, "$id/data/large.bin")
+        java.io.RandomAccessFile(asset, "rw").use { it.seek(33L * 1024 * 1024); it.write(71) }
+        val version = service.backupCurrent(id)
+        asset.writeText("modified")
+        assertTrue(service.restore(version.id) is SkillVersionRestoreOutcome.Success)
+        java.io.RandomAccessFile(asset, "r").use {
+            it.seek(33L * 1024 * 1024)
+            assertEquals(71, it.read())
+        }
+        val archives = versionStore.archiveFile(version).parentFile!!.listFiles()!!
+        assertTrue(archives.none { it.name.startsWith("nexo-skill-version-") })
+    }
+
+    @Test
     fun backupArchivesSkillAndRestoreCreatesPreRestoreSnapshot() {
         val skillId = "versioned-skill"
         createSkill(skillId, "version one")

@@ -10,15 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,12 +58,12 @@ internal enum class BoundaryToolCategory(
     val icon: ImageVector,
     val tone: NexoIconTone,
 ) {
-    SCREEN_CONTROL("屏幕与界面操控", Icons.Rounded.TouchApp, NexoIconTone.SYSTEM),
-    WEB_NETWORK("网页与联网能力", Icons.Rounded.Language, NexoIconTone.MODEL),
-    FILES_TERMINAL("文件与终端开发", Icons.Rounded.Terminal, NexoIconTone.TOOL),
-    SYSTEM_CONTROL("系统状态与控制", Icons.Rounded.Tune, NexoIconTone.AUTOMATION),
-    PERSONAL_DATA("个人数据与检索", Icons.Rounded.AdminPanelSettings, NexoIconTone.RISK),
-    MEMORY_EXTENSIONS("记忆、日程与扩展", Icons.Rounded.AutoAwesome, NexoIconTone.MEMORY),
+    SCREEN_CONTROL("屏幕与界面操控", NexoIcons.TouchApp, NexoIconTone.SYSTEM),
+    WEB_NETWORK("网页与联网能力", NexoIcons.Language, NexoIconTone.MODEL),
+    FILES_TERMINAL("文件与终端开发", NexoIcons.Terminal, NexoIconTone.TOOL),
+    SYSTEM_CONTROL("系统状态与控制", NexoIcons.Tune, NexoIconTone.AUTOMATION),
+    PERSONAL_DATA("个人数据与检索", NexoIcons.AdminPanelSettings, NexoIconTone.RISK),
+    MEMORY_EXTENSIONS("记忆、日程与扩展", NexoIcons.AutoAwesome, NexoIconTone.MEMORY),
 }
 
 private val WEB_TOOL_NAMES = setOf(
@@ -479,7 +471,7 @@ internal fun LazyListScope.customizableToolPermissionsContent(
                         tone = if (enabledCount == items.size) NexoStatusTone.Positive else NexoStatusTone.Neutral,
                     )
                     Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                         contentDescription = if (expanded) "收起" else "展开",
                         modifier = Modifier.size(18.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,

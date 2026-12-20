@@ -48,6 +48,30 @@ class SkillArchiveQuotaTest {
     }
 
     @Test
+    fun streamsArchiveLargerThan32MiB() {
+        val target = temporaryFolder.newFile()
+        val size = 33L * 1024 * 1024
+        val quota = SkillArchiveQuota { Long.MAX_VALUE }
+        val input = object : java.io.InputStream() {
+            var remaining = size
+            override fun read(): Int {
+                if (remaining == 0L) return -1
+                remaining--
+                return 0
+            }
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                if (remaining == 0L) return -1
+                val count = minOf(length.toLong(), remaining).toInt()
+                java.util.Arrays.fill(bytes, offset, offset + count, 0.toByte())
+                remaining -= count
+                return count
+            }
+        }
+        assertEquals(size, quota.copyArchive({ input }, target))
+        assertEquals(size, target.length())
+    }
+
+    @Test
     fun streamingRechecksSpaceAndStopsBeforeWritingTheNextChunk() {
         val target = temporaryFolder.newFile()
         val chunkBytes = SkillArchiveQuota.COPY_BUFFER_BYTES

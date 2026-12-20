@@ -54,6 +54,10 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val allMainKotlinFiles: org.gradle.api.file.ConfigurableFileCollection
 
+    @get:org.gradle.api.tasks.InputFiles
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val otherKotlinSources: org.gradle.api.file.ConfigurableFileCollection
+
     @get:org.gradle.api.tasks.InputFile
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val appManifestFile: org.gradle.api.file.RegularFileProperty
@@ -146,7 +150,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "agent-cli" to setOf("kernel-api", "agent-memory", "agent-media", "agent-approval", "agent-run"),
             "plugin-runtime" to emptySet(),
             "ui-foundation" to setOf("application-api"),
-            "ui-chat" to emptySet(),
+            "ui-chat" to setOf("ui-foundation"),
             "ui-markdown" to emptySet(),
             "ui-metrics" to setOf("run-metrics", "ui-foundation"),
             "ui-plugins" to setOf("ui-foundation"),
@@ -416,7 +420,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "ui-metrics" to setOf("run-metrics", "ui-foundation"),
             "ui-foundation" to setOf("application-api"),
             "ui-plugins" to setOf("ui-foundation"),
-            "ui-chat" to emptySet<String>(),
+            "ui-chat" to setOf("ui-foundation"),
             "ui-markdown" to emptySet<String>(),
             "ui-providers" to setOf("ui-foundation"),
             "ui-automation" to setOf("ui-foundation"),
@@ -520,6 +524,12 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             .sortedBy { it.relativeTo(repoRoot).invariantSeparatorsPath }
             .toList()
 
+        val legacyIcons = Regex("""material[-.]icons[-.]extended|androidx\.compose\.material\.icons\b""")
+        (moduleBuildFiles.files + retiredSurfaceGuardFiles.files + otherKotlinSources.files).filter(File::isFile).forEach { file ->
+            check(!legacyIcons.containsMatchIn(file.readText())) {
+                "$file: use the NexoIcons facade from :ui-foundation"
+            }
+        }
         val scopes = parseRatchetBaseline(scopeBaselineFile.get().asFile)
         val scopeConstructor = Regex("""\bCoroutineScope\s*\(""")
         val httpConstructor = Regex("""\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(""")
@@ -528,6 +538,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         for (file in mainKtFiles) {
             val path = file.relativeTo(repoRoot).invariantSeparatorsPath
             val text = file.readText()
+            check(!legacyIcons.containsMatchIn(text)) { "$path: use NexoIcons from :ui-foundation" }
             val actual = scopeConstructor.findAll(text).count()
             if (actual > (scopes[path] ?: 0)) transportViolations += "$path: new unmanaged CoroutineScope ($actual)"
             val created = httpConstructor.findAll(text).count()
@@ -844,6 +855,10 @@ tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
     }
     appSourceRoot.set(layout.projectDirectory.dir("app/src/main/kotlin/io/github/mangi/nexo"))
     subprojects.forEach { sub ->
+        otherKotlinSources.from(fileTree(sub.layout.projectDirectory.dir("src")) {
+            include("**/*.kt")
+            exclude("main/kotlin/**")
+        })
         val mainKotlin = sub.layout.projectDirectory.dir("src/main/kotlin")
         if (mainKotlin.asFile.isDirectory) {
             allMainKotlinFiles.from(fileTree(mainKotlin) { include("**/*.kt") })

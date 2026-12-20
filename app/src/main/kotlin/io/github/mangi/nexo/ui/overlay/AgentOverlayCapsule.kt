@@ -39,11 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -383,7 +379,7 @@ internal fun AgentOverlayCapsule(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             ) {
                                 CapsuleAction(
-                                    icon = Icons.Rounded.Edit,
+                                    icon = NexoIcons.Edit,
                                     label = stringResource(R.string.overlay_supplement),
                                     tint = MiuixTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f),
@@ -391,7 +387,7 @@ internal fun AgentOverlayCapsule(
                                 )
                                 if (state.phase == AgentOverlayPhase.RUNNING) {
                                     CapsuleAction(
-                                        icon = Icons.Rounded.Pause,
+                                        icon = NexoIcons.Pause,
                                         label = stringResource(R.string.overlay_pause),
                                         tint = MiuixTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
@@ -399,7 +395,7 @@ internal fun AgentOverlayCapsule(
                                     )
                                 } else if (state.phase == AgentOverlayPhase.PAUSED) {
                                     CapsuleAction(
-                                        icon = Icons.Rounded.PlayArrow,
+                                        icon = NexoIcons.PlayArrow,
                                         label = stringResource(R.string.overlay_resume),
                                         tint = MiuixTheme.colorScheme.primary,
                                         modifier = Modifier.weight(1f),
@@ -407,7 +403,7 @@ internal fun AgentOverlayCapsule(
                                     )
                                 }
                                 CapsuleAction(
-                                    icon = Icons.Rounded.Stop,
+                                    icon = NexoIcons.Stop,
                                     label = stringResource(R.string.action_stop),
                                     tint = MiuixTheme.colorScheme.error,
                                     modifier = Modifier.weight(1f),

@@ -26,24 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DriveFileMove
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Settings as SettingsIcon
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -397,14 +380,14 @@ private fun WorkspaceScreenContent(
         },
         actions = {
             if (browsingFiles) {
-                if (initialPath.isNotEmpty()) NexoCompactAction(stringResource(R.string.capability_workspace_new_folder), onClick = { createFolderName = ""; showCreateFolder = true }, enabled = !busy, icon = Icons.Rounded.Add)
-                NexoCompactAction(stringResource(R.string.capability_workspace_sort), onClick = { showSort = true }, icon = Icons.Rounded.Sort,
+                if (initialPath.isNotEmpty()) NexoCompactAction(stringResource(R.string.capability_workspace_new_folder), onClick = { createFolderName = ""; showCreateFolder = true }, enabled = !busy, icon = NexoIcons.Add)
+                NexoCompactAction(stringResource(R.string.capability_workspace_sort), onClick = { showSort = true }, icon = NexoIcons.Sort,
                     modifier = Modifier.padding(start = 6.dp, end = 12.dp))
             }
             if (combined && !showingSettings) {
                 IconButton(onClick = { showingSettings = true; message = null }, modifier = Modifier.padding(end = 12.dp)) {
                     Icon(
-                        Icons.Rounded.SettingsIcon,
+                        NexoIcons.Settings,
                         contentDescription = stringResource(R.string.action_settings),
                         modifier = Modifier.size(24.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -472,7 +455,7 @@ private fun WorkspaceScreenContent(
                         endActions = {
                             IconButton(onClick = { message = null }) {
                                 Icon(
-                                    Icons.Rounded.Close,
+                                    NexoIcons.Close,
                                     contentDescription = stringResource(R.string.action_close),
                                     modifier = Modifier.size(18.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -523,7 +506,7 @@ private fun WorkspaceScreenContent(
                     title = if (path.isBlank()) "工作区根目录" else path.substringAfterLast('/'),
                     summary = path.takeIf { '/' in it },
                     startAction = {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null,
+                        Icon(NexoIcons.FolderOpen, contentDescription = null,
                             modifier = Modifier.padding(end = 10.dp).size(22.dp), tint = MiuixTheme.colorScheme.primary)
                     },
                 )
@@ -557,7 +540,7 @@ private fun WorkspaceScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = NexoIcons.Search,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -589,7 +572,7 @@ private fun WorkspaceScreenContent(
                                 modifier = Modifier.size(22.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = NexoIcons.Close,
                                     contentDescription = "清空搜索",
                                     modifier = Modifier.size(16.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -602,7 +585,7 @@ private fun WorkspaceScreenContent(
                         enabled = !busy,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Tune,
+                            imageVector = NexoIcons.Tune,
                             contentDescription = "搜索筛选选项",
                             modifier = Modifier.size(20.dp),
                             tint = if (showSearchOptions || searchSubfolders || searchContents) {
@@ -651,7 +634,7 @@ private fun WorkspaceScreenContent(
                                 searchState = WorkspaceSearchState.Cancelled
                                 searchJob?.cancel()
                             }) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_cancel))
+                                Icon(NexoIcons.Close, contentDescription = stringResource(R.string.action_cancel))
                             }
                         },
                     )
@@ -670,7 +653,7 @@ private fun WorkspaceScreenContent(
                         enabled = !busy,
                         startAction = {
                             Icon(
-                                if (pending.move) Icons.Rounded.DriveFileMove else Icons.Rounded.ContentCopy,
+                                if (pending.move) NexoIcons.DriveFileMove else NexoIcons.ContentCopy,
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 8.dp).size(24.dp),
                                 tint = MiuixTheme.colorScheme.primary,
@@ -679,7 +662,7 @@ private fun WorkspaceScreenContent(
                         endActions = {
                             IconButton(onClick = { clipboard = null }) {
                                 Icon(
-                                    Icons.Rounded.Close,
+                                    NexoIcons.Close,
                                     contentDescription = stringResource(R.string.action_cancel),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -712,7 +695,7 @@ private fun WorkspaceScreenContent(
                         title = stringResource(R.string.capability_workspace_parent),
                         startAction = {
                             Icon(
-                                Icons.Rounded.FolderOpen,
+                                NexoIcons.FolderOpen,
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 8.dp).size(24.dp),
                                 tint = MiuixTheme.colorScheme.primary,
@@ -735,7 +718,7 @@ private fun WorkspaceScreenContent(
                             else R.string.capability_workspace_failed,
                         ),
                         summary = stringResource(R.string.capability_workspace_search_restart),
-                        icon = Icons.Rounded.SearchOff,
+                        icon = NexoIcons.SearchOff,
                     )
                 }
             currentEntries == null -> item(key = "loading") {
@@ -749,7 +732,7 @@ private fun WorkspaceScreenContent(
                     ListEmptyState(
                         title = stringResource(R.string.capability_workspace_list_failed),
                         summary = stringResource(R.string.capability_workspace_list_retry_summary),
-                        icon = Icons.Rounded.FolderOpen,
+                        icon = NexoIcons.FolderOpen,
                     )
                     top.yukonga.miuix.kmp.basic.TextButton(
                         text = stringResource(R.string.action_retry),
@@ -766,7 +749,7 @@ private fun WorkspaceScreenContent(
                     summary = stringResource(
                         if (searchText.isBlank()) R.string.capability_workspace_empty_summary else R.string.capability_workspace_search_summary,
                     ),
-                    icon = if (searchText.isBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
+                    icon = if (searchText.isBlank()) NexoIcons.FolderOpen else NexoIcons.SearchOff,
                 )
             }
             else -> itemsIndexed(visibleEntries, key = { _, entry -> entry.path }) { index, entry ->
@@ -792,7 +775,7 @@ private fun WorkspaceScreenContent(
                         },
                         startAction = {
                             Icon(
-                                if (entry.directory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+                                if (entry.directory) NexoIcons.Folder else NexoIcons.MirroredInsertDriveFile,
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 8.dp).size(24.dp),
                                 tint = if (entry.directory) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -801,7 +784,7 @@ private fun WorkspaceScreenContent(
                         endActions = {
                             IconButton(onClick = { selectedEntry = entry }, enabled = !busy) {
                                 Icon(
-                                    Icons.Rounded.MoreVert,
+                                    NexoIcons.MoreVert,
                                     contentDescription = stringResource(R.string.capability_workspace_more_actions),
                                     modifier = Modifier.size(20.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -1005,7 +988,7 @@ private fun UnifiedStorageRootSummaryCard(
             },
             startAction = {
                 Icon(
-                    Icons.Rounded.Folder,
+                    NexoIcons.Folder,
                     contentDescription = null,
                     modifier = Modifier.padding(end = 10.dp).size(22.dp),
                     tint = MiuixTheme.colorScheme.primary,
@@ -1091,7 +1074,7 @@ private fun WorkspaceConfigurationCard(
             title = "软件统一总目录",
             summary = settings.displayName.removePrefix("primary:").takeIf(String::isNotBlank) ?: "尚未指定 · 点此一键选择外部文件夹",
             startAction = {
-                Icon(Icons.Rounded.Folder, contentDescription = null,
+                Icon(NexoIcons.Folder, contentDescription = null,
                     modifier = Modifier.padding(end = 10.dp).size(22.dp), tint = MiuixTheme.colorScheme.primary)
             },
             enabled = !busy,
@@ -1272,7 +1255,7 @@ internal fun WorkspaceHomePanel(onOpenFiles: () -> Unit) {
                 NexoCompactAction(stringResource(R.string.capability_workspace_import),
                     onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.weight(1f))
                 NexoCompactAction("浏览文件", onClick = onOpenFiles, enabled = !busy,
-                    icon = Icons.Rounded.FolderOpen, modifier = Modifier.weight(1f))
+                    icon = NexoIcons.FolderOpen, modifier = Modifier.weight(1f))
             })
         message?.let { current ->
             val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
@@ -1313,14 +1296,14 @@ private fun WorkspaceActionDialog(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (onOpenParent != null) WorkspaceActionRow(
-                stringResource(R.string.capability_workspace_open_parent), Icons.Rounded.FolderOpen, onDismiss, onOpenParent,
+                stringResource(R.string.capability_workspace_open_parent), NexoIcons.FolderOpen, onDismiss, onOpenParent,
             )
             if (!entry.directory) {
-                WorkspaceActionRow(stringResource(R.string.capability_workspace_preview), Icons.Rounded.Visibility, onDismiss, onPreview)
-                WorkspaceActionRow(stringResource(R.string.capability_workspace_export), Icons.AutoMirrored.Rounded.InsertDriveFile, onDismiss, onExport)
-                WorkspaceActionRow(stringResource(R.string.capability_workspace_share), Icons.Rounded.Share, onDismiss, onShare)
+                WorkspaceActionRow(stringResource(R.string.capability_workspace_preview), NexoIcons.Visibility, onDismiss, onPreview)
+                WorkspaceActionRow(stringResource(R.string.capability_workspace_export), NexoIcons.MirroredInsertDriveFile, onDismiss, onExport)
+                WorkspaceActionRow(stringResource(R.string.capability_workspace_share), NexoIcons.Share, onDismiss, onShare)
             } else {
-                WorkspaceActionRow(stringResource(R.string.capability_workspace_export_folder), Icons.Rounded.FolderOpen, onDismiss, onExport)
+                WorkspaceActionRow(stringResource(R.string.capability_workspace_export_folder), NexoIcons.FolderOpen, onDismiss, onExport)
                 Text(
                     stringResource(R.string.capability_workspace_export_folder_summary),
                     style = MiuixTheme.textStyles.footnote1,
@@ -1328,12 +1311,12 @@ private fun WorkspaceActionDialog(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            WorkspaceActionRow(stringResource(R.string.action_rename), Icons.Rounded.Edit, onDismiss, onRename)
-            WorkspaceActionRow(stringResource(R.string.capability_workspace_copy), Icons.Rounded.ContentCopy, onDismiss, onCopy)
-            WorkspaceActionRow(stringResource(R.string.capability_workspace_move), Icons.Rounded.DriveFileMove, onDismiss, onMove)
+            WorkspaceActionRow(stringResource(R.string.action_rename), NexoIcons.Edit, onDismiss, onRename)
+            WorkspaceActionRow(stringResource(R.string.capability_workspace_copy), NexoIcons.ContentCopy, onDismiss, onCopy)
+            WorkspaceActionRow(stringResource(R.string.capability_workspace_move), NexoIcons.DriveFileMove, onDismiss, onMove)
             WorkspaceActionRow(
                 stringResource(R.string.action_delete),
-                Icons.Rounded.DeleteOutline,
+                NexoIcons.DeleteOutline,
                 onDismiss,
                 onDelete,
                 destructive = true,

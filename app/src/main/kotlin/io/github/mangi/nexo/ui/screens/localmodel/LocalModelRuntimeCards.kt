@@ -4,10 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +48,7 @@ internal fun LocalRuntimeModelSelectorCard(
         if (models.isEmpty()) {
             BasicComponent(
                 title = stringResource(R.string.local_models_runtime_no_models_hint),
-                startAction = { PreferenceIcon(Icons.Rounded.Memory) },
+                startAction = { PreferenceIcon(NexoIcons.Memory) },
             )
         } else {
             val activeRecord = record ?: models.first()
@@ -181,15 +178,15 @@ internal fun LocalRuntimeParametersCard(
                         is QualcommNpuRuntimeState.NeedsRepair -> state.reason
                         is QualcommNpuRuntimeState.Failed -> state.reason
                     },
-                    startAction = { PreferenceIcon(Icons.Rounded.Memory) },
+                    startAction = { PreferenceIcon(NexoIcons.Memory) },
                     endActions = {
                         val busy = npuState is QualcommNpuRuntimeState.Downloading ||
                             npuState is QualcommNpuRuntimeState.Verifying
                         LocalCompactAction(
                             icon = if (npuState is QualcommNpuRuntimeState.Installed) {
-                                Icons.Rounded.Refresh
+                                NexoIcons.Refresh
                             } else {
-                                Icons.Rounded.Download
+                                NexoIcons.Download
                             },
                             description = stringResource(
                                 if (npuState is QualcommNpuRuntimeState.Installed) {

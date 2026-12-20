@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Memory
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +74,7 @@ internal fun LocalModelHardwareMetricsCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     NexoIconTile(
-                        icon = Icons.Rounded.Memory,
+                        icon = NexoIcons.Memory,
                         tone = NexoIconTone.MODEL,
                         accentColor = Color(0xFF2AA978),
                         size = 32.dp,

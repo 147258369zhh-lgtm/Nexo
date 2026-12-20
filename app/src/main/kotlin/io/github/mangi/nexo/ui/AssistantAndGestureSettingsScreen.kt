@@ -14,19 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.Inventory
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsVoice
-import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.SwipeUp
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -139,7 +127,7 @@ internal fun SearchGestureSettingsScreen(onBack: () -> Unit, onNavigate: (AppRou
                     prefs = prefs,
                     title = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117),
                     key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
-                    icon = Icons.Rounded.SwipeUp,
+                    icon = NexoIcons.SwipeUp,
                     iconTint = SettingsIconColors.Blue,
                 )
                 SwitchPref(
@@ -148,7 +136,7 @@ internal fun SearchGestureSettingsScreen(onBack: () -> Unit, onNavigate: (AppRou
                     prefs = prefs,
                     title = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a),
                     key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
-                    icon = Icons.Rounded.TouchApp,
+                    icon = NexoIcons.TouchApp,
                     iconTint = SettingsIconColors.Blue,
                 )
             }
@@ -294,7 +282,7 @@ internal fun AssistantAndGestureEmbeddedContent(
             ArrowPreference(
                 title = stringResource(R.string.ui_nexo_system_assistant_003e9b),
                 summary = if (assistantActive) "已设为默认" else "前往系统设置开启",
-                startAction = { SettingsIcon(icon = Icons.Rounded.SupportAgent, tint = SettingsIconColors.Green) },
+                startAction = { SettingsIcon(icon = NexoIcons.SupportAgent, tint = SettingsIconColors.Green) },
                 onClick = openAssistantSettings,
             )
             OverlayDropdownPreference(
@@ -322,7 +310,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                         }
                     }
                 },
-                startAction = { SettingsIcon(icon = Icons.Rounded.PowerSettingsNew, tint = SettingsIconColors.Yellow, enabled = prefs != null) },
+                startAction = { SettingsIcon(icon = NexoIcons.PowerSettingsNew, tint = SettingsIconColors.Yellow, enabled = prefs != null) },
                 enabled = prefs != null && !savingPowerTarget,
             )
             SwitchPref(
@@ -331,7 +319,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_automatically_set_default_assistant_f86963),
                 key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
-                icon = Icons.Rounded.Settings,
+                icon = NexoIcons.Settings,
                 iconTint = SettingsIconColors.Green,
             )
         }
@@ -344,7 +332,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_enable_vendor_assistant_custom_models_c8e465),
                 key = Prefs.Keys.AGENT_CUSTOM_MODEL,
-                icon = Icons.Rounded.Cloud,
+                icon = NexoIcons.Cloud,
                 iconTint = SettingsIconColors.Blue,
             )
             SwitchPref(
@@ -353,7 +341,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_only_take_over_with_agent_prefix_d17556),
                 key = Prefs.Keys.AGENT_REQUIRE_PREFIX,
-                icon = Icons.Rounded.FilterAlt,
+                icon = NexoIcons.FilterAlt,
                 iconTint = SettingsIconColors.Blue,
             )
         }
@@ -366,7 +354,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_maintain_hey_google_detection_after_screen_rest_9d6877),
                 key = Prefs.Keys.HOTWORD_SELF_HEAL,
-                icon = Icons.Rounded.Hearing,
+                icon = NexoIcons.Hearing,
                 iconTint = SettingsIconColors.Green,
             )
             SwitchPref(
@@ -375,7 +363,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_lock_screen_evokes_automatic_voice_input_1cde18),
                 key = Prefs.Keys.LOCKSCREEN_VOICE_COMMAND,
-                icon = Icons.Rounded.Lock,
+                icon = NexoIcons.Lock,
                 iconTint = SettingsIconColors.Blue,
             )
             SwitchPref(
@@ -384,14 +372,14 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_bright_screen_evokes_automatic_voice_input_4358fe),
                 key = Prefs.Keys.SCREEN_ON_VOICE_COMMAND,
-                icon = Icons.Rounded.SettingsVoice,
+                icon = NexoIcons.SettingsVoice,
                 iconTint = SettingsIconColors.Green,
             )
             val (pillLabel, pillTone) = googleSystemizerStatusPill(systemizerStatus)
             if (rootGranted || hasUsedSystemizer || systemizerStatus == GoogleSystemizerStatus.SYSTEMIZED) {
                 ArrowPreference(
                     title = stringResource(R.string.ui_convert_google_apps_to_system_apps_0f6d89),
-                    startAction = { SettingsIcon(icon = Icons.Rounded.Inventory, tint = SettingsIconColors.Orange, enabled = !installingSystemizer) },
+                    startAction = { SettingsIcon(icon = NexoIcons.Inventory, tint = SettingsIconColors.Orange, enabled = !installingSystemizer) },
                     summary = googleSystemizerStatusText(systemizerStatus, rootGranted),
                     endActions = { NexoStatusPill(text = pillLabel, tone = pillTone) },
                     enabled = !installingSystemizer && systemizerStatus != GoogleSystemizerStatus.NOT_INSTALLED,
@@ -417,7 +405,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117),
                 key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
-                icon = Icons.Rounded.SwipeUp,
+                icon = NexoIcons.SwipeUp,
                 iconTint = SettingsIconColors.Blue,
             )
             SwitchPref(
@@ -426,7 +414,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                 prefs = prefs,
                 title = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a),
                 key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
-                icon = Icons.Rounded.TouchApp,
+                icon = NexoIcons.TouchApp,
                 iconTint = SettingsIconColors.Blue,
             )
         }
@@ -543,7 +531,7 @@ private fun AssistantHookBreakerAlertCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.WarningAmber, tone = NexoIconTone.RISK, size = 34.dp, glyphSize = 18.dp)
+                    NexoIconTile(NexoIcons.WarningAmber, tone = NexoIconTone.RISK, size = 34.dp, glyphSize = 18.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "${trippedSubsystems.size} 项 Hook 已熔断",

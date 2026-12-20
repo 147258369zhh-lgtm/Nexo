@@ -10,28 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Api
-import androidx.compose.material.icons.rounded.Cable
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mail
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Stream
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.Webhook
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -329,14 +308,14 @@ internal fun ConnectorCenterScreen(
         actions = {
             if (tab == CONNECTIONS && selectedId == null) {
                 IconButton(onClick = { showTab(DIAGNOSTICS) }) {
-                    Icon(Icons.Rounded.MonitorHeart, contentDescription = "连接诊断")
+                    Icon(NexoIcons.MonitorHeart, contentDescription = "连接诊断")
                 }
                 IconButton(enabled = !busy, onClick = { startAddProtocol("websocket") }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "添加连接")
+                    Icon(NexoIcons.Add, contentDescription = "添加连接")
                 }
                 if (!embedded) {
                     IconButton(enabled = !loading && !busy, onClick = { reloadKey++ }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新连接配置")
+                        Icon(NexoIcons.Refresh, contentDescription = "刷新连接配置")
                     }
                 }
                 CapabilityCenterOverflowButton(actions = centerActions, enabled = !busy)
@@ -359,7 +338,7 @@ internal fun ConnectorCenterScreen(
                     val connector = selected
                     NexoSettingsGroup {
                         if (connector == null) {
-                            DetailListRow(if (loading) "正在读取连接配置" else "连接配置暂不可用", icon = Icons.Rounded.Link, onClick = { reloadKey++ })
+                            DetailListRow(if (loading) "正在读取连接配置" else "连接配置暂不可用", icon = NexoIcons.Link, onClick = { reloadKey++ })
                         } else {
                             val health = healthByConfig[connector]
                             val check = connectorCheckLabel(connector.protocol)
@@ -377,17 +356,17 @@ internal fun ConnectorCenterScreen(
                             if (boundVault != null) {
                                 CapabilityDivider()
                                 DetailListRow("绑定凭证：${boundVault.label}", "${boundVault.host} · ${vaultKindLabel(boundVault.kind)}",
-                                    Icons.Rounded.Lock, tone = NexoIconTone.MODEL, onClick = { showTab(VAULT) })
+                                    NexoIcons.Lock, tone = NexoIconTone.MODEL, onClick = { showTab(VAULT) })
                             }
                             CapabilityDivider()
                             DetailListRow("编辑连接与凭据", "修改名称、地址、Token 或绑定凭证保险箱",
-                                Icons.Rounded.Edit, tone = NexoIconTone.DATA, enabled = !busy && !loadFailed, onClick = { startEditConnector(connector) })
+                                NexoIcons.Edit, tone = NexoIconTone.DATA, enabled = !busy && !loadFailed, onClick = { startEditConnector(connector) })
                             if (check != null) {
                                 CapabilityDivider()
-                                DetailListRow(check, icon = Icons.Rounded.Refresh, enabled = !busy && connector.enabled, onClick = { checkSaved(connector) })
+                                DetailListRow(check, icon = NexoIcons.Refresh, enabled = !busy && connector.enabled, onClick = { checkSaved(connector) })
                             }
                             CapabilityDivider()
-                            DetailListRow("删除连接", icon = Icons.Rounded.DeleteOutline, tone = NexoIconTone.RISK,
+                            DetailListRow("删除连接", icon = NexoIcons.DeleteOutline, tone = NexoIconTone.RISK,
                                 enabled = !busy && !loadFailed, onClick = { deleting = connector })
                         }
                     }
@@ -399,7 +378,7 @@ internal fun ConnectorCenterScreen(
                         DetailListRow(
                             title = "统一凭证保险箱",
                             subtitle = "网页登录会话、账号密码与 API 令牌，按域名加密复用",
-                            icon = Icons.Rounded.Lock,
+                            icon = NexoIcons.Lock,
                             tone = NexoIconTone.MODEL,
                             value = if (vaultEntries.isNotEmpty()) "${vaultEntries.size} 项" else "管理",
                             onClick = { showTab(VAULT) },
@@ -412,7 +391,7 @@ internal fun ConnectorCenterScreen(
                         DetailListRow(
                             title = "邮箱与网盘",
                             subtitle = baseServicesSummary,
-                            icon = Icons.Rounded.Mail,
+                            icon = NexoIcons.Mail,
                             tone = if (reauthBaseCount > 0) NexoIconTone.RISK else NexoIconTone.DATA,
                             value = when {
                                 reauthBaseCount > 0 -> "需重新授权"
@@ -429,7 +408,7 @@ internal fun ConnectorCenterScreen(
                         DetailListRow(
                             title = "REST API / OpenAPI",
                             subtitle = "导入 OpenAPI 规范、粘贴文档或单接口配置",
-                            icon = Icons.Rounded.Api,
+                            icon = NexoIcons.Api,
                             tone = NexoIconTone.DATA,
                             onClick = onOpenRest,
                         )
@@ -437,7 +416,7 @@ internal fun ConnectorCenterScreen(
                         DetailListRow(
                             title = "A2A Agent",
                             subtitle = "多智能体协作与远端代理节点",
-                            icon = Icons.Rounded.Groups,
+                            icon = NexoIcons.Groups,
                             tone = NexoIconTone.AUTOMATION,
                             onClick = onOpenA2A,
                         )
@@ -467,17 +446,17 @@ internal fun ConnectorCenterScreen(
                     if (loading || loadFailed || saved.orEmpty().isEmpty()) {
                         NexoSettingsGroup {
                             when {
-                                loading -> DetailListRow("正在读取连接配置", icon = Icons.Rounded.Link)
+                                loading -> DetailListRow("正在读取连接配置", icon = NexoIcons.Link)
                                 loadFailed -> DetailListRow(
                                     "连接配置读取失败",
                                     "点按重试",
-                                    Icons.Rounded.WarningAmber,
+                                    NexoIcons.WarningAmber,
                                     onClick = { reloadKey++ },
                                 )
                                 else -> DetailListRow(
                                     title = "暂无自定义连接",
                                     subtitle = "点按上方任一协议即可快速创建",
-                                    icon = Icons.Rounded.Add,
+                                    icon = NexoIcons.Add,
                                     onClick = { startAddProtocol("websocket") },
                                 )
                             }
@@ -539,17 +518,17 @@ internal fun ConnectorCenterScreen(
                     val status123 = baseServiceStatuses["pan123"] ?: ConnectorBaseServiceStatus(ConnectorServiceAuthState.DISCONNECTED)
                     NexoSettingsGroup {
                         DetailListRow("115 云盘", if (status115.state == ConnectorServiceAuthState.NEEDS_REAUTH) "授权已过期，请重新扫码授权" else null,
-                            Icons.Rounded.Cloud, value = status115.state.label, tone = authToneFor(status115.state), onClick = { service = "pan115" })
+                            NexoIcons.Cloud, value = status115.state.label, tone = authToneFor(status115.state), onClick = { service = "pan115" })
                         CapabilityDivider()
                         DetailListRow("123 云盘", if (status123.state == ConnectorServiceAuthState.NEEDS_REAUTH) "授权已过期，请重新连接" else null,
-                            Icons.Rounded.Cloud, value = status123.state.label, tone = authToneFor(status123.state), onClick = { service = "pan123" })
+                            NexoIcons.Cloud, value = status123.state.label, tone = authToneFor(status123.state), onClick = { service = "pan123" })
                     }
                 }
                 item { SmallTitle("邮箱") }
                 items(MailDirectory.providers, key = { it.id }) { preset ->
                     val status = baseServiceStatuses[preset.id] ?: ConnectorBaseServiceStatus(ConnectorServiceAuthState.DISCONNECTED)
                     NexoSettingsGroup {
-                        DetailListRow(preset.name, if (status.readFailed) "凭据异常" else status.detail, Icons.Rounded.Mail, value = status.state.label,
+                        DetailListRow(preset.name, if (status.readFailed) "凭据异常" else status.detail, NexoIcons.Mail, value = status.state.label,
                             tone = authToneFor(status.state), onClick = { service = preset.id })
                     }
                 }
@@ -716,7 +695,7 @@ internal fun ConnectorCenterScreen(
                 item("android_test") {
                     SmallTitle("Android 本机")
                     NexoSettingsGroup {
-                        DetailListRow("本机能力无统一测试", "取决于目标应用与系统权限", Icons.Rounded.Android, tone = NexoIconTone.TOOL)
+                        DetailListRow("本机能力无统一测试", "取决于目标应用与系统权限", NexoIcons.Android, tone = NexoIconTone.TOOL)
                     }
                 }
                 item("websocket_test") {
@@ -795,7 +774,7 @@ private fun ConnectorProbeResult(health: ConnectorHealth, label: String) {
     DetailListRow(
         title = "$label${if (health.available) "测试通过" else "测试未通过"}",
         subtitle = if (health.available) "已建立测试连接；未运行工具" else "请核对地址、网络及服务是否允许连接",
-        icon = if (health.available) Icons.Rounded.Webhook else Icons.Rounded.WarningAmber,
+        icon = if (health.available) NexoIcons.Webhook else NexoIcons.WarningAmber,
         tone = if (health.available) NexoIconTone.DATA else NexoIconTone.RISK,
     )
 }
@@ -814,14 +793,14 @@ private fun authToneFor(state: ConnectorServiceAuthState): NexoIconTone = when (
 }
 
 private fun protocolIcon(protocol: String): ImageVector = when (protocol) {
-    "websocket" -> Icons.Rounded.Cable
-    "graphql" -> Icons.Rounded.Hub
-    "jsonrpc" -> Icons.Rounded.Code
-    "sse" -> Icons.Rounded.Stream
-    "rest" -> Icons.Rounded.Public
-    "unix_socket", "shell", "stdio" -> Icons.Rounded.Terminal
-    "intent", "broadcast", "mediastore", "sqlite" -> Icons.Rounded.Android
-    else -> Icons.Rounded.Language
+    "websocket" -> NexoIcons.Cable
+    "graphql" -> NexoIcons.Hub
+    "jsonrpc" -> NexoIcons.Code
+    "sse" -> NexoIcons.Stream
+    "rest" -> NexoIcons.Public
+    "unix_socket", "shell", "stdio" -> NexoIcons.Terminal
+    "intent", "broadcast", "mediastore", "sqlite" -> NexoIcons.Android
+    else -> NexoIcons.Language
 }
 
 private fun protocolTone(protocol: String): NexoIconTone = when (protocol) {

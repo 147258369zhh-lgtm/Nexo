@@ -22,10 +22,7 @@ import io.github.zhh_lgtm.nexo.metrics.MetricTrace
 import io.github.zhh_lgtm.nexo.metrics.MetricRequest
 import io.github.zhh_lgtm.nexo.metrics.MetricModel
 import io.github.mangi.nexo.ui.components.DetailListRow
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Compress
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import java.text.DateFormat
@@ -187,7 +184,7 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
             item(key = "models_title") { SmallTitle(stringResource(R.string.metrics_detail_models)) }
             items(loaded.models.sortedBy { it.index }, key = { "model_${it.index}" }) { model ->
                 Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-                    DetailListRow(title = model.name.ifBlank { model.modelId }, icon = Icons.Rounded.Memory,
+                    DetailListRow(title = model.name.ifBlank { model.modelId }, icon = NexoIcons.Memory,
                         preview = "${metricNumber(model.metrics.inputTokens)} 输入 · ${metricNumber(model.metrics.outputTokens)} 输出",
                         subtitle = "${model.metrics.rounds} 轮 · ${model.metrics.requestAttempts} 次请求 · ${model.metrics.retries} 次重试",
                         value = metricCostLabel(AgentTokenCostEstimator.estimate(model.metrics, model.price), model.recordId), onClick = { inspectedModel = model })
@@ -197,7 +194,7 @@ internal fun AgentMetricDetailScreen(recordId: String, onBack: () -> Unit, onOpe
             items(loaded.children.sortedBy { it.index }, key = { "child_${it.scopeId}" }) { child ->
                 Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                     DetailListRow(title = child.name.ifBlank { child.modelId },
-                        icon = if (child.kind == "compaction") Icons.Rounded.Compress else Icons.Rounded.AccountTree,
+                        icon = if (child.kind == "compaction") NexoIcons.Compress else NexoIcons.AccountTree,
                         preview = stringResource(if (child.kind == "compaction") R.string.metrics_child_compaction else R.string.metrics_child_subagent) + " · " + metricStatusLabel(child.status),
                         subtitle = "${metricNumber(child.metrics.reportedTotalTokens())} Token · ${child.metrics.requestAttempts} 次请求\n" +
                             stringResource(R.string.metrics_child_relation, child.index + 1,

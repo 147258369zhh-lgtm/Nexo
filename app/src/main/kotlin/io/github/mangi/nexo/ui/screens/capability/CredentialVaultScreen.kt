@@ -16,14 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Password
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.VpnKey
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -151,10 +144,10 @@ internal fun CredentialVaultScreen(
         onBack = onBack,
         actions = {
             NexoIconButton(enabled = !loading, onClick = { reloadKey++ }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "刷新凭证")
+                Icon(NexoIcons.Refresh, contentDescription = "刷新凭证")
             }
             NexoIconButton(onClick = { showManualDialog = true }) {
-                Icon(Icons.Rounded.Add, contentDescription = "添加凭证")
+                Icon(NexoIcons.Add, contentDescription = "添加凭证")
             }
         },
     ) {
@@ -175,7 +168,7 @@ internal fun CredentialVaultScreen(
                 DetailListRow(
                     title = "网页登录获取凭证",
                     subtitle = "支持手机验证码、微信扫码及网页登录，自动加密保存会话",
-                    icon = Icons.Rounded.Language,
+                    icon = NexoIcons.Language,
                     tone = NexoIconTone.MODEL,
                     onClick = { showWebLoginDialog = true },
                 )
@@ -183,7 +176,7 @@ internal fun CredentialVaultScreen(
                 DetailListRow(
                     title = "手动添加密码/令牌",
                     subtitle = "保存账号密码、Bearer Token 或自定义请求头，按域名隔离复用",
-                    icon = Icons.Rounded.VpnKey,
+                    icon = NexoIcons.VpnKey,
                     tone = NexoIconTone.DATA,
                     onClick = { showManualDialog = true },
                 )
@@ -220,7 +213,7 @@ internal fun CredentialVaultScreen(
                     DetailListRow(
                         title = "暂无已保存凭证",
                         subtitle = "点按上方「网页登录获取凭证」或手动添加",
-                        icon = Icons.Rounded.Lock,
+                        icon = NexoIcons.Lock,
                         tone = NexoIconTone.SYSTEM,
                         onClick = { showWebLoginDialog = true },
                     )
@@ -537,10 +530,10 @@ internal fun vaultKindLabel(kind: String): String = when (kind) {
 }
 
 private fun vaultKindIcon(kind: String) = when (kind) {
-    CredentialVaultKind.WEB_SESSION -> Icons.Rounded.Language
-    CredentialVaultKind.PASSWORD -> Icons.Rounded.Password
-    CredentialVaultKind.CUSTOM_HEADER -> Icons.Rounded.Key
-    else -> Icons.Rounded.VpnKey
+    CredentialVaultKind.WEB_SESSION -> NexoIcons.Language
+    CredentialVaultKind.PASSWORD -> NexoIcons.Password
+    CredentialVaultKind.CUSTOM_HEADER -> NexoIcons.Key
+    else -> NexoIcons.VpnKey
 }
 
 private fun vaultKindTone(kind: String): NexoIconTone = when (kind) {

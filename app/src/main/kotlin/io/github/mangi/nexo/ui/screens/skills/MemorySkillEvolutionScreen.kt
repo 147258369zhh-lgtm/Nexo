@@ -8,10 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FactCheck
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -172,7 +169,7 @@ internal fun MemorySkillEvolutionScreen(onBack: () -> Unit) {
                             minWidth = 44.dp,
                             minHeight = 44.dp,
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "关闭通知")
+                            Icon(NexoIcons.Close, contentDescription = "关闭通知")
                         }
                     }
                 }
@@ -180,7 +177,7 @@ internal fun MemorySkillEvolutionScreen(onBack: () -> Unit) {
         }
         if (observed == null) item("loading") { SkillMessage("正在读取 Skill 进化与版本") }
         else if (recipes.isEmpty() && evolvedInstalled.isEmpty()) item("empty") {
-            SkillCard { ListEmptyState(title = "暂无 Skill 进化与版本记录", summary = "完成任务或采纳 Diff 提案后将在此保留不可变版本历史，也可在会话中要求生成 Skill。", icon = Icons.Rounded.AutoAwesome) }
+            SkillCard { ListEmptyState(title = "暂无 Skill 进化与版本记录", summary = "完成任务或采纳 Diff 提案后将在此保留不可变版本历史，也可在会话中要求生成 Skill。", icon = NexoIcons.AutoAwesome) }
         }
         memorySkillGroup("published", "已发布", published, glass) { selectedId = it }
         memorySkillGroup("learning", "学习中", learning, glass) { selectedId = it }
@@ -234,7 +231,7 @@ private fun MemorySkillRecipeRow(
         title = recipe.title,
         preview = recipe.description.ifBlank { null },
         subtitle = "${memorySkillState(recipe)} · $sourceLabel",
-        icon = if (recipe.state == "conflict") Icons.Rounded.Warning else Icons.Rounded.AutoAwesome,
+        icon = if (recipe.state == "conflict") NexoIcons.Warning else NexoIcons.AutoAwesome,
         tone = if (recipe.state == "conflict") NexoIconTone.RISK else NexoIconTone.MEMORY,
         value = versionLabel(recipe),
         onClick = { onOpen(recipe.id) },
@@ -454,7 +451,7 @@ private fun MemorySkillRecipeDetail(recipe: SkillRecipe, recipes: List<SkillReci
             SkillCard {
                 DetailListRow(
                     title = "技能正文",
-                    icon = Icons.Rounded.Description,
+                    icon = NexoIcons.Description,
                     tone = NexoIconTone.MEMORY,
                     value = if (showBody) "收起" else "展开",
                     onClick = { if (!editing) showBody = !showBody },
@@ -494,7 +491,7 @@ private fun MemorySkillRecipeDetail(recipe: SkillRecipe, recipes: List<SkillReci
                 DetailListRow(
                     title = "验证与来源",
                     subtitle = summary,
-                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    icon = NexoIcons.MirroredFactCheck,
                     tone = NexoIconTone.MEMORY,
                     value = if (showProof) "收起" else "展开",
                     onClick = { showProof = !showProof },
@@ -518,7 +515,7 @@ private fun MemorySkillRecipeDetail(recipe: SkillRecipe, recipes: List<SkillReci
                 SkillDivider(inset = 58.dp)
                 DetailListRow(
                     title = "版本记录",
-                    icon = Icons.Rounded.History,
+                    icon = NexoIcons.History,
                     tone = NexoIconTone.MEMORY,
                     value = loaded?.versions?.size?.takeIf { it > 0 }?.let { "${it} 个版本" },
                     showChevron = false,
@@ -565,12 +562,12 @@ private fun MemorySkillRecipeDetail(recipe: SkillRecipe, recipes: List<SkillReci
             SkillCard {
                 if (canLock) {
                     val locked = recipe.state == "locked"
-                    SkillActionRow(if (locked) "解锁版本" else "锁定当前版本", if (locked) Icons.Rounded.LockOpen else Icons.Rounded.Lock, actionsEnabled) {
+                    SkillActionRow(if (locked) "解锁版本" else "锁定当前版本", if (locked) NexoIcons.LockOpen else NexoIcons.Lock, actionsEnabled) {
                         action { SkillEvolution.setLocked(context, recipe.id, recipe.updatedAt, !locked) }
                     }
                 }
                 if (canPause) {
-                    SkillActionRow("暂停 Skill", Icons.Rounded.PauseCircleOutline, actionsEnabled) {
+                    SkillActionRow("暂停 Skill", NexoIcons.PauseCircleOutline, actionsEnabled) {
                         action { SkillEvolution.pause(context, recipe.id, recipe.updatedAt); "已暂停" }
                     }
                 }
@@ -587,7 +584,7 @@ private fun MemorySkillRecipeDetail(recipe: SkillRecipe, recipes: List<SkillReci
                         },
                     )
                 }
-                if (canReject) SkillActionRow("拒绝候选", Icons.Rounded.Block, actionsEnabled, NexoIconTone.RISK) {
+                if (canReject) SkillActionRow("拒绝候选", NexoIcons.Block, actionsEnabled, NexoIconTone.RISK) {
                     action { SkillEvolution.reject(context, recipe.id, recipe.updatedAt); "已拒绝" }
                 }
             }
@@ -625,7 +622,7 @@ private fun SkillProofContent(recipe: SkillRecipe, sources: List<SkillExperience
                 title = label,
                 preview = proof?.optString("task").orEmpty().ifBlank { source.detail }.ifBlank { null },
                 subtitle = if (tools.isEmpty()) sourceRun.ifBlank { source.runId } else tools.map { toolDisplayName(it) }.joinToString("、"),
-                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                icon = NexoIcons.MirroredReceiptLong,
                 tone = NexoIconTone.MEMORY,
             )
         }

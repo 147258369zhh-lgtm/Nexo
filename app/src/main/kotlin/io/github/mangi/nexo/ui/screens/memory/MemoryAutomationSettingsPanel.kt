@@ -5,12 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -179,7 +174,7 @@ internal fun MemoryAutomationSettingsPanel(
 
         MemoryPolicyGroup(
             title = "提取类型",
-            icon = Icons.Rounded.Memory,
+            icon = NexoIcons.Memory,
             tone = NexoIconTone.MEMORY,
             status = when {
                 !masterOn -> "记忆已关闭"
@@ -217,7 +212,7 @@ internal fun MemoryAutomationSettingsPanel(
         }
         MemoryPolicyGroup(
             title = "空闲整理与预算",
-            icon = Icons.Rounded.Schedule,
+            icon = NexoIcons.Schedule,
             tone = NexoIconTone.AUTOMATION,
             status = when {
                 !masterOn -> "记忆已关闭"
@@ -268,7 +263,7 @@ internal fun MemoryAutomationSettingsPanel(
                     )
                 }
                 Icon(
-                    imageVector = if (showConditions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (showConditions) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                     contentDescription = if (showConditions) "收起后台整理条件" else "展开后台整理条件",
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 )
@@ -415,7 +410,7 @@ internal fun rememberMemoryAutomationSettingsPanel(): MemoryAutomationSettingsPa
         error?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error) }
         if (section == 0) MemoryPolicyGroup(
             title = "记忆提取",
-            icon = Icons.Rounded.Memory,
+            icon = NexoIcons.Memory,
             tone = NexoIconTone.MEMORY,
             status = if (settings.extractMemory) "自动提取" else "已停止",
             statusTone = if (settings.extractMemory) NexoStatusTone.Positive else NexoStatusTone.Neutral,
@@ -431,7 +426,7 @@ internal fun rememberMemoryAutomationSettingsPanel(): MemoryAutomationSettingsPa
         }
         if (section == 1) MemoryPolicyGroup(
             title = "空闲整理",
-            icon = Icons.Rounded.Schedule,
+            icon = NexoIcons.Schedule,
             tone = NexoIconTone.AUTOMATION,
             status = if (settings.idleEnabled) "已计划" else "关闭",
             statusTone = if (settings.idleEnabled) NexoStatusTone.Positive else NexoStatusTone.Neutral,
@@ -449,7 +444,7 @@ internal fun rememberMemoryAutomationSettingsPanel(): MemoryAutomationSettingsPa
         }
         if (section == 2) MemoryPolicyGroup(
             title = "用量与保留",
-            icon = Icons.Rounded.DataUsage,
+            icon = NexoIcons.DataUsage,
             tone = NexoIconTone.DATA,
             status = "每日 ${settings.dailyLimit} 次",
         ) {

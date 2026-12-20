@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Layers
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -219,7 +217,7 @@ internal fun PromptTransferPanel(
                     PromptEmptyState(
                         title = stringResource(R.string.prompt_injection_empty_title),
                         summary = stringResource(R.string.prompt_injection_empty_summary),
-                        icon = Icons.Rounded.Description,
+                        icon = NexoIcons.Description,
                     )
                 } else {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -228,7 +226,7 @@ internal fun PromptTransferPanel(
                             DetailListRow(
                                 title = tpl.name.ifBlank { stringResource(R.string.prompt_injection_untitled_template) },
                                 subtitle = "${tpl.blocks.size} 条指令 · ${promptCount(tpl.characterCount)} 字符",
-                                icon = Icons.Rounded.Layers,
+                                icon = NexoIcons.Layers,
                                 tone = NexoIconTone.MODEL,
                                 onClick = {
                                     showPickSingleExport = false

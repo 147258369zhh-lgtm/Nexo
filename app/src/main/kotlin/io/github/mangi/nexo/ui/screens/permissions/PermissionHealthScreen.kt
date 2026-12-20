@@ -12,16 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.PanTool
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -193,7 +184,7 @@ fun PermissionHealthScreen(
                             summary = if (pendingCount > 0) "$pendingCount 项待确认" else "暂无待审批项",
                             startAction = {
                                 NexoIconTile(
-                                    icon = Icons.Rounded.Inbox,
+                                    icon = NexoIcons.Inbox,
                                     tone = if (pendingCount > 0) NexoIconTone.RISK else NexoIconTone.SYSTEM,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
@@ -301,7 +292,7 @@ fun PermissionHealthScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 NexoIconTile(
-                                    icon = Icons.Rounded.Tune,
+                                    icon = NexoIcons.Tune,
                                     tone = NexoIconTone.SYSTEM,
                                 )
                                 Text(
@@ -321,9 +312,9 @@ fun PermissionHealthScreen(
                                 )
                                 Icon(
                                     imageVector = if (showAdvancedPermissions) {
-                                        Icons.Rounded.ExpandLess
+                                        NexoIcons.ExpandLess
                                     } else {
-                                        Icons.Rounded.ExpandMore
+                                        NexoIcons.ExpandMore
                                     },
                                     contentDescription = if (showAdvancedPermissions) "收起" else "展开",
                                     modifier = Modifier.size(18.dp),
@@ -419,9 +410,9 @@ private fun PermissionModeRow(
     onClick: () -> Unit,
 ) {
     val icon = when (mode) {
-        AgentPermissionMode.FULL_ACCESS -> Icons.Rounded.VerifiedUser
-        AgentPermissionMode.SMART_APPROVAL -> Icons.Rounded.AutoAwesome
-        AgentPermissionMode.MANUAL_APPROVAL -> Icons.Rounded.PanTool
+        AgentPermissionMode.FULL_ACCESS -> NexoIcons.VerifiedUser
+        AgentPermissionMode.SMART_APPROVAL -> NexoIcons.AutoAwesome
+        AgentPermissionMode.MANUAL_APPROVAL -> NexoIcons.PanTool
     }
     val tone = when (mode) {
         AgentPermissionMode.FULL_ACCESS -> NexoIconTone.RISK
@@ -466,7 +457,7 @@ private fun PermissionModeRow(
             )
         }
         Icon(
-            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            imageVector = if (selected) NexoIcons.CheckCircle else NexoIcons.RadioButtonUnchecked,
             contentDescription = if (selected) "当前" else null,
             modifier = Modifier.size(20.dp),
             tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,

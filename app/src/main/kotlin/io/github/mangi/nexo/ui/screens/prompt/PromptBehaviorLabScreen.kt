@@ -11,11 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Upload
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -226,14 +222,14 @@ internal fun PromptBehaviorLabScreen(
             ) {
                 NexoCompactAction(
                     text = if (isRunning) "停止评测" else "开始隔离评测",
-                    icon = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    icon = if (isRunning) NexoIcons.Stop else NexoIcons.PlayArrow,
                     selected = isRunning,
                     onClick = startOrStop,
                     modifier = Modifier.weight(1f),
                 )
                 NexoCompactAction(
                     text = "导出报告",
-                    icon = Icons.Rounded.Upload,
+                    icon = NexoIcons.Upload,
                     enabled = reports.isNotEmpty() && !isRunning,
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -371,7 +367,7 @@ internal fun PromptBehaviorLabScreen(
                 PromptEmptyState(
                     title = "尚无评测记录",
                     summary = "选择对比模型与评测套件后点击“开始隔离评测”，即可横向评估不同模型与模组的稳定性。",
-                    icon = Icons.Rounded.Science,
+                    icon = NexoIcons.Science,
                 )
             }
         } else {

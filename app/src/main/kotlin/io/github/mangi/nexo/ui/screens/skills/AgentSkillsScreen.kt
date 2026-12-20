@@ -12,12 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -268,11 +263,11 @@ fun AgentSkillsScreen(
     ) {
         item(key = "skill-evolution") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                DetailListRow("Skill 进化", "草稿、执行证据与版本管理", Icons.Rounded.AutoAwesome, tone = NexoIconTone.AUTOMATION, onClick = { page = "evolution" })
+                DetailListRow("Skill 进化", "草稿、执行证据与版本管理", NexoIcons.AutoAwesome, tone = NexoIconTone.AUTOMATION, onClick = { page = "evolution" })
                 DetailListRow(
                     title = stringResource(R.string.skills_tools_permission_title),
                     subtitle = stringResource(R.string.skills_tools_permission_summary),
-                    icon = Icons.Rounded.AdminPanelSettings,
+                    icon = NexoIcons.AdminPanelSettings,
                     tone = NexoIconTone.TOOL,
                     onClick = { page = "tools" },
                 )
@@ -322,7 +317,7 @@ fun AgentSkillsScreen(
                     },
                     startAction = {
                         top.yukonga.miuix.kmp.basic.Icon(
-                            Icons.Rounded.FolderOpen,
+                            NexoIcons.FolderOpen,
                             contentDescription = null,
                         )
                     },
@@ -455,7 +450,7 @@ fun AgentSkillsScreen(
                 ListEmptyState(
                     title = stringResource(R.string.ui_no_skills_installed_yet_4e960f),
                     summary = stringResource(R.string.skills_choose_package),
-                    icon = Icons.Rounded.FolderZip,
+                    icon = NexoIcons.FolderZip,
                     action = {
                         TextButton(
                             text = stringResource(R.string.skills_import_zip),
@@ -545,7 +540,7 @@ fun AgentSkillsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            NexoIconTile(Icons.Rounded.VerifiedUser, tone = NexoIconTone.TOOL)
+                            NexoIconTile(NexoIcons.VerifiedUser, tone = NexoIconTone.TOOL)
                             Text(
                                 text = "暂无历史版本",
                                 style = MiuixTheme.textStyles.footnote1,
@@ -651,7 +646,7 @@ private fun SkillHealthCard(installedCount: Int, reviewCount: Int) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NexoIconTile(
-                icon = Icons.Rounded.VerifiedUser,
+                icon = NexoIcons.VerifiedUser,
                 tone = if (healthy) NexoIconTone.SYSTEM else NexoIconTone.MEMORY,
                 size = 40.dp,
                 glyphSize = 21.dp,

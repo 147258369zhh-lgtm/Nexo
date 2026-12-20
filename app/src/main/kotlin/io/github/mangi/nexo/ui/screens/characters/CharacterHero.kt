@@ -23,11 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -161,7 +157,7 @@ internal fun CharacterHero(
                         .offset(x = 10.dp, y = 10.dp),
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.PhotoCamera,
+                        icon = NexoIcons.PhotoCamera,
                         contentDescription = "更换头像",
                         size = 18.dp,
                         tint = colors.onSurface,
@@ -182,7 +178,7 @@ internal fun CharacterHero(
                 )
                 IconButton(onClick = onToggleFavorite, enabled = !busy, minWidth = 36.dp, minHeight = 36.dp) {
                     Icon(
-                        imageVector = if (card.favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        imageVector = if (card.favorite) NexoIcons.Star else NexoIcons.StarOutline,
                         contentDescription = if (card.favorite) "取消收藏" else "收藏",
                         modifier = Modifier.size(20.dp),
                         tint = if (card.favorite) FavoriteColor else colors.onSurfaceVariantSummary,
@@ -303,7 +299,7 @@ internal fun GreetingPager(
                         ) {
                             if (page == pagerState.settledPage) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = NexoIcons.Check,
                                     contentDescription = "已选择",
                                     modifier = Modifier.size(12.dp),
                                     tint = colors.onPrimary,

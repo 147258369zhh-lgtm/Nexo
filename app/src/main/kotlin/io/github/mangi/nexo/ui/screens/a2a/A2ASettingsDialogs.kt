@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -292,12 +290,12 @@ internal fun A2AAgentCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.a2a_refresh_agent_card))
+                    Icon(NexoIcons.Refresh, contentDescription = stringResource(R.string.a2a_refresh_agent_card))
                 }
                 TextButton(text = "编辑", onClick = onEdit)
                 IconButton(onClick = onDelete) {
                     Icon(
-                        Icons.Rounded.DeleteOutline,
+                        NexoIcons.DeleteOutline,
                         contentDescription = stringResource(R.string.a2a_delete_agent),
                         tint = StatusError,
                     )

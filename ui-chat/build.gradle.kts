@@ -8,6 +8,7 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 android {
     namespace = "io.github.zhh_lgtm.nexo.ui.chat"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig { minSdk = 33 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_25
@@ -32,9 +33,9 @@ android {
 }
 
 dependencies {
-    api("androidx.compose.foundation:foundation:1.12.0")
+    api("androidx.compose.foundation:foundation:1.13.0")
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.material.icons.extended)
+    implementation(project(":ui-foundation"))
     implementation(libs.miuix.ui)
     testImplementation(libs.junit)
     testImplementation(libs.activity.compose)

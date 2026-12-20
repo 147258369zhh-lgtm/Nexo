@@ -1,11 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.TravelExplore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import io.github.mangi.nexo.agent.model.AgentToolCatalog
 import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.zhh_lgtm.nexo.toolpermissions.RootRequirement
@@ -42,9 +37,11 @@ class ToolCatalogUiTest {
         }
         val cardIds = buildToolsState(RuntimeEnvironment.getApplication()).groups
             .flatMap { it.tools }.map { it.id }
-        assertEquals(Icons.Rounded.Extension, iconForTool("skills_prepare_runtime"))
+        assertEquals(NexoIcons.Extension, iconForTool("skills_prepare_runtime"))
+        assertEquals(NexoIcons.TouchApp, iconForTool("phone_macro"))
+        assertEquals(NexoIcons.AccountTree, iconForTool("project_git"))
         val genericIcons = (runtimeNames + cardIds).toSet().filterTo(mutableSetOf()) {
-            iconForTool(it) == Icons.Rounded.Build
+            iconForTool(it) == NexoIcons.Build
         }
         // These six entries used the generic icon before the refactor. Any other entry is a regression.
         assertEquals(setOf("cloud_document", "cloud_media", "plugin", "download_media", "deliver_file", "file_sha256"), genericIcons)
@@ -52,12 +49,12 @@ class ToolCatalogUiTest {
 
     @Test
     fun hostedSearchNamesAndDynamicMcpNamesUseTheirToolIcons() {
-        assertEquals(Icons.Rounded.TravelExplore, iconForTool("网页搜索"))
+        assertEquals(NexoIcons.TravelExplore, iconForTool("网页搜索"))
         assertEquals(iconForTool("网页搜索"), iconForTool("web_search"))
-        assertEquals(Icons.Rounded.Language, iconForTool("browser_use"))
-        assertEquals(Icons.AutoMirrored.Rounded.Article, iconForTool("fetch_url"))
-        assertEquals(Icons.Rounded.Extension, iconForTool("mcp_server_search_012345"))
-        assertEquals(Icons.Rounded.Build, iconForTool("unknown_tool"))
+        assertEquals(NexoIcons.Language, iconForTool("browser_use"))
+        assertEquals(NexoIcons.MirroredArticle, iconForTool("fetch_url"))
+        assertEquals(NexoIcons.Extension, iconForTool("mcp_server_search_012345"))
+        assertEquals(NexoIcons.Build, iconForTool("unknown_tool"))
     }
 
     @Test

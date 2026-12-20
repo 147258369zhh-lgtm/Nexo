@@ -27,11 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -272,14 +268,14 @@ internal fun SpeechDictationOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     DictationCapsuleAction(
-                        icon = Icons.Rounded.Close,
+                        icon = NexoIcons.Close,
                         label = "取消听写",
                         onClick = dismissAll,
                         size = 34.dp,
                         tint = colors.onSurfaceVariantSummary,
                     )
                     DictationCapsuleAction(
-                        icon = if (state.active) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        icon = if (state.active) NexoIcons.Pause else NexoIcons.PlayArrow,
                         label = if (state.active) "暂停听写" else if (hasError) "重试听写" else "继续听写",
                         enabled = !state.active || state.phase == NexoSpeechPhase.LISTENING,
                         onClick = { if (state.active) controller.finish() else request() },
@@ -397,7 +393,7 @@ private fun DictationPrimaryFinishAction(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Check,
+            imageVector = NexoIcons.Check,
             contentDescription = label,
             modifier = Modifier.size(19.dp),
             tint = colors.onPrimary,

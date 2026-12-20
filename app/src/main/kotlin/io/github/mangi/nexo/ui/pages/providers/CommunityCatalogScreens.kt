@@ -11,10 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SearchOff
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,7 +82,7 @@ internal fun CommunityCatalogScreen(
                 onClick = store::refresh,
                 enabled = !store.loading && !store.refreshing,
             ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.community_catalog_refresh))
+                Icon(NexoIcons.Refresh, contentDescription = stringResource(R.string.community_catalog_refresh))
             }
         },
     ) {
@@ -142,7 +139,7 @@ internal fun CommunityCatalogScreen(
                 ListEmptyState(
                     title = if (catalog == null) "没有可用的目录" else "没有找到匹配的提供商",
                     summary = if (catalog == null) "点击右上角刷新后重试" else "试试其他名称或地址",
-                    icon = if (catalog == null) Icons.Rounded.CloudOff else Icons.Rounded.SearchOff,
+                    icon = if (catalog == null) NexoIcons.CloudOff else NexoIcons.SearchOff,
                 )
             }
         } else {

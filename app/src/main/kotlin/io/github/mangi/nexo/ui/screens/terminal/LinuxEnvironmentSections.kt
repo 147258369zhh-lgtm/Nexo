@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BuildCircle
-import androidx.compose.material.icons.rounded.Layers
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +125,7 @@ internal fun UbuntuSharedBaseCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Layers,
+                    icon = NexoIcons.Layers,
                     tone = NexoIconTone.SYSTEM,
                     size = 34.dp,
                     glyphSize = 18.dp,
@@ -179,7 +177,7 @@ internal fun UbuntuSharedBaseCard(
                 )
                 NexoCompactAction(
                     text = if (repairing) "修复中…" else "修复权限 / SELinux",
-                    icon = Icons.Rounded.BuildCircle,
+                    icon = NexoIcons.BuildCircle,
                     selected = selinuxRepairRecommended,
                     enabled = !busy && baseReady,
                     onClick = onRepairOwnership,

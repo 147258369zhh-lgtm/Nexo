@@ -25,19 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SupportAgent
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -463,7 +451,7 @@ private fun PromptMultiSelectProviderCard(
             ) {
                 UnifiedBrandAvatar(
                     logoRes = logoRes,
-                    fallbackIcon = Icons.Rounded.Dns,
+                    fallbackIcon = NexoIcons.Dns,
                     tint = scheme.primary,
                     size = 26.dp,
                     cornerRadius = 8.dp,
@@ -492,7 +480,7 @@ private fun PromptMultiSelectProviderCard(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = NexoIcons.KeyboardArrowDown,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariantSummary.copy(alpha = 0.78f),
                     modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = chevron },
@@ -581,7 +569,7 @@ private fun PromptMultiSelectProviderCard(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (checked) {
-                                    Icon(Icons.Rounded.Check, "已勾选", Modifier.size(13.dp), scheme.onPrimary)
+                                    Icon(NexoIcons.Check, "已勾选", Modifier.size(13.dp), scheme.onPrimary)
                                 }
                             }
                         }
@@ -615,16 +603,16 @@ internal fun PromptScopeType.titleText(): String = when (this) {
 }
 
 internal fun PromptScopeType.icon(): ImageVector = when (this) {
-    PromptScopeType.GLOBAL -> Icons.Rounded.Public
-    PromptScopeType.PROVIDER -> Icons.Rounded.Dns
-    PromptScopeType.MODEL -> Icons.Rounded.Memory
-    PromptScopeType.PROJECT -> Icons.Rounded.FolderOpen
-    PromptScopeType.CONVERSATION -> Icons.Rounded.Forum
-    PromptScopeType.SUBAGENT -> Icons.Rounded.SupportAgent
-    PromptScopeType.MEETING -> Icons.Rounded.Groups
-    PromptScopeType.MEETING_PARTICIPANT -> Icons.Rounded.Person
-    PromptScopeType.CHARACTER -> Icons.Rounded.Face
-    PromptScopeType.AUTOMATION -> Icons.Rounded.Schedule
+    PromptScopeType.GLOBAL -> NexoIcons.Public
+    PromptScopeType.PROVIDER -> NexoIcons.Dns
+    PromptScopeType.MODEL -> NexoIcons.Memory
+    PromptScopeType.PROJECT -> NexoIcons.FolderOpen
+    PromptScopeType.CONVERSATION -> NexoIcons.Forum
+    PromptScopeType.SUBAGENT -> NexoIcons.SupportAgent
+    PromptScopeType.MEETING -> NexoIcons.Groups
+    PromptScopeType.MEETING_PARTICIPANT -> NexoIcons.Person
+    PromptScopeType.CHARACTER -> NexoIcons.Face
+    PromptScopeType.AUTOMATION -> NexoIcons.Schedule
 }
 
 internal fun PromptScopeType.iconTone(): NexoIconTone = when (this) {

@@ -32,7 +32,7 @@ class SkillUsageStore(context: Context) {
         }.getOrDefault(emptyMap())
     }
 
-    fun recordRun(skillIds: Collection<String>, successful: Boolean?, now: Long = System.currentTimeMillis(), runId: String? = null) = synchronized(lock) {
+    fun recordRun(skillIds: Collection<String>, successful: Boolean?, now: Long = System.currentTimeMillis(), runId: String? = null): Unit = synchronized(lock) {
         val ids = skillIds.asSequence()
             .map(String::trim)
             .filter(SKILL_ID::matches)
@@ -61,7 +61,7 @@ class SkillUsageStore(context: Context) {
         write(bounded, receipts)
     }
 
-    fun remove(skillId: String) = synchronized(lock) {
+    fun remove(skillId: String): Unit = synchronized(lock) {
         val current = readAll()
         if (skillId !in current) return
         write(current - skillId, readReceipts())

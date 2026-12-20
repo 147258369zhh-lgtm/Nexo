@@ -28,15 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,7 +89,7 @@ internal fun NexoPausedRunBanner(onResume: () -> Unit, modifier: Modifier = Modi
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             NexoIconTile(
-                icon = Icons.Rounded.PauseCircle,
+                icon = NexoIcons.PauseCircle,
                 tone = NexoIconTone.AUTOMATION,
                 accentColor = colors.primary,
                 size = 34.dp,
@@ -130,7 +122,7 @@ internal fun NexoPausedRunBanner(onResume: () -> Unit, modifier: Modifier = Modi
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(15.dp), tint = colors.primary)
+                    Icon(NexoIcons.PlayArrow, null, Modifier.size(15.dp), tint = colors.primary)
                     Text(
                         text = "继续",
                         style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
@@ -310,7 +302,7 @@ internal fun NexoWorkflowStatusCard(
             }
             NexoStatusPill(text = statusLabel, tone = statusTone)
             Icon(
-                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                imageVector = if (expanded) NexoIcons.KeyboardArrowUp else NexoIcons.KeyboardArrowDown,
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
                 tint = colors.onSurfaceVariantSummary,
@@ -502,13 +494,13 @@ internal fun NexoWorkflowStatusCard(
                                     Box(modifier = Modifier.padding(top = 1.dp)) {
                                         when (status) {
                                             PlanStepState.DONE -> Icon(
-                                                Icons.Rounded.CheckCircle,
+                                                NexoIcons.CheckCircle,
                                                 label,
                                                 Modifier.size(17.dp),
                                                 tint = tint,
                                             )
                                             PlanStepState.BLOCKED -> Icon(
-                                                Icons.Rounded.PauseCircle,
+                                                NexoIcons.PauseCircle,
                                                 label,
                                                 Modifier.size(17.dp),
                                                 tint = tint,

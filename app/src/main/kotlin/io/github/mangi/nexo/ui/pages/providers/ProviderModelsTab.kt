@@ -38,11 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -234,7 +230,7 @@ internal fun ProviderModelsTab(
                         ) {
                             NexoCompactAction(
                                 text = if (isFetching) "拉取中…" else "拉取模型",
-                                icon = Icons.Rounded.CloudDownload,
+                                icon = NexoIcons.CloudDownload,
                                 enabled = !isFetching && !isMutatingModel,
                                 horizontalPadding = actionPadding,
                                 onClick = ::pullRemoteModels,
@@ -242,7 +238,7 @@ internal fun ProviderModelsTab(
                             )
                             NexoCompactAction(
                                 text = "添加模型",
-                                icon = Icons.Rounded.Add,
+                                icon = NexoIcons.Add,
                                 enabled = !isFetching && !isMutatingModel,
                                 horizontalPadding = actionPadding,
                                 onClick = {
@@ -259,7 +255,7 @@ internal fun ProviderModelsTab(
                             if (showUnavailableAction) {
                                 DestructiveCompactAction(
                                     text = "删不可用($unavailableCount)",
-                                    icon = Icons.Rounded.DeleteOutline,
+                                    icon = NexoIcons.DeleteOutline,
                                     enabled = !isFetching && !isMutatingModel,
                                     horizontalPadding = 8.dp,
                                     onClick = onDeleteUnavailable,
@@ -270,7 +266,7 @@ internal fun ProviderModelsTab(
                         if (missingBailianMedia) {
                             NexoCompactAction(
                                 text = stringResource(R.string.bailian_media_add_presets),
-                                icon = Icons.Rounded.Add,
+                                icon = NexoIcons.Add,
                                 enabled = !isFetching && !isMutatingModel,
                                 onClick = {
                                     fetchScope.launch {
@@ -845,7 +841,7 @@ private fun ModelListItem(
                 }
                 IconButton(onClick = onEdit, enabled = enabled) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = NexoIcons.Tune,
                         contentDescription = stringResource(R.string.ui_edit_model_parameters_ba4864),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                     )

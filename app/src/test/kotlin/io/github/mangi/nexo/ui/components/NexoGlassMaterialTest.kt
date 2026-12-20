@@ -83,7 +83,7 @@ class NexoGlassMaterialTest {
                     radiusPx = c[3],
                     rimPx = c[4],
                     bendPx = c[5],
-                    downscaleFactor = scale,
+                    downscaleFactor = scale.toFloat(),
                 )
                 assertNotNull("scale=$scale size=${width}x$height", scaled)
                 val u = requireNotNull(scaled)
@@ -96,6 +96,14 @@ class NexoGlassMaterialTest {
                 assertTrue(u.bend >= 0f && u.bend <= minOf(u.extentWidth, u.extentHeight) * 0.5f)
             }
         }
+    }
+
+    @Test
+    fun fractionalDownscalePreservesLensGeometry() {
+        val lens = requireNotNull(computeScaledLensUniforms(300f, 150f, 24f, 30f, 12f, 4f, 1.5f))
+        assertEquals(200f, lens.extentWidth, 0.01f)
+        assertEquals(100f, lens.extentHeight, 0.01f)
+        assertEquals(16f, lens.inset, 0.01f)
     }
 
     @Test

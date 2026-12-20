@@ -26,9 +26,9 @@ internal fun computeScaledLensUniforms(
     radiusPx: Float,
     rimPx: Float,
     bendPx: Float,
-    downscaleFactor: Int,
+    downscaleFactor: Float,
 ): ScaledLensUniforms? {
-    val scale = downscaleFactor.coerceAtLeast(1).toFloat()
+    val scale = downscaleFactor.coerceAtLeast(1f)
     val w = widthPx / scale
     val h = heightPx / scale
     if (w <= 2f || h <= 2f) return null

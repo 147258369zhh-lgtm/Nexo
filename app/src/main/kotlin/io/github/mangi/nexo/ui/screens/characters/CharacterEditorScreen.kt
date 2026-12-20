@@ -19,12 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Remove
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -129,7 +124,7 @@ internal fun CharacterEditorScreen(
                 onClick = { store.saveEditor(onSaved) },
                 enabled = !store.busy && store.draftName.isNotBlank(),
             ) {
-                Icon(Icons.Rounded.Check, contentDescription = "保存角色")
+                Icon(NexoIcons.Check, contentDescription = "保存角色")
             }
         },
     ) {
@@ -283,7 +278,7 @@ internal fun CharacterEditorScreen(
                         minHeight = 36.dp,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = NexoIcons.Close,
                             contentDescription = "移除此开场白",
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -463,7 +458,7 @@ private fun EditorHeaderCard(
                 size = 38.dp,
             ) {
                 NexoSculptedIcon(
-                    icon = Icons.Rounded.PhotoCamera,
+                    icon = NexoIcons.PhotoCamera,
                     contentDescription = "更换头像",
                     size = 18.dp,
                     tint = colors.onSurface,
@@ -520,7 +515,7 @@ private fun DepthPromptControls(
                         minWidth = 34.dp,
                         minHeight = 34.dp,
                     ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "减少深度", modifier = Modifier.size(18.dp))
+                        Icon(NexoIcons.Remove, contentDescription = "减少深度", modifier = Modifier.size(18.dp))
                     }
                     IconButton(
                         onClick = { onDepthChange((depth + 1).coerceAtMost(32)) },
@@ -528,7 +523,7 @@ private fun DepthPromptControls(
                         minWidth = 34.dp,
                         minHeight = 34.dp,
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "增加深度", modifier = Modifier.size(18.dp))
+                        Icon(NexoIcons.Add, contentDescription = "增加深度", modifier = Modifier.size(18.dp))
                     }
                 }
             }

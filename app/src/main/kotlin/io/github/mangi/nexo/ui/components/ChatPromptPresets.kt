@@ -11,10 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +46,7 @@ internal fun SelectedPromptPreset(editor: ConversationEditorState) {
         Text(selected.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = colors.primary, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
         NexoGlassIconButton(onClick = { editor.selectPreset(null) }, size = ComposerActionButtonSize, elevated = false) {
-            NexoSculptedIcon(Icons.Rounded.Close, "移除模板", size = ComposerActionGlyphSize, tint = colors.primary)
+            NexoSculptedIcon(NexoIcons.Close, "移除模板", size = ComposerActionGlyphSize, tint = colors.primary)
         }
     }
 }
@@ -65,7 +62,7 @@ internal fun PromptPresetButton(
     var open by remember { mutableStateOf(false) }
     NexoGlassIconButton(modifier = modifier, enabled = enabled, size = ComposerActionButtonSize,
         selected = selected != null, elevated = false, onClick = { keyboard?.hide(); open = true }) {
-        NexoSculptedIcon(Icons.Rounded.Add, "添加会话模板", size = ComposerActionGlyphSize,
+        NexoSculptedIcon(NexoIcons.Add, "添加会话模板", size = ComposerActionGlyphSize,
             tint = if (selected != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
     }
     if (!open) return
@@ -114,7 +111,7 @@ internal fun PromptPresetButton(
                             if (missing > 0) Text("请在指令注入中重新选择 $missing 项资料",
                                 style = MiuixTheme.textStyles.footnote1, color = colors.error)
                         }
-                        if (active) Icon(Icons.Rounded.Check, "已选中", tint = colors.primary)
+                        if (active) Icon(NexoIcons.Check, "已选中", tint = colors.primary)
                     }
                 }
             }

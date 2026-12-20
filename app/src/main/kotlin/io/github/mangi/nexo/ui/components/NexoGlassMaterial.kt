@@ -41,6 +41,7 @@ import io.github.mangi.nexo.ui.app.LocalBlurEnabled
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoFieldCornerRadius
+import io.github.zhh_lgtm.nexo.ui.foundation.nexoGlassShadow
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -51,7 +52,7 @@ import top.yukonga.miuix.kmp.basic.SliderColors
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SwitchColors
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlurEffect
 import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
@@ -239,6 +240,7 @@ internal fun NexoGlassBackdrop(
             }.drawBackdrop(
                 backdrop = backdrop,
                 shape = { shape },
+                progressiveGradient = if (progressive) ProgressiveBlur.Top.copy(curve = 2.0f) else null,
                 effects = {
                     val blur = tokens.blurRadius.value.coerceIn(2f, maxBlurCap)
                     val noise = if (maxBlurCap <= 20f) tokens.glassNoiseCoefficient * 0.65f else tokens.glassNoiseCoefficient
@@ -279,7 +281,6 @@ internal fun NexoGlassBackdrop(
                         }
                     }
                 },
-                highlight = null,
             ).drawWithCache {
                 val safeW = size.width.coerceAtLeast(1f)
                 val safeH = size.height.coerceAtLeast(1f)
@@ -425,6 +426,7 @@ internal fun Modifier.nexoGlassSurface(
         shadowMul > 0.02f &&
         appearance.performanceMode != AppearancePerformanceMode.ULTRA_SMOOTH &&
         shadowElevation > 0.dp
+    val hardwareAccelerated = LocalView.current.isHardwareAccelerated
 
     if (!glass) {
         val topFill = when {
@@ -525,18 +527,20 @@ internal fun Modifier.nexoGlassSurface(
     } else Modifier
 
     val glassMod = remember(
-        allowShadow, shadowElevation, shadowMul, shape, selected, accent, themeTokens,
+        hardwareAccelerated, allowShadow, shadowElevation, shadowMul, shape, selected, accent, themeTokens,
         topFill, botFill, baseFill, canvasUnderlay, borderMul, rimTop, rimMid, rimBot, outerHairline, scaledRadius, liveBlurMod,
     ) {
         Modifier
             .then(
                 if (allowShadow) {
-                    Modifier.shadow(
-                        elevation = (shadowElevation.value * shadowMul).dp.coerceAtMost(7.dp),
-                        shape = shape,
-                        clip = false,
-                        ambientColor = if (selected) accent.copy(alpha = 0.10f) else Color.Black.copy(alpha = (themeTokens.elevation.ambientAlpha * shadowMul).coerceAtMost(0.32f)),
-                        spotColor = if (selected) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = (themeTokens.elevation.spotAlpha * shadowMul).coerceAtMost(0.42f)),
+                    Modifier.nexoGlassShadow(
+                        cornerRadius = scaledRadius,
+                        shadow = top.yukonga.miuix.kmp.material.GlassShadow(
+                            color = if (selected) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = (themeTokens.elevation.spotAlpha * shadowMul).coerceAtMost(0.42f)),
+                            offsetX = 0f, offsetY = shadowElevation.value * 0.75f,
+                            radius = (shadowElevation.value * 14f).coerceIn(24f, 80f), dispersion = 0.5f,
+                        ),
+                        hardwareAccelerated = hardwareAccelerated,
                     )
                 } else Modifier,
             )

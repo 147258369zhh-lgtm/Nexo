@@ -1,175 +1,114 @@
 package io.github.mangi.nexo.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.automirrored.rounded.ManageSearch
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.automirrored.rounded.StickyNote2
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.AdsClick
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Contacts
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DriveFileMove
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ContentPasteGo
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FindReplace
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.KeyboardCommandKey
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.ScreenshotMonitor
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WebAsset
-import androidx.compose.material.icons.rounded.Wifi
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.ui.graphics.vector.ImageVector
 
 internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
-    "goal_manage" -> Icons.Rounded.Flag
-    "plan_manage" -> Icons.Rounded.AccountTree
-    "request_user_input" -> Icons.Rounded.ChatBubble
-    "memory_search" -> Icons.Rounded.Psychology
-    "conversation_history" -> Icons.Rounded.ChatBubble
-    "automation_manage" -> Icons.Rounded.AccountTree
-    "observe", "observe_screen" -> Icons.Rounded.DocumentScanner
-    "click", "tap", "tap_element" -> Icons.Rounded.AdsClick
-    "tap_area" -> Icons.Rounded.MyLocation
-    "long_press", "long_press_element" -> Icons.Rounded.TouchApp
-    "swipe" -> Icons.Rounded.OpenWith
-    "scroll", "scroll_element" -> Icons.Rounded.SwapVert
-    "clipboard", "paste_text" -> Icons.Rounded.ContentPasteGo
-    "get_clipboard", "set_clipboard" -> Icons.Rounded.ContentPaste
-    "type_text", "input_text" -> Icons.Rounded.Keyboard
-    "replace_text" -> Icons.Rounded.FindReplace
-    "clear_text" -> Icons.AutoMirrored.Rounded.Backspace
-    "wait", "wait_text", "wait_for_text", "wait_for_package" -> Icons.Rounded.Schedule
-    "search_apps" -> Icons.Rounded.Search
-    "get_current_context" -> Icons.Rounded.Smartphone
-    "open_app", "launch_app" -> Icons.Rounded.Apps
-    "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
-    "browser_use", "网页浏览" -> Icons.Rounded.Language
-    "web_search", "web_search_call", "网页搜索" -> Icons.Rounded.TravelExplore
-    "browser_read" -> Icons.AutoMirrored.Rounded.MenuBook
-    "fetch_url" -> Icons.AutoMirrored.Rounded.Article
-    "browser_interact" -> Icons.Rounded.AdsClick
-    "browser_screenshot" -> Icons.Rounded.ScreenshotMonitor
-    "file_search", "file_search_call", "文件搜索" -> Icons.AutoMirrored.Rounded.ManageSearch
-    "code_interpreter", "code_interpreter_call", "代码执行" -> Icons.Rounded.Terminal
-    "computer", "computer_call", "计算机操作" -> Icons.Rounded.Computer
-    "image_generation", "image_generation_call", "图像生成" -> Icons.Rounded.Image
-    "mcp_call", "MCP 工具" -> Icons.Rounded.Extension
-    "connector_call" -> Icons.Rounded.Hub
+    "goal_manage" -> NexoIcons.Flag
+    "phone_macro" -> NexoIcons.TouchApp
+    "project_git" -> NexoIcons.AccountTree
+    "plan_manage" -> NexoIcons.AccountTree
+    "request_user_input" -> NexoIcons.ChatBubble
+    "memory_search" -> NexoIcons.Psychology
+    "conversation_history" -> NexoIcons.ChatBubble
+    "automation_manage" -> NexoIcons.AccountTree
+    "observe", "observe_screen" -> NexoIcons.DocumentScanner
+    "click", "tap", "tap_element" -> NexoIcons.AdsClick
+    "tap_area" -> NexoIcons.MyLocation
+    "long_press", "long_press_element" -> NexoIcons.TouchApp
+    "swipe" -> NexoIcons.OpenWith
+    "scroll", "scroll_element" -> NexoIcons.SwapVert
+    "clipboard", "paste_text" -> NexoIcons.ContentPasteGo
+    "get_clipboard", "set_clipboard" -> NexoIcons.ContentPaste
+    "type_text", "input_text" -> NexoIcons.Keyboard
+    "replace_text" -> NexoIcons.FindReplace
+    "clear_text" -> NexoIcons.MirroredBackspace
+    "wait", "wait_text", "wait_for_text", "wait_for_package" -> NexoIcons.Schedule
+    "search_apps" -> NexoIcons.Search
+    "get_current_context" -> NexoIcons.Smartphone
+    "open_app", "launch_app" -> NexoIcons.Apps
+    "open_uri" -> NexoIcons.MirroredOpenInNew
+    "browser_use", "网页浏览" -> NexoIcons.Language
+    "web_search", "web_search_call", "网页搜索" -> NexoIcons.TravelExplore
+    "browser_read" -> NexoIcons.MirroredMenuBook
+    "fetch_url" -> NexoIcons.MirroredArticle
+    "browser_interact" -> NexoIcons.AdsClick
+    "browser_screenshot" -> NexoIcons.ScreenshotMonitor
+    "file_search", "file_search_call", "文件搜索" -> NexoIcons.MirroredManageSearch
+    "code_interpreter", "code_interpreter_call", "代码执行" -> NexoIcons.Terminal
+    "computer", "computer_call", "计算机操作" -> NexoIcons.Computer
+    "image_generation", "image_generation_call", "图像生成" -> NexoIcons.Image
+    "mcp_call", "MCP 工具" -> NexoIcons.Extension
+    "connector_call" -> NexoIcons.Hub
     "memory_get", "memory_write", "character_memory_get", "character_memory_write" ->
-        Icons.Rounded.Psychology
-    "knowledge_search" -> Icons.Rounded.Search
+        NexoIcons.Psychology
+    "knowledge_search" -> NexoIcons.Search
     "knowledge_read_section", "knowledge_table_query", "knowledge_table_upsert" ->
-        Icons.AutoMirrored.Rounded.MenuBook
-    "learning_feedback" -> Icons.Rounded.Psychology
-    "release_gui" -> Icons.Rounded.Smartphone
-    "nexo_control" -> Icons.Rounded.Tune
-    "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
-    "press_key" -> Icons.Rounded.KeyboardCommandKey
-    "open_system_panel" -> Icons.Rounded.WebAsset
-    "read_image" -> Icons.Rounded.Image
-    "voice_synthesize" -> Icons.Rounded.GraphicEq
+        NexoIcons.MirroredMenuBook
+    "learning_feedback" -> NexoIcons.Psychology
+    "release_gui" -> NexoIcons.Smartphone
+    "nexo_control" -> NexoIcons.Tune
+    "present_to_user" -> NexoIcons.MirroredOpenInNew
+    "press_key" -> NexoIcons.KeyboardCommandKey
+    "open_system_panel" -> NexoIcons.WebAsset
+    "read_image" -> NexoIcons.Image
+    "voice_synthesize" -> NexoIcons.GraphicEq
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github", "skills_prepare_runtime",
-        -> Icons.Rounded.Extension
+        -> NexoIcons.Extension
     "set_alarm", "set_timer", "list_alarms", "list_active_timers" ->
-        Icons.Rounded.Alarm
+        NexoIcons.Alarm
     "schedule_create", "schedule_list", "schedule_pause", "schedule_delete" ->
-        Icons.Rounded.Schedule
+        NexoIcons.Schedule
     "device_status", "set_device_state", "get_device_environment" ->
-        Icons.Rounded.Smartphone
-    "network_info", "wifi_credentials" -> Icons.Rounded.Wifi
-    "media_control" -> Icons.Rounded.PlayArrow
-    "set_volume" -> Icons.AutoMirrored.Rounded.VolumeUp
-    "top_memory_apps", "top_storage_apps" -> Icons.Rounded.Layers
-    "read_sms_code" -> Icons.Rounded.Key
-    "recent_notifications", "search_notification_history" -> Icons.Rounded.Notifications
-    "get_setting", "set_setting" -> Icons.Rounded.Settings
-    "inspect_app", "app_state_control" -> Icons.Rounded.AdminPanelSettings
-    "get_logcat" -> Icons.Rounded.Description
-    "get_current_location", "search_saved_places" -> Icons.Rounded.LocationOn
-    "get_health_summary" -> Icons.Rounded.MonitorHeart
-    "recent_app_activity", "app_usage_summary" -> Icons.Rounded.Insights
-    "search_calendar_events" -> Icons.Rounded.CalendarMonth
-    "search_contacts" -> Icons.Rounded.Contacts
-    "search_call_history" -> Icons.Rounded.Phone
-    "search_messages" -> Icons.Rounded.ChatBubble
+        NexoIcons.Smartphone
+    "network_info", "wifi_credentials" -> NexoIcons.Wifi
+    "media_control" -> NexoIcons.PlayArrow
+    "set_volume" -> NexoIcons.MirroredVolumeUp
+    "top_memory_apps", "top_storage_apps" -> NexoIcons.Layers
+    "read_sms_code" -> NexoIcons.Key
+    "recent_notifications", "search_notification_history" -> NexoIcons.Notifications
+    "get_setting", "set_setting" -> NexoIcons.Settings
+    "inspect_app", "app_state_control" -> NexoIcons.AdminPanelSettings
+    "get_logcat" -> NexoIcons.Description
+    "get_current_location", "search_saved_places" -> NexoIcons.LocationOn
+    "get_health_summary" -> NexoIcons.MonitorHeart
+    "recent_app_activity", "app_usage_summary" -> NexoIcons.Insights
+    "search_calendar_events" -> NexoIcons.CalendarMonth
+    "search_contacts" -> NexoIcons.Contacts
+    "search_call_history" -> NexoIcons.Phone
+    "search_messages" -> NexoIcons.ChatBubble
     "search_media", "search_qq_chat_images", "search_wechat_chat_images" ->
-        Icons.Rounded.Image
-    "search_audio" -> Icons.Rounded.MusicNote
+        NexoIcons.Image
+    "search_audio" -> NexoIcons.MusicNote
     "search_recordings", "search_coloros_recordings", "search_recording_summaries" ->
-        Icons.Rounded.Mic
-    "search_files" -> Icons.Rounded.FolderOpen
-    "search_downloads" -> Icons.Rounded.Download
-    "search_clipboard_history" -> Icons.Rounded.ContentPaste
-    "search_notes", "search_coloros_notes" -> Icons.AutoMirrored.Rounded.StickyNote2
-    "search_system_memories", "search_coloros_memories" -> Icons.Rounded.Psychology
-    "search_personal_orders" -> Icons.Rounded.ShoppingBag
-    "terminal", "terminal_job", "terminal_daemon", "run_command" -> Icons.Rounded.Terminal
-    "subagent", "subagent_profile" -> Icons.Rounded.Hub
-    "read_file", "stat_file" -> Icons.Rounded.Description
-    "write_file", "edit_file" -> Icons.Rounded.EditNote
-    "make_directory" -> Icons.Rounded.CreateNewFolder
-    "project_workspace_status" -> Icons.Rounded.FolderOpen
-    "project_workspace_publish" -> Icons.Rounded.DriveFileMove
-    "copy_file" -> Icons.Rounded.ContentCopy
-    "move_file" -> Icons.Rounded.DriveFileMove
-    "delete_file" -> Icons.Rounded.DeleteOutline
-    "list_directory", "glob_files", "grep_files" -> Icons.Rounded.FolderOpen
+        NexoIcons.Mic
+    "search_files" -> NexoIcons.FolderOpen
+    "search_downloads" -> NexoIcons.Download
+    "search_clipboard_history" -> NexoIcons.ContentPaste
+    "search_notes", "search_coloros_notes" -> NexoIcons.MirroredStickyNote2
+    "search_system_memories", "search_coloros_memories" -> NexoIcons.Psychology
+    "search_personal_orders" -> NexoIcons.ShoppingBag
+    "terminal", "terminal_job", "terminal_daemon", "run_command" -> NexoIcons.Terminal
+    "subagent", "subagent_profile" -> NexoIcons.Hub
+    "read_file", "stat_file" -> NexoIcons.Description
+    "write_file", "edit_file" -> NexoIcons.EditNote
+    "make_directory" -> NexoIcons.CreateNewFolder
+    "project_workspace_status" -> NexoIcons.FolderOpen
+    "project_workspace_publish" -> NexoIcons.DriveFileMove
+    "copy_file" -> NexoIcons.ContentCopy
+    "move_file" -> NexoIcons.DriveFileMove
+    "delete_file" -> NexoIcons.DeleteOutline
+    "list_directory", "glob_files", "grep_files" -> NexoIcons.FolderOpen
     else -> when {
-        toolId in io.github.mangi.nexo.agent.context.PersonalSearchTools.names -> Icons.Rounded.Insights
+        toolId in io.github.mangi.nexo.agent.context.PersonalSearchTools.names -> NexoIcons.Insights
         toolId in io.github.mangi.nexo.agent.model.AgentPhoneToolCatalog.names -> when {
-            "calendar" in toolId -> Icons.Rounded.CalendarMonth
-            "alarm" in toolId -> Icons.Rounded.Alarm
-            "note" in toolId -> Icons.AutoMirrored.Rounded.StickyNote2
-            else -> Icons.Rounded.Smartphone
+            "calendar" in toolId -> NexoIcons.CalendarMonth
+            "alarm" in toolId -> NexoIcons.Alarm
+            "note" in toolId -> NexoIcons.MirroredStickyNote2
+            else -> NexoIcons.Smartphone
         }
-        toolId.startsWith("mcp_") -> Icons.Rounded.Extension
-        else -> Icons.Rounded.Build
+        toolId.startsWith("mcp_") -> NexoIcons.Extension
+        else -> NexoIcons.Build
     }
 }

@@ -7,13 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Schedule
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -399,7 +393,7 @@ internal fun AutomationEditorScreen(
         actions = {
             if (actual != null) {
                 AutomationCompactIconButton(
-                    icon = Icons.Rounded.DeleteOutline,
+                    icon = NexoIcons.DeleteOutline,
                     description = "删除任务",
                     enabled = !saving,
                     onClick = { deleteConfirm = true },
@@ -408,7 +402,7 @@ internal fun AutomationEditorScreen(
             }
             NexoCompactAction(
                 text = if (saving) "保存中" else "保存",
-                icon = Icons.Rounded.Check,
+                icon = NexoIcons.Check,
                 selected = true,
                 enabled = !saving && editorReady,
                 onClick = ::save,
@@ -494,7 +488,7 @@ internal fun AutomationEditorScreen(
             onCheckSetup = ::checkCurrentSetup,
         )
         if (editorCategory == 0) item(key = "editor_quiet_progress") {
-            AutomationSectionCard("运行提示", Icons.Rounded.Schedule) {
+            AutomationSectionCard("运行提示", NexoIcons.Schedule) {
                 SwitchPreference(
                     title = "静默运行",
                     summary = "隐藏普通进度提示；系统必需的通知、任务提醒、失败和审批仍保留。",
@@ -561,7 +555,7 @@ internal fun AutomationEditorScreen(
             ),
         )
         if (editorCategory == 2) item(key = "editor_flow") {
-            AutomationSectionCard("执行流程", Icons.Rounded.AccountTree, trailing = "${spec.steps.size} 步") {
+            AutomationSectionCard("执行流程", NexoIcons.AccountTree, trailing = "${spec.steps.size} 步") {
                 if (spec.steps.isEmpty()) {
                     Text(
                         "还没有步骤",
@@ -585,7 +579,7 @@ internal fun AutomationEditorScreen(
                 DetailListRow(
                     "添加步骤",
                     "Agent、Skill、条件、等待或通知",
-                    Icons.Rounded.Add,
+                    NexoIcons.Add,
                     onClick = {
                         if (spec.steps.size < 20) {
                             stepEdit = WorkflowStep(UUID.randomUUID().toString(), WorkflowStepKind.AGENT, "执行任务")
@@ -598,7 +592,7 @@ internal fun AutomationEditorScreen(
             }
         }
         if (editorCategory == 3) item(key = "editor_tools") {
-            AutomationSectionCard("工具范围", Icons.Rounded.Extension) {
+            AutomationSectionCard("工具范围", NexoIcons.Extension) {
                 AutomationTaskReads.toolGroups.forEach { (name, patterns) ->
                     val policy = AgentToolPolicy(spec.allowedTools, spec.disallowedTools)
                     SwitchPreference(

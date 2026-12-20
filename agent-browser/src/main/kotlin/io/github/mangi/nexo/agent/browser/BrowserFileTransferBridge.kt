@@ -119,7 +119,7 @@ class BrowserFileTransferBridge(
     constructor(maxDownloadBytes: Long, maxUploadBytes: Long = DEFAULT_MAX_UPLOAD_BYTES) :
         this(maxDownloadBytesOverride = maxDownloadBytes, maxUploadBytes = maxUploadBytes)
 
-    private val maxDownloadBytes: Long
+    internal val maxDownloadBytes: Long
         get() = maxDownloadBytesOverride ?: configuredMaxDownloadBytes
     private val lock = Any()
     private val downloadRecords = ArrayDeque<BrowserDownloadRecord>()
@@ -228,100 +228,43 @@ class BrowserFileTransferBridge(
         }
     }
 
-    /** Captures a `data:[mime][;base64],...` download into `<workspace>/downloads/` up to [MAX_BLOB_DOWNLOAD_BYTES]. */
     fun captureDataUrlDownloadSync(
         dataUrl: String,
         suggestedFileName: String? = null,
         fallbackMimeType: String? = null,
         fallbackRootDir: File? = null,
     ): BrowserDownloadRecord {
-        val trimmed = dataUrl.trim()
-        val comma = trimmed.indexOf(',')
-        if (!trimmed.startsWith("data:", ignoreCase = true) || comma < 5) {
-            return recordFailedDownload(trimmed, suggestedFileName, fallbackMimeType, "INVALID_DATA_URL")
+        val comma = dataUrl.indexOf(',')
+        if (!dataUrl.startsWith("data:", ignoreCase = true) || comma !in 5..4096) {
+            return recordFailedDownload("data:", suggestedFileName, fallbackMimeType, "INVALID_DATA_URL")
         }
-        val header = trimmed.substring(5, comma)
-        val payload = trimmed.substring(comma + 1)
-        val isBase64 = header.split(';').any { it.trim().equals("base64", ignoreCase = true) }
-        val parsedMime = header.substringBefore(';').trim().takeIf(String::isNotBlank)
-            ?: fallbackMimeType?.trim()?.takeIf(String::isNotBlank)
-            ?: "application/octet-stream"
-        val bytes = try {
-            if (isBase64) {
-                val estimated = (payload.length.toLong() * 3L) / 4L
-                if (estimated > MAX_BLOB_DOWNLOAD_BYTES) {
-                    return recordFailedDownload(trimmed, suggestedFileName, parsedMime, "DOWNLOAD_TOO_LARGE")
-                }
-                Base64.decode(payload, Base64.DEFAULT)
-            } else {
-                URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
-            }
-        } catch (err: Exception) {
-            return recordFailedDownload(trimmed, suggestedFileName, parsedMime, "DATA_DECODE_FAILED")
-        }
-        return saveBytesDownload(
-            bytes = bytes,
-            suggestedFileName = suggestedFileName,
-            mimeType = parsedMime,
-            sourceUrl = "data:$parsedMime",
-            fallbackRootDir = fallbackRootDir,
-        )
+        val header = dataUrl.substring(5, comma)
+        val mime = header.substringBefore(';').trim().ifEmpty { fallbackMimeType ?: "application/octet-stream" }
+        val base64 = header.split(';').any { it.trim().equals("base64", ignoreCase = true) }
+        return saveEncoded(dataUrl, comma + 1, base64, suggestedFileName, mime, "data:$mime", fallbackRootDir)
     }
 
-    /** Saves a base64-encoded `blob:` download delivered from the page bridge up to [MAX_BLOB_DOWNLOAD_BYTES]. */
     fun saveBase64Download(
         base64Data: String,
         suggestedFileName: String? = null,
         mimeType: String? = null,
         sourceUrl: String = "blob:download",
         fallbackRootDir: File? = null,
-    ): BrowserDownloadRecord {
-        val estimated = (base64Data.length.toLong() * 3L) / 4L
-        if (estimated > MAX_BLOB_DOWNLOAD_BYTES) {
-            return recordFailedDownload(sourceUrl, suggestedFileName, mimeType, "DOWNLOAD_TOO_LARGE")
-        }
-        val bytes = try {
-            Base64.decode(base64Data, Base64.DEFAULT)
-        } catch (_: Exception) {
-            return recordFailedDownload(sourceUrl, suggestedFileName, mimeType, "BLOB_DECODE_FAILED")
-        }
-        return saveBytesDownload(bytes, suggestedFileName, mimeType, sourceUrl, fallbackRootDir)
-    }
+    ): BrowserDownloadRecord = saveEncoded(
+        base64Data, 0, true, suggestedFileName, mimeType, sourceUrl, fallbackRootDir,
+    )
 
-    internal fun saveBytesDownload(
-        bytes: ByteArray,
-        suggestedFileName: String?,
-        mimeType: String?,
-        sourceUrl: String,
-        fallbackRootDir: File?,
+    private fun saveEncoded(
+        input: String, start: Int, base64: Boolean, suggested: String?, mime: String?, url: String, fallback: File?,
     ): BrowserDownloadRecord {
-        val id = newDownloadId()
-        val resolvedMime = mimeType?.substringBefore(';')?.trim()?.takeIf(String::isNotBlank) ?: "application/octet-stream"
-        val initialName = sanitizeFileName(suggestedFileName, sourceUrl, resolvedMime)
-        if (bytes.isEmpty()) return recordFailedDownload(sourceUrl, initialName, resolvedMime, "DOWNLOAD_EMPTY")
-        if (bytes.size.toLong() > MAX_BLOB_DOWNLOAD_BYTES || bytes.size.toLong() > maxDownloadBytes) {
-            return recordFailedDownload(sourceUrl, initialName, resolvedMime, "DOWNLOAD_TOO_LARGE")
-        }
-        val root = downloadRootDir ?: fallbackRootDir
-            ?: return recordFailedDownload(sourceUrl, initialName, resolvedMime, "DOWNLOAD_DIR_UNAVAILABLE")
-        if (!root.exists() && !root.mkdirs()) {
-            return recordFailedDownload(sourceUrl, initialName, resolvedMime, "DOWNLOAD_DIR_CREATE_FAILED")
-        }
-        val targetFile = uniqueTargetFile(root, initialName)
-        return try {
-            targetFile.writeBytes(bytes)
-            BrowserDownloadRecord(
-                downloadId = id,
-                url = sourceUrl.take(320),
-                fileName = targetFile.name,
-                filePath = targetFile.canonicalPath,
-                mimeType = resolvedMime,
-                sizeBytes = bytes.size.toLong(),
-                status = "completed",
-            ).also { rec -> recordDownload(rec); notifyCompleted(rec) }
-        } catch (err: Exception) {
-            runCatching { targetFile.delete() }
-            recordFailedDownload(sourceUrl, initialName, resolvedMime, err.message?.take(120) ?: "WRITE_FAILED")
+        val writer = BrowserDownloadWriter(this, suggested, mime, url, fallback)
+        return writer.use {
+            try {
+                it.decode(input, start, base64)
+                it.publish()
+            } catch (failure: Exception) {
+                it.reject(failure)
+            }
         }
     }
 
@@ -366,8 +309,11 @@ class BrowserFileTransferBridge(
         if (root == null) return fail("DOWNLOAD_DIR_UNAVAILABLE")
         if (!root.exists() && !root.mkdirs()) return fail("DOWNLOAD_DIR_CREATE_FAILED")
 
-        val targetFile = uniqueTargetFile(root, initialName)
-        val tempFile = File(root, ".${targetFile.name}.part")
+        val tempFile = try {
+            File.createTempFile(".nexo-", ".part", root)
+        } catch (failure: IOException) {
+            return fail("DOWNLOAD_WRITE_FAILED")
+        }
         return try {
             val origin = originOf(parsed)
             var currentUri = parsed
@@ -392,7 +338,7 @@ class BrowserFileTransferBridge(
                     if (BrowserCookieIsolation.isForbiddenMainBrowserUrl(next.toString())) throw SecurityException("FORBIDDEN_HOST")
                     currentUri = next; redirects++; continue
                 }
-                if (code !in 200..299) { conn.disconnect(); return fail("HTTP_$code") }
+                if (code !in 200..299) { conn.disconnect(); throw IOException("HTTP_$code") }
                 connection = conn; break
             }
             val activeConn = connection
@@ -411,7 +357,11 @@ class BrowserFileTransferBridge(
                     }
                 }
             } finally { activeConn.disconnect() }
-            if (!tempFile.renameTo(targetFile)) { tempFile.copyTo(targetFile, overwrite = true); tempFile.delete() }
+            val targetFile = synchronized(this) {
+                val target = uniqueTargetFile(root, initialName)
+                Files.move(tempFile.toPath(), target.toPath())
+                target
+            }
             val finalMime = activeConn.contentType?.substringBefore(';')?.trim()?.takeIf(String::isNotBlank) ?: resolvedMime
             BrowserDownloadRecord(id, trimmedUrl.take(320), targetFile.name, targetFile.canonicalPath, finalMime, totalBytes, "completed")
                 .also { rec -> recordDownload(rec); notifyCompleted(rec) }
@@ -465,14 +415,23 @@ class BrowserFileTransferBridge(
         val mimeType = guessMimeType(file.name)
         if (file.length() <= MAX_INLINE_UPLOAD_BYTES) {
             clearArmedUpload()
-            val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            val length = file.length()
+            if (length > minOf(maxUploadBytes, MAX_INLINE_UPLOAD_BYTES)) {
+                throw BrowserSessionFailure("UPLOAD_FILE_TOO_LARGE", "上传文件大小已变化")
+            }
+            val bytes = ByteArray(length.toInt())
+            java.io.DataInputStream(file.inputStream()).use { input ->
+                input.readFully(bytes)
+                if (input.read() != -1) throw BrowserSessionFailure("UPLOAD_FILE_TOO_LARGE", "上传文件大小已变化")
+            }
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
             val res = evaluate(BrowserDomInspectScripts.injectFileIntoInput(selector, file.name, mimeType, b64, ref = ref))
             if (res.optInt("file_count", 0) <= 0) {
                 throw BrowserSessionFailure("UPLOAD_NOT_CONSUMED", "文件未能注入目标上传控件：$targetLabel")
             }
             return res.put("method", "data_transfer").put("consumed", true)
         }
-        // 4MB–16MB files: try FileProvider content:// URI via FileChooser and verify actual consumption;
+        // Try FileProvider content:// URI via FileChooser and verify actual consumption;
         // always clear any unconsumed armed upload in finally, then safely fall back to chunked DataTransfer.
         val contentUri = runCatching { uploadUriProvider?.invoke(file) }.getOrNull()
             ?.takeIf { it.scheme.equals("content", ignoreCase = true) }
@@ -510,11 +469,14 @@ class BrowserFileTransferBridge(
             evaluate(BrowserDomInspectScripts.beginChunkedUpload(uploadId, selector, ref = ref))
             staged = true
             val buffer = ByteArray(UPLOAD_CHUNK_BYTES)
+            var totalBytes = 0L
             file.inputStream().buffered().use { input ->
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
                     if (read == 0) continue
+                    totalBytes += read
+                    if (totalBytes > maxUploadBytes) throw IOException("UPLOAD_FILE_TOO_LARGE")
                     val chunk = if (read == buffer.size) buffer else buffer.copyOf(read)
                     val b64 = Base64.encodeToString(chunk, Base64.NO_WRAP)
                     evaluate(BrowserDomInspectScripts.appendUploadChunk(uploadId, b64))
@@ -573,7 +535,7 @@ class BrowserFileTransferBridge(
         return Regex("""filename\s*=\s*([^;]+)""", RegexOption.IGNORE_CASE).find(disposition)?.groupValues?.get(1)?.trim()?.trim('"')
     }
 
-    private fun recordFailedDownload(url: String, fileName: String?, mimeType: String?, reason: String): BrowserDownloadRecord {
+    internal fun recordFailedDownload(url: String, fileName: String?, mimeType: String?, reason: String): BrowserDownloadRecord {
         val resolvedMime = mimeType?.trim()?.takeIf(String::isNotBlank) ?: "application/octet-stream"
         val cleanName = sanitizeFileName(fileName, url, resolvedMime)
         return BrowserDownloadRecord(newDownloadId(), url.take(320), cleanName, "", resolvedMime, 0L, "failed", reason)
@@ -618,8 +580,7 @@ class BrowserFileTransferBridge(
         // provide the user-selected upper bound instead of rejecting every file above 32 MiB.
         const val DEFAULT_MAX_DOWNLOAD_BYTES = 256L * 1024L * 1024L
         @Volatile var configuredMaxDownloadBytes: Long = DEFAULT_MAX_DOWNLOAD_BYTES
-        const val DEFAULT_MAX_UPLOAD_BYTES = 16L * 1024L * 1024L
-        const val MAX_BLOB_DOWNLOAD_BYTES = 16L * 1024L * 1024L
+        const val DEFAULT_MAX_UPLOAD_BYTES = 256L * 1024L * 1024L
         const val MAX_INLINE_UPLOAD_BYTES = 4L * 1024L * 1024L
         private const val UPLOAD_CHUNK_BYTES = 768 * 1024
         private const val DEFAULT_ARMED_UPLOAD_TTL_MS = 15_000L

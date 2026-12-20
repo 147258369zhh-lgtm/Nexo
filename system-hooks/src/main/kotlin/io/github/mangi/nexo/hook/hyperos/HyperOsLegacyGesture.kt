@@ -65,7 +65,7 @@ internal object HyperOsLegacyGesture {
         } ?: return
 
         val prepare = HookSupport.findMethod(type, "startRecentsAnimationPre")
-        if (prepare?.returnType == Void.TYPE) {
+        if (prepare != null && prepare.returnType == Void.TYPE) {
             hooks.interceptGuarded(
                 moduleId = HookModuleId.XIAOAI_TAKEOVER,
                 id = "hyperos.legacy-recents",

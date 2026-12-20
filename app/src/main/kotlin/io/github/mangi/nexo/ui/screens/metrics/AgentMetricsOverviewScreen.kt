@@ -13,8 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -237,8 +236,8 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
             )
         },
         actions = {
-            IconButton(onClick = { filtersOpen = true }) { Icon(Icons.Rounded.Tune, contentDescription = "筛选运行记录") }
-            IconButton(onClick = { managementOpen = true }) { Icon(Icons.Rounded.Settings, contentDescription = "计价与统计管理") }
+            IconButton(onClick = { filtersOpen = true }) { Icon(NexoIcons.Tune, contentDescription = "筛选运行记录") }
+            IconButton(onClick = { managementOpen = true }) { Icon(NexoIcons.Settings, contentDescription = "计价与统计管理") }
         },
         overlay = {
             WindowDialog(show = filtersOpen, title = "筛选", onDismissRequest = { filtersOpen = false }) {
@@ -318,7 +317,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
                         ArrowPreference(
                             title = "模型计价",
                             summary = "设置单价后用于新运行的费用估算",
-                            startAction = { PreferenceIcon(Icons.Rounded.Payments) },
+                            startAction = { PreferenceIcon(NexoIcons.Payments) },
                             onClick = {
                                 managementOpen = false
                                 onOpenPrices()

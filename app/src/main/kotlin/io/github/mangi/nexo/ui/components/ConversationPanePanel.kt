@@ -39,25 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SportsBar
-import androidx.compose.material.icons.outlined.Widgets
-import androidx.compose.material.icons.rounded.Groups
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -637,7 +619,7 @@ internal fun ConversationPanePanel(
                                 } else {
                                     "创建一个会议室，让主持人和多个 Agent 协同工作。"
                                 },
-                                icon = Icons.Rounded.Groups,
+                                icon = NexoIcons.Groups,
                                 action = if (meetingQuery.isBlank() && !meetingArchiveViewOpen) {
                                     { PaneCreateMeetingAction { showCreateMeeting = true } }
                                 } else {
@@ -817,20 +799,20 @@ private fun MeetingPaneActionBar(
         )
         Spacer(Modifier.width(8.dp))
         PaneActionButton(
-            icon = if (archiveViewOpen) Icons.Outlined.Refresh else Icons.Outlined.Archive,
+            icon = if (archiveViewOpen) NexoIcons.OutlineRefresh else NexoIcons.OutlineArchive,
             contentDescription = if (archiveViewOpen) "返回会议室" else "查看已归档会议室",
             selected = archiveViewOpen,
             onClick = onToggleArchive,
         )
         Spacer(Modifier.width(6.dp))
         PaneActionButton(
-            icon = Icons.Outlined.CreateNewFolder,
+            icon = NexoIcons.OutlineCreateNewFolder,
             contentDescription = "新建会议文件夹",
             onClick = onCreateFolder,
         )
         Spacer(Modifier.width(6.dp))
         PaneActionButton(
-            icon = Icons.Outlined.Add,
+            icon = NexoIcons.OutlineAdd,
             contentDescription = "新建会议室",
             onClick = onCreateMeeting,
         )
@@ -895,8 +877,8 @@ private fun MeetingRoomPaneRow(
             pinThresholdPx = pinThresholdPx,
             deleteThresholdPx = deleteThresholdPx,
             shape = rowCornerShape,
-            pinIcon = Icons.Outlined.PushPin,
-            deleteIcon = Icons.Outlined.Delete,
+            pinIcon = NexoIcons.OutlinePushPin,
+            deleteIcon = NexoIcons.OutlineDelete,
             pinLabel = if (room.pinnedAt == null) "置顶会议室" else "取消置顶",
             deleteLabel = "删除会议室",
             iconSize = 18.dp,
@@ -948,7 +930,7 @@ private fun MeetingRoomPaneRow(
                     )
                     if (room.pinnedAt != null) {
                         Icon(
-                            imageVector = Icons.Outlined.PushPin,
+                            imageVector = NexoIcons.OutlinePushPin,
                             contentDescription = "已置顶",
                             modifier = Modifier.padding(start = 4.dp).size(14.dp),
                             tint = if (selected) MiuixTheme.colorScheme.onPrimaryContainer
@@ -993,7 +975,7 @@ private fun MeetingRoomPaneRow(
                     minHeight = 32.dp,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreHoriz,
+                        imageVector = NexoIcons.OutlineMoreHoriz,
                         contentDescription = "管理会议室",
                         modifier = Modifier.size(19.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -1017,7 +999,7 @@ private fun MeetingRoomPaneRow(
                     text = renameText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Edit,
+                            imageVector = NexoIcons.OutlineEdit,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1029,7 +1011,7 @@ private fun MeetingRoomPaneRow(
                     text = exportText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Download,
+                            imageVector = NexoIcons.OutlineDownload,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1041,7 +1023,7 @@ private fun MeetingRoomPaneRow(
                     text = pinText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.PushPin,
+                            imageVector = NexoIcons.OutlinePushPin,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                             tint = if (room.pinnedAt == null) MiuixTheme.colorScheme.primary
@@ -1057,7 +1039,7 @@ private fun MeetingRoomPaneRow(
                     summary = if (running) "本轮运行结束后可删除" else null,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Delete,
+                            imageVector = NexoIcons.OutlineDelete,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                             tint = MiuixTheme.colorScheme.error,
@@ -1072,7 +1054,7 @@ private fun MeetingRoomPaneRow(
                     summary = if (running) "本轮运行结束后可操作" else null,
                     icon = { modifier ->
                         Icon(
-                            imageVector = if (archived) Icons.Outlined.Refresh else Icons.Outlined.Archive,
+                            imageVector = if (archived) NexoIcons.OutlineRefresh else NexoIcons.OutlineArchive,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1160,7 +1142,7 @@ private fun PaneCreateMeetingAction(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Outlined.Add,
+            imageVector = NexoIcons.OutlineAdd,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.primary,
@@ -1220,7 +1202,7 @@ private fun PaneActionBar(
         )
         Spacer(Modifier.width(8.dp))
         PaneActionButton(
-            icon = if (archiveViewOpen) Icons.Outlined.Refresh else Icons.Outlined.Archive,
+            icon = if (archiveViewOpen) NexoIcons.OutlineRefresh else NexoIcons.OutlineArchive,
             contentDescription = stringResource(
                 if (archiveViewOpen) R.string.conversation_archive_close_action else R.string.conversation_archive_open_action,
             ),
@@ -1229,7 +1211,7 @@ private fun PaneActionBar(
         )
         Spacer(Modifier.width(6.dp))
         PaneActionButton(
-            icon = Icons.Outlined.Add,
+            icon = NexoIcons.OutlineAdd,
             contentDescription = stringResource(R.string.conversation_folder_create_action),
             onClick = onCreateFolder,
         )
@@ -1314,16 +1296,16 @@ private fun PaneMeetingFolderHeader(
         .clickable(enabled = !forceExpanded, onClickLabel = folder.name, onClick = onToggle)
         .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Folder, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
+        Icon(NexoIcons.OutlineFolder, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
         Spacer(Modifier.width(9.dp))
         Text(folder.name, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onActions, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.folder_tree_manage), Modifier.size(18.dp),
+            Icon(NexoIcons.OutlineMoreHoriz, stringResource(R.string.folder_tree_manage), Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
         IconButton(onClick = onToggle, enabled = !forceExpanded, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Outlined.KeyboardArrowDown,
+            Icon(NexoIcons.OutlineKeyboardArrowDown,
                 stringResource(if (expanded) R.string.conversation_folder_collapse_action else R.string.conversation_folder_expand_action),
                 Modifier.size(18.dp).rotate(rotation), tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
@@ -1384,7 +1366,7 @@ private fun ConversationFolderGroup(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Folder,
+                imageVector = NexoIcons.OutlineFolder,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = colors.primary,
@@ -1404,7 +1386,7 @@ private fun ConversationFolderGroup(
                 modifier = Modifier.size(34.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreHoriz,
+                    imageVector = NexoIcons.OutlineMoreHoriz,
                     contentDescription = stringResource(R.string.folder_tree_manage),
                     modifier = Modifier.size(18.dp),
                     tint = colors.onSurfaceVariantActions,
@@ -1416,7 +1398,7 @@ private fun ConversationFolderGroup(
                 modifier = Modifier.size(34.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = NexoIcons.OutlineKeyboardArrowDown,
                     contentDescription = if (expanded) {
                         stringResource(R.string.conversation_folder_collapse_action)
                     } else {
@@ -1540,7 +1522,7 @@ private fun PaneSectionHeading(
                 .size(34.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
+                imageVector = NexoIcons.OutlineKeyboardArrowDown,
                 contentDescription = if (expanded) "折叠此时间分组" else "展开此时间分组",
                 modifier = Modifier
                     .size(18.dp)
@@ -1663,8 +1645,8 @@ internal fun ConversationTextRow(
             pinThresholdPx = pinThresholdPx,
             deleteThresholdPx = maxDeletePx,
             shape = rowCornerShape,
-            pinIcon = Icons.Outlined.PushPin,
-            deleteIcon = Icons.Outlined.Delete,
+            pinIcon = NexoIcons.OutlinePushPin,
+            deleteIcon = NexoIcons.OutlineDelete,
             pinLabel = pinLabel,
             deleteLabel = "删除会话",
             iconSize = ConversationPanelMetrics.ActionIconSize,
@@ -1769,7 +1751,7 @@ internal fun ConversationTextRow(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreHoriz,
+                    imageVector = NexoIcons.OutlineMoreHoriz,
                     contentDescription = "会话操作",
                     modifier = Modifier.size(17.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions.copy(alpha = if (selected) 0.85f else 0.58f),
@@ -1802,7 +1784,7 @@ internal fun ConversationTextRow(
                     text = pinText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.PushPin,
+                            imageVector = NexoIcons.OutlinePushPin,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1814,7 +1796,7 @@ internal fun ConversationTextRow(
                     text = renameText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Edit,
+                            imageVector = NexoIcons.OutlineEdit,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1826,7 +1808,7 @@ internal fun ConversationTextRow(
                     text = exportText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Download,
+                            imageVector = NexoIcons.OutlineDownload,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1838,7 +1820,7 @@ internal fun ConversationTextRow(
                     text = moveText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Folder,
+                            imageVector = NexoIcons.OutlineFolder,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1850,7 +1832,7 @@ internal fun ConversationTextRow(
                     text = archiveText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Archive,
+                            imageVector = NexoIcons.OutlineArchive,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1862,7 +1844,7 @@ internal fun ConversationTextRow(
                     text = restoreText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Refresh,
+                            imageVector = NexoIcons.OutlineRefresh,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                         )
@@ -1874,7 +1856,7 @@ internal fun ConversationTextRow(
                     text = deleteText,
                     icon = { modifier ->
                         Icon(
-                            imageVector = Icons.Outlined.Delete,
+                            imageVector = NexoIcons.OutlineDelete,
                             contentDescription = null,
                             modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
                             tint = MiuixTheme.colorScheme.error,
@@ -2035,7 +2017,7 @@ private fun PaneDock(
             modifier = Modifier.weight(1f).paneDropTarget(PaneDropDestination("meeting:root")),
         )
         DockEntry(
-            icon = Icons.Outlined.Settings,
+            icon = NexoIcons.OutlineSettings,
             label = "设置",
             onClick = onOpenSettings,
             modifier = Modifier.weight(0.8f),

@@ -21,15 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,7 +147,7 @@ internal fun MeetingStageConsensusCard(
             if (state.isRunning) {
                 IconButton(onClick = onStop, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Stop,
+                        imageVector = NexoIcons.Stop,
                         contentDescription = "停止本轮运行",
                         modifier = Modifier.size(17.dp),
                         tint = colors.error,
@@ -164,7 +156,7 @@ internal fun MeetingStageConsensusCard(
             } else if (onEditRoom != null) {
                 IconButton(onClick = onEditRoom, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
+                        imageVector = NexoIcons.Edit,
                         contentDescription = "编辑会议室",
                         modifier = Modifier.size(16.dp),
                         tint = colors.onSurfaceVariantSummary,
@@ -173,7 +165,7 @@ internal fun MeetingStageConsensusCard(
             }
             IconButton(onClick = onOpenManagement, modifier = Modifier.size(32.dp)) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
+                    imageVector = NexoIcons.MoreHoriz,
                     contentDescription = "会议室管理",
                     modifier = Modifier.size(18.dp),
                     tint = colors.onSurfaceVariantSummary,
@@ -252,7 +244,7 @@ internal fun MeetingStageConsensusCard(
                 Spacer(Modifier.weight(1f))
                 NexoCompactAction(
                     text = "重试本轮",
-                    icon = Icons.Rounded.Refresh,
+                    icon = NexoIcons.Refresh,
                     onClick = onRetryRound,
                 )
             }
@@ -278,7 +270,7 @@ internal fun MeetingStageConsensusCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = NexoIcons.AutoAwesome,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(13.dp),
@@ -298,7 +290,7 @@ internal fun MeetingStageConsensusCard(
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
-                        imageVector = if (consensusExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = if (consensusExpanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                         contentDescription = if (consensusExpanded) "收起阶段共识" else "展开阶段共识",
                         tint = colors.onSurfaceVariantSummary,
                         modifier = Modifier.size(16.dp),
@@ -338,7 +330,7 @@ internal fun MeetingStageConsensusCard(
                         if (onStartNewWorkflowRound != null) {
                             NexoCompactAction(
                                 text = "新一轮工作流",
-                                icon = Icons.Rounded.PlayArrow,
+                                icon = NexoIcons.PlayArrow,
                                 onClick = onStartNewWorkflowRound,
                             )
                         }

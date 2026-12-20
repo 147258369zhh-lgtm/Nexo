@@ -31,12 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.OpenInBrowser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -806,7 +801,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp), tint = MiuixTheme.colorScheme.primary)
+                            Icon(NexoIcons.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp), tint = MiuixTheme.colorScheme.primary)
                             Text("前往官方控制台获取 API Key", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
                         }
                     }
@@ -1124,7 +1119,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                 ) {
                     Text(msg, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = fg)
                     Icon(
-                        Icons.Rounded.Close,
+                        NexoIcons.Close,
                         contentDescription = "关闭提示",
                         tint = fg,
                         modifier = Modifier.size(16.dp).clickable { busyMessage = null },
@@ -1273,7 +1268,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                     ) {
                         MagpieBrandRow(
                             logoRes = null,
-                            fallbackIcon = Icons.Rounded.Add,
+                            fallbackIcon = NexoIcons.Add,
                             accent = MiuixTheme.colorScheme.primary,
                             title = "自定义 API / 中转站",
                             subtitle = "兼容双协议，支持多 Key 轮询",
@@ -1426,7 +1421,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                 ) {
                                     UnifiedBrandAvatar(
                                         logoRes = item.preset.takeIf(String::isNotBlank)?.let(::magpieBrandLogoRes),
-                                        fallbackIcon = Icons.Rounded.Key,
+                                        fallbackIcon = NexoIcons.Key,
                                         tint = MiuixTheme.colorScheme.primary,
                                         size = 36.dp,
                                         cornerRadius = 10.dp,
@@ -1462,7 +1457,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                         },
                                     )
                                     Icon(
-                                        Icons.Rounded.DeleteOutline,
+                                        NexoIcons.DeleteOutline,
                                         contentDescription = "移除通道",
                                         tint = MiuixTheme.colorScheme.error,
                                         modifier = Modifier

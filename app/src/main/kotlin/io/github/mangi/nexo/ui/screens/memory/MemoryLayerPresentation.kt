@@ -20,11 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.UploadFile
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,13 +120,13 @@ internal fun MemoryLayerPresentation(
             } else {
                 if (documentSelected && notes.isNotEmpty()) {
                     MemoryTopBarAction(
-                        icon = Icons.Rounded.Edit,
+                        icon = NexoIcons.Edit,
                         label = "编辑笔记",
                         enabled = controlsEnabled,
                         onClick = onEditDocument,
                     )
                     MemoryTopBarAction(
-                        icon = Icons.Rounded.IosShare,
+                        icon = NexoIcons.IosShare,
                         label = "导出 Markdown",
                         enabled = controlsEnabled,
                         onClick = onExport,
@@ -138,7 +134,7 @@ internal fun MemoryLayerPresentation(
                 }
                 if (onImport != null) {
                     MemoryTopBarAction(
-                        icon = Icons.Rounded.UploadFile,
+                        icon = NexoIcons.UploadFile,
                         label = "导入笔记",
                         enabled = canNavigate && !pager.isScrollInProgress,
                         onClick = onImport,
@@ -434,8 +430,8 @@ private fun MemoryTimelineEvent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (editable) MemoryLayerAction(Icons.Rounded.Edit, "编辑记忆", enabled, onEdit)
-                    MemoryLayerAction(Icons.Rounded.MoreHoriz, "历史与管理", enabled, onManage)
+                    if (editable) MemoryLayerAction(NexoIcons.Edit, "编辑记忆", enabled, onEdit)
+                    MemoryLayerAction(NexoIcons.MoreHoriz, "历史与管理", enabled, onManage)
                 }
             }
             SelectionContainer(Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {

@@ -41,13 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -232,7 +226,7 @@ internal fun SpeechDictationButton(
             label = "speech-mic-morph",
         ) { active ->
             io.github.mangi.nexo.ui.components.NexoSculptedIcon(
-                icon = if (active) Icons.Rounded.Check else io.github.mangi.nexo.ui.components.ConversationActionIcons.StudioMic,
+                icon = if (active) NexoIcons.Check else io.github.mangi.nexo.ui.components.ConversationActionIcons.StudioMic,
                 contentDescription = stringResource(
                     if (active) R.string.speech_dictation_finish else R.string.speech_dictation,
                 ),
@@ -287,7 +281,7 @@ internal fun LocalAsrRuntimeButton(settings: SpeechSettings?) {
         shadowElevation = 0.dp,
     ) {
         io.github.mangi.nexo.ui.components.NexoSculptedIcon(
-            icon = if (ready || stopping) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+            icon = if (ready || stopping) NexoIcons.Stop else NexoIcons.PlayArrow,
             contentDescription = label,
             size = ComposerActionGlyphSize,
             tint = MiuixTheme.colorScheme.onSurface,
@@ -368,7 +362,7 @@ internal fun SpeechInputFeedback(controller: SpeechInputController, showActiveOv
             }
             IconButton(onClick = controller::cancel, minWidth = 28.dp, minHeight = 28.dp) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = NexoIcons.Close,
                     contentDescription = stringResource(R.string.action_cancel),
                     modifier = Modifier.size(15.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -478,12 +472,12 @@ private fun VoiceInputOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 VoiceOverlayAction(
                     label = stringResource(R.string.action_cancel),
-                    icon = Icons.Rounded.Close,
+                    icon = NexoIcons.Close,
                     onClick = onCancel,
                 )
                 VoiceOverlayAction(
                     label = stringResource(R.string.action_done),
-                    icon = Icons.Rounded.Check,
+                    icon = NexoIcons.Check,
                     primary = true,
                     onClick = onFinish,
                 )

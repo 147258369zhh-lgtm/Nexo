@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,7 +129,7 @@ internal fun PromptPresetResourcesEditor(value: PromptPresetResources, onChange:
                             save(PromptPresetReference(PromptPresetKind.WEB, java.net.URI(url).host, url))
                         }, enabled = PromptPresetReference.validWeb(address.trim()))
                         NexoGlassIconButton(onClick = { editingUrl = null }, elevated = false) {
-                            Icon(Icons.Rounded.Close, "取消网页")
+                            Icon(NexoIcons.Close, "取消网页")
                         }
                     }
                 }
@@ -148,7 +147,7 @@ internal fun PromptPresetResourcesEditor(value: PromptPresetResources, onChange:
                         NexoGlassIconButton(onClick = {
                             editingUrl = null
                             onChange(value.copy(references = value.references.filterIndexed { i, _ -> i != index }))
-                        }, elevated = false) { Icon(Icons.Rounded.Close, "移除" + ref.label) }
+                        }, elevated = false) { Icon(NexoIcons.Close, "移除" + ref.label) }
                     }
                 }
                 notice?.let { Text(it, color = colors.error, style = MiuixTheme.textStyles.footnote1) }

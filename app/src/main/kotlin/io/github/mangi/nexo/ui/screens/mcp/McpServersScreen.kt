@@ -22,12 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Upload
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -352,7 +347,7 @@ private fun McpServersContent(
                 )
             } else {
                 IconButton(enabled = !batchWorking, onClick = ::openAdd) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.mcp_add_server))
+                    Icon(NexoIcons.Add, contentDescription = stringResource(R.string.mcp_add_server))
                 }
             }
             CapabilityCenterOverflowButton(actions = centerActions, enabled = !batchWorking)
@@ -383,7 +378,7 @@ private fun McpServersContent(
                 DetailListRow(
                     title = "导入 MCP 连接",
                     subtitle = "读取 ${McpPortableCodec.SCHEMA} JSON；令牌和本机凭据不会随文件导入",
-                    icon = Icons.Rounded.Upload,
+                    icon = NexoIcons.Upload,
                     value = if (batchWorking) "处理中" else "选择 JSON",
                     enabled = !batchWorking,
                     onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
@@ -392,7 +387,7 @@ private fun McpServersContent(
                 DetailListRow(
                     title = "导出 MCP 连接",
                     subtitle = "仅导出名称、地址、协议、认证类型和工具偏好，不导出 Bearer Token",
-                    icon = Icons.Rounded.Download,
+                    icon = NexoIcons.Download,
                     value = when (serversLoad) {
                         McpServersLoadState.Loading -> stringResource(R.string.mcp_servers_loading)
                         McpServersLoadState.Failed -> stringResource(R.string.mcp_servers_load_failed)
@@ -432,7 +427,7 @@ private fun McpServersContent(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NexoIconTile(Icons.Rounded.Hub, tone = NexoIconTone.TOOL)
+                    NexoIconTile(NexoIcons.Hub, tone = NexoIconTone.TOOL)
                     Text(
                         text = if (transportType == McpTransportType.HTTP) "远程或本机 HTTP / SSE 连接" else "启动本地 STDIO 子进程",
                         style = MiuixTheme.textStyles.body2,
@@ -697,7 +692,7 @@ internal fun McpServerDetailScreen(
                 },
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = NexoIcons.Refresh,
                     contentDescription = stringResource(R.string.mcp_refresh_tools),
                 )
             }
@@ -729,7 +724,7 @@ internal fun McpServerDetailScreen(
                 DetailListRow(
                     title = "预设已添加",
                     subtitle = "尚未验证连接。检测后可在「工具」里启用所需工具。",
-                    icon = Icons.Rounded.Hub,
+                    icon = NexoIcons.Hub,
                     tone = NexoIconTone.TOOL,
                     value = if (needsToken) "先配置凭据" else null,
                 )
@@ -874,7 +869,7 @@ internal fun McpServerDetailScreen(
                         server.lastHealthyAt != null -> if (workshop) "上次检测正常" else "正常"
                         else -> "未检测"
                     },
-                    icon = Icons.Rounded.Hub,
+                    icon = NexoIcons.Hub,
                     onClick = {
                         if (!working) scope.launch {
                             working = true
@@ -905,7 +900,7 @@ internal fun McpServerDetailScreen(
                     ListEmptyState(
                         title = stringResource(R.string.mcp_no_tools),
                         summary = stringResource(R.string.mcp_refresh_tools_hint),
-                        icon = Icons.Rounded.Refresh,
+                        icon = NexoIcons.Refresh,
                     )
                 } },
             ) { row ->

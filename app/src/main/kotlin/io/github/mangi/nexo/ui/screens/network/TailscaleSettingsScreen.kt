@@ -19,22 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -160,7 +145,7 @@ internal fun TailscaleSettingsScreen(
             listState = listState,
             actions = {
                 NexoIconButton(onClick = { runAction { manager.refreshStatus() } }, enabled = !busy) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新状态")
+                    Icon(NexoIcons.Refresh, contentDescription = "刷新状态")
                 }
             },
         ) {
@@ -178,7 +163,7 @@ internal fun TailscaleSettingsScreen(
                         checked = settings.enabled,
                         onCheckedChange = { checked -> runAction { manager.setEnabled(checked) } },
                         title = "启用 Tailscale 组网",
-                        startAction = { NexoIconTile(Icons.Rounded.Hub, tone = NexoIconTone.MODEL) },
+                        startAction = { NexoIconTile(NexoIcons.Hub, tone = NexoIconTone.MODEL) },
                         enabled = !busy,
                     )
                     if (snapshot.state != TailscaleConnectionState.CONNECTED &&
@@ -186,7 +171,7 @@ internal fun TailscaleSettingsScreen(
                     ) {
                         NexoSettingsArrowPreference(
                             title = if (pendingBrowserLogin && snapshot.loginUrl.isBlank()) "正在获取浏览器授权链接…" else "浏览器一键登录 Tailscale",
-                            startAction = { NexoIconTile(Icons.Rounded.OpenInBrowser, tone = NexoIconTone.SYSTEM) },
+                            startAction = { NexoIconTile(NexoIcons.OpenInBrowser, tone = NexoIconTone.SYSTEM) },
                             enabled = !busy,
                             onClick = {
                                 if (snapshot.loginUrl.isNotBlank()) {
@@ -200,7 +185,7 @@ internal fun TailscaleSettingsScreen(
                     }
                     NexoSettingsArrowPreference(
                         title = "设备名、AuthKey 与控制服务器",
-                        startAction = { NexoIconTile(Icons.Rounded.Key, tone = NexoIconTone.AUTOMATION) },
+                        startAction = { NexoIconTile(NexoIcons.Key, tone = NexoIconTone.AUTOMATION) },
                         onClick = {
                             hostnameDraft = settings.hostname
                             controlUrlDraft = settings.controlUrl
@@ -212,7 +197,7 @@ internal fun TailscaleSettingsScreen(
                     if (snapshot.state == TailscaleConnectionState.CONNECTED) {
                         NexoSettingsArrowPreference(
                             title = "退出当前 Tailscale 账号",
-                            startAction = { NexoIconTile(Icons.AutoMirrored.Rounded.Logout, tone = NexoIconTone.RISK) },
+                            startAction = { NexoIconTile(NexoIcons.MirroredLogout, tone = NexoIconTone.RISK) },
                             onClick = { runAction { manager.logout() } },
                             enabled = !busy,
                         )
@@ -227,31 +212,31 @@ internal fun TailscaleSettingsScreen(
                         checked = settings.routeModels,
                         onCheckedChange = { v -> manager.updateSettings { it.copy(routeModels = v) } },
                         title = "模型与本地服务",
-                        startAction = { NexoIconTile(Icons.Rounded.SmartToy, tone = NexoIconTone.MODEL) },
+                        startAction = { NexoIconTile(NexoIcons.SmartToy, tone = NexoIconTone.MODEL) },
                     )
                     NexoSettingsSwitchPreference(
                         checked = settings.routeBrowser,
                         onCheckedChange = { v -> manager.updateSettings { it.copy(routeBrowser = v) } },
                         title = "内置浏览器",
-                        startAction = { NexoIconTile(Icons.Rounded.Language, tone = NexoIconTone.TOOL) },
+                        startAction = { NexoIconTile(NexoIcons.Language, tone = NexoIconTone.TOOL) },
                     )
                     NexoSettingsSwitchPreference(
                         checked = settings.routeConnectors,
                         onCheckedChange = { v -> manager.updateSettings { it.copy(routeConnectors = v) } },
                         title = "MCP 与连接器",
-                        startAction = { NexoIconTile(Icons.Rounded.Link, tone = NexoIconTone.AUTOMATION) },
+                        startAction = { NexoIconTile(NexoIcons.Link, tone = NexoIconTone.AUTOMATION) },
                     )
                     NexoSettingsSwitchPreference(
                         checked = settings.routeRemoteDev,
                         onCheckedChange = { v -> manager.updateSettings { it.copy(routeRemoteDev = v) } },
                         title = "A2A 与远程开发",
-                        startAction = { NexoIconTile(Icons.Rounded.Terminal, tone = NexoIconTone.SYSTEM) },
+                        startAction = { NexoIconTile(NexoIcons.Terminal, tone = NexoIconTone.SYSTEM) },
                     )
                     NexoSettingsSwitchPreference(
                         checked = settings.routeAllTraffic,
                         onCheckedChange = { v -> manager.updateSettings { it.copy(routeAllTraffic = v) } },
                         title = "全局流量经 Tailscale 转发",
-                        startAction = { NexoIconTile(Icons.Rounded.Public, tone = NexoIconTone.DATA) },
+                        startAction = { NexoIconTile(NexoIcons.Public, tone = NexoIconTone.DATA) },
                     )
                 }
             }
@@ -319,7 +304,7 @@ private fun TailscaleHeroStatusCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Router,
+                    icon = NexoIcons.Router,
                     tone = when (pillTone) {
                         NexoStatusTone.Positive -> NexoIconTone.SYSTEM
                         NexoStatusTone.Warning -> NexoIconTone.AUTOMATION
@@ -369,7 +354,7 @@ private fun TailscaleHeroStatusCard(
             if (snapshot.state == TailscaleConnectionState.NEEDS_LOGIN && snapshot.loginUrl.isNotBlank()) {
                 NexoCompactAction(
                     text = "浏览器一键登录",
-                    icon = Icons.Rounded.OpenInBrowser,
+                    icon = NexoIcons.OpenInBrowser,
                     selected = true,
                     enabled = !busy,
                     onClick = { onOpenLogin(snapshot.loginUrl) },
@@ -396,7 +381,7 @@ private fun CopyableInfoRow(label: String, value: String, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Icon(Icons.Rounded.ContentCopy, contentDescription = "复制", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+        Icon(NexoIcons.ContentCopy, contentDescription = "复制", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
     }
 }
 
@@ -424,7 +409,7 @@ private fun TailscaleForwardsCard(snapshot: TailscaleRuntimeSnapshot) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.Tune, tone = NexoIconTone.TOOL)
+                    NexoIconTile(NexoIcons.Tune, tone = NexoIconTone.TOOL)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(fwd.name, style = MiuixTheme.textStyles.main, fontWeight = FontWeight.Medium)
                         Text(
@@ -463,7 +448,7 @@ private fun TailscalePeersCard(peers: List<TailscalePeer>, onCopyIp: (String) ->
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.Devices, tone = if (peer.online) NexoIconTone.SYSTEM else NexoIconTone.MODEL)
+                    NexoIconTile(NexoIcons.Devices, tone = if (peer.online) NexoIconTone.SYSTEM else NexoIconTone.MODEL)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = peer.name.ifBlank { peer.ip },
@@ -528,7 +513,7 @@ private fun TailscaleAdvancedConfigDialog(
             }
             if (hasSavedAuthKey) {
                 NexoCompactAction(
-                    text = "清除已保存的 AuthKey", icon = Icons.Rounded.Dns,
+                    text = "清除已保存的 AuthKey", icon = NexoIcons.Dns,
                     onClick = onClearAuthKey, modifier = Modifier.fillMaxWidth(),
                 )
             }

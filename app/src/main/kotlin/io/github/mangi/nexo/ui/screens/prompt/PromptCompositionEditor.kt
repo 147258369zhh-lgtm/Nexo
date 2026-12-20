@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DragHandle
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -129,7 +126,7 @@ internal fun LazyListScope.promptCompositionEditor(
                     Column(Modifier.fillMaxWidth().background(if (dragging) colors.primary.copy(alpha = 0.12f) else Color.Transparent)) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.DragHandle,
+                                imageVector = NexoIcons.DragHandle,
                                 contentDescription = "拖动排序 · $title", tint = if (dragging) colors.primary else colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(48.dp).pointerInput(slot.key, state) {
                                     var distance = 0f
@@ -180,10 +177,10 @@ internal fun LazyListScope.promptCompositionEditor(
                                 }
                                 if (block != null) NexoTextButton(text = "编辑", onClick = { onEdit(block.id) })
                                 NexoIconButton(enabled = index > 0, onClick = { onComposition(layout.move(slot.key, index - 1)) }) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "上移")
+                                    Icon(NexoIcons.ArrowUpward, contentDescription = "上移")
                                 }
                                 NexoIconButton(enabled = index < layout.slots.lastIndex, onClick = { onComposition(layout.move(slot.key, index + 1)) }) {
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "下移")
+                                    Icon(NexoIcons.ArrowDownward, contentDescription = "下移")
                                 }
                             }
                         }

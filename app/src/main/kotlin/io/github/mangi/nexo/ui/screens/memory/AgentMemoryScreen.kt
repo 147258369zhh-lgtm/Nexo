@@ -35,9 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.rounded.DeleteOutline
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,7 +146,7 @@ internal fun MemoryDocumentScreen(
                     modifier = Modifier.padding(end = 6.dp),
                 ) {
                     io.github.mangi.nexo.ui.components.NexoSculptedIcon(
-                        icon = Icons.Rounded.DeleteOutline,
+                        icon = NexoIcons.DeleteOutline,
                         contentDescription = "清空当前文档",
                         tint = if (clearEnabled) {
                             MiuixTheme.colorScheme.onSurface
@@ -447,7 +445,7 @@ private fun MemoryDocumentCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Notes,
+                imageVector = NexoIcons.MirroredNotes,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = colors.primary,

@@ -21,8 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -302,7 +301,7 @@ internal fun LocalModelBindingScreen(
                             NexoCompactAction(
                                 text = modelId,
                                 selected = selected,
-                                icon = if (selected) Icons.Rounded.Check else null,
+                                icon = if (selected) NexoIcons.Check else null,
                                 onClick = {
                                     serverModelId = modelId
                                     formError = null

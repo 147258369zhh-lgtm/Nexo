@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Psychology
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -387,7 +384,7 @@ internal fun SubagentEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             NexoIconTile(
-                                icon = Icons.Rounded.Psychology,
+                                icon = NexoIcons.Psychology,
                                 tone = NexoIconTone.AUTOMATION,
                                 size = 36.dp,
                                 glyphSize = 19.dp,
@@ -514,7 +511,7 @@ internal fun SubagentEditorScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             Icon(
-                                imageVector = if (promptPreviewExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                imageVector = if (promptPreviewExpanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(18.dp),

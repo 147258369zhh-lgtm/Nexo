@@ -12,9 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.ui.Alignment
 import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
 import io.github.mangi.nexo.ui.components.NexoEqualButtonRow
@@ -163,7 +161,7 @@ internal fun McpCatalogScreen(serverId: String, onBack: () -> Unit) {
         modifier = Modifier.imePadding(),
         actions = {
             IconButton(enabled = server != null && !loading, onClick = { refreshKey++ }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.mcp_refresh_tools))
+                Icon(NexoIcons.Refresh, contentDescription = stringResource(R.string.mcp_refresh_tools))
             }
         },
     ) {
@@ -180,7 +178,7 @@ internal fun McpCatalogScreen(serverId: String, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NexoIconTile(Icons.Rounded.Hub, tone = NexoIconTone.TOOL)
+                        NexoIconTile(NexoIcons.Hub, tone = NexoIconTone.TOOL)
                         Text(serverTitle, style = MiuixTheme.textStyles.body1)
                     }
                     if (serversLoad == McpServersLoadState.Failed) {

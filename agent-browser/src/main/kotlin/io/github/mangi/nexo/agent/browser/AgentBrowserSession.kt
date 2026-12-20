@@ -610,8 +610,8 @@ class AgentBrowserSession(
 
     private fun dispatchBlobDownload(view: WebView, blobUrl: String, fileName: String, mimeType: String?) {
         val reqId = blobDownloadBridge.mintRequest(fileName, mimeType.orEmpty(), blobUrl)
-        val script = BrowserSomScripts.readBlobToBridgeScript(reqId, blobUrl, fileName, mimeType.orEmpty(), BrowserFileTransferBridge.MAX_BLOB_DOWNLOAD_BYTES)
-        runOnMain { runCatching { view.evaluateJavascript(script, null) } }
+        val script = BrowserSomScripts.readBlobToBridgeScript(reqId, blobUrl, fileTransferBridge.maxDownloadBytes)
+        runOnMain { runCatching { view.evaluateJavascript(script, null) }.onFailure { blobDownloadBridge.fail(reqId, "EVALUATE_FAILED") } }
     }
 
     private fun resolveTargetTab(args: JSONObject): BrowserTabState =
@@ -683,6 +683,7 @@ class AgentBrowserSession(
         syncMirrorFromReflection(); cancelPageRequestsOnMain(); tabManager.resetAll()
         tabLocks.keys.filter { it != FIRST_TAB_ID }.forEach(tabLocks::remove)
         lastAgentRunId = null; lastAgentToolCallId = null; agentTakeoverPending = false; fileTransferBridge.clearArmedUpload()
+        blobDownloadBridge.cancelAll()
         syncMirrorToActiveTab(); publishSnapshotOnMain()
     }
 

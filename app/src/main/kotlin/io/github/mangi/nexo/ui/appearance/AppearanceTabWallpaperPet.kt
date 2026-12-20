@@ -23,15 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.QuestionAnswer
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SmartToy
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -250,7 +242,7 @@ private fun WallpaperStudioSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.Image, tone = NexoIconTone.DATA)
+                    NexoIconTile(NexoIcons.Image, tone = NexoIconTone.DATA)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = if (appearance.wallpaperKind == "ANIMATED") "动态图壁纸 (WebP · GIF)" else "静态图片壁纸",
@@ -280,7 +272,7 @@ private fun WallpaperStudioSection(
                     if (hasFile || appearance.wallpaperUri.isNotBlank()) {
                         NexoCompactAction(
                             text = "清除",
-                            icon = Icons.Rounded.DeleteOutline,
+                            icon = NexoIcons.DeleteOutline,
                             onClick = {
                                 scope.launch { ChatWallpaperStorage.clearStoredWallpapers(context) }
                                 callbacks.update("已清除聊天壁纸") { current ->
@@ -408,7 +400,7 @@ private fun ClockOverlaySection(
             title = "启用背景极简时钟",
             summary = "在聊天背景层叠加低干扰数字/翻页/表盘时钟",
             checked = appearance.wallpaperClockEnabled,
-            startAction = { NexoIconTile(Icons.Rounded.Schedule, tone = NexoIconTone.MODEL) },
+            startAction = { NexoIconTile(NexoIcons.Schedule, tone = NexoIconTone.MODEL) },
             onCheckedChange = { enabled ->
                 callbacks.update("背景时钟 → ${if (enabled) "开启" else "关闭"}") {
                     it.copy(wallpaperClockEnabled = enabled)
@@ -512,7 +504,7 @@ private fun PetMascotControlSection(
             title = "启用 Nexo 小宠物伙伴",
             summary = "在任务执行与互动节点展示生动状态伙伴",
             checked = appearance.petMascotEnabled,
-            startAction = { NexoIconTile(Icons.Rounded.Pets, tone = NexoIconTone.AUTOMATION) },
+            startAction = { NexoIconTile(NexoIcons.Pets, tone = NexoIconTone.AUTOMATION) },
             onCheckedChange = { enabled ->
                 callbacks.update("小宠物总开关 → ${if (enabled) "开启" else "关闭"}") {
                     it.copy(petMascotEnabled = enabled)
@@ -528,7 +520,7 @@ private fun PetMascotControlSection(
                 SwitchPreference(
                     title = "悬浮状态胶囊",
                     checked = appearance.petInCapsule,
-                    startAction = { NexoIconTile(Icons.Rounded.SmartToy, tone = NexoIconTone.MODEL) },
+                    startAction = { NexoIconTile(NexoIcons.SmartToy, tone = NexoIconTone.MODEL) },
                     onCheckedChange = { enabled ->
                         callbacks.update("悬浮状态胶囊伙伴 → ${if (enabled) "开启" else "关闭"}") {
                             it.copy(petInCapsule = enabled)
@@ -538,7 +530,7 @@ private fun PetMascotControlSection(
                 SwitchPreference(
                     title = "虚拟屏浮层",
                     checked = appearance.petInVirtualDisplay,
-                    startAction = { NexoIconTile(Icons.Rounded.PictureInPictureAlt, tone = NexoIconTone.TOOL) },
+                    startAction = { NexoIconTile(NexoIcons.PictureInPictureAlt, tone = NexoIconTone.TOOL) },
                     onCheckedChange = { enabled ->
                         callbacks.update("虚拟屏浮层伙伴 → ${if (enabled) "开启" else "关闭"}") {
                             it.copy(petInVirtualDisplay = enabled)
@@ -548,7 +540,7 @@ private fun PetMascotControlSection(
                 SwitchPreference(
                     title = "系统通知栏进度",
                     checked = appearance.petInNotifications,
-                    startAction = { NexoIconTile(Icons.Rounded.NotificationsActive, tone = NexoIconTone.MEMORY) },
+                    startAction = { NexoIconTile(NexoIcons.NotificationsActive, tone = NexoIconTone.MEMORY) },
                     onCheckedChange = { enabled ->
                         callbacks.update("通知栏进度伙伴 → ${if (enabled) "开启" else "关闭"}") {
                             it.copy(petInNotifications = enabled)
@@ -558,7 +550,7 @@ private fun PetMascotControlSection(
                 SwitchPreference(
                     title = "审批与追问弹窗",
                     checked = appearance.petInDialogs,
-                    startAction = { NexoIconTile(Icons.Rounded.QuestionAnswer, tone = NexoIconTone.DATA) },
+                    startAction = { NexoIconTile(NexoIcons.QuestionAnswer, tone = NexoIconTone.DATA) },
                     onCheckedChange = { enabled ->
                         callbacks.update("审批与追问弹窗伙伴 → ${if (enabled) "开启" else "关闭"}") {
                             it.copy(petInDialogs = enabled)

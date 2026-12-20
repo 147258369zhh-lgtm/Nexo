@@ -7,8 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
@@ -66,7 +65,7 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
     if (selectedInstance == null) {
         MiuixScaffoldPage(title = stringResource(R.string.linux_toolbox_title), onBack = onBack) {
             item(key = "loading-selection") {
-                LinuxToolboxCard(stringResource(R.string.linux_toolbox_title), selectionError ?: stringResource(R.string.linux_toolbox_checking), Icons.Rounded.Terminal, busy = selectionError == null) {
+                LinuxToolboxCard(stringResource(R.string.linux_toolbox_title), selectionError ?: stringResource(R.string.linux_toolbox_checking), NexoIcons.Terminal, busy = selectionError == null) {
                     if (selectionError != null) NexoCompactAction(stringResource(R.string.linux_toolbox_refresh), { selectionRetry++ })
                 }
             }
@@ -343,7 +342,7 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
         item(key = "instance") {
             LinuxToolboxCard(title = listOfNotNull(selectedDistribution.displayName(), debianStatus?.version).joinToString(" "),
                 summary = backend.displayName() + " · " + stringResource(if (backend == LinuxExecutionBackend.CHROOT) R.string.linux_toolbox_root_identity else R.string.linux_toolbox_normal_identity),
-                icon = Icons.Rounded.Terminal, busy = !idle || refreshing,
+                icon = NexoIcons.Terminal, busy = !idle || refreshing,
                 status = when {
                     requiresRoot -> stringResource(R.string.capability_linux_root_lost)
                     busyTarget != null -> (activeProgress.takeIf { category != 1 || busyTarget == BASE || busyTarget == TOOLS }) ?: stringResource(R.string.linux_installing)
@@ -387,10 +386,10 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
             }
             if (!capabilities.root.isGranted) item(key = "root-permission") {
                 NexoSettingsCard(Modifier.padding(horizontal = pageHorizontal, vertical = 6.dp)) {
-                    DetailListRow(stringResource(R.string.capability_enhancements), "需要 Root", Icons.Rounded.Security, enabled = idle, tone = NexoIconTone.RISK, onClick = { onNavigate(AppRoute.SystemEnhance) })
+                    DetailListRow(stringResource(R.string.capability_enhancements), "需要 Root", NexoIcons.Security, enabled = idle, tone = NexoIconTone.RISK, onClick = { onNavigate(AppRoute.SystemEnhance) })
                 }
             }
-            item(key = "tool-shortcut") { NexoSettingsCard(Modifier.padding(horizontal = pageHorizontal, vertical = 6.dp)) { DetailListRow(stringResource(R.string.linux_toolbox_tools), null, Icons.Rounded.Build, tone = NexoIconTone.TOOL, onClick = { category = 1 }) } }
+            item(key = "tool-shortcut") { NexoSettingsCard(Modifier.padding(horizontal = pageHorizontal, vertical = 6.dp)) { DetailListRow(stringResource(R.string.linux_toolbox_tools), null, NexoIcons.Build, tone = NexoIconTone.TOOL, onClick = { category = 1 }) } }
             item(key = "sources") { LinuxSourceSettingsRow(appContext) }
             item(key = "limits") { LinuxResourceSettingsRow(appContext) }
         }
@@ -408,7 +407,7 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
                 val ready = measured?.ready == true
                 val isBusy = busyTarget == profile.id
                 val title = profile.toolboxTitleRes()?.let { stringResource(it) } ?: profile.displayName.ifBlank { profile.id }
-                LinuxToolboxCapabilityCard(title, when (toolCategory) { 0 -> Icons.Rounded.Code; 1 -> Icons.Rounded.Description; 2 -> Icons.Rounded.Storage; 4 -> Icons.Rounded.Security; 5 -> Icons.Rounded.Build; else -> Icons.Rounded.Cloud },
+                LinuxToolboxCapabilityCard(title, when (toolCategory) { 0 -> NexoIcons.Code; 1 -> NexoIcons.Description; 2 -> NexoIcons.Storage; 4 -> NexoIcons.Security; 5 -> NexoIcons.Build; else -> NexoIcons.Cloud },
                     busy = isBusy, tone = when (toolCategory) { 0 -> NexoIconTone.AUTOMATION; 1 -> NexoIconTone.MEMORY; 2 -> NexoIconTone.DATA; 4 -> NexoIconTone.RISK; 5 -> NexoIconTone.TOOL; else -> NexoIconTone.SYSTEM },
                     status = when {
                         isBusy -> profileProgressSummary ?: stringResource(R.string.linux_installing)
@@ -430,7 +429,7 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
                 }
             } }
             if (toolCategory == 0) item(key = APK_ANALYSIS) {
-                LinuxToolboxCapabilityCard(stringResource(R.string.ui_apk_analysis_95ad17), Icons.Rounded.Android,
+                LinuxToolboxCapabilityCard(stringResource(R.string.ui_apk_analysis_95ad17), NexoIcons.Android,
                     status = when {
                         busyTarget == APK_ANALYSIS -> apkAnalysisProgress?.summary(context, progressGate.retrying) ?: stringResource(R.string.linux_installing)
                         profileResults[APK_ANALYSIS] != null -> profileResults[APK_ANALYSIS]
@@ -456,10 +455,10 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
         if (category == 2) {
             item(key = "files") {
                 NexoSettingsCard(Modifier.padding(horizontal = pageHorizontal, vertical = 6.dp)) {
-                    DetailListRow(stringResource(R.string.capability_workspace), null, Icons.Rounded.FolderOpen, tone = NexoIconTone.MEMORY, onClick = { onNavigate(AppRoute.Workspace) })
-                    DetailListRow(stringResource(R.string.shared_folders_entry_title), null, Icons.Rounded.FolderShared, enabled = selectedBaseReady && idle, tone = NexoIconTone.TOOL, onClick = { onNavigate(AppRoute.SharedFolders) })
-                    DetailListRow(stringResource(R.string.linux_files_entry_title), null, Icons.Rounded.Folder, enabled = selectedBaseReady && idle && !requiresRoot, tone = NexoIconTone.SYSTEM, onClick = { onNavigate(AppRoute.LinuxFiles(selectedDistribution.wireName)) })
-                    DetailListRow(stringResource(R.string.linux_toolbox_terminal), null, Icons.Rounded.Terminal, enabled = selectedBaseReady && idle && !requiresRoot, tone = NexoIconTone.AUTOMATION, onClick = { onNavigate(AppRoute.Terminal) })
+                    DetailListRow(stringResource(R.string.capability_workspace), null, NexoIcons.FolderOpen, tone = NexoIconTone.MEMORY, onClick = { onNavigate(AppRoute.Workspace) })
+                    DetailListRow(stringResource(R.string.shared_folders_entry_title), null, NexoIcons.FolderShared, enabled = selectedBaseReady && idle, tone = NexoIconTone.TOOL, onClick = { onNavigate(AppRoute.SharedFolders) })
+                    DetailListRow(stringResource(R.string.linux_files_entry_title), null, NexoIcons.Folder, enabled = selectedBaseReady && idle && !requiresRoot, tone = NexoIconTone.SYSTEM, onClick = { onNavigate(AppRoute.LinuxFiles(selectedDistribution.wireName)) })
+                    DetailListRow(stringResource(R.string.linux_toolbox_terminal), null, NexoIcons.Terminal, enabled = selectedBaseReady && idle && !requiresRoot, tone = NexoIconTone.AUTOMATION, onClick = { onNavigate(AppRoute.Terminal) })
                 }
             }
         }

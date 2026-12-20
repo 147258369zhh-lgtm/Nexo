@@ -28,18 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Source
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -701,7 +690,7 @@ internal fun CapabilityCenterScreen(
                     refreshGeneration++
                 }) {
                     Icon(
-                        Icons.Rounded.Refresh,
+                        NexoIcons.Refresh,
                         contentDescription = if (tab == TAB_USAGE) "刷新使用记录"
                         else stringResource(R.string.capability_center_refresh),
                     )
@@ -740,7 +729,7 @@ internal fun CapabilityCenterScreen(
                 item("settings_permissions") {
                     SmallTitle("权限与诊断")
                     CapabilityGroup {
-                        DetailListRow("权限与审批", icon = Icons.Rounded.Security,
+                        DetailListRow("权限与审批", icon = NexoIcons.Security,
                             tone = NexoIconTone.RISK, onClick = onOpenPermissions)
                     }
                 }
@@ -750,19 +739,19 @@ internal fun CapabilityCenterScreen(
                     items(inventoryIssues.size, key = { "attention:${inventoryIssues[it].key}" }) { index ->
                         val entry = inventoryIssues[index]
                         CapabilityGroup {
-                            DetailListRow(entry.title, "${entry.origin} · ${entry.summary}", Icons.Rounded.WarningAmber,
+                            DetailListRow(entry.title, "${entry.origin} · ${entry.summary}", NexoIcons.WarningAmber,
                                 tone = NexoIconTone.RISK, onClick = { selectedInventoryKey = entry.key })
                         }
                     }
                     items(sourceIssues.size, key = { "source_attention:$it" }) { index ->
                         CapabilityGroup {
-                            DetailListRow(sourceIssues[index].name, "最近一次搜索读取失败", Icons.Rounded.WarningAmber,
+                            DetailListRow(sourceIssues[index].name, "最近一次搜索读取失败", NexoIcons.WarningAmber,
                                 tone = NexoIconTone.RISK, onClick = ::openSources)
                         }
                     }
                 } else if (!diagnosisLoading && !diagnosisIncomplete) item("attention_empty") {
                     CapabilityGroup {
-                        DetailListRow("未发现配置问题", "仅基于已读取的配置", Icons.Rounded.CheckCircle)
+                        DetailListRow("未发现配置问题", "仅基于已读取的配置", NexoIcons.CheckCircle)
                     }
                 }
                 if (diagnosisLoading || diagnosisIncomplete) item("attention_data_status") {
@@ -770,7 +759,7 @@ internal fun CapabilityCenterScreen(
                         if (diagnosisLoading) {
                             LocalCapabilityDataStatus(true, onRetry = { refreshGeneration++ })
                         } else {
-                            DetailListRow("部分检查数据不可用", (inventoryMissing + "点按重试").joinToString(" · "), Icons.Rounded.WarningAmber,
+                            DetailListRow("部分检查数据不可用", (inventoryMissing + "点按重试").joinToString(" · "), NexoIcons.WarningAmber,
                                 tone = NexoIconTone.RISK, onClick = { refreshGeneration++ })
                         }
                     }
@@ -794,7 +783,7 @@ internal fun CapabilityCenterScreen(
                                 updateState?.error != null && availableUpdates.isNotEmpty() -> "检查未完成 · 显示保留结果"
                                 else -> updateState?.let(::skillUpdateStatus) ?: "更新记录不可用"
                             },
-                            icon = Icons.Rounded.Refresh,
+                            icon = NexoIcons.Refresh,
                             enabled = !checkingUpdates && !localLoading,
                             onClick = ::checkUpdates,
                         )
@@ -804,7 +793,7 @@ internal fun CapabilityCenterScreen(
                     CapabilityGroup { LocalCapabilityDataStatus(localLoading, onRetry = { refreshGeneration++ }) }
                 } else if (availableUpdates.isEmpty()) {
                     if (updateState?.checkedAt?.let { it > 0L } == true) item("updates_empty") {
-                        CapabilityGroup { DetailListRow("没有已确认的待安装更新", icon = Icons.Rounded.CheckCircle) }
+                        CapabilityGroup { DetailListRow("没有已确认的待安装更新", icon = NexoIcons.CheckCircle) }
                     }
                 } else {
                     item("updates_results_title") { SmallTitle("可更新 · ${availableUpdates.size}") }
@@ -891,7 +880,7 @@ internal fun CapabilityCenterScreen(
                             LocalCapabilityDataStatus(localLoading, onRetry = { refreshGeneration++ })
                         } else if (sources.isEmpty()) {
                             CapabilityEmptyRow(
-                                icon = Icons.Rounded.Source,
+                                icon = NexoIcons.Source,
                                 title = "没有 Skill 来源",
                                 subtitle = "添加 GitHub 仓库或 Nexo Skill 目录",
                             )
@@ -920,7 +909,7 @@ internal fun CapabilityCenterScreen(
                             summary = "保留自定义来源",
                             startAction = {
                                 Icon(
-                                    Icons.Rounded.Refresh,
+                                    NexoIcons.Refresh,
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.primary,
                                 )
@@ -1204,9 +1193,9 @@ private fun SourceHealthDetails(snapshot: SkillMarketSnapshot) {
             ) {
                 Icon(
                     imageVector = if (status.succeeded) {
-                        Icons.Rounded.CheckCircle
+                        NexoIcons.CheckCircle
                     } else {
-                        Icons.Rounded.Security
+                        NexoIcons.Security
                     },
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
@@ -1256,9 +1245,9 @@ private object AppSkillMarketChrome : SkillMarketChrome {
     @Composable override fun Group(content: @Composable () -> Unit) = CapabilityGroup(content = content)
     @Composable override fun Title(text: String) = SmallTitle(text)
     @Composable override fun Note(text: String) = CapabilityNote(text)
-    @Composable override fun Empty(title: String, subtitle: String) = CapabilityEmptyRow(Icons.Rounded.Search, title, subtitle)
+    @Composable override fun Empty(title: String, subtitle: String) = CapabilityEmptyRow(NexoIcons.Search, title, subtitle)
     @Composable override fun ResultIcon(verified: Boolean) =
-        PreferenceIcon(if (verified) Icons.Rounded.VerifiedUser else Icons.Rounded.AutoAwesome)
+        PreferenceIcon(if (verified) NexoIcons.VerifiedUser else NexoIcons.AutoAwesome)
 
     @Composable
     override fun Query(value: String, onChange: (String) -> Unit, label: String, keyboardOptions: KeyboardOptions, modifier: Modifier) =
@@ -1452,9 +1441,9 @@ private fun SourceRow(
             startAction = {
                 PreferenceIcon(
                     if (source.type in setOf(SkillSourceType.GITHUB_REPOSITORY, SkillSourceType.GITLAB_REPOSITORY, SkillSourceType.GITEE_REPOSITORY)) {
-                        Icons.Rounded.Public
+                        NexoIcons.Public
                     } else {
-                        Icons.Rounded.Source
+                        NexoIcons.Source
                     },
                 )
             },
@@ -1462,7 +1451,7 @@ private fun SourceRow(
                 if (!source.builtIn) {
                     IconButton(enabled = enabled, onClick = onDelete) {
                         Icon(
-                            Icons.Rounded.DeleteOutline,
+                            NexoIcons.DeleteOutline,
                             contentDescription = capabilitySourceDeleteDescription(
                                 deleteLabel = stringResource(R.string.action_delete),
                                 sourceName = source.name,

@@ -15,11 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudQueue
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Link
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -337,7 +333,7 @@ internal fun A2ASettingsScreen(
                 enabled = !busy,
                 onClick = ::importPairingFromClipboard,
             ) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.a2a_import_pairing_from_clipboard))
+                Icon(NexoIcons.ContentPaste, contentDescription = stringResource(R.string.a2a_import_pairing_from_clipboard))
             }
             IconButton(
                 enabled = !busy,
@@ -352,7 +348,7 @@ internal fun A2ASettingsScreen(
                     showAddDialog = true
                 },
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.a2a_add_agent))
+                Icon(NexoIcons.Add, contentDescription = stringResource(R.string.a2a_add_agent))
             }
         },
         overlay = {
@@ -594,7 +590,7 @@ internal fun A2ASettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    Icons.Rounded.Link,
+                                    NexoIcons.Link,
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.primary,
                                 )
@@ -846,7 +842,7 @@ internal fun A2ASettingsScreen(
                     ListEmptyState(
                         title = "尚未添加 A2A Agent",
                         summary = "先取得对方的 Agent Card 地址，再通过右上角添加。",
-                        icon = Icons.Rounded.CloudQueue,
+                        icon = NexoIcons.CloudQueue,
                         action = {
                             TextButton(text = "添加 Agent", onClick = {
                                 editingAgent = null

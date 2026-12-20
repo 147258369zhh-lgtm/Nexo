@@ -3,14 +3,7 @@ package io.github.mangi.nexo.ui.appearance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Vibration
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +94,7 @@ private fun DiyIconsAndLayoutSection(
     DiyCollapsibleSection(
         title = "图标风格、间距与分割线",
         badge = "图标 ${iconSizeDraft.roundToInt()}dp · 边距 ${cardMarginDraft.roundToInt()}dp · 行高 ${rowPaddingDraft.roundToInt()}dp",
-        icon = Icons.Rounded.Apps,
+        icon = NexoIcons.Apps,
         tone = NexoIconTone.SYSTEM,
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -245,7 +238,7 @@ private fun DiyControlsAndDialogsSection(
     DiyCollapsibleSection(
         title = "控件与弹窗几何微雕",
         badge = "按钮圆角 ${btnCornerDraft.roundToInt()}% · 弹窗 ${dialogCornerDraft.roundToInt()}dp",
-        icon = Icons.Rounded.Tune,
+        icon = NexoIcons.Tune,
         tone = NexoIconTone.AUTOMATION,
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -391,14 +384,14 @@ private fun DiyTypographyMotionAndHapticsSection(
     DiyCollapsibleSection(
         title = "全局字重、字距与字阶精调",
         badge = "字重 ${if (fontWeightDraft > 0) "+" else ""}${fontWeightDraft.roundToInt()} · 行高 ${lineHeightDraft.roundToInt()}%",
-        icon = Icons.Rounded.TextFields,
+        icon = NexoIcons.TextFields,
         tone = NexoIconTone.MEMORY,
         expanded = expandedFont,
         onToggle = { expandedFont = !expandedFont },
         headerAction = {
             NexoCompactAction(
                 text = "重置字阶",
-                icon = Icons.Rounded.RestartAlt,
+                icon = NexoIcons.RestartAlt,
                 onClick = {
                     callbacks.update("已重置全局字阶") { current ->
                         current.copy(
@@ -450,14 +443,14 @@ private fun DiyTypographyMotionAndHapticsSection(
     DiyCollapsibleSection(
         title = "物理弹簧动效与触觉振感",
         badge = "回弹 ${bounceDraft.roundToInt()}% · ${hapticLabels[appearance.hapticStrength.ordinal].substringBefore('（')}",
-        icon = Icons.Rounded.Bolt,
+        icon = NexoIcons.Bolt,
         tone = NexoIconTone.AUTOMATION,
         expanded = expandedMotion,
         onToggle = { expandedMotion = !expandedMotion },
         headerAction = {
             NexoCompactAction(
                 text = "试振",
-                icon = Icons.Rounded.Vibration,
+                icon = NexoIcons.Vibration,
                 onClick = { performNexoHaptic(view, appearance.copy(pressFeedbackEnabled = true), NexoHapticEvent.TAP) },
             )
         },

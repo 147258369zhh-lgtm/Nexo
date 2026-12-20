@@ -4,9 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.History
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
@@ -67,7 +65,7 @@ internal fun MemoryUsagePanel(context: Context, entryId: String?, entries: List<
         if (entryId != null) NexoTextButton("查看所有记忆记录", onClick = onClear)
         if (result == null || result.isFailure || result.getOrNull().isNullOrEmpty()) {
             ListEmptyState(title = when { result == null -> "正在读取…"; result.isFailure -> "使用记录读取失败"; else -> "暂无记录" },
-                summary = "完成一次符合范围的模型调用后，可在这里查看。", icon = Icons.Rounded.History)
+                summary = "完成一次符合范围的模型调用后，可在这里查看。", icon = NexoIcons.History)
             if (result?.isFailure == true) NexoTextButton("重试", onClick = { refresh++ })
         }
         result?.getOrNull().orEmpty().groupBy { it.operationId to it.model }.forEach { (run, rows) ->
@@ -76,7 +74,7 @@ internal fun MemoryUsagePanel(context: Context, entryId: String?, entries: List<
                 rows.forEach { receipt ->
                     val name = byId[receipt.entryId]?.topic ?: if (receipt.sourceKind == "document") "旧记忆文档片段" else "历史条目（不可预览）"
                     DetailListRow(title = name, subtitle = "${memoryScopeName(receipt.scope, names)} · 版本 ${receipt.version.ifBlank { "未知" }}",
-                        icon = Icons.Rounded.History, value = if (receipt.included) "已提交" else "未装入", tone = NexoIconTone.MEMORY)
+                        icon = NexoIcons.History, value = if (receipt.included) "已提交" else "未装入", tone = NexoIconTone.MEMORY)
                 }
             }
         }
@@ -91,9 +89,9 @@ internal fun MemoryLearningDrafts(context: Context, onOpen: (SkillRecipe) -> Uni
         BasicComponent(title = "从会话整理做法", summary = "完成一轮使用工具的任务后，说「把上面的做法总结成 Skill」。审阅后才发布，不会自动执行或更改权限。")
         val list = drafts?.getOrNull()
         if (list == null || list.isEmpty()) ListEmptyState(title = if (drafts?.isFailure == true) "学习草稿读取失败" else if (list == null) "正在读取…" else "暂无学习草稿",
-            summary = "也可以说「生成 Skill：用途和步骤」。正式 Skill 由能力中心管理。", icon = Icons.Rounded.AutoAwesome)
+            summary = "也可以说「生成 Skill：用途和步骤」。正式 Skill 由能力中心管理。", icon = NexoIcons.AutoAwesome)
         list.orEmpty().forEach { recipe ->
-            DetailListRow(recipe.title, "${skillRecipeState(recipe.state)} · ${skillScopeLabel(recipe.scope)}", Icons.Rounded.AutoAwesome,
+            DetailListRow(recipe.title, "${skillRecipeState(recipe.state)} · ${skillScopeLabel(recipe.scope)}", NexoIcons.AutoAwesome,
                 preview = recipe.description, onClick = { onOpen(recipe) })
         }
     }

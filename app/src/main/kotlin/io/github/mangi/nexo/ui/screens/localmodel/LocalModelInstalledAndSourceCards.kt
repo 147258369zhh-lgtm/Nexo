@@ -11,22 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,9 +77,9 @@ internal fun LocalModelDownloadCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(
                     when (download.stage) {
-                        LocalModelDownloadStage.COMPLETED -> Icons.Rounded.CheckCircle
-                        LocalModelDownloadStage.FAILED -> Icons.Rounded.WarningAmber
-                        else -> Icons.Rounded.Download
+                        LocalModelDownloadStage.COMPLETED -> NexoIcons.CheckCircle
+                        LocalModelDownloadStage.FAILED -> NexoIcons.WarningAmber
+                        else -> NexoIcons.Download
                     },
                     null,
                     tint = when (download.stage) {
@@ -111,7 +96,7 @@ internal fun LocalModelDownloadCard(
                 if (active) {
                     InfiniteProgressIndicator(size = 18.dp)
                     LocalCompactAction(
-                        icon = Icons.Rounded.Stop,
+                        icon = NexoIcons.Stop,
                         description = stringResource(R.string.local_models_cancel_download),
                         danger = true,
                         height = 32.dp,
@@ -122,14 +107,14 @@ internal fun LocalModelDownloadCard(
                         download.stage in setOf(LocalModelDownloadStage.FAILED, LocalModelDownloadStage.CANCELLED)
                     ) {
                         LocalCompactAction(
-                            icon = Icons.Rounded.Refresh,
+                            icon = NexoIcons.Refresh,
                             description = stringResource(R.string.local_models_retry_download),
                             height = 32.dp,
                             onClick = onRetry,
                         )
                     }
                     LocalCompactAction(
-                        icon = Icons.Rounded.Close,
+                        icon = NexoIcons.Close,
                         description = stringResource(R.string.local_models_clear_download),
                         iconOnly = true,
                         height = 32.dp,
@@ -275,7 +260,7 @@ internal fun LocalModelRecordCard(
                 ) {
                     if (chatCapable && !builtIn) {
                         LocalCompactAction(
-                            icon = Icons.Rounded.Speed,
+                            icon = NexoIcons.Speed,
                             description = stringResource(R.string.local_models_benchmark_action),
                             enabled = !busy && !benchmarking,
                             iconOnly = true,
@@ -284,7 +269,7 @@ internal fun LocalModelRecordCard(
                         )
                     }
                     LocalCompactAction(
-                        icon = Icons.Rounded.DeleteOutline,
+                        icon = NexoIcons.DeleteOutline,
                         description = stringResource(R.string.local_models_delete),
                         enabled = !busy && !benchmarking,
                         danger = true,
@@ -294,11 +279,11 @@ internal fun LocalModelRecordCard(
                     )
                     LocalCompactAction(
                         icon = when {
-                            active -> Icons.Rounded.Stop
-                            modelType == LocalModelTypeFilter.TTS || modelType == LocalModelTypeFilter.ASR -> Icons.Rounded.PlayArrow
-                            chatCapable && builtIn -> Icons.Rounded.PlayArrow
-                            chatCapable -> Icons.Rounded.Dns
-                            else -> Icons.Rounded.Settings
+                            active -> NexoIcons.Stop
+                            modelType == LocalModelTypeFilter.TTS || modelType == LocalModelTypeFilter.ASR -> NexoIcons.PlayArrow
+                            chatCapable && builtIn -> NexoIcons.PlayArrow
+                            chatCapable -> NexoIcons.Dns
+                            else -> NexoIcons.Settings
                         },
                         description = when {
                             busy -> stringResource(R.string.local_models_runtime_starting)
@@ -361,7 +346,7 @@ internal fun LocalModelRecordCard(
                     }
                     if (showSetPrimary) {
                         LocalCompactAction(
-                            icon = Icons.Rounded.StarOutline,
+                            icon = NexoIcons.StarOutline,
                             description = "设为主力",
                             enabled = !busy,
                             height = 28.dp,
@@ -395,7 +380,7 @@ internal fun LocalAddModelsSection(
             enabled = !importing,
             startAction = {
                 if (importing) InfiniteProgressIndicator(size = 20.dp)
-                else PreferenceIcon(Icons.Rounded.FileOpen)
+                else PreferenceIcon(NexoIcons.FileOpen)
             },
             onClick = onImport,
         )
@@ -406,7 +391,7 @@ internal fun LocalAddModelsSection(
             enabled = !importingMnnFolder,
             startAction = {
                 if (importingMnnFolder) InfiniteProgressIndicator(size = 20.dp)
-                else PreferenceIcon(Icons.Rounded.Folder)
+                else PreferenceIcon(NexoIcons.Folder)
             },
             onClick = onImportMnnFolder,
         )
@@ -438,7 +423,7 @@ internal fun LocalCustomSourceCard(
         ArrowPreference(
             title = stringResource(R.string.local_models_section_source),
             summary = collapsedSummary,
-            startAction = { PreferenceIcon(Icons.Rounded.Link) },
+            startAction = { PreferenceIcon(NexoIcons.Link) },
             onClick = { dialogOpen = true },
         )
     }

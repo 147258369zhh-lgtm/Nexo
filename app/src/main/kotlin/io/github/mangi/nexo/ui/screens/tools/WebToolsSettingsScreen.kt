@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableIntStateOf
 import io.github.mangi.nexo.ui.components.NexoSettingsTabs
@@ -214,7 +212,7 @@ internal fun CustomSearchSection(store: WebToolsSettingsStore) {
                 title = stringResource(R.string.web_tools_mapping_and_template),
                 endActions = {
                     Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                        imageVector = NexoIcons.ExpandMore,
                         contentDescription = stringResource(
                             if (advanced) R.string.speech_collapse else R.string.speech_expand,
                         ),
@@ -321,7 +319,7 @@ internal fun CustomFetchSection(store: WebToolsSettingsStore) {
                 title = stringResource(R.string.web_tools_mapping_and_template),
                 endActions = {
                     Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                        imageVector = NexoIcons.ExpandMore,
                         contentDescription = stringResource(
                             if (advanced) R.string.speech_collapse else R.string.speech_expand,
                         ),
@@ -401,7 +399,7 @@ private fun WebToolsNote(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun WebToolsLoadingState(failure: String?) {
     if (failure != null) {
-        ListEmptyState(title = failure, icon = Icons.Rounded.ErrorOutline)
+        ListEmptyState(title = failure, icon = NexoIcons.ErrorOutline)
     } else {
         Box(
             modifier = Modifier

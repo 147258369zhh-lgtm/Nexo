@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Extension
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -55,7 +54,7 @@ internal fun Plugin2SettingsSlotRows(
                 title = item.entry.title.resolve(),
                 summary = "${item.plugin.manifest.name.resolve()} · 插件扩展入口",
                 startAction = {
-                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
+                    Icon(NexoIcons.Extension, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
                 },
                 onClick = {
                     val e = item.entry

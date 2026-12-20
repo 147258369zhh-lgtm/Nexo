@@ -8,11 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.UploadFile
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -136,11 +132,11 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (records == null) {
                     IconButton(onClick = { importer.launch(arrayOf("*/*")) }, enabled = !busy && loaded) {
-                        Icon(Icons.Rounded.UploadFile, stringResource(R.string.artifact_browser_import), Modifier.size(20.dp), tint = scheme.primary)
+                        Icon(NexoIcons.UploadFile, stringResource(R.string.artifact_browser_import), Modifier.size(20.dp), tint = scheme.primary)
                     }
                 }
                 IconButton(onClick = { action { refresh() } }, enabled = !busy) {
-                    Icon(Icons.Rounded.Refresh, stringResource(R.string.artifact_browser_refresh), Modifier.size(20.dp), tint = scheme.primary)
+                    Icon(NexoIcons.Refresh, stringResource(R.string.artifact_browser_refresh), Modifier.size(20.dp), tint = scheme.primary)
                 }
             }
             error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = scheme.error) }
@@ -155,7 +151,7 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                         .clickable(enabled = !busy && file.status == ArtifactStatus.VERIFIED) { action { access.launch(file.id) } }
                         .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.InsertDriveFile, null, Modifier.size(21.dp), tint = scheme.primary)
+                        Icon(NexoIcons.MirroredInsertDriveFile, null, Modifier.size(21.dp), tint = scheme.primary)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(file.label, style = MiuixTheme.textStyles.body2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val details = if (file.status == ArtifactStatus.VERIFIED) file.sizeBytes?.let {
@@ -179,7 +175,7 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { action { access.launch(file.id, share = true) } }, enabled = !busy && file.status == ArtifactStatus.VERIFIED) {
-                            Icon(Icons.Rounded.Share, stringResource(R.string.artifact_browser_share), Modifier.size(18.dp), tint = scheme.primary)
+                            Icon(NexoIcons.Share, stringResource(R.string.artifact_browser_share), Modifier.size(18.dp), tint = scheme.primary)
                         }
                     }
                 }

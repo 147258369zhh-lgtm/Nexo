@@ -89,6 +89,11 @@ object CharacterCardCodec {
         return result.card to result.avatarBytes
     }
 
+    fun decodeCharxStream(input: java.io.InputStream, stagingRoot: java.io.File): Pair<CharacterCard, ByteArray?> {
+        val result = CharacterCardCharx.read(input, stagingRoot)
+        return result.card to result.avatarBytes
+    }
+
     fun mergeLorebookBytes(card: CharacterCard, bytes: ByteArray): Pair<CharacterCard, Int> {
         val imported = CharacterWorldbookDraftCodec.decodeLorebookBytes(bytes)
         return card.withMergedWorldbook(imported) to imported.entries.size

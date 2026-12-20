@@ -20,12 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.SwipeUp
-import androidx.compose.material.icons.rounded.TextFields
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -261,7 +256,7 @@ private fun BasicsAccentColorSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Colorize,
+                        imageVector = NexoIcons.Colorize,
                         contentDescription = "编辑 HEX 色值",
                         modifier = Modifier.size(14.dp),
                         tint = colors.primary,
@@ -315,7 +310,7 @@ private fun BasicsAccentColorSection(
                         ) {
                             if (selected) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = NexoIcons.Check,
                                     contentDescription = accentLabels[index],
                                     modifier = Modifier.size(16.dp),
                                     tint = checkTint,
@@ -413,7 +408,7 @@ private fun BasicsFontAndScaleGroup(
         )
         NexoSettingsArrowPreference(
             title = stringResource(R.string.message_typography_title),
-            startAction = { NexoIconTile(Icons.Rounded.TextFields, tone = NexoIconTone.TOOL) },
+            startAction = { NexoIconTile(NexoIcons.TextFields, tone = NexoIconTone.TOOL) },
             onClick = callbacks.onOpenMessageTypography,
         )
     }
@@ -427,12 +422,12 @@ private fun BasicsLanguageAndGesturesGroup(
     NexoSettingsSectionTitle("语言与导航手势")
     NexoSettingsGroup {
         LanguagePreference(
-            startAction = { NexoIconTile(Icons.Rounded.Language, tone = NexoIconTone.MODEL) },
+            startAction = { NexoIconTile(NexoIcons.Language, tone = NexoIconTone.MODEL) },
         )
         SwitchPreference(
             title = stringResource(R.string.appearance_swipe_dismiss),
             checked = appearance.swipeDismissEnabled,
-            startAction = { NexoIconTile(Icons.Rounded.SwipeUp, tone = NexoIconTone.TOOL) },
+            startAction = { NexoIconTile(NexoIcons.SwipeUp, tone = NexoIconTone.TOOL) },
             onCheckedChange = { enabled ->
                 callbacks.update("边缘返回 → ${if (enabled) "开启" else "关闭"}") {
                     it.copy(swipeDismissEnabled = enabled)
@@ -442,7 +437,7 @@ private fun BasicsLanguageAndGesturesGroup(
         SwitchPreference(
             title = stringResource(R.string.appearance_predictive_back),
             checked = appearance.predictiveBackEnabled,
-            startAction = { NexoIconTile(Icons.Rounded.SwipeUp, tone = NexoIconTone.AUTOMATION) },
+            startAction = { NexoIconTile(NexoIcons.SwipeUp, tone = NexoIconTone.AUTOMATION) },
             onCheckedChange = { enabled ->
                 callbacks.update("预测返回 → ${if (enabled) "开启" else "关闭"}") {
                     it.copy(predictiveBackEnabled = enabled)

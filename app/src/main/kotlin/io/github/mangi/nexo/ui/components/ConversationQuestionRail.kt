@@ -28,8 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -481,7 +480,7 @@ internal fun ChatBackToBottomButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.ArrowDownward,
+                imageVector = NexoIcons.ArrowDownward,
                 contentDescription = stringResource(R.string.ui_back_to_bottom_32282e),
                 modifier = Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurface,

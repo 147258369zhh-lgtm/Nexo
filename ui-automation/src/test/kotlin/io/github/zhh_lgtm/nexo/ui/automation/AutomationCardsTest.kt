@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,7 +73,7 @@ class AutomationCardsTest {
                             )
                             AutomationTaskCard(
                                 state = AutomationTaskCardState("夜间报告", true, "每天", 2, "汇总工作",
-                                    null, "12-02 01:00", "已完成 · 12-01 01:00", true, Icons.Rounded.Bolt),
+                                    null, "12-02 01:00", "已完成 · 12-01 01:00", true, NexoIcons.Bolt),
                                 attentionColor = Color.Red,
                                 chrome = TestChrome,
                                 onOpen = { actions += "open" },

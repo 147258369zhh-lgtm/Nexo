@@ -15,22 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Engineering
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -231,7 +216,7 @@ internal fun Plugin2DetailDialog(
                 if (!fresh.approved) {
                     NexoCompactAction(
                         text = "批准高敏能力",
-                        icon = Icons.Rounded.VerifiedUser,
+                        icon = NexoIcons.VerifiedUser,
                         enabled = !busy,
                         onClick = onReviewApproval,
                     )
@@ -352,32 +337,32 @@ internal fun resolveMiniAppStatusBadge(
 internal fun resolveMiniAppSemanticIcon(record: Plugin2Record): ImageVector {
     val iconKey = record.manifest.icon.trim().lowercase(Locale.ROOT)
     when (iconKey) {
-        "engineering" -> return Icons.Rounded.Engineering
-        "analytics" -> return Icons.Rounded.Analytics
-        "map" -> return Icons.Rounded.Map
-        "camera" -> return Icons.Rounded.PhotoCamera
-        "audio", "music", "mic" -> return Icons.Rounded.GraphicEq
-        "calendar", "timer", "schedule" -> return Icons.Rounded.Schedule
-        "finance", "wallet" -> return Icons.Rounded.AccountBalanceWallet
-        "note", "doc" -> return Icons.Rounded.Description
-        "code", "terminal", "dev" -> return Icons.Rounded.Terminal
-        "ai", "spark", "forge" -> return Icons.Rounded.AutoAwesome
-        "build", "tool" -> return Icons.Rounded.Build
-        "grid" -> return Icons.Rounded.GridView
+        "engineering" -> return NexoIcons.Engineering
+        "analytics" -> return NexoIcons.Analytics
+        "map" -> return NexoIcons.Map
+        "camera" -> return NexoIcons.PhotoCamera
+        "audio", "music", "mic" -> return NexoIcons.GraphicEq
+        "calendar", "timer", "schedule" -> return NexoIcons.Schedule
+        "finance", "wallet" -> return NexoIcons.AccountBalanceWallet
+        "note", "doc" -> return NexoIcons.Description
+        "code", "terminal", "dev" -> return NexoIcons.Terminal
+        "ai", "spark", "forge" -> return NexoIcons.AutoAwesome
+        "build", "tool" -> return NexoIcons.Build
+        "grid" -> return NexoIcons.GridView
     }
     val category = record.manifest.miniApp?.category.orEmpty().lowercase(Locale.ROOT)
     val combined = "$iconKey $category ${record.id.lowercase(Locale.ROOT)}"
     return when {
-        "inspect" in combined || "巡检" in combined -> Icons.Rounded.Engineering
-        "chart" in combined || "data" in combined || "数析" in combined -> Icons.Rounded.Analytics
-        "location" in combined || "map" in combined || "地图" in combined -> Icons.Rounded.Map
-        "photo" in combined || "screenshot" in combined || "截图" in combined -> Icons.Rounded.PhotoCamera
-        "语音" in combined -> Icons.Rounded.GraphicEq
-        "计时" in combined -> Icons.Rounded.Schedule
-        "账单" in combined -> Icons.Rounded.AccountBalanceWallet
-        "笔记" in combined -> Icons.Rounded.Description
-        "terminal" in combined -> Icons.Rounded.Terminal
-        else -> Icons.Rounded.Apps
+        "inspect" in combined || "巡检" in combined -> NexoIcons.Engineering
+        "chart" in combined || "data" in combined || "数析" in combined -> NexoIcons.Analytics
+        "location" in combined || "map" in combined || "地图" in combined -> NexoIcons.Map
+        "photo" in combined || "screenshot" in combined || "截图" in combined -> NexoIcons.PhotoCamera
+        "语音" in combined -> NexoIcons.GraphicEq
+        "计时" in combined -> NexoIcons.Schedule
+        "账单" in combined -> NexoIcons.AccountBalanceWallet
+        "笔记" in combined -> NexoIcons.Description
+        "terminal" in combined -> NexoIcons.Terminal
+        else -> NexoIcons.Apps
     }
 }
 
@@ -433,7 +418,7 @@ internal fun MiniAppLauncherTile(
                         .padding(6.dp),
                 ) {
                     Icon(
-                        Icons.Rounded.MoreHoriz,
+                        NexoIcons.MoreHoriz,
                         contentDescription = "应用详情",
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(18.dp),

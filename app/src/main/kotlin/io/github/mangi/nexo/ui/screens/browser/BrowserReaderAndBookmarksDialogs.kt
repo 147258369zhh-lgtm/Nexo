@@ -22,18 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FindInPage
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LibraryAdd
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -168,9 +157,9 @@ internal fun BrowserFindInPageBar(
             style = MiuixTheme.textStyles.footnote2,
             color = colors.onSurfaceVariantSummary,
         )
-        NexoCompactAction(text = "", icon = Icons.Rounded.KeyboardArrowUp, enabled = totalMatches > 0, onClick = onPrev)
-        NexoCompactAction(text = "", icon = Icons.Rounded.KeyboardArrowDown, enabled = totalMatches > 0, onClick = onNext)
-        NexoCompactAction(text = "", icon = Icons.Rounded.Close, onClick = onClose)
+        NexoCompactAction(text = "", icon = NexoIcons.KeyboardArrowUp, enabled = totalMatches > 0, onClick = onPrev)
+        NexoCompactAction(text = "", icon = NexoIcons.KeyboardArrowDown, enabled = totalMatches > 0, onClick = onNext)
+        NexoCompactAction(text = "", icon = NexoIcons.Close, onClick = onClose)
     }
 }
 
@@ -206,39 +195,39 @@ internal fun BrowserPageActionBar(
         ) {
             NexoCompactAction(
                 text = "主页",
-                icon = Icons.Rounded.Home,
+                icon = NexoIcons.Home,
                 enabled = !busy,
                 onClick = onHome,
             )
             NexoCompactAction(
                 text = if (isBookmarked) "已收藏" else "收藏",
-                icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                icon = if (isBookmarked) NexoIcons.Bookmark else NexoIcons.BookmarkBorder,
                 selected = isBookmarked,
                 enabled = !busy,
                 onClick = onToggleBookmark,
             )
             NexoCompactAction(
                 text = "阅读",
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                icon = NexoIcons.MirroredMenuBook,
                 enabled = !busy,
                 onClick = onReaderMode,
             )
             NexoCompactAction(
                 text = "剪藏",
-                icon = Icons.Rounded.LibraryAdd,
+                icon = NexoIcons.LibraryAdd,
                 enabled = !busy,
                 onClick = onClipToKb,
             )
             NexoCompactAction(
                 text = "问 Nexo",
-                icon = Icons.Rounded.AutoAwesome,
+                icon = NexoIcons.AutoAwesome,
                 selected = true,
                 enabled = !busy,
                 onClick = onAskNexo,
             )
             NexoCompactAction(
                 text = "查找",
-                icon = Icons.Rounded.FindInPage,
+                icon = NexoIcons.FindInPage,
                 enabled = !busy,
                 onClick = onFindInPage,
             )
@@ -287,8 +276,8 @@ internal fun BrowserReaderDialog(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                NexoCompactAction(text = "剪藏到知识库", icon = Icons.Rounded.LibraryAdd, selected = true, onClick = onClipToKb)
-                NexoCompactAction(text = "问 Nexo", icon = Icons.Rounded.AutoAwesome, onClick = onAskNexo)
+                NexoCompactAction(text = "剪藏到知识库", icon = NexoIcons.LibraryAdd, selected = true, onClick = onClipToKb)
+                NexoCompactAction(text = "问 Nexo", icon = NexoIcons.AutoAwesome, onClick = onAskNexo)
                 NexoCompactAction(
                     text = "复制正文",
                     onClick = {
@@ -404,7 +393,7 @@ internal fun BrowserBookmarksHistoryDialog(
                                             .clickable { onRemoveBookmark(bm) },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = colors.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+                                        Icon(NexoIcons.DeleteOutline, contentDescription = "删除", tint = colors.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }

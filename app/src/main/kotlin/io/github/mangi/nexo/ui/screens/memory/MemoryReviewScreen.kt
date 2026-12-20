@@ -7,8 +7,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -376,7 +375,7 @@ internal fun AgentMemoryScreen(
                 )
             }
             MemoryPage.Entry -> if (selected != null && canEditEntry) {
-                NexoIconButton(enabled = !busy, onClick = { editEntry(selected.id) }) { Icon(Icons.Rounded.Edit, "编辑记忆") }
+                NexoIconButton(enabled = !busy, onClick = { editEntry(selected.id) }) { Icon(NexoIcons.Edit, "编辑记忆") }
             }
             else -> Unit
         }
@@ -582,7 +581,7 @@ private fun LazyListScope.memoryHome(
             DetailListRow(
                 title = "冲突收件箱",
                 subtitle = "核对自动提取与已有记忆的差异",
-                icon = Icons.Rounded.CompareArrows,
+                icon = NexoIcons.CompareArrows,
                 value = if (conflictCount > 0) "$conflictCount 条待处理" else "无冲突",
                 tone = if (conflictCount > 0) NexoIconTone.RISK else NexoIconTone.MEMORY,
             ) { open(MemoryPage.Conflicts) }
@@ -590,14 +589,14 @@ private fun LazyListScope.memoryHome(
             DetailListRow(
                 title = "记忆关系图谱",
                 subtitle = "探索记忆实体、项目与长期信息之间的关联",
-                icon = Icons.Rounded.Hub,
+                icon = NexoIcons.Hub,
                 tone = NexoIconTone.MEMORY,
             ) { open(MemoryPage.Graph) }
             NotebookDivider()
             DetailListRow(
                 title = "人格设定",
                 subtitle = "称呼、语气与长期守则",
-                icon = Icons.Rounded.Face,
+                icon = NexoIcons.Face,
                 tone = NexoIconTone.AUTOMATION,
                 value = persona?.getOrNull()?.let { if (it.isBlank()) "默认" else "已自定义" },
             ) { open(MemoryPage.Persona) }
@@ -605,7 +604,7 @@ private fun LazyListScope.memoryHome(
             DetailListRow(
                 title = "Skill 进化与版本",
                 subtitle = "经验提炼与技能版本演进",
-                icon = Icons.Rounded.AutoFixHigh,
+                icon = NexoIcons.AutoFixHigh,
                 tone = NexoIconTone.MEMORY,
                 value = if (skillRecommendationCount > 0) "$skillRecommendationCount 条建议" else null,
             ) { open(MemoryPage.Skills) }
@@ -626,14 +625,14 @@ private fun LazyListScope.memoryHome(
             DetailListRow(
                 title = "本地知识库",
                 subtitle = "管理文档与结构化记录，支持关键词和语义混合检索",
-                icon = Icons.Rounded.LibraryBooks,
+                icon = NexoIcons.LibraryBooks,
                 tone = NexoIconTone.MEMORY,
             ) { open(MemoryPage.KnowledgeBase) }
             NotebookDivider()
             DetailListRow(
                 title = "知识库图谱",
                 subtitle = "浏览知识文档与主题之间的关联",
-                icon = Icons.Rounded.Hub,
+                icon = NexoIcons.Hub,
                 tone = NexoIconTone.MEMORY,
             ) { open(MemoryPage.KnowledgeGraph) }
         }
@@ -669,7 +668,7 @@ private fun MemoryVectorIndexCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Psychology,
+                    icon = NexoIcons.Psychology,
                     tone = NexoIconTone.MEMORY,
                     size = 34.dp,
                     glyphSize = 18.dp,
@@ -749,7 +748,7 @@ private fun LazyListScope.memoryNotesStatus(result: Result<List<MemoryEntry>>?, 
             result == null -> MemoryWorkspaceCaption("正在读取记忆…")
             result.isFailure -> if (onRetry == null) MemoryWorkspaceCaption("读取记忆失败") else {
                 MemoryWorkspaceChromeCard {
-                    DetailListRow("读取失败，点击重试", icon = Icons.Rounded.Refresh, tone = layer.noteTone(), onClick = onRetry)
+                    DetailListRow("读取失败，点击重试", icon = NexoIcons.Refresh, tone = layer.noteTone(), onClick = onRetry)
                 }
             }
             else -> MemoryNotebookEmpty(layer, "暂无${layer.title}")
@@ -793,21 +792,21 @@ private fun MemoryNoteDetail(
             }
         }
         if (revisions.isNotEmpty()) MemoryWorkspaceChromeCard {
-            DetailListRow(if (history) "收起历史版本" else "历史版本", value = "${revisions.size} 条", icon = Icons.Rounded.History) { history = !history }
+            DetailListRow(if (history) "收起历史版本" else "历史版本", value = "${revisions.size} 条", icon = NexoIcons.History) { history = !history }
             if (history) revisions.forEach { row ->
                 NotebookDivider()
-                DetailListRow(row.topic, preview = row.content, subtitle = memoryDate(row.updatedAt), icon = Icons.Rounded.Restore)
+                DetailListRow(row.topic, preview = row.content, subtitle = memoryDate(row.updatedAt), icon = NexoIcons.Restore)
             }
         }
         if (editable) MemoryWorkspaceChromeCard {
             DetailListRow(
                 title = if (isPinned) "取消核心置顶" else "置顶为核心记忆 (L0)",
-                icon = Icons.Rounded.PushPin,
+                icon = NexoIcons.PushPin,
                 tone = NexoIconTone.MODEL,
                 onClick = onTogglePin,
             )
             NotebookDivider()
-            DetailListRow("忘记这条记忆", icon = Icons.Rounded.DeleteOutline, tone = NexoIconTone.RISK, onClick = onForget)
+            DetailListRow("忘记这条记忆", icon = NexoIcons.DeleteOutline, tone = NexoIconTone.RISK, onClick = onForget)
         }
     }
 }

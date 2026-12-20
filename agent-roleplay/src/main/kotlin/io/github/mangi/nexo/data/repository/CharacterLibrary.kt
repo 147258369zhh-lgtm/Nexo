@@ -152,21 +152,31 @@ abstract class CharacterLibrary<DB : RoomDatabase>(
         createStored(validated(defaultCharacterCard()), avatarBytes = null)
 
     suspend fun import(input: InputStream): CharacterProfile = withContext(Dispatchers.IO) {
-        val bytes = input.readRoleplayBytes()
-        val png = CharacterCardPng.isPng(bytes)
-        val zip = !png && CharacterCardCodec.isCharxZip(bytes)
+        val buffered = input.buffered()
+        buffered.mark(8)
+        val signature = ByteArray(8)
+        var length = 0
+        while (length < signature.size) {
+            val count = buffered.read(signature, length, signature.size - length)
+            if (count < 0) break
+            length += count
+        }
+        buffered.reset()
+        val header = signature.copyOf(length)
+        val png = CharacterCardPng.isPng(header)
+        val zip = !png && CharacterCardCodec.isCharxZip(header)
         try {
             when {
-                png -> {
-                    val card = CharacterCardPng.read(bytes)
-                    // 保留原始 PNG 的非角色数据块，后续导出只替换角色定义块。
-                    createStored(validated(card), bytes)
-                }
                 zip -> {
-                    val (card, avatarBytes) = CharacterCardCodec.decodeCharxBytes(bytes)
+                    val (card, avatarBytes) = CharacterCardCodec.decodeCharxStream(buffered, appContext().cacheDir)
                     create(card, avatarBytes)
                 }
-                else -> create(CharacterCardCodec.decodeBytes(bytes))
+                png -> {
+                    val bytes = buffered.readRoleplayBytes()
+                    val card = CharacterCardPng.read(bytes)
+                    createStored(validated(card), bytes)
+                }
+                else -> create(CharacterCardCodec.decodeBytes(buffered.readRoleplayBytes()))
             }
         } catch (failure: CharacterCardException) {
             throw failure

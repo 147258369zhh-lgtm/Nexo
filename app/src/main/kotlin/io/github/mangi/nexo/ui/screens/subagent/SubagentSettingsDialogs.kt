@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -291,7 +289,7 @@ internal fun SubagentProfileDetailContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     NexoIconTile(
-                        icon = Icons.Rounded.VerifiedUser,
+                        icon = NexoIcons.VerifiedUser,
                         tone = NexoIconTone.TOOL,
                         size = 38.dp,
                         glyphSize = 20.dp,

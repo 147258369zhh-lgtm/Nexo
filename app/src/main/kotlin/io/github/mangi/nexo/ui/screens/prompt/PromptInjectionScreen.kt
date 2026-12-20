@@ -17,17 +17,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material.icons.rounded.Visibility
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -380,7 +370,7 @@ private fun PromptLibraryScaffold(
                     modifier = Modifier.padding(end = 6.dp),
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.Rounded.Add,
+                        icon = NexoIcons.Add,
                         contentDescription = stringResource(R.string.prompt_injection_new),
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 20.dp,
@@ -395,7 +385,7 @@ private fun PromptLibraryScaffold(
                 DetailListRow(
                     title = "真实工具边界",
                     subtitle = "编辑全局结构化权限；与本轮、Agent 及审批策略取交集",
-                    icon = Icons.Rounded.Shield,
+                    icon = NexoIcons.Shield,
                     tone = NexoIconTone.RISK,
                     onClick = onOpenBoundary,
                 )
@@ -403,7 +393,7 @@ private fun PromptLibraryScaffold(
                 DetailListRow(
                     title = "本轮生效记录",
                     subtitle = "查看实际请求的来源、阶段、位置、继承、预算省略与公开工具",
-                    icon = Icons.Rounded.History,
+                    icon = NexoIcons.History,
                     tone = NexoIconTone.SYSTEM,
                     onClick = onOpenAudit,
                 )
@@ -411,7 +401,7 @@ private fun PromptLibraryScaffold(
                 DetailListRow(
                     title = "组装预览",
                     subtitle = "选择模型、范围对象与阶段，查看完整片段与真实协议 Wire JSON",
-                    icon = Icons.Rounded.Visibility,
+                    icon = NexoIcons.Visibility,
                     tone = NexoIconTone.TOOL,
                     onClick = onOpenPreview,
                 )
@@ -419,7 +409,7 @@ private fun PromptLibraryScaffold(
                 DetailListRow(
                     title = "模型行为与鲁棒性实验室",
                     subtitle = "隔离沙箱多模型 A/B 评测（间接工具注入、指令层级与记忆隔离）",
-                    icon = Icons.Rounded.Science,
+                    icon = NexoIcons.Science,
                     tone = NexoIconTone.MODEL,
                     onClick = onOpenBehaviorLab,
                 )
@@ -648,7 +638,7 @@ private fun LazyListScope.templateLibraryItems(
                 } else {
                     "当前筛选分组暂无行为方案，可切换分组或点右上角 + 新建/导入模组。"
                 },
-                icon = Icons.Rounded.Tune,
+                icon = NexoIcons.Tune,
                 action = if (query.isBlank()) {
                     {
                         TextButton(
@@ -738,7 +728,7 @@ private fun PromptLibraryHero(store: PromptInjectionUiStore) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 NexoIconTile(
-                    icon = Icons.Rounded.Tune,
+                    icon = NexoIcons.Tune,
                     tone = NexoIconTone.AUTOMATION,
                     size = 40.dp,
                     glyphSize = 20.dp,
@@ -810,7 +800,7 @@ private fun PromptTemplateCard(
         ) {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 PromptIconBadge(
-                    icon = Icons.Rounded.Layers,
+                    icon = NexoIcons.Layers,
                     tone = if (template.enabled) NexoIconTone.MODEL else NexoIconTone.DATA,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -883,21 +873,21 @@ private fun PromptTemplateCard(
                 )
                 IconButton(onClick = onExport, minWidth = 34.dp, minHeight = 34.dp) {
                     Icon(
-                        imageVector = Icons.Rounded.Upload,
+                        imageVector = NexoIcons.Upload,
                         contentDescription = "导出方案",
                         tint = colors.onSurfaceVariantSummary,
                     )
                 }
                 IconButton(onClick = onDuplicate, minWidth = 34.dp, minHeight = 34.dp) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        imageVector = NexoIcons.ContentCopy,
                         contentDescription = stringResource(R.string.prompt_injection_duplicate),
                         tint = colors.onSurfaceVariantSummary,
                     )
                 }
                 IconButton(onClick = onDelete, minWidth = 34.dp, minHeight = 34.dp) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = NexoIcons.DeleteOutline,
                         contentDescription = stringResource(R.string.prompt_injection_delete),
                         tint = colors.error,
                     )

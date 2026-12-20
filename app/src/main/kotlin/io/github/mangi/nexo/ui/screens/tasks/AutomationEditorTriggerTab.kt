@@ -6,13 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.fork.tasks.*
@@ -108,7 +102,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
     callbacks: AutomationTriggerTabCallbacks,
 ) {
     item(key = "editor_trigger") {
-        AutomationSectionCard("触发条件", if (state.timed) Icons.Rounded.Schedule else Icons.Rounded.Bolt) {
+        AutomationSectionCard("触发条件", if (state.timed) NexoIcons.Schedule else NexoIcons.Bolt) {
             SwitchPreference(title = "时间计划", checked = state.timed, onCheckedChange = callbacks.onTimedChange)
             if (state.timed) {
                 AutomationCycleSelector(selected = state.scheduleKind, onSelect = callbacks.onScheduleKindChange)
@@ -145,7 +139,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
         }
     }
     item(key = "editor_events") {
-        AutomationSectionCard("事件触发 · 都要满足", Icons.Rounded.Bolt, trailing = "${state.selectedEvents.size} 项") {
+        AutomationSectionCard("事件触发 · 都要满足", NexoIcons.Bolt, trailing = "${state.selectedEvents.size} 项") {
             if (state.selectedEvents.isNotEmpty()) FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -180,7 +174,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
                 DetailListRow(
                     "监控目录",
                     if (state.source.isBlank()) "尚未指定" else android.net.Uri.parse(state.source).lastPathSegment.orEmpty(),
-                    Icons.Rounded.FolderOpen,
+                    NexoIcons.FolderOpen,
                     onClick = callbacks.onPickFolder,
                 )
                 AutomationField(state.extension, { callbacks.onExtensionChange(it.trim().removePrefix(".").lowercase()) }, "扩展名，留空匹配全部")
@@ -199,7 +193,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
                     onMessage = callbacks.onMessage,
                 )
                 if (state.locationGranted && !state.backgroundLocationGranted) {
-                    DetailListRow("后台定位", "允许始终使用位置", Icons.Rounded.LocationOn, onClick = callbacks.onRequestBackgroundLocation)
+                    DetailListRow("后台定位", "允许始终使用位置", NexoIcons.LocationOn, onClick = callbacks.onRequestBackgroundLocation)
                 }
             }
             if (state.trigger in setOf(AutomationTrigger.TASK_SUCCEEDED, AutomationTrigger.TASK_FAILED)) {
@@ -220,7 +214,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
                     onSelectedIndexChange = { state.installedApps.getOrNull(it)?.let { app -> callbacks.onSourceChange(app.packageName) } },
                 )
                 if (!state.usageAccess) {
-                    DetailListRow("使用情况访问", "授予后才能监听应用打开", Icons.Rounded.Security, onClick = callbacks.onRequestUsageAccess)
+                    DetailListRow("使用情况访问", "授予后才能监听应用打开", NexoIcons.Security, onClick = callbacks.onRequestUsageAccess)
                 }
             }
             if (state.trigger == AutomationTrigger.BLUETOOTH_CONNECTED || state.trigger == AutomationTrigger.BLUETOOTH_DISCONNECTED) {
@@ -234,7 +228,7 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
         }
     }
     item(key = "editor_conditions") {
-        AutomationSectionCard("状态触发 · 都要满足", Icons.Rounded.Tune) {
+        AutomationSectionCard("状态触发 · 都要满足", NexoIcons.Tune) {
             OverlayDropdownPreference(title = "所在区域", items = listOf("不限", "区域内", "区域外"), selectedIndex = state.locationRule, onSelectedIndexChange = callbacks.onLocationRuleChange)
             if (state.locationRule != 0) {
                 AutomationLocationSelectorCard(
@@ -248,10 +242,10 @@ internal fun LazyListScope.automationEditorTriggerTabItems(
                 )
             }
             if (!state.locationGranted && state.spec.condition.usesWifiName()) {
-                DetailListRow("授权 Wi-Fi 名称读取", "系统可能要求位置权限", Icons.Rounded.LocationOn, onClick = callbacks.onRequestLocationPermission)
+                DetailListRow("授权 Wi-Fi 名称读取", "系统可能要求位置权限", NexoIcons.LocationOn, onClick = callbacks.onRequestLocationPermission)
             }
             if (state.locationGranted && !state.backgroundLocationGranted && (state.locationRule != 0 || state.spec.condition.usesWifiName())) {
-                DetailListRow("后台定位", "锁屏执行所需；由系统单独授权", Icons.Rounded.LocationOn, onClick = callbacks.onRequestBackgroundLocation)
+                DetailListRow("后台定位", "锁屏执行所需；由系统单独授权", NexoIcons.LocationOn, onClick = callbacks.onRequestBackgroundLocation)
             }
             AutomationField(
                 state.spec.condition.wifiSsid.orEmpty(),

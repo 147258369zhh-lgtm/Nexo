@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,7 +97,7 @@ internal fun LocalModelCrashGuardWarningBanner(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Rounded.WarningAmber,
+            NexoIcons.WarningAmber,
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(18.dp),
@@ -122,7 +119,7 @@ internal fun LocalModelCrashGuardWarningBanner(
         }
         NexoCompactAction(
             text = "解除",
-            icon = Icons.Rounded.RestartAlt,
+            icon = NexoIcons.RestartAlt,
             onClick = onResetGuard,
         )
     }
@@ -166,7 +163,7 @@ internal fun LocalEmbeddingRuntimeSettingsCard(
             summary = bindingSummary,
             startAction = {
                 Icon(
-                    Icons.Rounded.Hub,
+                    NexoIcons.Hub,
                     contentDescription = null,
                     tint = if (isBoundHere) StatusSuccess else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(20.dp),

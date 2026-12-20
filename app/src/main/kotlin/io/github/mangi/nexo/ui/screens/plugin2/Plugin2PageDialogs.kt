@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreHoriz
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -243,7 +241,7 @@ internal fun Plugin2ImmersiveCapsulePill(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = "应用菜单", tint = pillIconTint, modifier = Modifier.size(18.dp))
+            Icon(NexoIcons.MoreHoriz, contentDescription = "应用菜单", tint = pillIconTint, modifier = Modifier.size(18.dp))
         }
         Box(Modifier.width(0.6.dp).height(14.dp).background(pillBorder))
         Box(
@@ -253,7 +251,7 @@ internal fun Plugin2ImmersiveCapsulePill(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Close, contentDescription = "关闭应用", tint = pillIconTint, modifier = Modifier.size(18.dp))
+            Icon(NexoIcons.Close, contentDescription = "关闭应用", tint = pillIconTint, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -308,7 +306,7 @@ internal fun Plugin2BlockedDomainPill(
                 .padding(4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Close, contentDescription = "关闭提示", tint = colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(14.dp))
+            Icon(NexoIcons.Close, contentDescription = "关闭提示", tint = colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(14.dp))
         }
     }
 }

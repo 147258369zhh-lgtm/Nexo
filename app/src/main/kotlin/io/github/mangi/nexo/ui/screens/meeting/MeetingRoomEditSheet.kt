@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -276,7 +275,7 @@ internal fun MeetingRoomEditSheet(
                                 Spacer(Modifier.width(8.dp))
                                 NexoCompactAction(
                                     text = "开启新一轮工作流",
-                                    icon = Icons.Rounded.PlayArrow,
+                                    icon = NexoIcons.PlayArrow,
                                     onClick = {
                                         onRequestNewWorkflowRound()
                                         onDismiss()

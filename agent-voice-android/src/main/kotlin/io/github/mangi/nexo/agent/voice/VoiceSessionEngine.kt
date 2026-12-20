@@ -246,7 +246,7 @@ class VoiceSessionEngine(
         return dispatch(ownerId, surface, VoiceSessionAction.SpeakingStarted(surface, ttsVendor, transportMode, bargeInArmed, turnId), resetIfRejected = true)
     }
 
-    fun publishBargeInStatus(ownerId: String, surface: VoiceSessionSurface, armed: Boolean, detail: String, aecActive: Boolean = armed) = lock.withLock {
+    fun publishBargeInStatus(ownerId: String, surface: VoiceSessionSurface, armed: Boolean, detail: String, aecActive: Boolean = armed): Unit = lock.withLock {
         if (mutableState.value.activeOwnerId != ownerId) return
         val reduced = VoiceSessionStateMachine.reduce(mutableState.value.session, VoiceSessionAction.BargeInChanged(armed))
         if (reduced.accepted) mutableState.value = mutableState.value.copy(session = reduced.snapshot, bargeInArmed = armed, bargeInDetail = detail, aecActive = aecActive)

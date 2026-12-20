@@ -19,11 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.RestartAlt
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,14 +99,14 @@ private fun DiyChatStreamSection(
     DiyCollapsibleSection(
         title = "会话与会议室消息流定制",
         badge = "$styleLabel · 气泡 ${opacityDraft.roundToInt()}% · 间距 $densityLabel",
-        icon = Icons.Rounded.ChatBubbleOutline,
+        icon = NexoIcons.ChatBubbleOutline,
         tone = NexoIconTone.MODEL,
         expanded = expanded,
         onToggle = { expanded = !expanded },
         headerAction = {
             NexoCompactAction(
                 text = "重置",
-                icon = Icons.Rounded.RestartAlt,
+                icon = NexoIcons.RestartAlt,
                 onClick = {
                     callbacks.update("已重置消息流样式") { current ->
                         current.copy(
@@ -294,14 +290,14 @@ private fun DiyColorPaletteSection(
     DiyCollapsibleSection(
         title = "色彩、HSL/HEX 与画布色调",
         badge = if (appearance.customAccentEnabled) "HEX ${colorToHexRgb(liveCustomColor)}" else canvasTintLabels[appearance.canvasTintPreset.ordinal].substringBefore('（'),
-        icon = Icons.Rounded.AutoAwesome,
+        icon = NexoIcons.AutoAwesome,
         tone = NexoIconTone.DATA,
         expanded = expanded,
         onToggle = { expanded = !expanded },
         headerAction = {
             NexoCompactAction(
                 text = "HEX",
-                icon = Icons.Rounded.Colorize,
+                icon = NexoIcons.Colorize,
                 onClick = { callbacks.onOpenHexDialog(colorToHexRgb(liveCustomColor)) },
             )
         },

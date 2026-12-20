@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -62,7 +60,7 @@ internal fun RecentRunReportScreen(onBack: () -> Unit) {
         onBack = onBack,
         actions = {
             NexoIconButton(onClick = { generation++ }, enabled = report != null && !saving) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.recent_logs_refresh))
+                Icon(NexoIcons.Refresh, contentDescription = stringResource(R.string.recent_logs_refresh))
             }
         },
     ) {
@@ -72,7 +70,7 @@ internal fun RecentRunReportScreen(onBack: () -> Unit) {
                     title = stringResource(R.string.recent_logs_export),
                     summary = stringResource(if (report == null) R.string.recent_logs_loading else R.string.recent_logs_range),
                     enabled = report != null && !saving,
-                    startAction = { NexoIconTile(Icons.Rounded.FileDownload, tone = NexoIconTone.TOOL) },
+                    startAction = { NexoIconTile(NexoIcons.FileDownload, tone = NexoIconTone.TOOL) },
                     onClick = { save.launch("Nexo-Doctor-${java.time.LocalDate.now()}.txt") },
                 )
             }

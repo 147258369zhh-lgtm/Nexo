@@ -3,8 +3,7 @@ package io.github.mangi.nexo.ui.screens.terminal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Terminal
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -163,7 +162,7 @@ internal fun ConsoleScreen(
         },
         placeholder = { failMessage, modifier ->
             TerminalPlaceholder(
-                icon = Icons.Rounded.Terminal,
+                icon = NexoIcons.Terminal,
                 message = failMessage ?: stringResource(R.string.terminal_session_closed),
                 actionText = stringResource(R.string.terminal_reconnect),
                 onAction = store::reconnect,

@@ -219,7 +219,7 @@ abstract class Plugin2WatcherRuntime protected constructor(
         return target == incoming || (target == "schedule" && incoming == Plugin2HookEvents.SCHEDULE_FIRED)
     }
 
-    private fun loadSnapshotsFromDisk() = synchronized(fileLock) {
+    private fun loadSnapshotsFromDisk(): Unit = synchronized(fileLock) {
         if (!snapshotFile.isFile) return
         try {
             val arr = JSONObject(snapshotFile.readText(Charsets.UTF_8)).optJSONArray("snapshots") ?: JSONArray()

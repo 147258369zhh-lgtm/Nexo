@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Source
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -50,7 +49,7 @@ internal fun LinuxSourceSettingsRow(context: Context) {
     val kinds = LinuxSourceSettings.kindsFor(dist)
     val selectedKind = kinds[kind.coerceIn(kinds.indices)]
     NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        DetailListRow(title = stringResource(R.string.linux_sources_title), icon = Icons.Rounded.Source, tone = NexoIconTone.DATA,
+        DetailListRow(title = stringResource(R.string.linux_sources_title), icon = NexoIcons.Source, tone = NexoIconTone.DATA,
             value = if (entries.isEmpty()) stringResource(R.string.linux_sources_defaults) else stringResource(R.string.linux_sources_custom_count, entries.size), onClick = { show = true })
     }
     if (show) WindowDialog(show = true, title = stringResource(R.string.linux_sources_title), onDismissRequest = { show = false }) {
@@ -68,7 +67,7 @@ internal fun LinuxSourceSettingsRow(context: Context) {
                         NexoSettingsCard {
                             Text(stringResource(R.string.linux_sources_transport_note), modifier = Modifier.padding(12.dp), style = MiuixTheme.textStyles.footnote1)
                             sources.forEach { entry ->
-                                DetailListRow(title = when(entry.id) { "china" -> stringResource(R.string.linux_sources_china); "overseas" -> stringResource(R.string.linux_sources_overseas); else -> entry.name }, subtitle = entry.archiveUrl + (entry.securityUrl?.let { "\n$it" } ?: ""), icon = Icons.Rounded.Source,
+                                DetailListRow(title = when(entry.id) { "china" -> stringResource(R.string.linux_sources_china); "overseas" -> stringResource(R.string.linux_sources_overseas); else -> entry.name }, subtitle = entry.archiveUrl + (entry.securityUrl?.let { "\n$it" } ?: ""), icon = NexoIcons.Source,
                                     value = if(entry.id == selected) stringResource(R.string.linux_sources_preferred) else stringResource(R.string.linux_sources_prefer), onClick = { LinuxSourceSettings.select(context, dist, selectedKind, entry.id); preferenceRevision++ })
                                 if(entry.id.startsWith("source-")) NexoCompactAction(stringResource(R.string.linux_sources_delete), onClick = { entries = LinuxSourceSettings.delete(context, entry.id); preferenceRevision++ }, modifier = Modifier.padding(8.dp))
                             }
@@ -94,7 +93,7 @@ internal fun LinuxSourceSettingsRow(context: Context) {
                                 LinuxLatestVersionChecker.ids.forEach { checker.check(it); latest = checker.recorded() }
                             } finally { checking = false } }
                         })
-                        latest.forEach { row -> DetailListRow(title = row.id, subtitle = if (row.error != null) stringResource(R.string.linux_sources_failed) else row.officialUrl, icon = Icons.Rounded.Source, value = row.version ?: stringResource(R.string.linux_sources_failed)) }
+                        latest.forEach { row -> DetailListRow(title = row.id, subtitle = if (row.error != null) stringResource(R.string.linux_sources_failed) else row.officialUrl, icon = NexoIcons.Source, value = row.version ?: stringResource(R.string.linux_sources_failed)) }
                     }
                 }
             }

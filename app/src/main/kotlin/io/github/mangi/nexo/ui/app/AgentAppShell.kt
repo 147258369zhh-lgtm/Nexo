@@ -29,16 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ShortText
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.Terminal
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -360,7 +351,7 @@ private fun AgentTopBar(
                     size = 36.dp,
                 ) {
                     NexoSculptedIcon(
-                        icon = Icons.AutoMirrored.Outlined.ShortText,
+                        icon = NexoIcons.MirroredOutlineShortText,
                         contentDescription = stringResource(R.string.action_conversation_history),
                         tint = MiuixTheme.colorScheme.onSurface,
                         size = 20.dp,
@@ -615,7 +606,7 @@ private fun TopBarOverflowMenu(
             size = 36.dp,
         ) {
             NexoSculptedIcon(
-                icon = Icons.Outlined.MoreHoriz,
+                icon = NexoIcons.OutlineMoreHoriz,
                 contentDescription = stringResource(R.string.action_more),
                 tint = MiuixTheme.colorScheme.onSurface,
                 size = 20.dp,
@@ -654,7 +645,7 @@ private fun TopBarOverflowMenu(
                             text = openTerminalText,
                             icon = { modifier ->
                                 Icon(
-                                    imageVector = Icons.Rounded.Terminal,
+                                    imageVector = NexoIcons.Terminal,
                                     contentDescription = null,
                                     modifier = modifier.size(TopBarMenuIconSize),
                                 )
@@ -664,7 +655,7 @@ private fun TopBarOverflowMenu(
                             text = openBrowserText,
                             icon = { modifier ->
                                 Icon(
-                                    imageVector = Icons.Rounded.Language,
+                                    imageVector = NexoIcons.Language,
                                     contentDescription = null,
                                     modifier = modifier.size(TopBarMenuIconSize),
                                 )
@@ -674,7 +665,7 @@ private fun TopBarOverflowMenu(
                             text = branchesText,
                             icon = { modifier ->
                                 Icon(
-                                    imageVector = Icons.Rounded.AccountTree,
+                                    imageVector = NexoIcons.AccountTree,
                                     contentDescription = null,
                                     modifier = modifier.size(TopBarMenuIconSize),
                                 )
@@ -686,8 +677,8 @@ private fun TopBarOverflowMenu(
                                 text = autoReadText,
                                 icon = { modifier ->
                                     Icon(
-                                        imageVector = if (autoReadEnabled) Icons.AutoMirrored.Rounded.VolumeUp
-                                        else Icons.AutoMirrored.Rounded.VolumeOff,
+                                        imageVector = if (autoReadEnabled) NexoIcons.MirroredVolumeUp
+                                        else NexoIcons.MirroredVolumeOff,
                                         contentDescription = null,
                                         modifier = modifier.size(TopBarMenuIconSize),
                                     )
@@ -698,7 +689,7 @@ private fun TopBarOverflowMenu(
                         listOf(DropdownItem(
                             text = "取消角色，恢复普通助手",
                             icon = { modifier ->
-                                Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = modifier.size(TopBarMenuIconSize))
+                                Icon(NexoIcons.LinkOff, contentDescription = null, modifier = modifier.size(TopBarMenuIconSize))
                             },
                         ))
                     } else emptyList()

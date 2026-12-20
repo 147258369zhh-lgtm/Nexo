@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -216,7 +215,7 @@ internal fun DataBackupScreen(
                             title = "重启完成恢复",
                             summary = "换机恢复数据已校验并暂存",
                             enabled = !restartRequested && !busy,
-                            startAction = { PreferenceIcon(Icons.Rounded.RestartAlt, NexoIconTone.DATA) },
+                            startAction = { PreferenceIcon(NexoIcons.RestartAlt, NexoIconTone.DATA) },
                             onClick = {
                                 if (!restartRequested) {
                                     restartRequested = true
@@ -469,7 +468,7 @@ internal fun DataBackupScreen(
                 BackupActionTile(
                     title = "手动备份",
                     caption = if (isExportOperation(vm.operation)) "正在导出" else "已选 ${auto.options.selectedModules.size} 个模块",
-                    icon = Icons.Rounded.Upload,
+                    icon = NexoIcons.Upload,
                     tone = NexoIconTone.DATA,
                     enabled = !busy && !pending,
                     busy = isExportOperation(vm.operation),
@@ -484,7 +483,7 @@ internal fun DataBackupScreen(
                 BackupActionTile(
                     title = "恢复数据",
                     caption = if (isImportOperation(vm.operation)) "正在校验或恢复" else "支持 Nexo / Eta 加密包",
-                    icon = Icons.Rounded.Download,
+                    icon = NexoIcons.Download,
                     tone = NexoIconTone.SYSTEM,
                     enabled = !busy && !pending,
                     busy = isImportOperation(vm.operation),
@@ -527,7 +526,7 @@ internal fun DataBackupScreen(
         if (selectedTab == 1) item(key = "directory_settings") {
             BackupGroup(
                 title = "目录备份设置",
-                icon = Icons.Rounded.Shield,
+                icon = NexoIcons.Shield,
                 tone = NexoIconTone.SYSTEM,
                 status = when {
                     !backupDirectoryGranted -> "未选目录"
@@ -560,7 +559,7 @@ internal fun DataBackupScreen(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
                     NexoCompactAction(
                         text = if (autoActivity.immediatePending) "已安排备份" else "立即备份一次",
-                        icon = Icons.Rounded.Backup,
+                        icon = NexoIcons.Backup,
                         enabled = !busy && !pending && backupDirectoryGranted && !autoActivity.immediatePending,
                         onClick = { AutoBackupScheduler.enqueue(app) },
                     )
@@ -568,7 +567,7 @@ internal fun DataBackupScreen(
             }
         }
         if (selectedTab == 1) item(key = "automatic_schedule") {
-            BackupGroup("备份计划", Icons.Rounded.Schedule, NexoIconTone.AUTOMATION, if (auto.enabled) "已启用" else "未启用") {
+            BackupGroup("备份计划", NexoIcons.Schedule, NexoIconTone.AUTOMATION, if (auto.enabled) "已启用" else "未启用") {
                 SwitchPreference(
                     title = "定期备份",
                     summary = if (!backupDirectoryGranted) "请先选择备份目录" else null,
@@ -603,7 +602,7 @@ private fun SwitchPhoneModuleSelectorCard(
     val estimated = scanReport?.estimatedBytes(options.selectedModules)
     BackupGroup(
         title = "备份模块",
-        icon = Icons.Rounded.Inventory2,
+        icon = NexoIcons.Inventory2,
         tone = NexoIconTone.DATA,
         status = if (scanning) "扫描中" else if (requiresPwd) "需密码" else "可选加密",
     ) {
@@ -624,7 +623,7 @@ private fun SwitchPhoneModuleSelectorCard(
             }
             NexoCompactAction(
                 text = if (scanning) "扫描中" else "重新扫描",
-                icon = Icons.Rounded.Refresh,
+                icon = NexoIcons.Refresh,
                 enabled = enabled && !scanning,
                 onClick = onRescan,
             )

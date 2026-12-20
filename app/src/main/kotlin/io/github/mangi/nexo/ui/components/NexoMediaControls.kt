@@ -11,8 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +105,7 @@ internal fun NexoPlaybackControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactMediaIconButton(
-            icon = if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            icon = if (playback.playing) NexoIcons.Pause else NexoIcons.PlayArrow,
             description = if (playback.playing) "暂停" else "播放",
             enabled = playEnabled && !checking && (!playback.loading || playback.playRequested),
             tint = colors.primary,
@@ -133,7 +132,7 @@ internal fun NexoPlaybackControls(
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         CompactMediaIconButton(
-            icon = if (playback.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+            icon = if (playback.muted) NexoIcons.VolumeOff else NexoIcons.VolumeUp,
             description = if (playback.muted) "取消静音" else "静音",
             onClick = playback::toggleMute,
         )
@@ -152,10 +151,10 @@ internal fun NexoPlaybackControls(
                 .padding(horizontal = 5.dp, vertical = 6.dp),
         )
         onFullscreen?.let {
-            CompactMediaIconButton(icon = Icons.Rounded.Fullscreen, description = "全屏", onClick = it)
+            CompactMediaIconButton(icon = NexoIcons.Fullscreen, description = "全屏", onClick = it)
         }
         if (onSave != null || onShare != null) {
-            CompactMediaIconButton(icon = Icons.Rounded.MoreVert, description = "更多操作", onClick = { moreMenu = true })
+            CompactMediaIconButton(icon = NexoIcons.MoreVert, description = "更多操作", onClick = { moreMenu = true })
         }
     }
     NexoWindowDialog(show = speedMenu, title = "播放速度", onDismissRequest = { speedMenu = false }) {
@@ -168,11 +167,11 @@ internal fun NexoPlaybackControls(
     NexoWindowDialog(show = moreMenu, title = "媒体操作", onDismissRequest = { moreMenu = false }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capableOfSeeking) {
-                NexoMediaPill("后退 10 秒", { playback.skip(-10_000); moreMenu = false }, icon = Icons.Rounded.Replay10)
-                NexoMediaPill("快进 10 秒", { playback.skip(10_000); moreMenu = false }, icon = Icons.Rounded.Forward10)
+                NexoMediaPill("后退 10 秒", { playback.skip(-10_000); moreMenu = false }, icon = NexoIcons.Replay10)
+                NexoMediaPill("快进 10 秒", { playback.skip(10_000); moreMenu = false }, icon = NexoIcons.Forward10)
             }
-            onSave?.let { NexoMediaPill(if (saving) "保存中" else "保存", { moreMenu = false; it() }, icon = Icons.Rounded.Download, enabled = !saving) }
-            onShare?.let { NexoMediaPill("分享", { moreMenu = false; it() }, icon = Icons.Rounded.Share) }
+            onSave?.let { NexoMediaPill(if (saving) "保存中" else "保存", { moreMenu = false; it() }, icon = NexoIcons.Download, enabled = !saving) }
+            onShare?.let { NexoMediaPill("分享", { moreMenu = false; it() }, icon = NexoIcons.Share) }
         }
     }
 }
@@ -208,7 +207,7 @@ internal fun NexoAudioPlayerBar(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                imageVector = if (playback.playing) NexoIcons.Pause else NexoIcons.PlayArrow,
                 contentDescription = if (playback.playing) "暂停音频" else "播放音频",
                 modifier = Modifier.size(20.dp),
                 tint = colors.primary,
@@ -244,7 +243,7 @@ internal fun NexoAudioPlayerBar(
                 .padding(horizontal = 5.dp, vertical = 6.dp),
         )
         if (onSave != null || onShare != null) {
-            CompactMediaIconButton(icon = Icons.Rounded.MoreVert, description = "更多操作", onClick = { moreMenu = true })
+            CompactMediaIconButton(icon = NexoIcons.MoreVert, description = "更多操作", onClick = { moreMenu = true })
         }
     }
     NexoWindowDialog(show = speedMenu, title = "播放速度", onDismissRequest = { speedMenu = false }) {
@@ -257,9 +256,9 @@ internal fun NexoAudioPlayerBar(
     NexoWindowDialog(show = moreMenu, title = "音频操作", onDismissRequest = { moreMenu = false }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             NexoMediaPill(if (playback.muted) "取消静音" else "静音", { playback.toggleMute(); moreMenu = false },
-                icon = if (playback.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp)
-            onSave?.let { NexoMediaPill(if (saving) "保存中" else "保存", { moreMenu = false; it() }, icon = Icons.Rounded.Download, enabled = !saving) }
-            onShare?.let { NexoMediaPill("分享", { moreMenu = false; it() }, icon = Icons.Rounded.Share) }
+                icon = if (playback.muted) NexoIcons.VolumeOff else NexoIcons.VolumeUp)
+            onSave?.let { NexoMediaPill(if (saving) "保存中" else "保存", { moreMenu = false; it() }, icon = NexoIcons.Download, enabled = !saving) }
+            onShare?.let { NexoMediaPill("分享", { moreMenu = false; it() }, icon = NexoIcons.Share) }
         }
     }
 }

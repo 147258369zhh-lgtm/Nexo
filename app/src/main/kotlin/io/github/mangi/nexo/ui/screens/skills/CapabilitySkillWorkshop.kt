@@ -14,21 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -127,12 +113,12 @@ internal enum class WorkshopSkillOrigin(val label: String, val tone: NexoIconTon
     LOCAL("本地 · 来源未记录", NexoIconTone.SYSTEM);
 
     val badgeIcon get() = when (this) {
-        LEARNED -> Icons.Rounded.AutoAwesome
-        BUILT_IN -> Icons.Rounded.Android
-        OFFICIAL -> Icons.Rounded.VerifiedUser
-        CURATED -> Icons.Rounded.Star
-        IMPORTED -> Icons.Rounded.FileDownload
-        LOCAL -> Icons.Rounded.FolderOpen
+        LEARNED -> NexoIcons.AutoAwesome
+        BUILT_IN -> NexoIcons.Android
+        OFFICIAL -> NexoIcons.VerifiedUser
+        CURATED -> NexoIcons.Star
+        IMPORTED -> NexoIcons.FileDownload
+        LOCAL -> NexoIcons.FolderOpen
     }
 }
 
@@ -503,7 +489,7 @@ internal fun LazyListScope.skillWorkshopContent(state: CapabilitySkillWorkshopSt
     }
     if (installed.isEmpty()) {
         if (!state.loadFailed) item("skill-workshop:empty") {
-            ListEmptyState(title = "还没有安装 Skill", icon = Icons.Rounded.AutoAwesome,
+            ListEmptyState(title = "还没有安装 Skill", icon = NexoIcons.AutoAwesome,
                 action = { NexoTextButton("发现 Skill", enabled = !state.busy, onClick = state.onFind) })
         }
         return
@@ -527,7 +513,7 @@ internal fun LazyListScope.skillWorkshopContent(state: CapabilitySkillWorkshopSt
             )
             NexoCompactAction(
                 text = "发现 Skill",
-                icon = Icons.Rounded.Search,
+                icon = NexoIcons.Search,
                 selected = true,
                 enabled = !state.busy,
                 onClick = state.onFind,
@@ -582,9 +568,9 @@ private fun InstalledSkillRow(
         ) {
             PreferenceIcon(
                 icon = when (skill.origin) {
-                    WorkshopSkillOrigin.LEARNED -> Icons.Rounded.AutoAwesome
-                    WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> Icons.Rounded.VerifiedUser
-                    else -> Icons.Rounded.Description
+                    WorkshopSkillOrigin.LEARNED -> NexoIcons.AutoAwesome
+                    WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> NexoIcons.VerifiedUser
+                    else -> NexoIcons.Description
                 },
                 tone = skill.origin.tone,
             )
@@ -655,9 +641,9 @@ private fun LazyListScope.workshopSkillRows(
                 title = row.name,
                 subtitle = listOfNotNull(row.origin.label, row.version?.let(::workshopVersion), row.status).joinToString(" · "),
                 icon = when (row.origin) {
-                    WorkshopSkillOrigin.LEARNED -> Icons.Rounded.AutoAwesome
-                    WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> Icons.Rounded.VerifiedUser
-                    else -> Icons.Rounded.Description
+                    WorkshopSkillOrigin.LEARNED -> NexoIcons.AutoAwesome
+                    WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> NexoIcons.VerifiedUser
+                    else -> NexoIcons.Description
                 },
                 tone = row.origin.tone,
                 enabled = enabled(),
@@ -857,7 +843,7 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
                         }
                     }, enabled = translatable, holdDownState = showChinese && translation != null,
                         minWidth = 44.dp, minHeight = 44.dp) {
-                        Icon(Icons.Rounded.Translate, when {
+                        Icon(NexoIcons.Translate, when {
                             !translatable -> "没有可翻译的正文"
                             translating -> "取消翻译"
                             translationFailed && showChinese -> "重试中文翻译"
@@ -868,7 +854,7 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
                 }
                 if (!editing && skill.canEdit && loaded != null && !state.loadFailed) {
                     NexoIconButton(onClick = edit, enabled = !state.busy, minWidth = 44.dp, minHeight = 44.dp) {
-                        Icon(Icons.Rounded.Edit, "编辑正文", modifier = Modifier.size(19.dp))
+                        Icon(NexoIcons.Edit, "编辑正文", modifier = Modifier.size(19.dp))
                     }
                 }
             }
@@ -911,9 +897,9 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
                     startAction = {
                         PreferenceIcon(
                             icon = when (skill.origin) {
-                                WorkshopSkillOrigin.LEARNED -> Icons.Rounded.AutoAwesome
-                                WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> Icons.Rounded.VerifiedUser
-                                else -> Icons.Rounded.Description
+                                WorkshopSkillOrigin.LEARNED -> NexoIcons.AutoAwesome
+                                WorkshopSkillOrigin.BUILT_IN, WorkshopSkillOrigin.OFFICIAL -> NexoIcons.VerifiedUser
+                                else -> NexoIcons.Description
                             },
                             tone = skill.origin.tone,
                         )
@@ -935,7 +921,7 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
                 if (recipe != null && recipe.state in setOf("active", "locked")) {
                     NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
                     val locked = recipe.state == "locked"
-                    DetailListRow(if (locked) "允许自动更新" else "锁定此版本", icon = Icons.Rounded.Lock,
+                    DetailListRow(if (locked) "允许自动更新" else "锁定此版本", icon = NexoIcons.Lock,
                         enabled = !state.busy, onClick = {
                             state.changeRecipe("Skill 已更新") {
                                 SkillEvolution.setLocked(state.context, skill.id, recipe.updatedAt, !locked)
@@ -944,17 +930,17 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
                 }
                 if (generalHistory.isNotEmpty() || loaded?.history?.isNotEmpty() == true) {
                     NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)
-                    DetailListRow(if (history) "收起版本记录" else "版本记录", icon = Icons.Rounded.History,
+                    DetailListRow(if (history) "收起版本记录" else "版本记录", icon = NexoIcons.History,
                         onClick = { history = !history })
                     if (history) {
                         for (version in loaded?.history.orEmpty()) {
-                            DetailListRow("v${version.version}", workshopDateLabel(version.createdAt), icon = Icons.Rounded.History,
+                            DetailListRow("v${version.version}", workshopDateLabel(version.createdAt), icon = NexoIcons.History,
                                 enabled = !state.busy && skill.recipe?.state !in setOf("paused", "conflict"),
                                 onClick = { restoreVersion = version })
                         }
                         for (backup in generalHistory) {
                             DetailListRow(backup.version?.let(::workshopVersion) ?: "更新前版本", workshopDateLabel(backup.createdAt),
-                                icon = Icons.Rounded.History, enabled = !state.busy, onClick = { restoreBackupId = backup.id })
+                                icon = NexoIcons.History, enabled = !state.busy, onClick = { restoreBackupId = backup.id })
                         }
                     }
                 }

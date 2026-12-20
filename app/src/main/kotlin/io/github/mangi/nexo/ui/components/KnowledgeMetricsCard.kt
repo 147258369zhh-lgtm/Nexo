@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.PendingActions
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +54,7 @@ internal fun KnowledgeMetricsCard(
             KnowledgeMetric(
                 value = activeCount,
                 label = activeLabel,
-                icon = Icons.Rounded.Bookmarks,
+                icon = NexoIcons.Bookmarks,
                 tint = colors.primary,
                 modifier = Modifier.weight(1f),
             )
@@ -65,7 +62,7 @@ internal fun KnowledgeMetricsCard(
             KnowledgeMetric(
                 value = pendingCount,
                 label = pendingLabel,
-                icon = Icons.Rounded.PendingActions,
+                icon = NexoIcons.PendingActions,
                 tint = colors.primary,
                 modifier = Modifier.weight(1f),
             )
@@ -73,7 +70,7 @@ internal fun KnowledgeMetricsCard(
             KnowledgeMetric(
                 value = conflictCount,
                 label = conflictLabel,
-                icon = Icons.Rounded.WarningAmber,
+                icon = NexoIcons.WarningAmber,
                 tint = if (conflictCount > 0) colors.error else colors.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )

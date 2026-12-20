@@ -4,9 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -78,11 +76,11 @@ internal fun LazyListScope.abilityCallsContent(
     item("call_title") { NexoSettingsSmallTitle("工具调用") }
     when (state) {
         AbilityCallsState.Loading -> item("calls_loading") {
-            NexoSettingsGroup { DetailListRow("正在读取调用记录", icon = Icons.Rounded.History) }
+            NexoSettingsGroup { DetailListRow("正在读取调用记录", icon = NexoIcons.History) }
         }
         AbilityCallsState.Failed -> item("calls_failed") {
             NexoSettingsGroup {
-                DetailListRow("调用记录读取失败", "点按重试", Icons.Rounded.WarningAmber, onClick = onRetry)
+                DetailListRow("调用记录读取失败", "点按重试", NexoIcons.WarningAmber, onClick = onRetry)
             }
         }
         is AbilityCallsState.Loaded -> {
@@ -94,7 +92,7 @@ internal fun LazyListScope.abilityCallsContent(
                         snapshot.omittedTraceSteps -> "保留的追踪中没有工具事件"
                         else -> "近期记录中没有工具事件"
                     }
-                    DetailListRow(title, icon = Icons.Rounded.History)
+                    DetailListRow(title, icon = NexoIcons.History)
                 }
             }
             val visible = if (expanded) snapshot.events else snapshot.events.take(CALL_PREVIEW_LIMIT)
@@ -103,7 +101,7 @@ internal fun LazyListScope.abilityCallsContent(
                     DetailListRow(
                         title = event.tool.ifBlank { "未记录工具名称" },
                         subtitle = "${metricSourceLabel(event.source)} · ${event.outcomeLabel()}\n${event.timingLabel()}",
-                        icon = if (event.success == false) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                        icon = if (event.success == false) NexoIcons.WarningAmber else NexoIcons.History,
                         onClick = { onSelect(event) },
                     )
                 }
@@ -111,7 +109,7 @@ internal fun LazyListScope.abilityCallsContent(
             if (snapshot.events.size > CALL_PREVIEW_LIMIT) item("calls_more") {
                 NexoSettingsGroup {
                     DetailListRow(if (expanded) "收起调用事件" else "查看本次读取的 ${snapshot.events.size} 条事件",
-                        icon = Icons.Rounded.History, onClick = onToggleExpanded)
+                        icon = NexoIcons.History, onClick = onToggleExpanded)
                 }
             }
             item("calls_coverage") {

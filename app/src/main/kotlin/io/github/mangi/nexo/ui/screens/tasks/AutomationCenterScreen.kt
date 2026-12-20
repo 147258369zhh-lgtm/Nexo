@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,25 +70,25 @@ internal val AutomationTriggerGroup.label: String
     }
 
 private fun automationTriggerIcon(type: AutomationTrigger?): ImageVector = when (type) {
-    AutomationTrigger.CHARGING, AutomationTrigger.CHARGING_STOPPED -> Icons.Rounded.BatteryChargingFull
+    AutomationTrigger.CHARGING, AutomationTrigger.CHARGING_STOPPED -> NexoIcons.BatteryChargingFull
     AutomationTrigger.NETWORK, AutomationTrigger.NETWORK_CONNECTED, AutomationTrigger.NETWORK_DISCONNECTED,
     AutomationTrigger.WIFI_CONNECTED, AutomationTrigger.WIFI_DISCONNECTED,
     AutomationTrigger.MOBILE_CONNECTED, AutomationTrigger.MOBILE_DISCONNECTED,
-    -> Icons.Rounded.Wifi
-    AutomationTrigger.BLUETOOTH_CONNECTED, AutomationTrigger.BLUETOOTH_DISCONNECTED -> Icons.Rounded.Bluetooth
-    AutomationTrigger.HEADSET_CONNECTED, AutomationTrigger.HEADSET_DISCONNECTED -> Icons.Rounded.Headset
-    AutomationTrigger.AIRPLANE_MODE_ON, AutomationTrigger.AIRPLANE_MODE_OFF -> Icons.Rounded.AirplanemodeActive
-    AutomationTrigger.UNLOCKED -> Icons.Rounded.LockOpen
-    AutomationTrigger.SCREEN_ON -> Icons.Rounded.LightMode
-    AutomationTrigger.SCREEN_OFF -> Icons.Rounded.DarkMode
-    AutomationTrigger.BATTERY_ABOVE, AutomationTrigger.BATTERY_BELOW -> Icons.Rounded.BatteryAlert
-    AutomationTrigger.LOCATION_ENTER, AutomationTrigger.LOCATION_EXIT -> Icons.Rounded.LocationOn
-    AutomationTrigger.APP_START, AutomationTrigger.APP_OPENED -> Icons.Rounded.Apps
-    AutomationTrigger.BOOT -> Icons.Rounded.RestartAlt
-    AutomationTrigger.FILE_CREATED, AutomationTrigger.FILE_CHANGED -> Icons.Rounded.Folder
-    AutomationTrigger.TASK_SUCCEEDED, AutomationTrigger.TASK_FAILED, AutomationTrigger.MEMORY_UPDATED -> Icons.Rounded.AccountTree
-    AutomationTrigger.STATE, AutomationTrigger.NOTIFICATION_RECEIVED, AutomationTrigger.HOOK_EVENT -> Icons.Rounded.Tune
-    AutomationTrigger.MANUAL, null -> Icons.Rounded.PlayCircle
+    -> NexoIcons.Wifi
+    AutomationTrigger.BLUETOOTH_CONNECTED, AutomationTrigger.BLUETOOTH_DISCONNECTED -> NexoIcons.Bluetooth
+    AutomationTrigger.HEADSET_CONNECTED, AutomationTrigger.HEADSET_DISCONNECTED -> NexoIcons.Headset
+    AutomationTrigger.AIRPLANE_MODE_ON, AutomationTrigger.AIRPLANE_MODE_OFF -> NexoIcons.AirplanemodeActive
+    AutomationTrigger.UNLOCKED -> NexoIcons.LockOpen
+    AutomationTrigger.SCREEN_ON -> NexoIcons.LightMode
+    AutomationTrigger.SCREEN_OFF -> NexoIcons.DarkMode
+    AutomationTrigger.BATTERY_ABOVE, AutomationTrigger.BATTERY_BELOW -> NexoIcons.BatteryAlert
+    AutomationTrigger.LOCATION_ENTER, AutomationTrigger.LOCATION_EXIT -> NexoIcons.LocationOn
+    AutomationTrigger.APP_START, AutomationTrigger.APP_OPENED -> NexoIcons.Apps
+    AutomationTrigger.BOOT -> NexoIcons.RestartAlt
+    AutomationTrigger.FILE_CREATED, AutomationTrigger.FILE_CHANGED -> NexoIcons.Folder
+    AutomationTrigger.TASK_SUCCEEDED, AutomationTrigger.TASK_FAILED, AutomationTrigger.MEMORY_UPDATED -> NexoIcons.AccountTree
+    AutomationTrigger.STATE, AutomationTrigger.NOTIFICATION_RECEIVED, AutomationTrigger.HOOK_EVENT -> NexoIcons.Tune
+    AutomationTrigger.MANUAL, null -> NexoIcons.PlayCircle
 }
 
 internal data class AutomationConversationDraft(
@@ -237,7 +236,7 @@ internal fun AgentTaskCenterScreen(
                 modifier = Modifier.padding(end = 6.dp),
             ) {
                 NexoSculptedIcon(
-                    icon = Icons.Rounded.Add,
+                    icon = NexoIcons.Add,
                     contentDescription = "创建自动任务",
                     tint = MiuixTheme.colorScheme.onSurface,
                     size = 20.dp,
@@ -347,7 +346,7 @@ internal fun AgentTaskCenterScreen(
 
         if (category == 0) item { SmallTitle("我的任务 · ${definitions.size}", modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) }
         if (category == 0 && definitions.isEmpty()) item {
-            ListEmptyState(title = "创建第一个自动任务", summary = "时间、事件与多步骤流程", icon = Icons.Rounded.AccountTree)
+            ListEmptyState(title = "创建第一个自动任务", summary = "时间、事件与多步骤流程", icon = NexoIcons.AccountTree)
         }
         if (category == 0) definitions.forEach { definition ->
             item(key = definition.id) {
@@ -356,7 +355,7 @@ internal fun AgentTaskCenterScreen(
                 val schedule = schedules.firstOrNull { it.definitionId == definition.id }
                 val spec = runCatching { AutomationSpec.parse(definition.policyJson) }.getOrNull()
                 val parsedTrigger = trigger?.type?.let { runCatching { AutomationTrigger.valueOf(it) }.getOrNull() }
-                val taskIcon = if (schedule != null) Icons.Rounded.Schedule else automationTriggerIcon(parsedTrigger)
+                val taskIcon = if (schedule != null) NexoIcons.Schedule else automationTriggerIcon(parsedTrigger)
                 val latestRun = latestRuns.firstOrNull { it.definitionId == definition.id }
                 val needsAttention = attentionRuns.any { it.definitionId == definition.id } ||
                     reviewRuns.any { it.definitionId == definition.id }
@@ -397,7 +396,7 @@ internal fun AgentTaskCenterScreen(
 
         if (category == 1) item { SmallTitle("最近运行 · ${runs.size}", modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) }
         if (category == 1 && runs.isEmpty()) item {
-            ListEmptyState(title = "暂无运行记录", summary = "自动任务触发或手动执行后会在此显示状态与耗时", icon = Icons.Rounded.History)
+            ListEmptyState(title = "暂无运行记录", summary = "自动任务触发或手动执行后会在此显示状态与耗时", icon = NexoIcons.History)
         }
         if (category == 1 && runs.isNotEmpty()) {
             val recentList = runs.take(40)
@@ -407,7 +406,7 @@ internal fun AgentTaskCenterScreen(
                         DetailListRow(
                             title = definitions.firstOrNull { it.id == run.definitionId }?.title ?: "任务记录",
                             subtitle = "${taskStateLabel(run.state)} · ${automationRunTimeSummary(run)}",
-                            icon = Icons.Rounded.History,
+                            icon = NexoIcons.History,
                             tone = NexoIconTone.AUTOMATION,
                             preview = run.errorMessage,
                             onClick = { history = run },
@@ -571,7 +570,7 @@ private fun AutomationWakeupHealthBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
+                Icon(NexoIcons.WarningAmber, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
                 Text(
                     text = "定时准点保障未就绪",
                     style = MiuixTheme.textStyles.body2,
@@ -605,7 +604,7 @@ private fun AutomationEventMonitorBanner(onEnable: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(19.dp))
+            Icon(NexoIcons.Bolt, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(19.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "实时事件触发未开启 · 点击开启",

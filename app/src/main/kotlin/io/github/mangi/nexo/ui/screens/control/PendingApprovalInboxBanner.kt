@@ -11,10 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,7 +72,7 @@ internal fun PendingApprovalInboxBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                imageVector = if (hasRedLine) Icons.Rounded.WarningAmber else Icons.Rounded.GppMaybe,
+                imageVector = if (hasRedLine) NexoIcons.WarningAmber else NexoIcons.GppMaybe,
                 contentDescription = null,
                 tint = accent,
                 modifier = Modifier.size(22.dp),
@@ -114,7 +111,7 @@ internal fun PendingApprovalInboxBanner(
                         color = accent,
                     )
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        imageVector = NexoIcons.KeyboardArrowRight,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(14.dp),

@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Mail
-import androidx.compose.material.icons.rounded.Refresh
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -177,9 +174,9 @@ internal fun MailSetupScreen(preset: MailPreset, onBack: () -> Unit) {
         item {
             NexoSettingsGroup {
                 val servers = if (isOutlook) "IMAP ${preset.imap}" else "IMAP ${preset.imap} · SMTP ${preset.smtp}"
-                DetailListRow("服务器", servers, Icons.Rounded.Mail)
+                DetailListRow("服务器", servers, NexoIcons.Mail)
                 DetailListRow(if (isOutlook) "检查 IMAP 连接" else "检查连接", subtitle = if (isOutlook) account?.email else null,
-                    icon = Icons.Rounded.Refresh, enabled = !busy && account?.let { !isOutlook || it.outlookClientId != null } == true, onClick = {
+                    icon = NexoIcons.Refresh, enabled = !busy && account?.let { !isOutlook || it.outlookClientId != null } == true, onClick = {
                     work(if (isOutlook) "IMAP 连接未通过，请确认邮箱与授权匹配且已启用 IMAP"
                         else "未能连接邮箱。请确认服务已开启、凭据正确且未过期") {
                         val result = service.check(preset)
@@ -191,7 +188,7 @@ internal fun MailSetupScreen(preset: MailPreset, onBack: () -> Unit) {
                         }
                     }
                 })
-                if (account != null) DetailListRow("移除凭据", icon = Icons.Rounded.DeleteOutline,
+                if (account != null) DetailListRow("移除凭据", icon = NexoIcons.DeleteOutline,
                     tone = NexoIconTone.RISK, enabled = !busy, onClick = { remove = true })
             }
         }

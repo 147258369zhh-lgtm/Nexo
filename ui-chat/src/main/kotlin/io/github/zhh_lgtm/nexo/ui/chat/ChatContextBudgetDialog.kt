@@ -27,10 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -243,7 +240,7 @@ fun ChatContextBudgetDialog(
                                         )
                                         if (defaultSelected) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Check,
+                                                imageVector = NexoIcons.Check,
                                                 contentDescription = "已选",
                                                 modifier = Modifier.size(14.dp),
                                                 tint = accent,
@@ -290,7 +287,7 @@ fun ChatContextBudgetDialog(
                                                     )
                                                     if (isPresetSelected) {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Check,
+                                                            imageVector = NexoIcons.Check,
                                                             contentDescription = null,
                                                             modifier = Modifier.size(12.dp),
                                                             tint = accent,
@@ -635,7 +632,7 @@ private fun CompactionMultiSegmentTimelineCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = NexoIcons.Add,
                     contentDescription = "新增压缩区间段",
                     modifier = Modifier.size(15.dp),
                     tint = if (canAdd) accent else colors.onSurfaceVariantSummary.copy(alpha = 0.4f),
@@ -807,7 +804,7 @@ private fun CompactionMultiSegmentTimelineCard(
                                 color = if (selectedChip) accent else colors.onSurface,
                             )
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = NexoIcons.Close,
                                 contentDescription = "移除该段",
                                 modifier = Modifier
                                     .size(12.dp)

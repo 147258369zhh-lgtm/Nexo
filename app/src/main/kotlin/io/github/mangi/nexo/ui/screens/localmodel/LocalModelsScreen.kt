@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Storage
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -563,7 +561,7 @@ internal fun LocalModelsScreen(
         onBack = onBack,
         actions = {
             IconButton(onClick = { scope.launch { LocalModelCatalogService.refresh() } }) {
-                Icon(Icons.Rounded.Refresh, stringResource(R.string.local_models_refresh))
+                Icon(NexoIcons.Refresh, stringResource(R.string.local_models_refresh))
             }
         },
     ) {
@@ -809,7 +807,7 @@ internal fun LocalModelsScreen(
                             BasicComponent(
                                 title = stringResource(R.string.local_models_empty),
                                 summary = stringResource(R.string.local_models_empty_summary),
-                                startAction = { PreferenceIcon(Icons.Rounded.Storage) },
+                                startAction = { PreferenceIcon(NexoIcons.Storage) },
                             )
                         }
                     }

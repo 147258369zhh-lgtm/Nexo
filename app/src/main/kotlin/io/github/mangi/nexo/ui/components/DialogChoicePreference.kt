@@ -28,9 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,7 +137,7 @@ fun DialogChoicePreference(
                 )
             }
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = NexoIcons.ExpandMore,
                 contentDescription = stringResource(
                     if (expanded) R.string.dialog_choice_collapse else R.string.dialog_choice_expand,
                 ),
@@ -274,7 +272,7 @@ fun DialogChoicePreference(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = NexoIcons.Check,
                                         contentDescription = stringResource(R.string.dialog_choice_selected),
                                         modifier = Modifier.size(14.dp),
                                         tint = MiuixTheme.colorScheme.primary,

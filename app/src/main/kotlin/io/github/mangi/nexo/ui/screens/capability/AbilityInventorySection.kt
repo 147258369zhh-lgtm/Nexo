@@ -10,11 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.WarningAmber
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -46,7 +42,7 @@ internal fun LazyListScope.deviceInventoryContent(
     onEntry: (InventoryEntry) -> Unit, onOpenSettings: () -> Unit, onRetry: () -> Unit,
 ) {
     val builtin = group == InventoryGroup.BUILTIN
-    val icon = if (builtin) Icons.Rounded.Computer else Icons.Rounded.Terminal
+    val icon = if (builtin) NexoIcons.Computer else NexoIcons.Terminal
     item("device_settings") {
         CapabilityGroup {
             DetailListRow(if (builtin) "前往内置工具设置" else "前往 Linux 环境设置",
@@ -58,7 +54,7 @@ internal fun LazyListScope.deviceInventoryContent(
             CapabilityGroup {
                 when {
                     loading -> DetailListRow("正在读取", icon = icon)
-                    !available -> DetailListRow("读取失败", icon = Icons.Rounded.WarningAmber, onClick = onRetry)
+                    !available -> DetailListRow("读取失败", icon = NexoIcons.WarningAmber, onClick = onRetry)
                     else -> DetailListRow(if (builtin) "暂无内置工具" else "尚未安装 Linux 能力包", icon = icon)
                 }
             }
@@ -66,7 +62,7 @@ internal fun LazyListScope.deviceInventoryContent(
     } else {
         items(entries, key = InventoryEntry::key) { entry ->
             CapabilityGroup {
-                DetailListRow(entry.title, icon = if (builtin) icon else Icons.Rounded.Inventory2,
+                DetailListRow(entry.title, icon = if (builtin) icon else NexoIcons.Inventory2,
                     value = entry.status.label, tone = NexoIconTone.TOOL, onClick = { onEntry(entry) })
             }
         }

@@ -1,61 +1,41 @@
-# Nexo v2.0 Stage 3 Progress
+# Nexo v2.0 Stage 3 验收记录
 
-Scope follows the approved Stage 3 prompt in U1→U6 order. Existing skins, DIY customization, and Stage 2 core paths remain in scope constraints.
+## 基线与执行边界
 
-## Startup gates
+- 开工时已核对 Stage 2 的 S1 至 S6 提交依次为 `618df41f`、`eb2b8e81`、`fa6ec500`、`d26993ef`、`00926f50`、`5b6eafe8`。初始已跟踪文件干净，未跟踪的 `docs/review/` 排除在任务外。
+- 以 `5b6eafe8` 为基线，App UI 512 文件、165551 行。通用控件、面板归属与验收规则见 [DESIGN.md](DESIGN.md)。保留现有双皮肤、DIY、导航、应用身份和 Stage 2 核心链路。不进入 Stage 4。
+- 日志根目录为 `F:\NEXO\_safety\stage3\`。里程碑切换前检查同目录的 `REVIEW_NOTES.md`，对实锤待修项逐项修复并标注提交号。
+- 历史提交 `8f31a84c` 仅完成部分 U1，`2c9e148a` 提前加入 U2 的相同输入快照复用。两次提交均未封板，旧进度中的 `2355691d` 无效。保留历史，按 U1 至 U6 顺序复核与验收。
 
-- Stage 2 S1–S6 commits verified in `git log` through `5b6eafe8`.
-- Initial tracked worktree was clean before Stage 3 changes. Existing untracked `docs/review/` is preserved and excluded.
-- Root `DESIGN.md` added with the Stage 3 UI baseline.
+## U1 · 通过
 
-## U1 · Backend safety, toolchain, icon dependency
+- 条件读取脱敏密钥、前台服务异常分流、WorkBuddy 上游目录与回退、显式删除会话及其消息和检查点、大文件流式传输与归档、角色扮演及用户指令优先级。
+- AGP 9.5.3、Kotlin 2.5.0、KSP 2.3.15、Miuix 0.9.5-rc06。App 与 UI 模块使用 Android SDK 37.2 编译，保持 targetSdk 和 minSdk。设计规范、图标门面、旧依赖禁入、玻璃单遍录制与离屏阴影缓存。
+- Go 宿主测试和 Android ARM64 交叉构建见 `u1-host-final.log`。实际 APK 输入 ELF 的四个 PT_LOAD 段均 65536 字节对齐且满足 16 KiB 同余要求，见 `u1-elf.log`。
+- Go 三包 79 次测试通过，0 跳过、0 失败，见 `u1-go-counts.log`。KSP 2.3.15 在运行时与单测任务图间切换时多次出现类路径快照数量不一致，关闭 KSP 增量处理，输入变化时完整生成，保留 Gradle 任务缓存。
+- `u1-result-arch.log` 架构通过，64 个模块、18679 个运行时类，无重复类、冻结回弹、违规边或新增豁免。`u1-result-tests.log`、`u1-result-counts.log` 覆盖 19 模块和 App 15 个定向类，1634 通过、10 跳过、0 失败。按测试源中的 Runner 和 Compose 宿主分类，JVM 1041/6/0，Robolectric 574/4/0，含 Compose 宿主 19/0/0。计数顺序均为通过/跳过/失败。三项 Kotlin 编译通过，见 `u1-result-compile.log`。
+- 归档恢复队列回归改用已知替换基线，验证替换前后的持久化结果。保留无基线保存不得删除外部会话的断言。未在真机上验证视觉、文件传输、下载或线上模型目录。
 
-Status: ready to commit
+## U2 · 待验收
 
-Changes:
-- [x] Conditional Magpie privacy startup key.
-- [x] Download foreground notification fallback preserves cancellation and FGS restrictions.
-- [x] Snapshot deletion requires explicit evidence, with regression coverage.
-- [x] WorkBuddy model catalog merge and fallback refresh.
-- [x] File transfer/archive quota audit and streaming changes.
-- [x] Prompt system priority adjustment with policy boundary tests.
-- [x] Toolchain/Miuix compatibility decision and validation (kept cached Miuix 0.9.4 and current AGP/Kotlin/KSP because the requested RC/toolchain versions are not available in the local dependency cache).
-- [x] Architecture/runtime gates and affected tests.
-- [x] Local milestone commit: `2355691d`.
+历史切片只覆盖重复快照复用。增量前缀、WebView、绘制休眠与流式翻历史待完成。
 
-Evidence:
-- `:core-store:testDebugUnitTest --tests ...ConversationDaoTest` passed.
-- `:agent-local-model:testDebugUnitTest --tests ...MagpiePrivacyTest` passed.
-- Evidence: WorkBuddy host tests and ARM64 build passed in `F:\NEXO\_safety\stage3\u1-magpie-host.log`; comprehensive Gradle gates passed in the prior verification run (1056 actionable tasks, BUILD SUCCESSFUL). Miuix and material-icons-extended removal remain deferred because the local cache lacks the requested toolchain and the existing 234-file icon surface requires a dedicated compatibility migration.
+## U3 · 未开始
 
-## U2 · 120Hz rendering and streaming
+按钮、弹窗、单行、数字列、提示宿主与交互修复。
 
-Status: not started. JVM/Compose and PHY110 visual evidence pending.
+## U4 · 未开始
 
-- Changes: `ui-markdown/StreamingGfmParser.kt` reuses the latest identical streaming snapshot to avoid duplicate AST/projection/document work. Existing `NexoAnimationGate` foreground/lifecycle and animator-scale gating was reviewed and retained.`n- Evidence: `:ui-markdown:testDebugUnitTest --tests io.github.mangi.nexo.ui.markdown.UiMarkdownModuleTest` passed. JVM evidence only. PHY110 120Hz, glass, wallpaper, particles, and physical performance remain unverified.`n- Local milestone commit: pending.`n`n## U3 · Settings and notification consolidation
+四渠道、流体云、虚拟屏与助手。
 
-Status: not started. JVM/Compose and PHY110 visual evidence pending.
+## U5 · 未开始
 
-## U4 · Overlay and virtual display
+统一画布、浏览器轨迹、项目工作台、主动简报。
 
-Status: not started. JVM/Compose and PHY110 visual evidence pending.
+## U6 · 未开始
 
-## U5 · Artifacts, project mode, proactive presentation
+认证、权限、环境与 Stage 2 新功能入口。
 
-Status: not started. JVM/Compose and PHY110 visual evidence pending.
+## 真机与最终交付
 
-## U6 · Authentication, settings wiring, Stage 2 capability entries
-
-Status: not started. JVM/Compose and PHY110 visual evidence pending.
-
-## Review mailbox
-
-- Before each U1→U2→U3→U4→U5→U6 transition, check F:\NEXO\_safety\stage3\REVIEW_NOTES.md for [OPEN] items and resolve confirmed items before proceeding.
-
-## Evidence policy
-
-JVM, Robolectric, and Compose tests are recorded separately from real-device PHY110 checks. 120Hz behavior, glass rendering, fluid cloud presentation, virtual display appearance, and physical-device performance remain unverified until tested on PHY110.
-
-
-
-
+尚未验证 PHY110 视觉、帧率与功耗、流体云、虚拟屏或系统交互。JVM、Robolectric、Compose 测试和设备实测分开统计。全阶段通过后再组装 Debug APK。

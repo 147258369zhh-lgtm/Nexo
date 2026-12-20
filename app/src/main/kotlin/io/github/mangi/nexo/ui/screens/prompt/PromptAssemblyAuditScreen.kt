@@ -4,8 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.History
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +57,7 @@ internal fun PromptAssemblyAuditScreen(
                 PromptEmptyState(
                     title = "暂无生效记录",
                     summary = "开始一次普通对话、会议、子 Agent 或自动任务后，即可在这里查看实际生效的模板、位置与公开工具。",
-                    icon = Icons.Rounded.History,
+                    icon = NexoIcons.History,
                 )
             }
         }

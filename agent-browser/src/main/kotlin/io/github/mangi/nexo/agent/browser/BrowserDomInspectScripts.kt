@@ -573,8 +573,10 @@ object BrowserDomInspectScripts {
         var bin = atob(${JSONObject.quote(base64Chunk)});
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        // Blob parts let Chromium spool large uploads outside the JS heap.
+        bytes = new Blob([bytes]);
         chunks.push(bytes);
-        return { upload_id: ${JSONObject.quote(uploadId)}, chunk_bytes: bytes.length, chunk_count: chunks.length };
+        return { upload_id: ${JSONObject.quote(uploadId)}, chunk_bytes: bytes.size, chunk_count: chunks.length };
     """.trimIndent()
 
     /** Assembles staged chunks into a `File` via `DataTransfer` and clears the temporary JS buffer. */

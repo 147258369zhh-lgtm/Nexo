@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.MoreHoriz
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +96,7 @@ internal fun CapabilityCenterOverflowButton(
     }
     Box(Modifier.padding(end = 4.dp)) {
         val iconContent: @Composable () -> Unit = {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = label, modifier = Modifier.size(22.dp))
+            Icon(NexoIcons.MoreHoriz, contentDescription = label, modifier = Modifier.size(22.dp))
         }
         if (LocalNexoDesignTokens.current.skin.isGlass) {
             NexoGlassIconButton(onClick = { expanded = true }, enabled = enabled, selected = expanded, size = 44.dp) {
@@ -172,7 +169,7 @@ internal fun CapabilityDisclosure(title: String, summary: String, expanded: Bool
             Text(summary, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
         }
         Icon(
-            if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            if (expanded) NexoIcons.ExpandLess else NexoIcons.ExpandMore,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = colors.onSurfaceVariantSummary,

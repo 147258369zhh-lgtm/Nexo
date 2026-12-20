@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FolderOpen
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -298,21 +295,21 @@ private fun ArtifactBusInspectDialog(
             ) {
                 NexoCompactAction(
                     text = "复制路径",
-                    icon = Icons.Rounded.ContentCopy,
+                    icon = NexoIcons.ContentCopy,
                     onClick = { onCopyPath(copyTarget) },
                 )
                 if (workspaceRelative != null) {
                     val parentFolder = workspaceRelative.substringBeforeLast('/', "")
                     NexoCompactAction(
                         text = "定位所在目录",
-                        icon = Icons.Rounded.FolderOpen,
+                        icon = NexoIcons.FolderOpen,
                         onClick = { onOpenWorkspaceFolder(parentFolder) },
                     )
                 }
                 if (localFile != null) {
                     NexoCompactAction(
                         text = "导出文件",
-                        icon = Icons.Rounded.FileDownload,
+                        icon = NexoIcons.FileDownload,
                         enabled = !exporting,
                         onClick = { onExportFile(localFile) },
                     )

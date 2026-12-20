@@ -16,31 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -100,16 +76,16 @@ internal object SubagentIconCatalog {
     private const val KEY_PREFIX = "profile_icon:"
 
     val customIconOptions: List<SubagentIconSpec> = listOf(
-        SubagentIconSpec("smart_toy", Icons.Rounded.SmartToy, NexoIconTone.MODEL, "助手"),
-        SubagentIconSpec("terminal", Icons.Rounded.Terminal, NexoIconTone.TOOL, "终端"),
-        SubagentIconSpec("analytics", Icons.Rounded.Analytics, NexoIconTone.MODEL, "分析"),
-        SubagentIconSpec("science", Icons.Rounded.Science, NexoIconTone.SYSTEM, "实验"),
-        SubagentIconSpec("security", Icons.Rounded.Security, NexoIconTone.RISK, "安全"),
-        SubagentIconSpec("psychology", Icons.Rounded.Psychology, NexoIconTone.MEMORY, "思维"),
-        SubagentIconSpec("bolt", Icons.Rounded.Bolt, NexoIconTone.AUTOMATION, "效率"),
-        SubagentIconSpec("bookmarks", Icons.Rounded.Bookmarks, NexoIconTone.MEMORY, "资料"),
-        SubagentIconSpec("build", Icons.Rounded.Build, NexoIconTone.TOOL, "工程"),
-        SubagentIconSpec("hub", Icons.Rounded.Hub, NexoIconTone.SYSTEM, "协作"),
+        SubagentIconSpec("smart_toy", NexoIcons.SmartToy, NexoIconTone.MODEL, "助手"),
+        SubagentIconSpec("terminal", NexoIcons.Terminal, NexoIconTone.TOOL, "终端"),
+        SubagentIconSpec("analytics", NexoIcons.Analytics, NexoIconTone.MODEL, "分析"),
+        SubagentIconSpec("science", NexoIcons.Science, NexoIconTone.SYSTEM, "实验"),
+        SubagentIconSpec("security", NexoIcons.Security, NexoIconTone.RISK, "安全"),
+        SubagentIconSpec("psychology", NexoIcons.Psychology, NexoIconTone.MEMORY, "思维"),
+        SubagentIconSpec("bolt", NexoIcons.Bolt, NexoIconTone.AUTOMATION, "效率"),
+        SubagentIconSpec("bookmarks", NexoIcons.Bookmarks, NexoIconTone.MEMORY, "资料"),
+        SubagentIconSpec("build", NexoIcons.Build, NexoIconTone.TOOL, "工程"),
+        SubagentIconSpec("hub", NexoIcons.Hub, NexoIconTone.SYSTEM, "协作"),
     )
 
     val customToneOptions: List<SubagentToneOption> = listOf(
@@ -124,19 +100,19 @@ internal object SubagentIconCatalog {
         customIconOptions.associateBy { it.key }
 
     private val builtinByName: Map<String, SubagentIconSpec> = mapOf(
-        SubagentProfile.TYPE_MEETING_HOST to SubagentIconSpec("meeting-host", Icons.Rounded.Groups, NexoIconTone.MEMORY, "主持协调"),
-        SubagentProfile.TYPE_EXPLORE to SubagentIconSpec("explore", Icons.Rounded.Explore, NexoIconTone.MODEL, "文件探索"),
-        "research" to SubagentIconSpec("research", Icons.Rounded.TravelExplore, NexoIconTone.AUTOMATION, "网络研究"),
-        "fact-check" to SubagentIconSpec("fact-check", Icons.Rounded.VerifiedUser, NexoIconTone.SYSTEM, "事实核验"),
-        SubagentProfile.TYPE_PLAN to SubagentIconSpec("plan", Icons.Rounded.Map, NexoIconTone.AUTOMATION, "方案规划"),
-        SubagentProfile.TYPE_CODER to SubagentIconSpec("coder", Icons.Rounded.Code, NexoIconTone.TOOL, "编码实施"),
-        "reviewer" to SubagentIconSpec("reviewer", Icons.Rounded.FactCheck, NexoIconTone.RISK, "独立审查"),
-        "data-analyst" to SubagentIconSpec("data-analyst", Icons.Rounded.Insights, NexoIconTone.MODEL, "数据分析"),
-        "writer" to SubagentIconSpec("writer", Icons.Rounded.EditNote, NexoIconTone.MEMORY, "写作"),
-        "editor" to SubagentIconSpec("editor", Icons.Rounded.Translate, NexoIconTone.AUTOMATION, "编辑翻译"),
-        "document-maker" to SubagentIconSpec("document-maker", Icons.Rounded.Description, NexoIconTone.TOOL, "文档制作"),
-        "personal-assistant" to SubagentIconSpec("personal-assistant", Icons.Rounded.SupportAgent, NexoIconTone.SYSTEM, "个人助理"),
-        "device-diagnostics" to SubagentIconSpec("device-diagnostics", Icons.Rounded.MonitorHeart, NexoIconTone.RISK, "设备诊断"),
+        SubagentProfile.TYPE_MEETING_HOST to SubagentIconSpec("meeting-host", NexoIcons.Groups, NexoIconTone.MEMORY, "主持协调"),
+        SubagentProfile.TYPE_EXPLORE to SubagentIconSpec("explore", NexoIcons.Explore, NexoIconTone.MODEL, "文件探索"),
+        "research" to SubagentIconSpec("research", NexoIcons.TravelExplore, NexoIconTone.AUTOMATION, "网络研究"),
+        "fact-check" to SubagentIconSpec("fact-check", NexoIcons.VerifiedUser, NexoIconTone.SYSTEM, "事实核验"),
+        SubagentProfile.TYPE_PLAN to SubagentIconSpec("plan", NexoIcons.Map, NexoIconTone.AUTOMATION, "方案规划"),
+        SubagentProfile.TYPE_CODER to SubagentIconSpec("coder", NexoIcons.Code, NexoIconTone.TOOL, "编码实施"),
+        "reviewer" to SubagentIconSpec("reviewer", NexoIcons.FactCheck, NexoIconTone.RISK, "独立审查"),
+        "data-analyst" to SubagentIconSpec("data-analyst", NexoIcons.Insights, NexoIconTone.MODEL, "数据分析"),
+        "writer" to SubagentIconSpec("writer", NexoIcons.EditNote, NexoIconTone.MEMORY, "写作"),
+        "editor" to SubagentIconSpec("editor", NexoIcons.Translate, NexoIconTone.AUTOMATION, "编辑翻译"),
+        "document-maker" to SubagentIconSpec("document-maker", NexoIcons.Description, NexoIconTone.TOOL, "文档制作"),
+        "personal-assistant" to SubagentIconSpec("personal-assistant", NexoIcons.SupportAgent, NexoIconTone.SYSTEM, "个人助理"),
+        "device-diagnostics" to SubagentIconSpec("device-diagnostics", NexoIcons.MonitorHeart, NexoIconTone.RISK, "设备诊断"),
     )
 
     fun resolve(profile: SubagentProfile, context: Context? = null): SubagentIconSpec {
@@ -289,7 +265,7 @@ internal fun SubagentIconPickerSection(
                     ) {
                         if (selected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = NexoIcons.Check,
                                 contentDescription = option.label,
                                 tint = Color.White,
                                 modifier = Modifier.size(13.dp),

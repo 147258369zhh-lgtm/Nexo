@@ -20,12 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tune
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -177,7 +172,7 @@ internal fun ProactiveInboxSection(
             )
             NexoCompactAction(
                 text = stringResource(R.string.proactive_action_scan),
-                icon = Icons.Rounded.AutoAwesome,
+                icon = NexoIcons.AutoAwesome,
                 enabled = settings.enabled,
                 onClick = ::triggerManualScan,
             )
@@ -185,7 +180,7 @@ internal fun ProactiveInboxSection(
                 text = stringResource(
                     if (showSettings) R.string.proactive_settings_collapse else R.string.proactive_settings_toggle,
                 ),
-                icon = Icons.Rounded.Tune,
+                icon = NexoIcons.Tune,
                 selected = showSettings,
                 onClick = { showSettings = !showSettings },
             )
@@ -240,7 +235,7 @@ internal fun ProactiveInboxSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NexoIconTile(Icons.Rounded.AutoAwesome, tone = NexoIconTone.AUTOMATION, size = 32.dp, glyphSize = 18.dp)
+                    NexoIconTile(NexoIcons.AutoAwesome, tone = NexoIconTone.AUTOMATION, size = 32.dp, glyphSize = 18.dp)
                     Text(
                         text = stringResource(R.string.proactive_empty_hint),
                         style = MiuixTheme.textStyles.body2,
@@ -418,20 +413,20 @@ private fun ProactiveProposalCard(
             ) {
                 NexoCompactAction(
                     text = copy.primaryButtonLabel,
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = NexoIcons.PlayArrow,
                     selected = true,
                     enabled = enabled,
                     onClick = onExecute,
                 )
                 NexoCompactAction(
                     text = stringResource(R.string.proactive_action_snooze),
-                    icon = Icons.Rounded.Schedule,
+                    icon = NexoIcons.Schedule,
                     enabled = enabled,
                     onClick = onSnooze,
                 )
                 NexoCompactAction(
                     text = stringResource(R.string.proactive_action_dismiss),
-                    icon = Icons.Rounded.Close,
+                    icon = NexoIcons.Close,
                     enabled = enabled,
                     onClick = onDismiss,
                 )

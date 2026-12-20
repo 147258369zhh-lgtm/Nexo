@@ -24,13 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.VerifiedUser
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -344,7 +338,7 @@ internal fun Plugin2CenterScreen(
             Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 8.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
+                        Icon(NexoIcons.VerifiedUser, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
                         Text("双标杆示例应用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     MiniAppShowcaseCatalog.ITEMS.forEach { item ->
@@ -437,7 +431,7 @@ internal fun Plugin2CenterScreen(
                 ) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
+                            Icon(NexoIcons.Security, contentDescription = null, tint = MiuixTheme.colorScheme.primary)
                             Text("全局安全模式", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(2.dp))
@@ -540,13 +534,13 @@ internal fun Plugin2CenterScreen(
                     enabled = !busy,
                     onClick = { packagePicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                 ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = "导入 .nexusapp / .zip")
+                    Icon(NexoIcons.FileUpload, contentDescription = "导入 .nexusapp / .zip")
                 }
                 IconButton(
                     enabled = !busy,
                     onClick = { showCreateHub = true },
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "创建或安装应用")
+                    Icon(NexoIcons.Add, contentDescription = "创建或安装应用")
                 }
                 CapabilityCenterOverflowButton(actions = overflowActions, enabled = !busy)
             }
@@ -580,7 +574,7 @@ internal fun Plugin2CenterScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CreateOptionTile(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = NexoIcons.AutoAwesome,
                     title = "用自然语言创造（App Forge）",
                     subtitle = "描述需求自动生成应用或工具",
                     onClick = {
@@ -589,7 +583,7 @@ internal fun Plugin2CenterScreen(
                     },
                 )
                 CreateOptionTile(
-                    icon = Icons.Rounded.VerifiedUser,
+                    icon = NexoIcons.VerifiedUser,
                     title = "一键体验双标杆应用",
                     subtitle = "安装工程巡检通与数析工作台",
                     onClick = {
@@ -601,7 +595,7 @@ internal fun Plugin2CenterScreen(
                     },
                 )
                 CreateOptionTile(
-                    icon = Icons.Rounded.FileUpload,
+                    icon = NexoIcons.FileUpload,
                     title = "导入 .nexusapp / .zip 安装包",
                     subtitle = "安装前校验权限清单",
                     onClick = {
@@ -610,7 +604,7 @@ internal fun Plugin2CenterScreen(
                     },
                 )
                 CreateOptionTile(
-                    icon = Icons.Rounded.Apps,
+                    icon = NexoIcons.Apps,
                     title = "新建空白工程骨架",
                     subtitle = "创建 Mini App 或工具目录",
                     onClick = {

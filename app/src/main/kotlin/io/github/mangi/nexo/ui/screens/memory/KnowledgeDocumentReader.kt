@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.OpenInNew
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -142,10 +140,10 @@ internal fun KnowledgeDocumentReader(documentId: String, onBack: () -> Unit) {
                     scope.launch {
                         if (!openKnowledgeOriginal(context, doc)) feedback = "无法打开原文件，当前显示已入库的正文"
                     }
-                }) { Icon(Icons.Rounded.OpenInNew, contentDescription = "打开原文件") }
+                }) { Icon(NexoIcons.OpenInNew, contentDescription = "打开原文件") }
             }
             if (doc != null) NexoIconButton(onClick = { deletePrompt = true }) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除知识库文档")
+                Icon(NexoIcons.DeleteOutline, contentDescription = "删除知识库文档")
             }
         },
         overlay = {

@@ -16,12 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.KeyboardHide
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -137,11 +132,11 @@ private val BAR_KEYS: List<BarKey> = listOf(
     BarKey.Special(TerminalKey.TAB, label = "Tab"),
     BarKey.Ctrl,
     BarKey.Alt,
-    BarKey.Special(TerminalKey.LEFT, icon = Icons.Rounded.KeyboardArrowUp, iconRotation = -90f, repeatable = true),
-    BarKey.Special(TerminalKey.UP, icon = Icons.Rounded.KeyboardArrowUp, repeatable = true),
-    BarKey.Special(TerminalKey.DOWN, icon = Icons.Rounded.KeyboardArrowUp, iconRotation = 180f, repeatable = true),
-    BarKey.Special(TerminalKey.RIGHT, icon = Icons.Rounded.KeyboardArrowUp, iconRotation = 90f, repeatable = true),
-    BarKey.Special(TerminalKey.ENTER, icon = Icons.AutoMirrored.Rounded.KeyboardReturn),
+    BarKey.Special(TerminalKey.LEFT, icon = NexoIcons.KeyboardArrowUp, iconRotation = -90f, repeatable = true),
+    BarKey.Special(TerminalKey.UP, icon = NexoIcons.KeyboardArrowUp, repeatable = true),
+    BarKey.Special(TerminalKey.DOWN, icon = NexoIcons.KeyboardArrowUp, iconRotation = 180f, repeatable = true),
+    BarKey.Special(TerminalKey.RIGHT, icon = NexoIcons.KeyboardArrowUp, iconRotation = 90f, repeatable = true),
+    BarKey.Special(TerminalKey.ENTER, icon = NexoIcons.MirroredKeyboardReturn),
     BarKey.Special(TerminalKey.HOME, label = "Home"),
     BarKey.Special(TerminalKey.END, label = "End"),
     BarKey.Special(TerminalKey.PAGE_UP, label = "PgUp", repeatable = true),
@@ -230,7 +225,7 @@ internal fun ConsoleKeyBar(
                         onLongPress = modifierKeys::lockAlt,
                     )
                     BarKey.Paste -> KeyCap(
-                        icon = Icons.Rounded.ContentPaste,
+                        icon = NexoIcons.ContentPaste,
                         contentDescription = labels.paste,
                         onPress = onPaste,
                     )
@@ -245,7 +240,7 @@ internal fun ConsoleKeyBar(
                 .background(themeTokens.border.dividerColor),
         )
         KeyCap(
-            icon = if (keyboardVisible) Icons.Rounded.KeyboardHide else Icons.Rounded.Keyboard,
+            icon = if (keyboardVisible) NexoIcons.KeyboardHide else NexoIcons.Keyboard,
             contentDescription = if (keyboardVisible) labels.hideKeyboard else labels.showKeyboard,
             subtle = true,
             onPress = onToggleKeyboard,
