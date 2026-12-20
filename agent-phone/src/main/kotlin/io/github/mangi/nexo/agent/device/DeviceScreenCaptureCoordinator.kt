@@ -314,3 +314,15 @@ internal class DeviceScreenCaptureCoordinator(
         return ScreenCapture(image, source, complete = true, partial = false, 1, 1)
     }
 }
+
+internal object ScreenCapturePolicy {
+    fun shouldCapture(
+        requested: Boolean,
+        treeRequested: Boolean,
+        virtual: Boolean,
+        nodes: List<RootShellDeviceController.UiNode>,
+    ): Boolean = requested || (virtual && nodes.size < 3) || (treeRequested && nodes.none {
+        it.text.isNotBlank() || it.desc.isNotBlank() || it.hint.isNotBlank() ||
+            it.enabled && (it.clickable || it.editable || it.scrollable || it.longClickable)
+    })
+}

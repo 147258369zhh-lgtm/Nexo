@@ -29,6 +29,7 @@ class VirtualDisplaySessionModeManager(
 
     fun history(): List<VirtualDisplayTransitionRecord> = stateMachine.history()
 
+    @Synchronized
     fun expandForUser(manualTakeover: Boolean = false, lease: VirtualDisplayLease? = null): Boolean {
         val ownerToPause = lock.withLock {
             val current = snapshots.value
@@ -54,22 +55,13 @@ class VirtualDisplaySessionModeManager(
                 interventionPrompt = current.interventionPrompt,
                 machineState = stateMachine.current,
             )
-            current.ownerRunId.takeIf { it.isNotBlank() }
+            current.lease?.takeUnless { pausedRunIdForExpand == it.ownerRunId }
         }
-        // Pause GUI control outside the session lock to prevent lock-order inversions with GuiControlCoordinator.
-        if (ownerToPause != null) {
-            val paused = runCatching { onPauseGuiControl(ownerToPause) }.getOrDefault(false)
-            if (paused) {
-                lock.withLock {
-                    if (snapshots.value.expandedForUser && snapshots.value.ownerRunId == ownerToPause) {
-                        pausedRunIdForExpand = ownerToPause
-                    }
-                }
-            }
-        }
+        pauseIfCurrent(ownerToPause) { it.expandedForUser }
         return true
     }
 
+    @Synchronized
     fun returnToBackground(stepSummary: String? = null, lease: VirtualDisplayLease? = null): Boolean {
         val ownerToResume = lock.withLock {
             val current = snapshots.value
@@ -99,18 +91,20 @@ class VirtualDisplaySessionModeManager(
         return true
     }
 
+    @Synchronized
     fun requestIntervention(
         reason: VirtualDisplayInterventionReason,
         prompt: String = "",
         handoffToMainSuggested: Boolean = false,
         lease: VirtualDisplayLease? = null,
         ownerRunId: String = "",
-    ): Boolean = lock.withLock {
-        val current = snapshots.value
-        if (!current.active || current.lifecycle != VirtualDisplayLifecycle.ACTIVE) return false
-        if (!ownedByCallerLocked(lease, ownerRunId)) return false
-        syncFromSnapshotLocked(current)
-        if (stateMachine.current !is VirtualDisplayState.NeedsIntervention) {
+    ): Boolean {
+        val ownerToPause = lock.withLock {
+            val current = snapshots.value
+            if (!current.active || current.lifecycle != VirtualDisplayLifecycle.ACTIVE) return false
+            if (!ownedByCallerLocked(lease, ownerRunId)) return false
+            syncFromSnapshotLocked(current)
+            if (current.needsIntervention) return true
             val res = stateMachine.dispatch(
                 VirtualDisplayEvent.InterventionRequired(
                     reason = reason,
@@ -121,18 +115,31 @@ class VirtualDisplaySessionModeManager(
                 ),
             )
             if (!res.accepted) return false
+            val bumpedGen = if (current.userControlling) manualGeneration.incrementAndGet() else current.manualInputGeneration
+            snapshots.value = current.copy(
+                userControlling = false,
+                manualInputGeneration = bumpedGen,
+                interventionReason = reason,
+                interventionPrompt = prompt,
+                machineState = stateMachine.current,
+            )
+            current.lease?.takeUnless { handoffToMainSuggested || pausedRunIdForExpand == it.ownerRunId }
         }
-        val bumpedGen = if (current.userControlling) manualGeneration.incrementAndGet() else current.manualInputGeneration
-        snapshots.value = current.copy(
-            userControlling = false,
-            manualInputGeneration = bumpedGen,
-            interventionReason = reason,
-            interventionPrompt = prompt,
-            machineState = stateMachine.current,
-        )
-        true
+        pauseIfCurrent(ownerToPause) { it.needsIntervention }
+        return true
     }
 
+    // GUI hooks must run outside the display lock. Ownership may change during either callback.
+    private fun pauseIfCurrent(lease: VirtualDisplayLease?, required: (VirtualDisplaySnapshot) -> Boolean) {
+        if (lease == null || !runCatching { onPauseGuiControl(lease.ownerRunId) }.getOrDefault(false)) return
+        val retained = lock.withLock {
+            val now = snapshots.value
+            (now.lease == lease && required(now)).also { if (it) pausedRunIdForExpand = lease.ownerRunId }
+        }
+        if (!retained) onResumeGuiControl(lease.ownerRunId)
+    }
+
+    @Synchronized
     fun resolveIntervention(
         returnToBackground: Boolean = true,
         stepSummary: String? = null,

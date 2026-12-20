@@ -247,6 +247,11 @@ internal class AgentLocalTools(
                 preflightPermissionError(toolCall.name, args)?.let { return it }
                 AgentAccessibilityToolArguments.validate(toolCall.name, args)
                 observations.clearIfDisconnected()
+                if (toolCall.name in setOf("tap", "long_press", "tap_area", "swipe") &&
+                    args.optString("coordinate_space").trim().equals("screenshot", ignoreCase = true) &&
+                    observations.coordinateSpace() == null) {
+                    throw InvalidToolArgumentException("最近一次观察没有截图坐标系，请先带截图重新观察")
+                }
                 when (val decision = beforeGuiAcquisition(toolCall.name)) {
                     ToolExecutionDecision.Allow -> Unit
                     is ToolExecutionDecision.Reject -> {
@@ -280,6 +285,7 @@ internal class AgentLocalTools(
                 }
             }
         },
+        recognizeOffline = ScreenVision::recognize,
         beforeUpload = { beforeToolExecution(toolCall.name) },
         isClosed = closed::get,
         isDisplayCurrent = { token ->

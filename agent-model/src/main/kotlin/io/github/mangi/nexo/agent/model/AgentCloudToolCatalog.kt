@@ -47,7 +47,7 @@ object AgentCloudToolCatalog {
         val properties = commonProperties(documentOperations.keys)
             .put("file", inputReference("已授权文档或图片引用；用于 ocr/file_upload/baidu_ocr/document_parse/table_recognize，也是 vision 的 image 备用字段。"))
             .put("input_source", enumeration(listOf("current_screen"),
-                "仅用于 ocr。将同一轮最近 observe_screen(include_screenshot=true) 的图像发送到已配置云 OCR 服务进行识别，可能计费。"))
+                "仅用于 ocr。优先离线识别最近 observe_screen(include_screenshot=true) 截图；离线无结果才按审批策略发送至已配置云 OCR，可能计费。"))
             .put("observation_id", text(128,
                 "input_source=current_screen 时必填，必须与当前运行中最近一次成功 observe_screen 返回的 observation_id 完全一致。"))
             .put("image", inputReference("vision 的已授权 JPEG/PNG/GIF/WebP 图片引用；也可改用当前范围的 file_id。"))

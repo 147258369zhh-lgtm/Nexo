@@ -45,6 +45,7 @@ dependencies {
     implementation(project(":agent-device"))
     implementation(project(":agent-context"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testRuntimeOnly(libs.conscrypt.openjdk.uber)

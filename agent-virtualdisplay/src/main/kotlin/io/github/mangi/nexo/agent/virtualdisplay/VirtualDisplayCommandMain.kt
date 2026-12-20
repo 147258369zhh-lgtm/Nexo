@@ -100,6 +100,7 @@ object VirtualDisplayCommandMain {
         val parts = line.removePrefix(READY_PREFIX).trim().split(':', limit = 2)
         val displayId = parts.firstOrNull()?.toIntOrNull()?.takeIf { it > Display.INVALID_DISPLAY } ?: return null
         val flags = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        if (!CanvasRoutingPolicy.destroysContentOnRemoval(flags)) return null
         return DisplayReady(displayId, flags)
     }
 
@@ -486,6 +487,7 @@ object VirtualDisplayCommandMain {
         }
 
         for (flags in CanvasRoutingPolicy.FLAG_CANDIDATES) {
+            if (!CanvasRoutingPolicy.destroysContentOnRemoval(flags)) continue
             val display = runCatching {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val config = android.hardware.display.VirtualDisplayConfig.Builder(

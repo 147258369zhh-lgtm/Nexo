@@ -97,7 +97,7 @@ class AccessibilityScrollEngine(
             return ScrollActionResult.failure(direction, "STALE_ACTION_TARGET", "节点的滚动容器已经变化，请重新观察屏幕", targetIndex = index)
         }
         scrollable ?: return ScrollActionResult.failure(direction, "NOT_SCROLLABLE", "指定节点及其父节点不可滚动", targetIndex = index)
-        return executeScroll(scrollable, direction, index, amount, snapshot.displayId, guard)
+        return scrollNested(scrollable, direction, index, amount, snapshot.displayId, guard)
     }
 
     fun scrollCurrent(
@@ -109,7 +109,19 @@ class AccessibilityScrollEngine(
         val target = service.runOnMainSync {
             nodeCollector.activeRootOnDisplay(displayId)?.let { findBestScrollableNode(it, direction, displayId) }
         } ?: return ScrollActionResult.failure(direction, "NO_ACTIVE_WINDOW", "当前活动窗口不可访问")
-        return executeScroll(target, direction, null, amount, displayId, guard)
+        return scrollNested(target, direction, null, amount, displayId, guard)
+    }
+
+    private fun scrollNested(
+        target: AccessibilityNodeInfo, direction: ScrollDirection, index: Int?, amount: ScrollAmount,
+        displayId: Int, guard: AccessibilityDispatchGuard,
+    ): ScrollActionResult {
+        val result = executeScroll(target, direction, index, amount, displayId, guard)
+        if (!result.canBubbleScroll()) return result
+        val ancestor = service.runOnMainSync {
+            if (!target.refresh()) null else findScrollableAncestor(target, direction, displayId)
+        } ?: return result
+        return executeScroll(ancestor, direction, index, amount, displayId, guard)
     }
 
     private fun executeScroll(
@@ -283,7 +295,30 @@ class AccessibilityScrollEngine(
             } finally { activePath.remove(node) }
         }
         visit(root, 0)
-        return candidates.maxWithOrNull(compareBy<ScrollCandidate> { it.area }.thenBy { it.supportRank }.thenBy { -it.depth })?.node ?: root
+        return candidates.maxWithOrNull(compareBy<ScrollCandidate> { it.supportRank > 0 }
+            .thenBy { it.depth }.thenBy { it.supportRank }.thenBy { it.area })?.node ?: root
+    }
+
+    private fun findScrollableAncestor(
+        descendant: AccessibilityNodeInfo,
+        direction: ScrollDirection,
+        displayId: Int,
+    ): AccessibilityNodeInfo? {
+        val packageName = descendant.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        val windowId = descendant.windowId
+        var parent = runCatching { descendant.parent }.getOrNull()
+        var depth = 0
+        while (parent != null && depth++ <= AccessibilityNodeTreeCollector.MAX_UI_TREE_DEPTH) {
+            val candidate = parent
+            if (candidate.packageName?.toString() != packageName || candidate.windowId != windowId ||
+                candidate == descendant) return null
+            if (candidate.isVisibleToUser && candidate.isEnabled && candidate.hasScrollCapability() &&
+                !candidate.exposesOnlyOppositeAxis(direction) &&
+                !nodeCollector.clippedNodeBounds(candidate, displayId).isEmpty
+            ) return candidate
+            parent = runCatching { candidate.parent }.getOrNull()
+        }
+        return null
     }
 
     private fun AccessibilityNodeInfo.directionSupportRank(direction: ScrollDirection): Int {
@@ -445,3 +480,6 @@ class AccessibilityScrollEngine(
         )
     }
 }
+
+internal fun ScrollActionResult.canBubbleScroll(): Boolean =
+    !moved && (code == "AXIS_MISMATCH" || ok && code.isEmpty() && atBoundary == true)

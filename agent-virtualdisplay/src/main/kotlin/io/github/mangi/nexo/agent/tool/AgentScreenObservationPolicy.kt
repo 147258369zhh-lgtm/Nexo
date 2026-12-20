@@ -40,7 +40,7 @@ object AgentScreenObservationPolicy {
         if (publishedLease == null) return !CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId)
         if (activeDisplayId != publishedLease.displayId || activeLease != publishedLease || !virtualDisplayEnabled()) return false
         val snapshot = currentSnapshot(publishedLease) ?: return false
-        return snapshot.lease == publishedLease && !snapshot.userControlling &&
+        return snapshot.lease == publishedLease && !snapshot.userControlling && !snapshot.needsIntervention &&
             publishedManualInputGeneration == snapshot.manualInputGeneration &&
             publishedWidth == snapshot.width && publishedHeight == snapshot.height
     }

@@ -28,6 +28,7 @@ class DeviceCliBridgeHandler(
     private val statusProvider: (() -> JSONObject)? = null,
     private val networkProvider: (() -> JSONObject)? = null,
     private val batteryProvider: (() -> JSONObject)? = null,
+    private val virtualDisplayStatus: ((String?) -> JSONObject)? = null,
     private val structuredRunner: suspend (toolName: String, args: JSONObject, runId: String?) -> JSONObject =
         { _, _, _ -> error("Device context unavailable") },
 ) : CliBridgeHandler {
@@ -63,7 +64,11 @@ class DeviceCliBridgeHandler(
 
     override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse = cliResult {
         when (request.action) {
-            "status" -> CliBridgeResponse.ok((statusProvider?.invoke() ?: readStatus()).toString())
+            "status" -> {
+                val status = statusProvider?.invoke() ?: readStatus()
+                virtualDisplayStatus?.let { status.put("virtual_display", it(request.runId)) }
+                CliBridgeResponse.ok(status.toString())
+            }
             "network" -> CliBridgeResponse.ok((networkProvider?.invoke() ?: readNetwork()).toString())
             "battery" -> CliBridgeResponse.ok((batteryProvider?.invoke() ?: readBattery()).toString())
             "env" -> runStructured("get_device_environment", JSONObject(), request.runId)

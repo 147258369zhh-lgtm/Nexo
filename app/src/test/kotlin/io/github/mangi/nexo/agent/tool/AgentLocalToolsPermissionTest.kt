@@ -108,21 +108,20 @@ class AgentLocalToolsPermissionTest {
     }
 
     @Test
-    fun successfulActionWithStaleDisplayLeaseKeepsSuccessAndSkipsFollowUpObservation() {
+    fun successfulActionWithStaleDisplayLeaseKeepsSuccessAndSkipsFollowUpObservation(): Unit = runBlocking {
         var observationCalls = 0
         val tools = tools(
             screenObservationProvider = { observationCalls++; observation("unexpected-follow-up", false) },
         )
         val leaseField = RunDisplayState::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
         val displayField = RunDisplayState::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
-        val afterAction = RunScreenObservations::class.java.getDeclaredMethod("afterAction", String::class.java).apply { isAccessible = true }
         val staleLease = io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease(
             ownerRunId = "receipt-run", sessionId = "missing-session", displayId = 4,
         )
         tools.use {
             leaseField.set(it.observations.display, staleLease)
             displayField.setInt(it.observations.display, 4)
-            val result = afterAction.invoke(it.observations, """{"ok":true,"tool":"tap","display_id":4}""") as AgentToolProtocol.ToolResult
+            val result = it.observations.afterAction { """{"ok":true,"tool":"tap","display_id":4}""" }
             val payload = JSONObject(result.content)
 
             assertTrue(payload.getBoolean("ok"))

@@ -234,6 +234,7 @@ internal class VirtualDisplayBackendTransport {
         }
         val dm = appContext.getSystemService(DisplayManager::class.java) ?: return null
         for (flags in candidates) {
+            if (!CanvasRoutingPolicy.destroysContentOnRemoval(flags)) continue
             var candidate: VirtualDisplay? = null
             val callback = object : VirtualDisplay.Callback() {
                 override fun onPaused() = onSurfaceStateChanged(candidate, true, false)

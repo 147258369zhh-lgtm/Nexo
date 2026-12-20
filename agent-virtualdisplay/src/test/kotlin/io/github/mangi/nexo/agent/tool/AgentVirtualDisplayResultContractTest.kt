@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.tool
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayBackend
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLifecycle
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplaySnapshot
+import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayInterventionReason
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +11,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentVirtualDisplayResultContractTest {
+    @Test
+    fun observationPreservesActionAndMarksMissingComponentsExplicitly() {
+        val action = JSONObject().put("ok", true).put("tool", "tap")
+        val ocr = JSONObject().put("text", "测试").put("source", "mlkit_offline")
+        val tree = JSONObject().put("observation_id", "obs-1")
+        val result = AgentVirtualDisplayResultContract.addObservation(action, ocr, tree, true)
+        assertTrue(result.getBoolean("ok"))
+        val observation = result.getJSONObject("observation")
+        assertEquals("测试", observation.getJSONObject("ocr").getString("text"))
+        assertEquals("obs-1", observation.getJSONObject("ui_tree").getString("observation_id"))
+        assertTrue(observation.getBoolean("screenshot_available"))
+
+        AgentVirtualDisplayResultContract.addObservation(action, null, null, false)
+        val missing = action.getJSONObject("observation")
+        assertTrue(missing.isNull("ocr"))
+        assertTrue(missing.isNull("ui_tree"))
+        assertFalse(missing.getBoolean("screenshot_available"))
+    }
+
+    @Test
+    fun interventionNeverAdvertisesInputReady() {
+        val snapshot = VirtualDisplaySnapshot(
+            active = true,
+            lifecycle = VirtualDisplayLifecycle.ACTIVE,
+            lastFrameAtElapsedMs = 1,
+            interventionReason = VirtualDisplayInterventionReason.CAPTCHA,
+        )
+        assertTrue(snapshot.canTryInput)
+        val result = AgentVirtualDisplayResultContract.addReadiness(JSONObject(), snapshot)
+        assertFalse(result.getBoolean("input_ready"))
+    }
     @Test
     fun knownLaunchFailureKeepsDiagnosticCodeAndUserMessage() {
         val result = JSONObject(AgentVirtualDisplayResultContract.failure("LAUNCH_UNCONFIRMED"))

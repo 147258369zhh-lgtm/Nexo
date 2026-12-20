@@ -80,6 +80,7 @@ class RootShellDeviceController(
     enum class ElementSource(val wireName: String) {
         ACCESSIBILITY("accessibility"),
         UIAUTOMATOR("uiautomator"),
+        SCREENSHOT("screenshot"),
     }
 
     data class CoordinateSpace(
@@ -177,7 +178,7 @@ class RootShellDeviceController(
             } else null
         } else null
         val nodes = elementObservation?.nodes.orEmpty()
-        val needShot = includeScreenshot || (isVirtual && (elementObservation == null || nodes.size < 3))
+        val needShot = ScreenCapturePolicy.shouldCapture(includeScreenshot, includeUiTree, isVirtual, nodes)
         val capture = if (needShot) {
             screenCapture.captureScreenshot(displayId, guiLease, ::displayOwnedByGuiRun, accessibility, screenshotExcludedPackages())
         } else ScreenCapture.notRequested()
@@ -193,11 +194,16 @@ class RootShellDeviceController(
         val coordinateSpace = if (imageWidth != null && imageHeight != null) {
             CoordinateSpace(display.first, display.second, imageWidth, imageHeight)
         } else null
+        // Even a Canvas-only screen needs a one-use observation id for OCR, never a made-up target.
+        val frame = elementObservation ?: image?.let {
+            ElementObservation("s${ROOT_OBSERVATION_IDS.incrementAndGet()}", ElementSource.SCREENSHOT,
+                observedPackage.orEmpty(), null, emptyList(), nodeLimit, false)
+        }
         val content = RootDeviceJsonFormatter.observationJson(
             displayId, isVirtual, vdCapSnapshot, focusLease, verifiedInputLease, focusSnapshot,
-            display, accessibility != null, observedPackage, coordinateSpace, focus, elementObservation, nodes, capture, image,
+            display, accessibility != null, observedPackage, coordinateSpace, focus, frame, nodes, capture, image,
         )
-        return Observation(content, image, elementObservation, coordinateSpace, display)
+        return Observation(content, image, frame, coordinateSpace, display)
     }
 
     fun displayChangeRevision(lease: VirtualDisplayLease): Long? =
@@ -208,16 +214,14 @@ class RootShellDeviceController(
         val service = accessibilityClient()
         val revision = previousRevision?.let { service?.displayChangeRevision(lease.displayId, it, 220) }
         val waited = SystemClock.elapsedRealtime() - started
-        val snapshot = VirtualDisplayController.snapshotFor(lease)
-            ?: return Observation(RootDeviceJsonFormatter.expiredDisplayLease("observe_screen"), null, null, null)
-        val elements = service?.captureNodeSnapshot(maxNodes, lease.displayId)
-            ?.let { RootDeviceJsonFormatter.toElementObservation(it, maxNodes) }
+        if (!VirtualDisplayController.validate(lease) || guiLease != lease) {
+            return Observation(RootDeviceJsonFormatter.expiredDisplayLease("observe_screen"), null, null, null)
+        }
         logger.debug {
             "Agent device action=observe_after_action display=${lease.displayId} wait_ms=$waited " +
-                "changed=${revision != null && revision != previousRevision} " +
-                "tree_ms=${SystemClock.elapsedRealtime() - started - waited} nodes=${elements?.nodes?.size ?: 0}"
+                "changed=${revision != null && revision != previousRevision}"
         }
-        return Observation("", null, elements, null, snapshot.width to snapshot.height)
+        return observe(includeScreenshot = true, includeUiTree = true, maxNodes = maxNodes, displayId = lease.displayId)
     }
 
     fun tap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY, expectedLease: VirtualDisplayLease? = guiLease): String {

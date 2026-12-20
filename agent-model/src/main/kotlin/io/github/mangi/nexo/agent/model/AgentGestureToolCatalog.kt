@@ -9,6 +9,18 @@ object AgentGestureToolCatalog {
         tools
             .put(
                 AgentToolSchema.function(
+                    name = "phone_macro",
+                    description = "录制或回放当前会话的节点点击流程。start 开始录制，stop 保存，replay 逐步重新观察并匹配节点；失败时根据结果继续处理。录制仅支持 tap_element。",
+                    parameters = JSONObject().put("type", "object")
+                        .put("properties", JSONObject()
+                            .put("action", JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("start").put("stop").put("replay")))
+                            .put("name", JSONObject().put("type", "string")))
+                        .put("required", JSONArray().put("action").put("name"))
+                )
+            )
+            .put(
+                AgentToolSchema.function(
                     name = "tap",
                     description = "点击坐标。能用节点时优先 tap_element；看截图定位时用 coordinate_space=normalized（0–999），坐标来自 ui_nodes 时用 screen。",
                     parameters = JSONObject()

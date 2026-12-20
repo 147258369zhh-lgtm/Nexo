@@ -186,9 +186,25 @@ class AccessibilityNodeTreeCollector(
         if (service.windowContentGeneration(snapshot.windowId) != snapshot.contentGeneration &&
             !snapshot.hasUnambiguousIdentity(indexed)
         ) {
-            return AccessibilityNodeValidation.Invalid(
-                NodeActionResult.failure("STALE_CONTENT", "窗口内容已经变化，请重新观察屏幕"),
-            )
+            // Re-scan the live tree rather than assuming a truncated observation was unique.
+            // Keep the original node and location so approval still describes the dispatched target.
+            val live = captureNodeSnapshot(120, snapshot.displayId, cacheSnapshot = false)
+            val candidates = live?.indexedNodes?.filter(indexed::sameSemanticIdentity).orEmpty()
+            val match = candidates.singleOrNull()
+            if (!AccessibilityIdentityFreshnessPolicy.canConfirmLiveIdentity(
+                    hasStrongIdentity = indexed.hasStrongIdentity(),
+                    completeScan = live != null && !live.truncated && live.indexedNodes.size < 120,
+                    identityMatchCount = candidates.size,
+                    sameBounds = match != null && match.bounds == indexed.bounds,
+                    sameActionTargets = match != null &&
+                        match.clickTarget?.identity == indexed.clickTarget?.identity &&
+                        match.longClickTarget?.identity == indexed.longClickTarget?.identity &&
+                        match.scrollTarget?.identity == indexed.scrollTarget?.identity,
+                )) {
+                return AccessibilityNodeValidation.Invalid(
+                    NodeActionResult.failure("STALE_CONTENT", "窗口内容已经变化，请重新观察屏幕"),
+                )
+            }
         }
         val node = indexed.node
         if (!runCatching { node.refresh() }.getOrDefault(false)) {
@@ -208,6 +224,57 @@ class AccessibilityNodeTreeCollector(
         }
         return AccessibilityNodeValidation.Valid(indexed)
     }
+
+    internal fun relocateClickNode(snapshot: NodeSnapshot, index: Int): IndexedNode? {
+        val original = snapshot.indexedNodes.firstOrNull { it.index == index } ?: return null
+        if (original.password || original.editable || !original.hasStrongIdentity()) return null
+        if (snapshot.serviceToken != service.serviceToken) return null
+        val root = activeRootOnDisplay(snapshot.displayId) ?: return null
+        if (root.windowId != snapshot.windowId || root.packageName?.toString() != snapshot.packageName) return null
+        val live = captureNodeSnapshot(120, snapshot.displayId, cacheSnapshot = false) ?: return null
+        if (live.truncated || live.indexedNodes.size >= 120 || live.windowId != snapshot.windowId) return null
+        val matchIndex = AccessibilityClickRelocationPolicy.select(
+            original.relocationCandidate(), live.indexedNodes.map { it.relocationCandidate() },
+        ) ?: return null
+        val match = live.indexedNodes[matchIndex]
+        if (match.uniqueId != original.uniqueId || match.checked != original.checked ||
+            match.selected != original.selected || match.hint != original.hint || !match.enabled ||
+            match.clickTarget?.identity != original.clickTarget?.identity) return null
+        val selfTarget = original.clickTarget?.node == original.node && match.clickTarget?.node == match.node
+        if (!selfTarget && original.clickTarget?.node != match.clickTarget?.node) return null
+        val target = match.clickTarget ?: return null
+        if (target.resolveFor(match.node) == null || !match.node.isVisibleToUser || !match.node.isEnabled) return null
+        return match
+    }
+
+    internal fun unchangedExpandTarget(snapshot: NodeSnapshot, original: IndexedNode): Boolean {
+        if (snapshot.truncated || snapshot.indexedNodes.size >= 120) return false
+        val live = captureNodeSnapshot(120, snapshot.displayId, cacheSnapshot = false) ?: return false
+        if (live.truncated || live.indexedNodes.size >= 120 || live.serviceToken != snapshot.serviceToken ||
+            live.windowId != snapshot.windowId || live.packageName != snapshot.packageName ||
+            live.contentGeneration != snapshot.contentGeneration || live.nodes != snapshot.nodes) return false
+        val match = live.indexedNodes.filter(original::sameSemanticIdentity).singleOrNull() ?: return false
+        if (match.uniqueId != original.uniqueId || match.bounds != original.bounds ||
+            match.hint != original.hint || match.checked != original.checked ||
+            match.clickTarget?.identity != original.clickTarget?.identity) return false
+        val node = match.node
+        return node.isVisibleToUser && node.isEnabled && match.isSafeExpandTarget() &&
+            !clippedNodeBounds(node, snapshot.displayId).isEmpty
+    }
+
+    internal fun IndexedNode.isSafeExpandTarget(): Boolean {
+        val actions = node.supportedActionIds()
+        return AccessibilitySilentExpandPolicy.eligible(
+            text, desc, AccessibilityNodeInfo.ACTION_EXPAND in actions,
+            AccessibilityNodeInfo.ACTION_COLLAPSE in actions, clickTarget?.node == node,
+            node.isCheckable, node.isSelected, node.isEditable, node.isPassword, node.isLongClickable,
+        )
+    }
+
+    private fun IndexedNode.relocationCandidate() = AccessibilityClickRelocationPolicy.Candidate(
+        windowId, packageName, className, viewId, text, desc, password, editable,
+        bounds.left, bounds.top, bounds.right, bounds.bottom,
+    )
 
     fun findNode(
         node: AccessibilityNodeInfo,

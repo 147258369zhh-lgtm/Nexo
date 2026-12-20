@@ -133,6 +133,11 @@ object AgentContextAppToolCatalog {
                             "properties",
                             JSONObject()
                                 .put(
+                                    "package_name",
+                                    JSONObject().put("type", "string")
+                                        .put("description", "指定处理已知 DeepLink 的应用，未匹配时停止，不交给其他应用")
+                                )
+                                .put(
                                     "uri",
                                     JSONObject()
                                         .put("type", "string")
@@ -158,7 +163,7 @@ object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "observe_screen",
-                    description = "取得手机操作权并观察当前屏幕；其他会话占用时由 Runtime 等待。可选 session_id 选择此 Run 已拥有的显示；会话 ID 是不透明值，切换显示后必须重新 observe_screen。每个 Run 最多 3 个显示、总计最多 6 个。默认只返回前台应用、屏幕尺寸、observation_id 与可见 UI 节点，不附截图。节点为空、目标无法唯一识别、界面以 Canvas/地图/图片/二维码等视觉内容为主，或任务依赖颜色、图像、空间布局时，显式设置 include_screenshot=true；补截图时保持 include_ui_tree=true，以同一次新观察刷新节点和 observation_id，禁止把新截图与旧节点混用。节点动作必须原样携带同一次观察的 observation_id；树被截断但节点语义仍有效时，优先把 max_nodes 提高到 120 后重试。手机操作阶段完成后调用 release_gui，让其他会话继续；释放或用户接管后必须重新观察才能操作。",
+                    description = "取得手机操作权并观察当前屏幕；其他会话占用时由 Runtime 等待。可选 session_id 选择此 Run 已拥有的显示；会话 ID 是不透明值，切换显示后必须重新 observe_screen。每个 Run 最多 3 个显示、总计最多 6 个。默认只返回前台应用、屏幕尺寸、observation_id 与可见 UI 节点，没有可用元素时自动尝试附图。目标无法唯一识别、界面以 Canvas/地图/图片/二维码等视觉内容为主，或任务依赖颜色、图像、空间布局时，显式设置 include_screenshot=true；补截图时保持 include_ui_tree=true，以同一次新观察刷新节点和 observation_id，禁止把新截图与旧节点混用。节点动作必须原样携带同一次观察的 observation_id；树被截断但节点语义仍有效时，优先把 max_nodes 提高到 120 后重试。手机操作阶段完成后调用 release_gui，让其他会话继续；释放或用户接管后必须重新观察才能操作。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -170,6 +175,16 @@ object AgentContextAppToolCatalog {
                                         .put("type", "boolean")
                                         .put("default", AgentScreenObservationContract.DEFAULT_INCLUDE_SCREENSHOT)
                                         .put("description", "是否附加当前屏幕原图给模型，默认 false；仅在 UI 节点不足以完成任务时显式开启")
+                                )
+                                .put(
+                                    "offline_ocr",
+                                    JSONObject().put("type", "boolean").put("default", false)
+                                        .put("description", "同时截图并在本机识别文字，返回截图像素坐标，不调用云 OCR。")
+                                )
+                                .put(
+                                    "set_of_mark",
+                                    JSONObject().put("type", "boolean").put("default", false)
+                                        .put("description", "截取同帧节点并标注 @e1 等编号，按 marks 表映射至真实 index。")
                                 )
                                 .put(
                                     "include_ui_tree",

@@ -9,6 +9,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CliDeviceRoutingTest {
+    @Test fun statusPassesBoundRunInsteadOfUserArguments() = runBlocking {
+        var seen: String? = null
+        val handler = DeviceCliBridgeHandler(
+            statusProvider = { JSONObject() },
+            virtualDisplayStatus = { runId -> seen = runId; JSONObject().put("ready", true) },
+        )
+        val response = handler.handle(CliBridgeRequest("device", "status", mapOf("run_id" to "other"), runId = "owner"))
+        assertEquals("owner", seen)
+        assertTrue(JSONObject(response.payloadJson).getJSONObject("virtual_display").getBoolean("ready"))
+    }
+
     @Test fun logcatKeepsRunIdentityAndBoundsTheRead() = runBlocking {
         val seen = mutableListOf<Triple<String, Int, String?>>()
         val device = DeviceCliBridgeHandler { tool, args, runId ->

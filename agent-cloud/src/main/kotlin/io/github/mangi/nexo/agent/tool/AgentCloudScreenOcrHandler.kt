@@ -9,6 +9,7 @@ import org.json.JSONObject
 /** Coordinates current-screen OCR while the host owns and validates observation state. */
 class AgentCloudScreenOcrHandler(
     private val claimScreenshot: (JSONObject, Any?, Boolean) -> ScreenshotClaim,
+    private val recognizeOffline: suspend (AgentToolProtocol.ModelImage) -> JSONObject? = { null },
     private val beforeUpload: () -> ToolExecutionDecision,
     private val isClosed: () -> Boolean,
     private val isDisplayCurrent: (Any) -> Boolean,
@@ -24,7 +25,9 @@ class AgentCloudScreenOcrHandler(
         val initial = claimScreenshot(args, null, false)
         initial.error?.let { return text(it) }
 
-        when (val decision = beforeUpload()) {
+        if (isClosed()) throw AgentRunCancelledException()
+        val local = initial.image?.let { recognizeOffline(it) }
+        if (local == null) when (val decision = beforeUpload()) {
             ToolExecutionDecision.Allow -> Unit
             is ToolExecutionDecision.Reject -> return text(error(decision.code, decision.message))
         }
@@ -42,6 +45,13 @@ class AgentCloudScreenOcrHandler(
             return text(error("NO_OBSERVATION", "上传前显示状态已变化，请重新观察屏幕后再识别"))
         }
 
+        if (local != null) {
+            return AgentToolProtocol.ToolResult(
+                local.put("ok", true).put("operation", "ocr").put("uploaded", false)
+                    .put("observation_id", args.optString("observation_id")).toString(),
+                sensitive = true, boundarySensitive = true,
+            )
+        }
         return try {
             executeCloudDocumentOcr(call, args, image)
         } catch (failure: CloudApiException) {

@@ -22,6 +22,19 @@ class AgentAccessibilityToolArgumentsTest {
     }
 
     @Test
+    fun screenshotCoordinatesReachObservationBoundedMapperForAllGestureTools() {
+        for (name in listOf("tap", "long_press")) {
+            AgentAccessibilityToolArguments.validate(name, JSONObject("""{"x":1200,"y":2400,"coordinate_space":" SCREENSHOT "}"""))
+        }
+        for (name in listOf("tap_area", "swipe")) {
+            AgentAccessibilityToolArguments.validate(name, JSONObject("""{"x1":0,"y1":0,"x2":1200,"y2":2400,"coordinate_space":"screenshot"}"""))
+        }
+        assertThrows(InvalidToolArgumentException::class.java) {
+            AgentAccessibilityToolArguments.validate("tap", JSONObject("""{"x":0,"y":0,"coordinate_space":"unknown"}"""))
+        }
+    }
+
+    @Test
     fun elementActionsRejectNegativeIndexes() {
         val error = assertThrows(InvalidToolArgumentException::class.java) {
             AgentAccessibilityToolArguments.validate("tap_element", JSONObject("""{"index":-1}"""))

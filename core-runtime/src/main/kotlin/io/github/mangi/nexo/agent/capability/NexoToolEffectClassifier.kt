@@ -68,7 +68,7 @@ object NexoToolEffectClassifier {
     fun readOnlyToolIds(): List<String> = readOnly.toList()
 
     private val gui = setOf(
-        "tap", "tap_area", "tap_element", "long_press", "long_press_element", "swipe", "scroll",
+        "phone_macro", "tap", "tap_area", "tap_element", "long_press", "long_press_element", "swipe", "scroll",
         "scroll_element", "type_text", "input_text", "replace_text", "clear_text", "paste_text",
         "press_key", "open_system_panel", "present_to_user", "launch_app", "open_uri", "browser_use",
     )

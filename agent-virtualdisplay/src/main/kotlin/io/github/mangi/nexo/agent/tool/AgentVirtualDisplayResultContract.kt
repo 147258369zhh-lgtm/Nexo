@@ -28,8 +28,21 @@ object AgentVirtualDisplayResultContract {
     fun addReadiness(result: JSONObject, snapshot: VirtualDisplaySnapshot): JSONObject = result.apply {
         put("readiness", snapshot.readiness.name.lowercase())
         snapshot.failureReason?.let { put("display_failure", it) }
-        put("input_ready", snapshot.canTryInput && !snapshot.userControlling)
+        put("input_ready", snapshot.canTryInput && !snapshot.userControlling && !snapshot.needsIntervention)
         put("backend", snapshot.backend.name.lowercase())
         put("session_id", snapshot.sessionId)
+    }
+
+    /** The screenshot bytes travel in ToolResult.images, alongside this structured receipt. */
+    fun addObservation(
+        result: JSONObject,
+        ocr: JSONObject?,
+        uiTree: JSONObject?,
+        screenshotAvailable: Boolean,
+    ): JSONObject = result.apply {
+        put("observation", JSONObject()
+            .put("ocr", ocr ?: JSONObject.NULL)
+            .put("ui_tree", uiTree ?: JSONObject.NULL)
+            .put("screenshot_available", screenshotAvailable))
     }
 }

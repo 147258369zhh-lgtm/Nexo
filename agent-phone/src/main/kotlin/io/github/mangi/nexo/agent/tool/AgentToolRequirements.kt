@@ -27,7 +27,7 @@ object AgentToolRequirements {
             RootRequirement.NONE,
             "goal_manage", "plan_manage", "request_user_input",
             "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "fetch_url",
-            "observe_screen", "release_gui", "tap", "tap_area", "tap_element", "long_press",
+            "observe_screen", "release_gui", "phone_macro", "tap", "tap_area", "tap_element", "long_press",
             "long_press_element", "swipe", "scroll", "scroll_element", "type_text", "input_text",
             "replace_text", "clear_text", "set_clipboard", "get_clipboard", "paste_text",
             "wait", "wait_for_text", "wait_for_package", "open_system_panel",
@@ -85,7 +85,7 @@ object AgentToolRequirements {
             "press_key", "open_system_panel", "wait_for_text", "wait_for_package",
         ).forEach { name -> put(name, getValue(name).copy(wirelessAdbFallback = true)) }
         listOf(
-            "observe_screen", "launch_app", "present_to_user", "open_uri", "open_system_panel",
+            "observe_screen", "phone_macro", "launch_app", "present_to_user", "open_uri", "open_system_panel",
             "wait", "wait_for_text", "wait_for_package", "set_clipboard", "get_clipboard",
         ).forEach { name -> put(name, getValue(name).copy(gui = true)) }
         listOf(

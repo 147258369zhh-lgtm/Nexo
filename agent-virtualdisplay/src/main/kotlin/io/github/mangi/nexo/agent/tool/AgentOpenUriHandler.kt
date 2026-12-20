@@ -41,6 +41,13 @@ class AgentOpenUriHandler(private val host: Host) {
 
         val context = host.requireLaunchContext()
         val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (args.has("package_name")) {
+            val targetPackage = args.optString("package_name").trim()
+            if (targetPackage.length > 255 || !targetPackage.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+"))) {
+                return errorResult("INVALID_ARGUMENT", "目标包名无效")
+            }
+            intent.setPackage(targetPackage)
+        }
         if (!host.canResolveActivity(context, intent)) return errorResult("NO_ACTIVITY", "没有应用可以处理该 URI")
         val plan = host.planDisplayLaunch(
             CanvasRoutingPolicy.RequestedDisplay.AUTO,

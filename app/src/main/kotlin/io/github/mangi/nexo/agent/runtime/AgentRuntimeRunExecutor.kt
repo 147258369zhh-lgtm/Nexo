@@ -192,7 +192,7 @@ internal class AgentRuntimeRunExecutor(
                 prepared.currentModel.set(model)
                 session.telemetry?.modelAttempt(model)
             }
-            suspend fun completeWith(originalConfig: ModelConfig): io.github.mangi.nexo.agent.model.AgentModelResponse.Text {
+            suspend fun completeWith(originalConfig: ModelConfig, prompt: String = request.prompt): io.github.mangi.nexo.agent.model.AgentModelResponse.Text {
                 val baseConfig = if (prepared.simpleChatMode) {
                     originalConfig.copy(
                         supportsTools = false, terminalTools = false, browserTools = false,
@@ -251,7 +251,7 @@ internal class AgentRuntimeRunExecutor(
                     },
                     capabilitiesProvider = { toolCapabilities.capture(appContext) },
                     workflowModeInstruction = prepared.workflowModeInstruction,
-                    prompt = if (resumeHistoryOnly) "" else request.prompt,
+                    prompt = if (resumeHistoryOnly) "" else prompt,
                     assistantScreenContext = request.assistantScreenContext,
                     toolExecutor = activeRouter.runToolExecutor,
                     images = if (resumeHistoryOnly) emptyList() else request.images,
@@ -296,6 +296,19 @@ internal class AgentRuntimeRunExecutor(
             }
 
             executionPhase = "execute"
+            val uiPayload = prepared.uiPayload
+            val macroName = if (request.operation == AgentRuntimeWire.OP_CHAT &&
+                request.handoff?.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE &&
+                canonicalRun.source == io.github.zhh_lgtm.nexo.kernel.api.RunSource.CHAT &&
+                canonicalRun.mode == io.github.zhh_lgtm.nexo.kernel.api.RunMode.CHAT &&
+                canonicalRun.parentRunId == null && canonicalRun.taskId == null && canonicalRun.goalId == null &&
+                prepared.recoveredInput == null && !request.resumeFromApproval && request.resumedFromRunId == null &&
+                !prepared.simpleChatMode && prepared.roleplayContext == null && prepared.meetingId == null &&
+                prepared.taskId == null && prepared.trustedMemoryTurn && request.images.isEmpty() &&
+                uiPayload != null && uiPayload.sourcePluginIds.isEmpty() && uiPayload.sourcePluginRequestIds.isEmpty() &&
+                uiPayload.promptSupplement == null && uiPayload.supplements.isEmpty() &&
+                uiPayload.workflowCommand == null && !uiPayload.reviewRequested
+            ) PhoneMacroDirectCommand.parse(request.prompt) else null
             val completedResponse = if (prepared.projectReceipt != null ||
                 prepared.explicitMemoryCommand && (prepared.explicitMemoryReceipt != null || !prepared.memoryEnabled)
             ) {
@@ -305,6 +318,15 @@ internal class AgentRuntimeRunExecutor(
                 runController.throwIfCancelled()
                 val text = SkillEvolution.requestDraft(appContext, request.runId, prepared.runMemoryScope.key, request.prompt)
                 io.github.mangi.nexo.agent.model.AgentModelResponse.Text(text, transcript = listOf(ConversationMessage("assistant", text)))
+            } else if (macroName != null) {
+                val receipt = activeRouter.replayUserPhoneMacro(macroName)
+                val outcome = PhoneMacroDirectCommand.outcome(receipt.content)
+                if (outcome.fallbackPrompt != null) {
+                    completeWith(request.config, "${request.prompt}\n\n${outcome.fallbackPrompt}")
+                } else {
+                    val text = outcome.text
+                    io.github.mangi.nexo.agent.model.AgentModelResponse.Text(text, transcript = listOf(ConversationMessage("assistant", text)))
+                }
             } else {
                 completeWith(request.config)
             }
@@ -316,7 +338,7 @@ internal class AgentRuntimeRunExecutor(
             if (prepared.skillDraftCommand) runCatching {
                 SkillEvolution.finishDraft(appContext, request.runId, auxiliaryLocalOnly)
             }.onFailure { reportAuxiliaryFailure("Skill draft privacy settlement", it) }
-            if (prepared.projectReceipt == null && !prepared.explicitMemoryCommand && !prepared.skillDraftCommand &&
+            if (macroName == null && prepared.projectReceipt == null && !prepared.explicitMemoryCommand && !prepared.skillDraftCommand &&
                 !skillEvidence.truncated && !runController.isCancelled && prepared.roleplayContext == null &&
                 request.operation == AgentRuntimeWire.OP_CHAT
             ) {

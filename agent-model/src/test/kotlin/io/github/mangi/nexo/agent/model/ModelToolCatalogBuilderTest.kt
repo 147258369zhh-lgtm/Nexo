@@ -33,7 +33,7 @@ class ModelToolCatalogBuilderTest {
             assertEquals(
                 listOf(
                     "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri",
-                    "observe_screen", "release_gui", "tap", "tap_area", "tap_element", "long_press",
+                    "observe_screen", "release_gui", "phone_macro", "tap", "tap_area", "tap_element", "long_press",
                     "long_press_element", "swipe", "scroll", "scroll_element", "input_text", "type_text",
                     "set_clipboard", "get_clipboard", "press_key", "wait", "wait_for_text", "wait_for_package",
                     "open_system_panel", "device:true:false:false", "web_search", "fetch_url", "browser_use",

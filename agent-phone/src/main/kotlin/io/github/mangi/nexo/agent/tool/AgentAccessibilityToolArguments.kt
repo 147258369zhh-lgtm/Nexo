@@ -13,8 +13,8 @@ object AgentAccessibilityToolArguments {
                 val keys = if (name == "tap" || name == "long_press") listOf("x", "y") else listOf("x1", "y1", "x2", "y2")
                 keys.forEach { args.getInt(it) }
                 val space = args.optString("coordinate_space").trim().lowercase(Locale.ROOT)
-                if (space !in setOf("normalized", "screen")) {
-                    throw InvalidToolArgumentException("coordinate_space 必须是 normalized 或 screen")
+                if (space !in setOf("normalized", "screen", "screenshot")) {
+                    throw InvalidToolArgumentException("coordinate_space 必须是 normalized、screen 或 screenshot")
                 }
                 if (space == "normalized" && keys.any { args.getInt(it) !in 0..999 }) {
                     throw InvalidToolArgumentException("normalized 坐标必须在 0–999 范围内")

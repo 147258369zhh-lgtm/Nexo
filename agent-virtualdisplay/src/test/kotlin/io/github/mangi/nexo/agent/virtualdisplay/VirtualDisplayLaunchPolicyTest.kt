@@ -4,10 +4,27 @@ import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy.CanvasTarge
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy.RequestedDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VirtualDisplayLaunchPolicyTest {
+    @Test fun allDisplayProfilesDestroyRemainingContentOnRemoval() {
+        assertTrue(CanvasRoutingPolicy.FLAG_CANDIDATES.isNotEmpty())
+        CanvasRoutingPolicy.FLAG_CANDIDATES.forEach { flags ->
+            assertTrue(CanvasRoutingPolicy.destroysContentOnRemoval(flags))
+            assertFalse(CanvasRoutingPolicy.destroysContentOnRemoval(flags and CanvasRoutingPolicy.FLAG_DESTROY_CONTENT_ON_REMOVAL.inv()))
+        }
+    }
+
+    @Test fun rootDisplayReadyRejectsFlagsThatCanMoveContentOnRemoval() {
+        val flags = CanvasRoutingPolicy.CAPTURE_COMPAT_FLAGS
+        assertEquals(VirtualDisplayCommandMain.DisplayReady(7, flags),
+            VirtualDisplayCommandMain.parseDisplayReadyLine("NEXO_VD_READY:7:$flags"))
+        val unsafeFlags = flags and CanvasRoutingPolicy.FLAG_DESTROY_CONTENT_ON_REMOVAL.inv()
+        assertNull(VirtualDisplayCommandMain.parseDisplayReadyLine("NEXO_VD_READY:7:$unsafeFlags"))
+    }
+
     private fun plan(
         requested: RequestedDisplay = RequestedDisplay.AUTO,
         enabled: Boolean = true,

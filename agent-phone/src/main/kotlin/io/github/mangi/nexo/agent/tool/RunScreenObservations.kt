@@ -8,7 +8,11 @@ import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentScreenObservationContract
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayInterventionDetector
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
+import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayInterventionReason
+import kotlinx.coroutines.CancellationException
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayReadiness
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplaySnapshot
 import io.github.mangi.nexo.core.AgentLogger
@@ -105,6 +109,10 @@ class RunScreenObservations(
         val virtual = if (guiGeneration != null && CanvasRoutingPolicy.isVirtualDisplay(display.activeDisplayId)) {
             display.currentDisplaySnapshot()
         } else null
+        if (virtual?.needsIntervention == true && name != "release_gui") {
+            clear()
+            return textResult(errorResult("DISPLAY_NEEDS_INTERVENTION", "虚拟屏等待用户处理，交回后请重新观察。"))
+        }
         if (virtual?.userControlling == true && name != "release_gui") {
             clear()
             return textResult(errorResult(
@@ -126,7 +134,7 @@ class RunScreenObservations(
         return null
     }
 
-    fun observeScreen(args: JSONObject, generation: Long?): AgentToolProtocol.ToolResult {
+    suspend fun observeScreen(args: JSONObject, generation: Long?): AgentToolProtocol.ToolResult {
         display.selectRequestedSession(args)?.let { return textResult(it) }
         display.preservePublishedObservationUntilOwnerRejects()
         val startedAt = SystemClock.elapsedRealtime()
@@ -136,6 +144,9 @@ class RunScreenObservations(
         val displayBefore = if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
             val snapshot = display.refreshLaunchObservation()
                 ?: throw DisplayRoutingException()
+            if (snapshot.needsIntervention) return textResult(errorResult(
+                "DISPLAY_NEEDS_INTERVENTION", "虚拟屏等待用户处理，交回后请重新观察。",
+            ))
             if (snapshot.userControlling) return textResult(errorResult(
                 "DISPLAY_USER_CONTROLLING", "用户正在操作虚拟屏，归还后请先重新观察。",
             ))
@@ -153,36 +164,20 @@ class RunScreenObservations(
                 maxNodes = options.maxNodes,
                 displayId = displayId,
             )
-        if (disconnectCount != accessibilityDisconnectCount()) {
-            return textResult(errorResult("ACCESSIBILITY_OBSERVATION_INTERRUPTED", "观察期间无障碍连接发生变化，请重新观察。"))
+        val capturedAt = SystemClock.elapsedRealtime()
+        val content = JSONObject(observation.content)
+        if (!content.optBoolean("ok")) return textResult(content.toString())
+        val receipt = ScreenVision.prepare(observation, displayBefore != null, options)
+        val frame = observation.publishable(generation, disconnectCount, displayBefore, capturedAt)
+        interruption(frame)?.let {
+            clear()
+            return textResult(errorResult(it, "观察期间屏幕或无障碍连接发生变化，请重新观察。"))
         }
-        if (displayBefore != null) {
-            val current = display.currentDisplaySnapshot()
-            if (current.lease != displayBefore.lease || current.userControlling ||
-                current.manualInputGeneration != displayBefore.manualInputGeneration ||
-                current.width != displayBefore.width || current.height != displayBefore.height) {
-                clear()
-                return textResult(errorResult("DISPLAY_OBSERVATION_INTERRUPTED", "观察期间虚拟屏发生变化，请重新观察。"))
-            }
-        }
-        publishedObservation.set(
-            PublishedObservation(
-                disconnectCount = disconnectCount,
-                elements = observation.elementObservation,
-                coordinateSpace = observation.coordinateSpace,
-                generation = generation.takeIf { JSONObject(observation.content).optBoolean("ok") },
-                screenshot = observation.image.takeIf {
-                    (options.includeScreenshot || observation.image != null) &&
-                        JSONObject(observation.content).optBoolean("ok")
-                },
-                observedAtElapsedRealtime = SystemClock.elapsedRealtime(),
-                displayLease = displayBefore?.lease,
-                manualInputGeneration = displayBefore?.manualInputGeneration ?: -1,
-                displayWidth = displayBefore?.width,
-                displayHeight = displayBefore?.height,
-            ),
-        )
-        observation.elementObservation?.let { observationPlanner.record(observationSignature(it), changed = true) }
+        frame.elements?.let { observationPlanner.observe(observationSignature(it, frame)) }
+        intervention(frame, receipt, false)?.let { return textResult(it.toString()) }
+        publishedObservation.set(frame)
+        receipt.ocr?.let { content.put("ocr", it) }
+        if (options.setOfMark) content.put("marks", receipt.rendered?.marks ?: org.json.JSONArray())
         logger.debug {
             "Agent local tool action=observe_screen outcome=completed " +
                 "display=$displayId observation=${observation.elementObservation?.id} " +
@@ -190,30 +185,30 @@ class RunScreenObservations(
                 "image=${observation.image?.bytes ?: 0} elapsed_ms=${SystemClock.elapsedRealtime() - startedAt} " +
                 "coordinate=${observation.coordinateSpace?.summary()}"
         }
-        return AgentToolProtocol.ToolResult(
-            content = display.addDisplaySessions(JSONObject(observation.content)).toString(),
-            images = listOfNotNull(observation.image)
-        )
+        return screenResult(display.addDisplaySessions(content), receipt)
     }
 
-    fun afterAction(action: () -> String): AgentToolProtocol.ToolResult {
-        val lease = display.activeDisplayLease.takeIf { screenObservationProvider == null }
-        val previousRevision = lease?.let(deviceController::displayChangeRevision)
+    suspend fun afterAction(action: () -> String): AgentToolProtocol.ToolResult {
+        val lease = display.activeDisplayLease
+        val previousRevision = lease?.takeIf { screenObservationProvider == null }?.let(deviceController::displayChangeRevision)
+        val displayBefore = lease?.takeIf { display.isCurrentLease(it) }?.let { display.currentDisplaySnapshot() }
+        val disconnectCount = accessibilityDisconnectCount()
         val started = SystemClock.elapsedRealtime()
         val raw = action()
         if (lease != null) {
             logger.debug { "Agent device action=virtual_input display=${lease.displayId} elapsed_ms=${SystemClock.elapsedRealtime() - started}" }
         }
-        return afterAction(raw, previousRevision.takeIf { lease == display.activeDisplayLease })
+        return afterAction(raw, lease, displayBefore, previousRevision, disconnectCount)
     }
 
-    /**
-     * 成功的 GUI 动作附带一次轻量观察：只读 UI 树、不截图，节点数减半。
-     * 模型据此确认动作生效并直接用新的 observation_id 继续操作，不必再单独 observe_screen；
-     * 失败或结果未知的动作不附带，保持"先重新观察"的既有约束。
-     */
-    @JvmOverloads
-    private fun afterAction(raw: String, previousRevision: Long? = null): AgentToolProtocol.ToolResult {
+    /** Only successful actions can advance a frame. A failed follow-up must never cause an action retry. */
+    private suspend fun afterAction(
+        raw: String,
+        actionLease: VirtualDisplayLease?,
+        displayBefore: VirtualDisplaySnapshot?,
+        previousRevision: Long?,
+        disconnectCount: Int,
+    ): AgentToolProtocol.ToolResult {
         if (isClosed()) throw AgentRunCancelledException()
         val result = runCatching { JSONObject(raw) }.getOrNull()
         if (result == null) return textResult(raw)
@@ -227,87 +222,122 @@ class RunScreenObservations(
             }
             return textResult(raw)
         }
-        val before = publishedObservation.get().elements
-        val disconnectCount = accessibilityDisconnectCount()
-        val actionLease = display.activeDisplayLease
+        val previousFrame = publishedObservation.get()
+        val before = previousFrame.elements
         val displayId = display.activeDisplayId
-        if (CanvasRoutingPolicy.isVirtualDisplay(displayId) &&
-            (actionLease == null || !display.isCurrentLease(actionLease))) {
+        if (actionLease != display.activeDisplayLease || CanvasRoutingPolicy.isVirtualDisplay(displayId) &&
+            (actionLease == null || displayBefore == null || !display.isCurrentLease(actionLease))) {
             clear()
             result.put("after_observation_error", "DISPLAY_SESSION_CHANGED")
             actionLease?.let { result.put("source_session_id", it.sessionId).put("source_display_id", it.displayId) }
             return textResult(result.toString())
         }
-        val displayBefore = actionLease?.let { display.currentDisplaySnapshot() }
-        if (displayBefore?.userControlling == true) {
+        if (displayBefore?.userControlling == true || displayBefore?.needsIntervention == true) {
             clear()
             result.put("after_observation_error", "DISPLAY_USER_CONTROLLING")
             return textResult(result.toString())
         }
         val after = runCatching {
-            screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS) ?: if (actionLease != null) {
+            screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS.copy(includeScreenshot = actionLease != null)) ?: if (actionLease != null) {
                 deviceController.observeVirtualDisplayAfterAction(actionLease, previousRevision, AFTER_ACTION_OPTIONS.maxNodes)
             } else {
                 deviceController.observe(includeScreenshot = false, includeUiTree = true,
                     maxNodes = AFTER_ACTION_OPTIONS.maxNodes, displayId = displayId)
             }
         }.getOrElse { throwable ->
+            if (throwable is CancellationException || throwable is AgentRunCancelledException ||
+                throwable is InterruptedException || throwable is Error) throw throwable
             logger.debug { "Agent local tool after-action observation failed: type=${throwable.javaClass.simpleName}" }
             clear()
             result.put("after_observation_error", "SCREEN_OBSERVATION_UNAVAILABLE")
             return textResult(result.toString())
         }
-        if (disconnectCount != accessibilityDisconnectCount()) {
+        val frame = after.publishable(publishedObservation.get().generation, disconnectCount,
+            displayBefore, SystemClock.elapsedRealtime())
+        val receipt = ScreenVision.prepare(after, actionLease != null, AFTER_ACTION_OPTIONS)
+        val error = interruption(frame)
+        val elements = after.elementObservation
+        if (error != null || elements == null) {
             clear()
-            result.put("after_observation_error", "ACCESSIBILITY_OBSERVATION_INTERRUPTED")
-            return textResult(result.toString()) // 动作已成功，不因后续观察失败诱发模型重放。
+            return textResult(result.put("after_observation_error", error ?: "UI_TREE_UNAVAILABLE").toString())
         }
-        if (actionLease != null && !display.isCurrentLease(actionLease)) {
-            clear()
-            result.put("after_observation_error", "DISPLAY_SESSION_CHANGED")
-            return textResult(result.toString())
+        val previousSignature = before?.let { observationSignature(it, previousFrame) }
+        val nextSignature = observationSignature(elements, frame)
+        observationPlanner.record(nextSignature, changed = previousSignature != null && previousSignature != nextSignature)
+        intervention(frame, receipt, observationPlanner.shouldBreakLoop())?.let {
+            return textResult(result.put("after_observation_error", it.getString("code"))
+                .put("intervention", it).toString())
         }
-        if (displayBefore != null) {
-            val current = display.currentDisplaySnapshot()
-            if (current.userControlling || current.manualInputGeneration != displayBefore.manualInputGeneration ||
-                current.width != displayBefore.width || current.height != displayBefore.height) {
-                clear()
-                result.put("after_observation_error", "DISPLAY_OBSERVATION_INTERRUPTED")
-                return textResult(result.toString())
-            }
-        }
-        val elements = after.elementObservation ?: run {
-            if (actionLease == null) return textResult(raw)
-            clear()
-            result.put("after_observation_error", "UI_TREE_UNAVAILABLE")
-            return textResult(result.toString())
-        }
-        // 新快照取代动作前的快照：旧 index 在界面变化后本就不可靠，继续保留只会让模型误用。
-        publishedObservation.set(publishedObservation.get().copy(
-            elements = elements,
-            displayLease = actionLease.takeIf { CanvasRoutingPolicy.isVirtualDisplay(displayId) },
-            screenshot = null,
-            observedAtElapsedRealtime = 0L,
-        ))
-        val previousSignature = before?.let(::observationSignature)
-        val nextSignature = observationSignature(elements)
-        observationPlanner.record(nextSignature, changed = previousSignature != nextSignature)
-        val summary = AgentAfterActionSummary.build(before, elements, after.screenSize)
+        publishedObservation.set(frame)
+        val summary = AgentAfterActionSummary.build(before, elements, after.screenSize).put("display_id", displayId)
         if (before != null && previousSignature != nextSignature && actionLease != null) {
+            if (elements.nodes.isEmpty() && before.nodes.isEmpty()) summary.put("screen_changed", true)
             deviceController.recordVerifiedInput(actionLease)
         }
-        result.put("after", summary.put("display_id", displayId))
+        if (actionLease != null) {
+            AgentVirtualDisplayResultContract.addObservation(result, receipt.ocr, summary, receipt.rendered != null)
+            // Keep existing receipt keys without repeating the full tree in the model context.
+            result.put("after", JSONObject().put("observation_id", elements.id).put("display_id", displayId)
+                .put("screen_changed", summary.getBoolean("screen_changed")))
+        } else {
+            result.put("after", summary)
+            receipt.ocr?.let { result.put("ocr", it) }
+        }
         if (observationPlanner.shouldBreakLoop()) {
             result.put("observation_loop", true)
                 .put("observation_loop_note", "连续动作没有产生可见变化；请停止重复动作，换目标或请求用户确认")
         }
-        return textResult(result.toString())
+        return screenResult(result, receipt)
     }
 
-    private fun observationSignature(observation: RootShellDeviceController.ElementObservation): String =
-        observation.nodes.joinToString("\u001f") { node ->
-            listOf(node.className, node.viewId, node.text, node.desc, node.bounds.toShortString()).joinToString("|")
-        }
+    private fun RootShellDeviceController.Observation.publishable(
+        generation: Long?, disconnectCount: Int, snapshot: VirtualDisplaySnapshot?, capturedAt: Long,
+    ) = PublishedObservation(
+        elements = elementObservation, coordinateSpace = coordinateSpace, generation = generation,
+        screenshot = image, observedAtElapsedRealtime = capturedAt, disconnectCount = disconnectCount,
+        displayLease = snapshot?.lease, manualInputGeneration = snapshot?.manualInputGeneration ?: -1,
+        displayWidth = snapshot?.width, displayHeight = snapshot?.height,
+    )
+
+    private fun interruption(frame: PublishedObservation): String? {
+        if (isClosed()) throw AgentRunCancelledException()
+        if (frame.disconnectCount != accessibilityDisconnectCount()) return "ACCESSIBILITY_OBSERVATION_INTERRUPTED"
+        if (frame.displayLease?.let { !display.isCurrentLease(it) } == true) return "DISPLAY_SESSION_CHANGED"
+        if (!isObservationDisplayCurrent(frame)) return "DISPLAY_OBSERVATION_INTERRUPTED"
+        return null
+    }
+
+    private fun intervention(frame: PublishedObservation, receipt: ScreenVision.Receipt, stuck: Boolean): JSONObject? {
+        val lease = frame.displayLease ?: return null
+        val nodes = frame.elements?.nodes.orEmpty()
+        val reason = VirtualDisplayInterventionDetector.detect(
+            receipt.ocr?.optString("text").orEmpty(),
+            nodes.joinToString("\n") { "${it.text} ${it.desc} ${it.hint}" }, stuck,
+        ) ?: if (nodes.any { it.password }) VirtualDisplayInterventionReason.LOGIN else return null
+        clear()
+        observationPlanner.clear()
+        val prompt = "虚拟屏需要您接管，处理完毕后可交回 AI 继续。"
+        val paused = VirtualDisplayController.requestIntervention(reason, prompt, false, lease)
+        return JSONObject().put("ok", false)
+            .put("code", if (paused) "DISPLAY_NEEDS_INTERVENTION" else "DISPLAY_SESSION_CHANGED")
+            .put("reason", reason.name).put("message", prompt)
+    }
+
+    private fun screenResult(content: JSONObject, receipt: ScreenVision.Receipt): AgentToolProtocol.ToolResult {
+        val image = receipt.rendered?.image
+        val privateData = image != null || receipt.ocr != null || content.has("observation")
+        return AgentToolProtocol.ToolResult(content.toString(), listOfNotNull(image),
+            sensitive = privateData, boundarySensitive = true.takeIf { privateData })
+    }
+
+    private fun observationSignature(
+        observation: RootShellDeviceController.ElementObservation, frame: PublishedObservation,
+    ): String = observation.nodes.joinToString("\u001f",
+        prefix = "${frame.displayLease?.sessionId}|${observation.packageName}|${observation.windowId}|" +
+            if (observation.nodes.isEmpty()) frame.screenshot?.reference?.hashCode().toString() else "") { node ->
+        listOf(node.className, node.viewId, node.text, node.desc, node.checked, node.selected,
+            node.bounds.toShortString()).joinToString("|")
+    }
 
     private fun errorResult(code: String, message: String): String =
         JSONObject()
@@ -323,5 +353,5 @@ class RunScreenObservations(
 private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     includeScreenshot = false,
     includeUiTree = true,
-    maxNodes = 30,
+    maxNodes = AgentScreenObservationContract.DEFAULT_MAX_NODES,
 )

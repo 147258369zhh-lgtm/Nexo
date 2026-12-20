@@ -70,6 +70,10 @@ object CanvasRoutingPolicy {
         CAPTURE_COMPAT_FLAGS,
     )
 
+    /** Never create a display whose removal can move its remaining tasks to the main display. */
+    fun destroysContentOnRemoval(flags: Int): Boolean =
+        flags and FLAG_DESTROY_CONTENT_ON_REMOVAL != 0
+
     fun flagProfile(flags: Int): VirtualDisplayFlagProfile = when (flags) {
         TRUSTED_INTERACTIVE_FLAGS -> VirtualDisplayFlagProfile.TRUSTED_INTERACTIVE
         INTERACTIVE_COMPAT_FLAGS -> VirtualDisplayFlagProfile.INTERACTIVE_COMPAT

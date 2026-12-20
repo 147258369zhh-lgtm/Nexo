@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.Display
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayEvent
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayInterventionReason
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayState
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayTransitionRecord
@@ -356,7 +355,7 @@ class VirtualDisplaySessionController(
             releaseGeneration.incrementAndGet()
             if (!hasResourcesLocked() && mutableSnapshots.value.lifecycle == VirtualDisplayLifecycle.IDLE) {
                 launchHealth.resetRecoveryStateLocked()
-                modeManager.stateMachine.dispatch(VirtualDisplayEvent.Release("noop"))
+                modeManager.onLeaseReleasedLocked("noop")
                 // Ownership can already be reserved before the first surface is allocated.
                 mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
                 return
@@ -369,7 +368,7 @@ class VirtualDisplaySessionController(
             currentSessionId = ""
             transport.resetStateLocked()
             controllerContext = null
-            modeManager.stateMachine.dispatch(VirtualDisplayEvent.Release("released"))
+            modeManager.onLeaseReleasedLocked("released")
             mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
         }
     }

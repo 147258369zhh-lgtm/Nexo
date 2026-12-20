@@ -51,23 +51,45 @@ class AccessibilityActionExecutor(
         NOT_DISPATCHED,
         STALE_LEASE,
         OUTCOME_UNKNOWN,
+        TARGET_CHANGED,
     }
 
     fun clickNode(
         snapshot: NodeSnapshot,
         index: Int,
         guard: AccessibilityDispatchGuard,
-    ): NodeActionResult = withValidatedIndexedNode(snapshot, index) { indexed ->
+    ): NodeActionResult = withValidatedClickNode(snapshot, index) { indexed ->
         val node = indexed.node
         val actionable = indexed.clickTarget?.resolveFor(node)
         if (indexed.clickTarget != null && actionable == null) {
             NodeActionResult.failure("STALE_ACTION_TARGET", "节点的可点击目标已经变化，请重新观察屏幕")
         } else if (actionable != null) {
+            val safeExpand = nodeCollector.run { indexed.isSafeExpandTarget() }
             when (performNodeAction(
                 actionable, AccessibilityNodeInfo.ACTION_CLICK, guard = guard,
                 displayId = snapshot.displayId,
             )) {
-                ActionDispatch.ACCEPTED -> NodeActionResult.success(method = "ACTION_CLICK")
+                ActionDispatch.ACCEPTED -> {
+                    val accepted = NodeActionResult.success(method = "ACTION_CLICK")
+                    if (!safeExpand || Looper.myLooper() == Looper.getMainLooper()) return@withValidatedClickNode accepted
+                    try {
+                        Thread.sleep(250L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return@withValidatedClickNode accepted
+                    }
+                    val bounds = nodeCollector.clippedNodeBounds(node, snapshot.displayId)
+                    if (bounds.isEmpty || bounds != indexed.bounds) return@withValidatedClickNode accepted
+                    dispatchGestureResult(
+                        path = Path().apply {
+                            moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+                            lineTo(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+                        },
+                        durationMs = 50L, successMethod = "GESTURE_TAP",
+                        displayId = snapshot.displayId, guard = guard,
+                        beforeDispatch = { nodeCollector.unchangedExpandTarget(snapshot, indexed) },
+                    ).let { if (it.code == "GESTURE_TARGET_CHANGED") accepted else it }
+                }
                 ActionDispatch.REJECTED -> {
                     val bounds = nodeCollector.clippedNodeBounds(node, snapshot.displayId)
                     if (!bounds.isEmpty) {
@@ -314,6 +336,24 @@ class AccessibilityActionExecutor(
         }
     }
 
+    private fun withValidatedClickNode(
+        snapshot: NodeSnapshot,
+        index: Int,
+        block: (IndexedNode) -> NodeActionResult,
+    ): NodeActionResult {
+        val validation = mainThread.runOnMainSync {
+            val result = nodeCollector.validateNode(snapshot, index)
+            if (result is AccessibilityNodeValidation.Invalid &&
+                result.result.code in setOf("STALE_NODE", "STALE_CONTENT", "IDENTITY_CHANGED")) {
+                nodeCollector.relocateClickNode(snapshot, index)?.let { AccessibilityNodeValidation.Valid(it) } ?: result
+            } else result
+        } ?: return NodeActionResult.failure("SERVICE_TIMEOUT", "无障碍服务主线程无响应")
+        return when (validation) {
+            is AccessibilityNodeValidation.Invalid -> validation.result
+            is AccessibilityNodeValidation.Valid -> block(validation.indexedNode)
+        }
+    }
+
     private fun setNodeText(
         node: AccessibilityNodeInfo,
         text: String,
@@ -442,6 +482,7 @@ class AccessibilityActionExecutor(
         successMethod: String,
         displayId: Int,
         guard: AccessibilityDispatchGuard,
+        beforeDispatch: (() -> Boolean)? = null,
     ): NodeActionResult {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return NodeActionResult.failure("GESTURE_NOT_DISPATCHED", "不能在无障碍主线程同步等待手势")
@@ -470,25 +511,30 @@ class AccessibilityActionExecutor(
             }
             var dispatched = false
             var dispatchThrew = false
+            var targetChanged = false
             val invokeDispatch = {
                 try {
-                    dispatched = service.dispatchGesture(
-                        gesture,
-                        object : AccessibilityService.GestureResultCallback() {
-                            override fun onCompleted(gestureDescription: GestureDescription?) {
-                                outcome.set(GestureDispatch.COMPLETED)
-                                gate.finish()
-                                latch.countDown()
-                            }
+                    if (beforeDispatch != null && !beforeDispatch()) {
+                        targetChanged = true
+                    } else {
+                        dispatched = service.dispatchGesture(
+                            gesture,
+                            object : AccessibilityService.GestureResultCallback() {
+                                override fun onCompleted(gestureDescription: GestureDescription?) {
+                                    outcome.set(GestureDispatch.COMPLETED)
+                                    gate.finish()
+                                    latch.countDown()
+                                }
 
-                            override fun onCancelled(gestureDescription: GestureDescription?) {
-                                outcome.set(GestureDispatch.CANCELLED)
-                                gate.finish()
-                                latch.countDown()
-                            }
-                        },
-                        GESTURE_CALLBACK_HANDLER,
-                    )
+                                override fun onCancelled(gestureDescription: GestureDescription?) {
+                                    outcome.set(GestureDispatch.CANCELLED)
+                                    gate.finish()
+                                    latch.countDown()
+                                }
+                            },
+                            GESTURE_CALLBACK_HANDLER,
+                        )
+                    }
                 } catch (_: Throwable) {
                     dispatchThrew = true
                 }
@@ -496,6 +542,9 @@ class AccessibilityActionExecutor(
             val leaseCurrent = guard.dispatch(displayId, invokeDispatch)
             if (!leaseCurrent) {
                 outcome.set(GestureDispatch.STALE_LEASE); gate.finish(); latch.countDown(); return@post
+            }
+            if (targetChanged) {
+                outcome.set(GestureDispatch.TARGET_CHANGED); gate.finish(); latch.countDown(); return@post
             }
             if (dispatchThrew) {
                 outcome.set(GestureDispatch.OUTCOME_UNKNOWN); gate.finish(); latch.countDown(); return@post
@@ -522,6 +571,7 @@ class AccessibilityActionExecutor(
             GestureDispatch.COMPLETED -> NodeActionResult.success(successMethod)
             GestureDispatch.CANCELLED, GestureDispatch.OUTCOME_UNKNOWN -> NodeActionResult.outcomeUnknown()
             GestureDispatch.STALE_LEASE -> displayLeaseExpiredAction()
+            GestureDispatch.TARGET_CHANGED -> NodeActionResult.failure("GESTURE_TARGET_CHANGED", "目标已经变化")
             GestureDispatch.NOT_DISPATCHED, null -> NodeActionResult.failure("GESTURE_NOT_DISPATCHED", "系统拒绝手势任务")
         }
     }

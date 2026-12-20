@@ -63,6 +63,7 @@ internal class AppInspectionTool(private val context: Context) {
             .put("split_paths_truncated", splitPaths.size > 32)
             .put("first_install_time_ms", info.firstInstallTime).put("last_update_time_ms", info.lastUpdateTime)
             .put("install_source", installSource(manager, packageName))
+            .put("deep_links", AppDeepLinkDiscovery(context).discover(packageName))
             .put("permissions", permissions).put("permission_total", requested.size)
             .put("permission_offset", offset).put("permission_count", permissions.length())
             .put("has_more", end < requested.size)

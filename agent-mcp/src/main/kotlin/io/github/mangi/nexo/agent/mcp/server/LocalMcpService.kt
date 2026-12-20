@@ -24,6 +24,7 @@ abstract class LocalMcpService : Service() {
     protected abstract val host: LocalMcpHost
     protected abstract val notificationIcon: Int
     protected abstract val versionName: String
+    protected open fun virtualDisplayAvailable(): Boolean = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var launched = false
@@ -36,6 +37,7 @@ abstract class LocalMcpService : Service() {
                 val battery = getSystemService(BatteryManager::class.java)
                 JSONObject().put("android", Build.VERSION.RELEASE).put("charging", battery.isCharging)
                     .put("batteryPercent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+                    .put("virtualDisplayAvailable", virtualDisplayAvailable())
             },
             audit = audit,
             serverVersion = versionName,

@@ -44,6 +44,7 @@ import io.github.mangi.nexo.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.nexo.agent.subagent.SubagentExecutor
 import io.github.mangi.nexo.agent.tool.AgentLocalTools
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
+import io.github.mangi.nexo.agent.tool.PhoneMacroEngine
 import io.github.mangi.nexo.agent.tool.ConversationHistoryTool
 import io.github.mangi.nexo.agent.tool.ToolExecutionDecision
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
@@ -57,6 +58,11 @@ import io.github.mangi.nexo.fork.learning.AgentLearningTools
 import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedTier
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.withContext
 
 /**
  * Coroutine-native tool authorization, routing, subagent, plugin2 and MCP continuation bridge
@@ -78,6 +84,11 @@ internal class RunToolRouter(
     private val onEvent: (AgentEvent) -> Unit,
     retainDuringSetup: (AutoCloseable) -> Unit,
 ) {
+    private class MacroReplayContext : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<MacroReplayContext>
+    }
+
+    private val phoneMacros = PhoneMacroEngine(appContext, env.conversationId.orEmpty())
     private val selectedSkillPolicy = SkillCoordination.executionPolicy(
         env.skillContext,
         request.preloadedWorkflowSkill?.id?.takeIf { request.handoff?.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE },
@@ -380,6 +391,15 @@ internal class RunToolRouter(
         },
         capabilitiesProvider = { toolCapabilities.capture(appContext) },
         baseToolExecutor = AgentToolProtocol.ToolExecutor { call ->
+            if (call.name == "phone_macro") {
+                phoneMacros.invalidateRecording()
+                return@ToolExecutor AgentToolProtocol.ToolResult(
+                    JSONObject().put("ok", false).put("code", "SUBAGENT_MACRO_DISABLED").toString(),
+                )
+            }
+            if (NexoToolEffectClassifier.classify(call.name) != io.github.zhh_lgtm.nexo.kernel.api.EffectClass.READ) {
+                phoneMacros.invalidateRecording()
+            }
             val owner = requireNotNull(RuntimeInvocationScope.controller)
             val childRunId = requireNotNull(owner.executionIdentity).runId.value
             executionAudit.executeSuspend(childRunId, owner, call) { onDispatch ->
@@ -451,8 +471,97 @@ internal class RunToolRouter(
         onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
     ): AgentToolProtocol.ToolResult {
         runController.throwIfCancelled()
-        authorization.authorizeToolCall(call, runController)?.let { return it }
-        return RunToolAdmission.execute(call, runController) { dispatchAuthorized(call, onDispatch) }
+        authorization.authorizeToolCall(call, runController)?.let {
+            if (NexoToolEffectClassifier.classify(call.name) == io.github.zhh_lgtm.nexo.kernel.api.EffectClass.GUI_ACTION) {
+                phoneMacros.invalidateRecording()
+            }
+            return it
+        }
+        if (call.name == "phone_macro") {
+            access.beforeDispatch(call)?.let { return it }
+            onDispatch(call, "native-android")
+            return executePhoneMacro(call)
+        }
+        val recording = phoneMacros.isRecording() && coroutineContext[MacroReplayContext] == null
+        val guiAction = NexoToolEffectClassifier.classify(call.name) == io.github.zhh_lgtm.nexo.kernel.api.EffectClass.GUI_ACTION
+        val frame = if (recording && call.name == "tap_element") localExecutor.guiObservation().elements else null
+        if (recording && call.name != "tap_element" &&
+            NexoToolEffectClassifier.classify(call.name) != io.github.zhh_lgtm.nexo.kernel.api.EffectClass.READ) {
+            phoneMacros.invalidateRecording()
+        }
+        return try {
+            RunToolAdmission.execute(call, runController) { dispatchAuthorized(call, onDispatch) }.also { result ->
+                if (recording && call.name == "tap_element") {
+                    if (frame == null) phoneMacros.invalidateRecording() else {
+                        val args = runCatching { JSONObject(call.argumentsJson) }.getOrNull()
+                        val receipt = runCatching { JSONObject(result.content) }.getOrNull()
+                        if (args == null || receipt == null) phoneMacros.invalidateRecording() else {
+                            args.put("action", "tap_element")
+                            phoneMacros.record(args, frame, receipt.optBoolean("ok", false) &&
+                                !receipt.has("after_observation_error") && !receipt.has("intervention"))
+                        }
+                    }
+                }
+            }
+        } catch (failure: Exception) {
+            if (recording && guiAction) phoneMacros.invalidateRecording()
+            throw failure
+        }
+    }
+
+    suspend fun replayUserPhoneMacro(name: String): AgentToolProtocol.ToolResult {
+        if (!request.config.supportsTools || env.simpleChatMode ||
+            listOf("phone_macro", "observe_screen", "tap_element").any {
+                !access.modelToolAvailable(it) || !access.currentRunToolPolicy().isAllowed(it)
+            }) {
+            return AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_OFFERED").toString())
+        }
+        runBudgetGuard.beforeToolCall()
+        return runToolExecutor.execute(AgentToolProtocol.ToolCall(
+            UUID.randomUUID().toString(), "phone_macro", JSONObject().put("action", "replay").put("name", name).toString(),
+        ))
+    }
+
+    private suspend fun executePhoneMacro(call: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
+        val args = runCatching { JSONObject(call.argumentsJson) }.getOrNull()
+        val result = when (args?.optString("action")) {
+            "start" -> phoneMacros.start(args.optString("name"))
+            "stop" -> phoneMacros.stop(args.optString("name"))
+            "replay" -> {
+                if (env.recoveredInput != null || request.resumeFromApproval || request.resumedFromRunId != null) {
+                    return AgentToolProtocol.ToolResult(
+                        JSONObject().put("ok", false).put("code", "REOBSERVE_AFTER_RESUME")
+                            .put("message", "恢复后不能从头重放手机宏，请先确认已完成的步骤。").toString(),
+                    )
+                }
+                val nested = RuntimeInvocationScope.nestedToolExecutor
+                if (nested == null || coroutineContext[MacroReplayContext] != null) {
+                    JSONObject().put("ok", false).put("code", "NESTED_EXECUTOR_UNAVAILABLE")
+                        .put("fallback_to_model", false)
+                } else withContext(MacroReplayContext()) {
+                    var nestedSequence = 0
+                    fun nextId(): String = UUID.nameUUIDFromBytes(
+                        "phone_macro:${request.runId}:${call.id}:${nestedSequence++}".toByteArray(Charsets.UTF_8),
+                    ).toString()
+                    phoneMacros.replay(args.optString("name"), observe = {
+                        val observation = nested.execute(AgentToolProtocol.ToolCall(
+                            nextId(), "observe_screen", JSONObject().put("max_nodes", 120).toString(), call.round,
+                        ))
+                        val receipt = runCatching { JSONObject(observation.content) }.getOrNull()
+                        val frame = localExecutor.guiObservation().elements
+                        frame?.takeIf { receipt?.optBoolean("ok", false) == true &&
+                            receipt.optString("observation_id") == it.id }
+                    }, tap = { tapArgs ->
+                        val receipt = nested.execute(AgentToolProtocol.ToolCall(
+                            nextId(), "tap_element", tapArgs.toString(), call.round,
+                        ))
+                        runCatching { JSONObject(receipt.content) }.getOrElse { JSONObject().put("ok", false) }
+                    })
+                }
+            }
+            else -> JSONObject().put("ok", false).put("code", "INVALID_ACTION")
+        }
+        return AgentToolProtocol.ToolResult(result.toString())
     }
 
     private suspend fun dispatchAuthorized(

@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import io.github.mangi.nexo.agent.artifact.ArtifactBusEndpointBridges
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.mcp.McpServerManager
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayChannelStatus
 import io.github.mangi.nexo.fork.tasks.AgentTaskDatabase
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactBus
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeHandler
@@ -63,7 +64,7 @@ internal object NexoCliHostSuperpowers {
         }
         if (registry.resolve("bus") == null) registry.register(CliBusHost(app).handler())
         if (registry.resolve("device") == null) {
-            registry.register(DeviceCliBridgeHandler(context = app) { tool, args, runId ->
+            registry.register(DeviceCliBridgeHandler(context = app, virtualDisplayStatus = VirtualDisplayChannelStatus::forRun) { tool, args, runId ->
                 CliStructuredDeviceHost.execute(app, tool, args, runId)
             })
         }

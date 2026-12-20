@@ -26,6 +26,12 @@ class AgentObservationPlanner(
         return Decision(Level.STRUCTURED, actionName?.let { "after_$it" } ?: "cache_expired")
     }
 
+    /** Re-reading a stationary screen neither counts as an action nor resets its failed attempts. */
+    fun observe(signature: String) {
+        if (lastSignature != signature) record(signature, changed = true)
+        else lastAt = clockMs()
+    }
+
     fun record(signature: String, changed: Boolean) {
         if (lastSignature == signature && !changed) unchangedCount++ else unchangedCount = 0
         lastSignature = signature

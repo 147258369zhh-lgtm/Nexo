@@ -128,6 +128,29 @@ class AgentCloudScreenOcrHandlerTest {
         assertSame(cancelled, assertThrows(Stop::class.java) { runBlocking { handler.execute(call, args) } })
     }
 
+    @Test
+    fun localRecognitionConsumesExactlyOnceAndNeverUploads() = runBlocking {
+        val token = Any()
+        val calls = mutableListOf<Boolean>()
+        val handler = AgentCloudScreenOcrHandler(
+            claimScreenshot = { _, expected, consume ->
+                if (consume) assertSame(token, expected)
+                calls += consume
+                AgentCloudScreenOcrHandler.ScreenshotClaim(token, image)
+            },
+            recognizeOffline = { assertSame(image, it); JSONObject().put("text", "离线") },
+            beforeUpload = { error("no upload approval needed") },
+            isClosed = { false },
+            isDisplayCurrent = { it === token },
+            executeCloudDocumentOcr = { _, _, _ -> error("no cloud") },
+        )
+        val result = handler.execute(call, args)
+        assertTrue(result.sensitive)
+        assertEquals("离线", JSONObject(result.content).getString("text"))
+        assertFalse(JSONObject(result.content).getBoolean("uploaded"))
+        assertEquals(listOf(false, true), calls)
+    }
+
     private fun handler(
         execute: (AgentToolProtocol.ToolCall, JSONObject, AgentToolProtocol.ModelImage) -> AgentToolProtocol.ToolResult,
     ) = AgentCloudScreenOcrHandler(

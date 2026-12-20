@@ -14,17 +14,21 @@ object AgentScreenObservationContract {
         val includeScreenshot: Boolean,
         val includeUiTree: Boolean,
         val maxNodes: Int,
+        val offlineOcr: Boolean = false,
+        val setOfMark: Boolean = false,
     )
 
     fun resolve(arguments: JSONObject): Options = Options(
         includeScreenshot = arguments.optBoolean(
             "include_screenshot",
             DEFAULT_INCLUDE_SCREENSHOT,
-        ),
+        ) || arguments.optBoolean("offline_ocr") || arguments.optBoolean("set_of_mark"),
         includeUiTree = arguments.optBoolean(
             "include_ui_tree",
             DEFAULT_INCLUDE_UI_TREE,
-        ),
+        ) || arguments.optBoolean("set_of_mark"),
+        offlineOcr = arguments.optBoolean("offline_ocr"),
+        setOfMark = arguments.optBoolean("set_of_mark"),
         maxNodes = arguments.optInt("max_nodes", DEFAULT_MAX_NODES),
     )
 }
