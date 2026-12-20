@@ -21,7 +21,8 @@ import android.os.Looper
 import android.os.SystemClock
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import kotlin.math.sqrt
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runInterruptible
 
 @SuppressLint("MissingPermission")
@@ -66,6 +67,7 @@ class SpeechBargeInMonitor(private val context: Context,
         stopping = true
         // stop 会解除阻塞中的 read，采集线程在 finally 里唯一释放实例。
         runCatching { record?.stop() }
+        worker?.interrupt()
     }
 
     override fun takeSpeechCapture(): SpeechAudioCapture? = synchronized(handoffLock) {
@@ -78,7 +80,7 @@ class SpeechBargeInMonitor(private val context: Context,
 
     override suspend fun awaitStopped(timeoutMs: Long) {
         val thread = worker ?: return
-        runCatching { runInterruptible { thread.join(timeoutMs) } }
+        runInterruptible { thread.join(timeoutMs) }
         if (!thread.isAlive && worker === thread) worker = null
     }
 
@@ -87,13 +89,15 @@ class SpeechBargeInMonitor(private val context: Context,
         onLevel: (Float) -> Unit,
         onTriggered: () -> Unit,
     ) {
-        val admissionDeadline = SystemClock.elapsedRealtime() + 300
-        while (!CAPTURING.compareAndSet(false, true)) {
-            if (stopping) return
-            if (SystemClock.elapsedRealtime() >= admissionDeadline) {
-                postArmed(onArmed, BargeInMonitorStatus(false, reason = "已有语音检测正在使用麦克风")); return
-            }
-            try { Thread.sleep(10) } catch (_: InterruptedException) { return }
+        val acquired = try {
+            CAPTURING.tryAcquire(300, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return
+        }
+        if (!acquired) {
+            if (!stopping) postArmed(onArmed, BargeInMonitorStatus(false, reason = "已有语音检测正在使用麦克风"))
+            return
         }
         var commModeEntered = false
         try {
@@ -208,7 +212,7 @@ class SpeechBargeInMonitor(private val context: Context,
             }
         } finally {
             if (commModeEntered) leaveCommunicationMode(context)
-            CAPTURING.set(false)
+            CAPTURING.release()
         }
     }
 
@@ -303,10 +307,10 @@ class SpeechBargeInMonitor(private val context: Context,
 
         internal suspend fun awaitCaptureReleased(timeoutMs: Long = 1_200) {
             kotlinx.coroutines.withTimeout(timeoutMs) {
-                while (CAPTURING.get()) kotlinx.coroutines.delay(10)
+                while (CAPTURING.availablePermits() == 0) kotlinx.coroutines.delay(10)
             }
         }
-        private val CAPTURING = AtomicBoolean(false)
+        private val CAPTURING = Semaphore(1)
         const val RATE = 16_000
         /** 20 ms 一帧，足够分辨句首，又不会让检测延迟明显。 */
         const val FRAME_BYTES = 640

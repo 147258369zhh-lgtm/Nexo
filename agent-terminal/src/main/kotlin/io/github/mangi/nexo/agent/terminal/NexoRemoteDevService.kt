@@ -116,8 +116,10 @@ class NexoRemoteDevService internal constructor(
     private val scheduler: ScheduledExecutorService = defaultScheduler(),
     private val sshdInstalledProvider: () -> Boolean = { true },
     private val cliEnvProvider: () -> Map<String, String> = { emptyMap() },
+    private val adbLeaseProvider: () -> AutoCloseable? = { null },
 ) {
     private val lock = Any()
+    private var sshAdbLease: AutoCloseable? = null
     private val mutableState = MutableStateFlow(RemoteDevSnapshot())
     val state: StateFlow<RemoteDevSnapshot> = mutableState.asStateFlow()
 
@@ -135,9 +137,12 @@ class NexoRemoteDevService internal constructor(
 
         val sshdReady = runCatching { sshdInstalledProvider() }.getOrDefault(true)
         if (sshDaemon != null) {
+            if (sshAdbLease == null) sshAdbLease = adbLeaseProvider()
             writeSshCliEnvFileLocked()
             NexoNetworkProxyProvider.registerInboundForward(TAILSCALE_FORWARD_SSH, lastSshState.port, lastSshState.port)
         } else {
+            sshAdbLease?.close()
+            sshAdbLease = null
             NexoNetworkProxyProvider.unregisterInboundForward(TAILSCALE_FORWARD_SSH)
         }
         val clearedError = if (sshdReady && lastSshState.lastError == SSH_MISSING_PACKAGE_ERROR) {
@@ -203,6 +208,7 @@ class NexoRemoteDevService internal constructor(
         }
         // Clean up any legacy unused pairing_token file.
         runCatching { File(sshDir, "pairing_token").takeIf(File::exists)?.delete() }
+        if (sshAdbLease == null) sshAdbLease = adbLeaseProvider()
         writeSshCliEnvFileLocked()
 
         stopExistingDaemonByDescriptionLocked(SSH_DAEMON_DESCRIPTION)
@@ -226,6 +232,14 @@ class NexoRemoteDevService internal constructor(
                 )
             }
             is DaemonStartResult.Failed -> {
+                val stillRunning = runCatching {
+                    daemonBackend.listDaemons().any { it.running && it.task.description == SSH_DAEMON_DESCRIPTION }
+                }.getOrDefault(true)
+                if (!stillRunning) {
+                    sshAdbLease?.close()
+                    sshAdbLease = null
+                    cleanupSshCliEnvFile()
+                }
                 lastSshState = lastSshState.copy(
                     running = false,
                     daemonId = null,
@@ -240,7 +254,14 @@ class NexoRemoteDevService internal constructor(
     fun stopSsh(): RemoteDevSnapshot = synchronized(lock) {
         lastSshState.daemonId?.let { runCatching { daemonBackend.stopDaemon(it) } }
         stopExistingDaemonByDescriptionLocked(SSH_DAEMON_DESCRIPTION)
-        cleanupSshCliEnvFile()
+        val stillRunning = runCatching {
+            daemonBackend.listDaemons().any { it.running && it.task.description == SSH_DAEMON_DESCRIPTION }
+        }.getOrDefault(true)
+        if (!stillRunning) {
+            cleanupSshCliEnvFile()
+            sshAdbLease?.close()
+            sshAdbLease = null
+        }
         NexoNetworkProxyProvider.unregisterInboundForward(TAILSCALE_FORWARD_SSH)
         mdnsAdvertiser.stopService(NexoMdnsServiceAdvertiser.KEY_SSH)
         if (!lastWebDavState.running) mdnsAdvertiser.stopService(NexoMdnsServiceAdvertiser.KEY_WORKSPACE)
@@ -453,6 +474,7 @@ class NexoRemoteDevService internal constructor(
                         isSshdInstalledInRootfs(rootfs)
                     },
                     cliEnvProvider = { TerminalRuntime.host?.defaultCliBridgeEnv().orEmpty() },
+                    adbLeaseProvider = { NexoLocalAdbBridgeServer.acquireForContext(app) },
                 ).also { instance = it }
             }
         }

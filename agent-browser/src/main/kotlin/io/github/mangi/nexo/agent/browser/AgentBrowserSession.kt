@@ -28,11 +28,8 @@ import android.webkit.WebViewClient
 import io.github.mangi.nexo.agent.tool.requiredText
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
@@ -56,6 +53,7 @@ class AgentBrowserSession(
     private val tabLocks = ConcurrentHashMap<String, ReentrantLock>().apply { put(FIRST_TAB_ID, operationLock) }
     private val interrupted = AtomicBoolean(false)
     private val operationEpoch = AtomicLong(0L)
+    private val operationCancellation = ThreadLocal<() -> Unit>()
     private val tabManager = BrowserTabManager()
     private val fileTransferBridge = BrowserFileTransferBridge()
     private val blobDownloadBridge = BrowserBlobDownloadBridge(fileTransferBridge) {
@@ -252,7 +250,10 @@ class AgentBrowserSession(
         if (interactionHost !== host) return@runOnMain
         syncMirrorFromReflection(); hostForeground = foreground
         val view = tabManager.activeTab().webView
-        if (foreground) view?.onResume() else { interactionHost?.cancelMediaPermission(); view?.onPause(); CookieManager.getInstance().flush() }
+        if (foreground) view?.onResume() else {
+            interactionHost?.cancelMediaPermission()
+            view?.let { it.onPause(); CookieManager.getInstance().flush() }
+        }
     }
 
     fun unbindInteractionHost(host: BrowserUserInteractionHost) = runOnMain {
@@ -315,20 +316,25 @@ class AgentBrowserSession(
         val targetTab = explicitTabId?.let { id ->
             tabManager.getTab(id) ?: return errorResult(action, "TAB_NOT_FOUND", "找不到标签页：$id")
         } ?: tabManager.activeTab()
-        val tabLock = lockForTab(targetTab.tabId)
-        while (!tabLock.tryLock(100L, TimeUnit.MILLISECONDS)) checkCancellation()
-        return try {
-            checkCancellation()
-            if (closed) return errorResult(action, "BROWSER_SESSION_CLOSED", "浏览器会话已关闭")
-            if (isDataClearing()) return errorResult(action, "BROWSER_DATA_CLEARING", "正在清除浏览器数据，请稍后再试", "blocked")
-            if (!userInitiated && userControlActive) {
-                return errorResult(action, "USER_CONTROL_ACTIVE", "用户正在接管浏览器，请等待用户离开浏览器页面后再继续", "blocked")
-            }
-            runWithTabEpoch(targetTab, userInitiated, agentRunId, checkCancellation) {
-                callOnMain { syncMirrorFromReflection(); targetTab.error = null; publishSnapshotOnMain() }
-                runCatching { BrowserSessionActionHelper.dispatch(actionHost, action, args, targetTab, localPreviewResolver) }.getOrElse { failureResult(action, it, targetTab) }
-            }
-        } finally { tabLock.unlock(); onIdle() }
+        return targetTab.queue.execute(checkCancellation) { verify ->
+            val tabLock = lockForTab(targetTab.tabId)
+            while (!tabLock.tryLock(100L, TimeUnit.MILLISECONDS)) verify()
+            try {
+                verify()
+                if (tabManager.getTab(targetTab.tabId) !== targetTab) {
+                    return@execute errorResult(action, "TAB_NOT_FOUND", "标签页已关闭")
+                }
+                if (closed) return@execute errorResult(action, "BROWSER_SESSION_CLOSED", "浏览器会话已关闭")
+                if (isDataClearing()) return@execute errorResult(action, "BROWSER_DATA_CLEARING", "正在清除浏览器数据，请稍后再试", "blocked")
+                if (!userInitiated && userControlActive) {
+                    return@execute errorResult(action, "USER_CONTROL_ACTIVE", "用户正在接管浏览器，请等待用户离开浏览器页面后再继续", "blocked")
+                }
+                runWithTabEpoch(targetTab, userInitiated, agentRunId, verify) {
+                    callOnMain { syncMirrorFromReflection(); targetTab.error = null; publishSnapshotOnMain() }
+                    runCatching { BrowserSessionActionHelper.dispatch(actionHost, action, args, targetTab, localPreviewResolver) }.getOrElse { failureResult(action, it, targetTab) }
+                }
+            } finally { tabLock.unlock(); onIdle() }
+        }
     }
 
     private fun executeRegistryAction(
@@ -390,7 +396,7 @@ class AgentBrowserSession(
         } finally { registryLock.unlock(); onIdle() }
     }
 
-    private inline fun <T> runWithTabEpoch(
+    private fun <T> runWithTabEpoch(
         tab: BrowserTabState, userInitiated: Boolean, agentRunId: String?, checkCancellation: () -> Unit, block: () -> T,
     ): T {
         interrupted.set(false); tab.interrupted.set(false)
@@ -400,10 +406,14 @@ class AgentBrowserSession(
         if (tab.tabId == tabManager.activeTabId) {
             activeOperationEpoch = epoch; activeActionIsUserInitiated = userInitiated; activeAgentRunId = tab.activeAgentRunId
         }
+        operationCancellation.set(checkCancellation)
         return try {
             checkCancellation()
-            block()
+            val result = block()
+            checkCancellation()
+            result
         } finally {
+            operationCancellation.remove()
             if (tab.activeOperationEpoch == epoch) tab.activeOperationEpoch = 0L
             tab.activeActionIsUserInitiated = false
             if (tab.activeAgentRunId == agentRunId) tab.activeAgentRunId = null
@@ -431,6 +441,7 @@ class AgentBrowserSession(
         override fun evaluate(tab: BrowserTabState, view: WebView, script: String): JSONObject = evaluateObject(tab, view, script)
         override fun captureViewport(view: WebView, preview: Boolean): BrowserImage = this@AgentBrowserSession.captureViewport(view, preview)
         override fun waitForPostAction(tab: BrowserTabState) = this@AgentBrowserSession.waitForPostAction(tab)
+        override fun waitForVisualState(tab: BrowserTabState, view: WebView) = this@AgentBrowserSession.waitForVisualState(tab, view)
         override fun throwIfInterrupted(tab: BrowserTabState) = this@AgentBrowserSession.throwIfInterrupted(tab)
         override fun baseEnvelope(action: String, ok: Boolean, status: String, tab: BrowserTabState): JSONObject = this@AgentBrowserSession.baseEnvelope(action, ok, status, tab)
         override fun mergeValue(target: JSONObject, value: JSONObject): JSONObject = this@AgentBrowserSession.mergeValue(target, value)
@@ -466,7 +477,15 @@ class AgentBrowserSession(
             publishSnapshotOnMain(); view.loadUrl(targetUrl)
         }
         val outcome = try {
-            waiter.await(timeout) ?: run {
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout)
+            var result: BrowserLoadOutcome? = null
+            while (result == null) {
+                throwIfInterrupted(tab)
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0L) break
+                result = waiter.await(TimeUnit.NANOSECONDS.toMillis(remaining).coerceIn(1L, 100L))
+            }
+            result ?: run {
                 tab.navigationGeneration.incrementAndGet()
                 callOnMain {
                     view.stopLoading(); tab.isLoading = false; tab.isPageVisible = tab.committedMainFrameUrl.isNotBlank()
@@ -474,6 +493,17 @@ class AgentBrowserSession(
                 }
                 throw BrowserSessionFailure("NAVIGATION_TIMEOUT", "页面加载超时", "timeout")
             }
+        } catch (error: Throwable) {
+            val cancelledGeneration = tab.navigationGeneration.incrementAndGet()
+            mainHandler.post {
+                if (tab.navigationGeneration.get() == cancelledGeneration) {
+                    view.stopLoading()
+                    tab.isLoading = false
+                    tab.isPageVisible = tab.committedMainFrameUrl.isNotBlank()
+                    publishSnapshotOnMain()
+                }
+            }
+            throw error
         } finally { if (tab.currentLoadWaiter === waiter) tab.currentLoadWaiter = null }
         if (!outcome.ok) throw BrowserSessionFailure(outcome.code, outcome.message)
         throwIfInterrupted(tab)
@@ -590,21 +620,15 @@ class AgentBrowserSession(
         } ?: tabManager.activeTab()
 
     private fun requirePage(tab: BrowserTabState): WebView {
-        val view = ensureWebView(tab)
         if (tab.url.isBlank()) throw BrowserSessionFailure("NO_PAGE", "当前没有网页，请先调用 navigate")
         throwIfInterrupted(tab)
-        return view
+        return ensureWebView(tab)
     }
 
-    private fun waitForPostAction(tab: BrowserTabState) {
-        Thread.sleep(250L)
-        val deadline = System.currentTimeMillis() + POST_ACTION_TIMEOUT_MS
-        while (tab.isLoading && System.currentTimeMillis() < deadline) { throwIfInterrupted(tab); Thread.sleep(100L) }
-        if (tab.isLoading) {
-            tab.navigationGeneration.incrementAndGet(); mainHandler.post { runCatching { tab.webView?.stopLoading() } }
-            throw BrowserSessionFailure("ACTION_TIMEOUT", "网页操作后的页面加载超时", "timeout")
-        }
-    }
+    private fun waitForVisualState(tab: BrowserTabState, view: WebView) =
+        pageWaits.waitForVisualState(tab, view)
+
+    private fun waitForPostAction(tab: BrowserTabState) = pageWaits.waitForPostAction(tab)
 
     private fun ensureWebView(tab: BrowserTabState): WebView =
         tab.webView ?: callOnMain(timeoutMs = WEBVIEW_START_TIMEOUT_MS) { syncMirrorFromReflection(); ensureWebViewOnMain(tab) }
@@ -676,34 +700,12 @@ class AgentBrowserSession(
         }
     }
 
-    private fun evaluateObject(tab: BrowserTabState, view: WebView, body: String): JSONObject {
-        throwIfInterrupted(tab)
-        val epoch = tab.activeOperationEpoch
-        val future = CompletableFuture<String>()
-        mainHandler.post {
-            val owns = tabManager.findTabByWebView(view) != null || webView === view
-            if (isDataClearing() || !owns || interrupted.get() || tab.interrupted.get() || tab.activeOperationEpoch != epoch || epoch == 0L) {
-                future.completeExceptionally(BrowserSessionFailure("CANCELLED", "操作已取消", "cancelled"))
-            } else {
-                runCatching {
-                    view.evaluateJavascript(BrowserDomScripts.wrap(body)) { raw ->
-                        if (!isDataClearing() && !interrupted.get() && !tab.interrupted.get() && tab.activeOperationEpoch == epoch) future.complete(raw ?: "null")
-                        else future.completeExceptionally(BrowserSessionFailure("CANCELLED", "操作已取消", "cancelled"))
-                    }
-                }.onFailure(future::completeExceptionally)
-            }
-        }
-        val raw = try { future.get(JAVASCRIPT_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
-        catch (_: TimeoutException) {
-            future.cancel(true)
-            if (tab.activeOperationEpoch == epoch) { tab.interrupted.set(true); tab.activeOperationEpoch = 0L }
-            mainHandler.post { runCatching { view.stopLoading() } }
-            throw BrowserSessionFailure("SCRIPT_TIMEOUT", "网页响应超时", "timeout")
-        } catch (error: ExecutionException) { throw error.cause ?: error }
-        throwIfInterrupted(tab)
-        return BrowserDomInspectScripts.decodeScriptEnvelope(raw)
-            .getOrElse { throw BrowserSessionFailure("SCRIPT_FAILED", it.message ?: "网页元素操作失败") }
+    private val pageWaits = BrowserPageWaits(mainHandler, interrupted, isDataClearing, ::throwIfInterrupted) { view ->
+        tabManager.findTabByWebView(view) != null || webView === view
     }
+
+    private fun evaluateObject(tab: BrowserTabState, view: WebView, body: String): JSONObject =
+        pageWaits.evaluateObject(tab, view, body)
 
     private fun captureViewport(view: WebView, preview: Boolean = false): BrowserImage =
         BrowserTabManager.encodeViewportBitmap(callOnMain { BrowserTabManager.drawViewportBitmap(view, appContext, preview) }, preview)
@@ -717,6 +719,8 @@ class AgentBrowserSession(
     private fun failureResult(action: String, throwable: Throwable): BrowserToolResult = failureResult(action, throwable, tabManager.activeTab())
 
     private fun failureResult(action: String, throwable: Throwable, tab: BrowserTabState): BrowserToolResult {
+        operationCancellation.get()?.invoke()
+        if (throwable is java.util.concurrent.CancellationException || throwable is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw throwable
         val failure = throwable as? BrowserSessionFailure
         val message = failure?.message ?: if (throwable is JSONException) throwable.message.orEmpty() else "浏览器操作失败"
         if (failure?.code !in setOf("CANCELLED", "USER_CONTROL_ACTIVE")) {
@@ -741,10 +745,12 @@ class AgentBrowserSession(
 
     private fun publishSnapshotOnMain() {
         syncMirrorFromReflection()
+        tabManager.allTabs().forEach { it.signalNavigationOnMain() }
         mutableSnapshots.value = tabManager.buildSnapshot(userControlActive, lastAgentRunId, lastAgentToolCallId, desktopModeEnabled, agentTakeoverPending)
     }
 
     private fun throwIfInterrupted(tab: BrowserTabState) {
+        operationCancellation.get()?.invoke()
         if (isDataClearing() || interrupted.get() || tab.interrupted.get() || tab.activeOperationEpoch == 0L) {
             throw BrowserSessionFailure("CANCELLED", "操作已取消", "cancelled")
         }
@@ -987,6 +993,5 @@ class AgentBrowserSession(
         fun configureLimits(maxTabs: Int, navigationTimeoutMs: Long, maxDownloadBytes: Long) { BrowserTabManager.configuredMaxTabs = maxTabs.coerceIn(2, BrowserTabManager.MAX_TABS_CEILING); configuredNavigationTimeoutMs = navigationTimeoutMs.coerceIn(10_000L, 120_000L); BrowserFileTransferBridge.configuredMaxDownloadBytes = maxDownloadBytes.coerceIn(8L * 1024L * 1024L, 512L * 1024L * 1024L) }
         private const val JAVASCRIPT_TIMEOUT_MS = 8_000L
         private const val WEBVIEW_START_TIMEOUT_MS = 25_000L
-        private const val POST_ACTION_TIMEOUT_MS = 10_000L
     }
 }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.util.Base64
 import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
@@ -54,7 +55,7 @@ object Plugin2NetworkTransport {
         } else {
             baseProxySelector
         }
-        return OkHttpClient.Builder()
+        return NexoHttpClient.base.newBuilder()
             .proxySelector(effectiveProxySelector)
             .cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false)

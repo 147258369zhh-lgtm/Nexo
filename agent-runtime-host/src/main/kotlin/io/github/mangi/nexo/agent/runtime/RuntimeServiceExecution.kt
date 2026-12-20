@@ -22,6 +22,8 @@ class RuntimeServiceExecution<R : RuntimeRunHandle<AgentRuntimeSession>>(
     private val isStopped: () -> Boolean,
     private val onKeepScreenChanged: () -> Unit,
 ) {
+    private val scopes = RuntimeScopes(serviceScope)
+
     fun failBeforeExecution(run: R, message: String) {
         if (!run.claimExecution()) return
         run.releaseIncoming()
@@ -31,23 +33,29 @@ class RuntimeServiceExecution<R : RuntimeRunHandle<AgentRuntimeSession>>(
         )
         ipc.dispatchResultIoSuspend {
             run.session.completeSuspend(result) { publishResult ->
-                runCatching { ipc.persistRunArtifacts(run.snapshotRequest(), publishResult, emptyList()) }
-                    .onFailure { failure ->
-                        logger.error(
-                            "Agent runtime preparation result persistence failed: type=${failure.safeLogType()}",
-                        )
-                    }
+                try {
+                    ipc.persistRunArtifacts(run.snapshotRequest(), publishResult, emptyList())
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException ||
+                        failure is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw failure
+                    logger.error("Agent runtime preparation result persistence failed: type=${failure.safeLogType()}")
+                }
             }
         }
     }
 
     internal fun launchClaimed(run: R): Boolean {
         if (!runs.contains(run) || !run.claimExecution()) return false
-        return serviceScope.launchClaimedRun(
-            run, run.session.controller.register { mainHandler.post(onKeepScreenChanged) },
-        ) {
+        val scope = scopes.acquire(run.conversationId, run.runId)
+        val binding = run.session.controller.register { mainHandler.post(onKeepScreenChanged) }
+        return scope.launchClaimedRun(run, AutoCloseable {
+            binding.close()
+            scope.close()
+        }) {
             if (isStopped()) run.session.controller.cancel()
-            publish(run, execute(run))
+            RuntimeInvocationScope.withControllerSuspend(run.session.controller) {
+                publish(run, execute(run))
+            }
         }
     }
 

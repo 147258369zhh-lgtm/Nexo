@@ -161,7 +161,7 @@ internal class AgentRuntimeRunExecutor(
                 },
             )
             env = prepared
-            checkpointRecorder = AgentRunCheckpointRecorder.create(appContext, request)
+            checkpointRecorder = AgentRunCheckpointRecorder.create(appContext, request, io.github.mangi.nexo.NexoApp.scopeFor(appContext))
             entrySurfaceGuard = EntrySurfaceGuard.from(
                 handoff = request.handoff,
                 logger = AndroidAgentLogger,
@@ -449,9 +449,11 @@ internal class AgentRuntimeRunExecutor(
             runCatching { executionDeadline?.close() }
         }
 
-        return publication.settle(
-            session, request, canonicalRun.runId, originCanonical, result, response, cancelled,
-            archivedEvents, checkpointRecorder, entrySurfaceGuard,
-        )
+        return withContext(kotlinx.coroutines.NonCancellable) {
+            publication.settle(
+                session, request, canonicalRun.runId, originCanonical, result, response, cancelled,
+                archivedEvents, checkpointRecorder, entrySurfaceGuard,
+            )
+        }
     }
 }

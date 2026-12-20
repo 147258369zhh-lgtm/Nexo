@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.AgentLogger
 import io.github.mangi.nexo.core.safeLogType
@@ -136,7 +137,7 @@ class VerifiedArtifactDownloader(
         private const val PROGRESS_INTERVAL_BYTES = 256L * 1024L
 
         fun defaultHttpClient(): OkHttpClient =
-            OkHttpClient.Builder()
+            NexoHttpClient.base.newBuilder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(10, TimeUnit.MINUTES)

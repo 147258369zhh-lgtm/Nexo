@@ -42,6 +42,28 @@ class NexoInterruptedWriteTest {
             turnId = TurnId("turn-1"), itemId = item, toolName = tool))
     }
 
+    @Test fun coldStartInterruptsAbandonedRunsAndPreservesWriteReview() {
+        val store = NexoExecutionStore.get(context)
+        val live = start(store, "recovery-live").runId
+        val running = start(store, "recovery-running").runId
+        val verifying = start(store, "recovery-verifying").runId
+        val item = itemId(verifying.value, "tool:write")
+        startTool(store, verifying.value, "write_file", item)
+        store.append(verifying, ExecutionFact("tool:unknown", RunEventType.TOOL_ITEM_COMPLETED, 5,
+            turnId = TurnId("turn-1"), itemId = item, state = RunState.VERIFYING,
+            toolName = "write_file", errorCode = "EFFECT_REVIEW_REQUIRED"))
+
+        store.reconcileAbandonedRuns(10, setOf(live))
+        assertEquals(RunState.RUNNING, store.find(live)?.state)
+        assertEquals(RunState.INTERRUPTED, store.find(running)?.state)
+        assertEquals(RunState.INTERRUPTED, store.find(verifying)?.state)
+        assertEquals(1, store.pendingEffectReviewCount(verifying))
+        assertEquals(1, store.timeline(verifying).count { it.fact.type == RunEventType.TOOL_ITEM_STARTED })
+        val timeline = store.timeline(verifying)
+        store.reconcileAbandonedRuns(11, setOf(live))
+        assertEquals(timeline, store.timeline(verifying))
+    }
+
     @Test fun cancelledWriteWithoutReceiptRequiresExplicitReviewBeforeGoalEdit() = runBlocking {
         val store = NexoExecutionStore.get(context)
         val id = "cancel-before-receipt"

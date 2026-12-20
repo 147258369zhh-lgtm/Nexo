@@ -3,6 +3,10 @@ package io.github.mangi.nexo.agent.skill
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import io.github.mangi.nexo.data.db.NexoDatabase
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +30,25 @@ class SkillRuntimeTest {
     @Before
     fun setUp() {
         resetSkillTestDatabase(RuntimeEnvironment.getApplication())
+    }
+
+    @Test
+    fun backgroundRegistryUpdatesAreVisibleThroughRoom() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = temporaryFolder.newFolder("background-registry")
+        val manifest = File(root, "background-skill/SKILL.md")
+        manifest.parentFile!!.mkdirs()
+        manifest.writeText("---\nname: background-skill\ndescription: Background registry test\n---\nBody\n")
+        val service = SkillRuntime.createIndexService(context, root)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            executor.submit { service.setSkillEnabled("background-skill", false) }.get(30, TimeUnit.SECONDS)
+            val stored = runBlocking { NexoDatabase.get(context).skillDao().registryEntries() }
+            assertFalse(stored.single { it.skillId == "background-skill" }.enabled)
+            assertFalse(service.listSkillsForManagement(forceRefresh = true).single { it.id == "background-skill" }.enabled)
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test

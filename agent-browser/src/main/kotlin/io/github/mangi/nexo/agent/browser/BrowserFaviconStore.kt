@@ -43,13 +43,17 @@ object BrowserFaviconStore {
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+    @Volatile private var transport: Lazy<OkHttpClient>? = null
+
+    fun bindTransport(source: () -> OkHttpClient) {
+        transport = lazy {
+            source().newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
+        }
     }
 
     fun normalizeHost(urlOrHost: String): String {
@@ -155,6 +159,7 @@ object BrowserFaviconStore {
             )
             .header("Accept", "image/avif,image/webp,image/png,image/x-icon,image/*,*/*;q=0.5")
             .build()
+        val httpClient = transport?.value ?: return null
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val contentType = resp.header("Content-Type").orEmpty().lowercase()

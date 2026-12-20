@@ -20,7 +20,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+// This fixture deletes the database between cases. Do not race application startup writers.
+@Config(sdk = [36], application = android.app.Application::class)
 class AgentRuntimeResultStoreTest {
     @Test
     @Config(sdk = [36], application = android.app.Application::class)
@@ -406,7 +407,7 @@ class AgentRuntimeResultStoreTest {
                 payload = "conversation-1",
             ),
         )
-        val recorder = AgentRunCheckpointRecorder.create(context, request)!!
+        val recorder = AgentRunCheckpointRecorder.create(context, request, this)!!
         recorder.accept(
             AgentEvent.ToolStarted(
                 round = 1,
@@ -482,7 +483,7 @@ class AgentRuntimeResultStoreTest {
         assertEquals(runId, AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).single().runId)
     }
 
-    private suspend fun createCheckpoint(runId: String) {
+    private suspend fun createCheckpoint(runId: String) = kotlinx.coroutines.coroutineScope {
         val recorder = AgentRunCheckpointRecorder.create(
             context,
             AgentRuntimeWire.RunRequest(
@@ -501,6 +502,7 @@ class AgentRuntimeResultStoreTest {
                     payload = "conversation-1",
                 ),
             ),
+            this,
         )!!
         recorder.accept(AgentEvent.RunStarted(0, 0, 1, false))
         recorder.seal()

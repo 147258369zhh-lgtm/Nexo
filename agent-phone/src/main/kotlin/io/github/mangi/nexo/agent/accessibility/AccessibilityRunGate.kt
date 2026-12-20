@@ -6,7 +6,9 @@ import io.github.mangi.nexo.agent.runtime.RunLifecycle
 import io.github.mangi.nexo.agent.runtime.GuiControlCoordinator
 import io.github.mangi.nexo.agent.runtime.GuiInterventionTimeoutException
 import io.github.mangi.nexo.agent.tool.ToolExecutionDecision
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** 单次 run 共享等待预算；等待在 GUI action 外，取消能唤醒条件等待和 Root helper。 */
 class AccessibilityRunGate(
@@ -23,8 +25,12 @@ class AccessibilityRunGate(
     private val minimumRecoveryBudgetMs: Long = 22_000L,
     private val wirelessAdbFallbackAvailable: (String) -> Boolean = { false },
     private val privilegedFallbackAvailable: (String) -> Boolean = wirelessAdbFallbackAvailable,
+    private val observeAvailability: ((() -> Unit) -> AutoCloseable) = { AutoCloseable {} },
 ) {
     private val lock = ReentrantLock()
+    private val availabilityLock = ReentrantLock()
+    private val availabilityChanged = availabilityLock.newCondition()
+    private var availabilityRevision = 0L
     private var spentMs = 0L
     private var outage = 0
     private var lastRecoveryFailure: AccessibilityEnableResult? = null
@@ -40,6 +46,7 @@ class AccessibilityRunGate(
         var locked = false
         var startedAt: Long? = null
         var waiting = false
+        var observation: AutoCloseable? = null
         try {
             lock.lockInterruptibly()
             locked = true
@@ -52,6 +59,7 @@ class AccessibilityRunGate(
             startedAt = outageStartedAt
             return gui.withAccessibilityIntervention(remaining) {
                 waiting = true
+                observation = observeAvailability { availabilityLock.withLock { availabilityRevision++; availabilityChanged.signalAll() } }
                 onEvent(event(AccessibilityWaitPhase.WAITING))
                 // 每次断线最多请求一次；后端自己执行用户设置、Root 能力和退避检查。
                 if (remaining - (nowMs() - outageStartedAt) >= minimumRecoveryBudgetMs) {
@@ -62,14 +70,23 @@ class AccessibilityRunGate(
                         // 恢复后端异常仍允许用户手动恢复，不转为无限自动重试。
                     }
                 }
-                while (!serviceAvailable()) {
+                while (true) {
+                    val revision = availabilityLock.withLock { availabilityRevision }
+                    if (serviceAvailable()) break
                     if (controller.isCancelled) throw AgentRunCancelledException()
                     val timeLeft = remaining - (nowMs() - outageStartedAt)
                     if (timeLeft <= 0L) {
                         onEvent(event(AccessibilityWaitPhase.TIMED_OUT))
                         return@withAccessibilityIntervention timeoutDecision(lastRecoveryFailure)
                     }
-                    Thread.sleep(minOf(pollMs, timeLeft))
+                    availabilityLock.lockInterruptibly()
+                    try {
+                        if (availabilityRevision == revision) {
+                            availabilityChanged.await(minOf(pollMs, timeLeft), TimeUnit.MILLISECONDS)
+                        }
+                    } finally {
+                        availabilityLock.unlock()
+                    }
                 }
                 if (controller.isCancelled) throw AgentRunCancelledException()
                 onEvent(event(AccessibilityWaitPhase.RESTORED))
@@ -91,11 +108,15 @@ class AccessibilityRunGate(
             Thread.currentThread().interrupt()
             throw AgentRunCancelledException()
         } finally {
-            if (locked) {
-                startedAt?.let { spentMs = (spentMs + (nowMs() - it).coerceAtLeast(0L)).coerceAtMost(totalWaitMs) }
-                lock.unlock()
+            try {
+                observation?.close()
+            } finally {
+                if (locked) {
+                    startedAt?.let { spentMs = (spentMs + (nowMs() - it).coerceAtLeast(0L)).coerceAtMost(totalWaitMs) }
+                    lock.unlock()
+                }
+                binding.close()
             }
-            binding.close()
         }
     }
 

@@ -33,6 +33,12 @@ internal class SwitchPhoneRestoreTransaction(
 
     fun applyPendingRestore(context: Context): Boolean {
         val appContext = context.applicationContext
+        // A published state (including AtomicFile recovery) or a rescued retry must be
+        // resolved before Room opens. Never delete or break another process's file lock.
+        val stateFile = NexoRestoreLock.stateFile(appContext)
+        if (!stateFile.exists() && !File(stateFile.path + ".bak").exists() &&
+            !File(NexoRestoreLock.controlDir(appContext), "previous-retry").exists()
+        ) return false
         return NexoRestoreLock.withExclusiveLock(appContext) {
             val control = NexoRestoreLock.controlDir(appContext)
             val staged = NexoRestoreLock.stagedDir(appContext)

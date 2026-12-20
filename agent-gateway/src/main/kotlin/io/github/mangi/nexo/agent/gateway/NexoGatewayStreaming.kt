@@ -11,12 +11,17 @@ import java.io.PipedOutputStream
 import java.net.Socket
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import org.json.JSONObject
 
 class NexoGatewayStreaming(
-    private val completeProvider: (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse,
+    private val completeProvider: suspend (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse,
 ) {
-    fun serve(socket: Socket, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
+    suspend fun serve(socket: Socket, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
         val output = socket.getOutputStream()
         output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" +
             "Cache-Control: no-cache, no-transform\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(UTF_8))
@@ -25,7 +30,7 @@ class NexoGatewayStreaming(
         else direct(output, body, request, controller, protocol)
     }
 
-    private fun direct(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
+    private suspend fun direct(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
         val messages = if (protocol == GatewayProtocol.MESSAGES) AllInProtocol.MessagesStream(body.optString("model")) else null
         fun write(bytes: ByteArray) {
             try { writeChunk(output, bytes) } catch (failure: Exception) {
@@ -45,6 +50,8 @@ class NexoGatewayStreaming(
             frames.finish(response, messages != null || body.optJSONObject("stream_options")?.optBoolean("include_usage") == true)
             if (messages != null) messages.end().forEach { write(it.toByteArray(UTF_8)) }
             else write("data: [DONE]\n\n".toByteArray(UTF_8))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             // A failed stream has an explicit error terminal and never a successful DONE.
             if (controller.isCancelled) throw failure
@@ -54,7 +61,7 @@ class NexoGatewayStreaming(
         writeTerminator(output)
     }
 
-    private fun responses(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl) {
+    private suspend fun responses(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl) = coroutineScope {
         val source = PipedInputStream(64 * 1024)
         val sink = PipedOutputStream(source)
         val converted = AllInProtocol.responsesStream(source, body.optString("model"))
@@ -62,7 +69,7 @@ class NexoGatewayStreaming(
         val binding = controller.registerCancel {
             runCatching { source.close() }.onFailure { writeFailure.compareAndSet(null, it as? Exception) }
         }
-        val producer = kotlin.concurrent.thread(name = "nexo-gateway-provider", isDaemon = true) {
+        val producer = launch(Dispatchers.IO) {
             sink.use {
                 fun writeFrame(frame: JSONObject) {
                     controller.throwIfCancelled()
@@ -77,6 +84,8 @@ class NexoGatewayStreaming(
                     frames.finish(response, includeUsage = true)
                     it.write("data: [DONE]\n\n".toByteArray(UTF_8))
                     it.flush()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (failure: Exception) {
                     writeFailure.compareAndSet(null, failure)
                     if (!controller.isCancelled) {
@@ -89,7 +98,7 @@ class NexoGatewayStreaming(
             converted.use { stream ->
                 val buffer = ByteArray(8192)
                 while (true) {
-                    val count = stream.read(buffer)
+                    val count = runInterruptible(Dispatchers.IO) { stream.read(buffer) }
                     if (count < 0) break
                     writeChunk(output, buffer, count)
                 }
@@ -99,8 +108,7 @@ class NexoGatewayStreaming(
             controller.cancel()
             binding.close()
             source.close()
-            producer.interrupt()
-            producer.join(1_000)
+            producer.cancel()
         }
     }
 

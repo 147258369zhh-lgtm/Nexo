@@ -274,11 +274,12 @@ internal class VirtualDisplaySessionLifecycle(
                     snapshots.value = cur.copy(materializingToMain = false, userControlling = false, failureReason = "HANDOFF_UNCONFIRMED")
                 }
             }
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
             AndroidAgentLogger.warn("Virtual display handoff failed: ${failure.safeLogType()}")
             false
         }
         if (!current || !moved) return false
-        try { Thread.sleep(260L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        // MOVED is only returned after verifying the task on DEFAULT_DISPLAY.
         host.release(appContext, rootAvailable, "", snapshot.lease)
         return moved
     }
@@ -294,7 +295,7 @@ internal class VirtualDisplaySessionLifecycle(
         val session = expectedSessionId ?: snapshots.value.sessionId
         val requestedOwner = snapshots.value.ownerRunId
         while (true) {
-            val bitmap = lock.withLock {
+            val bitmap = try { lock.withLock {
                 val current = snapshots.value
                 if (!current.active || current.lifecycle != VirtualDisplayLifecycle.ACTIVE || current.sessionId != session ||
                     (expectedDisplayId != null && current.displayId != expectedDisplayId)
@@ -305,7 +306,16 @@ internal class VirtualDisplaySessionLifecycle(
                 if (current.ownerRunId.isBlank() && ownerRunId.isNotBlank()) {
                     snapshots.value = current.copy(ownerRunId = ownerRunId)
                 }
-                host.latestFullBitmap()?.let { it to framePipeline.pictureGenerationLocked() }
+                val frame = host.latestFullBitmap()?.let { it to framePipeline.pictureGenerationLocked() }
+                if (frame == null) {
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0L) return null
+                    framePipeline.awaitFrameLocked(minOf(remaining, 30L))
+                }
+                frame
+            } } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
             }
             if (bitmap != null) {
                 val copy = runCatching { bitmap.first.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return null
@@ -317,11 +327,6 @@ internal class VirtualDisplaySessionLifecycle(
                 }
                 if (stillCurrent) return copy
                 copy.recycle()
-                return null
-            }
-            if (SystemClock.elapsedRealtime() >= deadline) return null
-            try { Thread.sleep(30L) } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
                 return null
             }
         }

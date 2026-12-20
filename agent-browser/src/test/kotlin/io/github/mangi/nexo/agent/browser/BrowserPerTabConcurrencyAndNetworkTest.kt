@@ -175,6 +175,111 @@ class BrowserPerTabConcurrencyAndNetworkTest {
         assertNotNull("dom_tree.root should survive on 15KB SPA payloads", mediumEnvelope.getJSONObject("dom_tree").optJSONObject("root"))
     }
 
+    @Test
+    fun cancellationDuringNavigationPropagatesAndReleasesTabLock() {
+        val session = AgentBrowserSession()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val task = Thread {
+            try {
+                session.execute(
+                    context,
+                    JSONObject().put("action", "navigate").put("url", "https://example.org/"),
+                    "cancelled-run",
+                    "call",
+                    checkCancellation = {
+                        if (cancelled.get()) throw java.util.concurrent.CancellationException("run cancelled")
+                    },
+                )
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        task.start()
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L)
+            while (!session.snapshots.value.isLoading && task.isAlive && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.yield()
+            }
+            assertTrue("navigation must reach loading state", session.snapshots.value.isLoading)
+            cancelled.set(true)
+            while (task.isAlive && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.yield()
+            }
+            assertFalse("navigation must stop promptly", task.isAlive)
+            assertTrue(failure.get() is java.util.concurrent.CancellationException)
+            assertTrue(session.lockForTab("tab_1").tryLock())
+            session.lockForTab("tab_1").unlock()
+        } finally {
+            cancelled.set(true)
+            task.interrupt()
+            task.join(1_000L)
+            session.resetFromUser()
+        }
+    }
+
+    @Test
+    fun visualStateWaitCompletesOnCallbackAndPropagatesCancellation() {
+        val session = AgentBrowserSession()
+        val tab = BrowserTabState("visual-test").apply { activeOperationEpoch = 1L }
+        val requested = CountDownLatch(1)
+        val callback = java.util.concurrent.atomic.AtomicReference<WebView.VisualStateCallback>()
+        val view = object : WebView(context) {
+            override fun postVisualStateCallback(requestId: Long, result: VisualStateCallback) {
+                callback.set(result)
+                requested.countDown()
+            }
+        }
+        val method = AgentBrowserSession::class.java.getDeclaredMethod(
+            "waitForVisualState", BrowserTabState::class.java, WebView::class.java,
+        ).apply { isAccessible = true }
+        val task = FutureTask { method.invoke(session, tab, view) }
+        val worker = Thread(task).apply { start() }
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3L)
+            while (requested.count > 0 && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.yield()
+            }
+            assertTrue(requested.await(1L, TimeUnit.SECONDS))
+            assertFalse(task.isDone)
+            callback.get().onComplete(1L)
+            task.get(1L, TimeUnit.SECONDS)
+
+            tab.interrupted.set(true)
+            val failure = try {
+                method.invoke(session, tab, view)
+                null
+            } catch (error: java.lang.reflect.InvocationTargetException) {
+                error.cause
+            }
+            assertEquals("CANCELLED", (failure as BrowserSessionFailure).code)
+        } finally {
+            worker.interrupt()
+            worker.join(1_000L)
+            view.destroy()
+        }
+    }
+
+    @Test
+    fun visualStateWaitHasBoundedFallbackForDetachedWebView() {
+        val session = AgentBrowserSession()
+        val tab = BrowserTabState("visual-offscreen").apply { activeOperationEpoch = 1L }
+        val view = object : WebView(context) {
+            override fun postVisualStateCallback(requestId: Long, result: VisualStateCallback) = Unit
+        }
+        val method = AgentBrowserSession::class.java.getDeclaredMethod(
+            "waitForVisualState", BrowserTabState::class.java, WebView::class.java,
+        ).apply { isAccessible = true }
+        try {
+            runOnWorker { method.invoke(session, tab, view) }
+        } finally {
+            view.destroy()
+        }
+    }
+
     private fun <T> runOnWorker(block: () -> T): T {
         val task = FutureTask(block)
         val worker = Thread(task).apply { start() }

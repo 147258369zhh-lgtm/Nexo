@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.content.Context
 import android.content.Intent
 import android.net.LocalSocket
@@ -23,7 +25,7 @@ import io.github.mangi.nexo.agent.capability.CapabilityHttpSession
 
 private val ConnectorJsonMedia = "application/json; charset=utf-8".toMediaType()
 
-private fun connectorHttpClient(): OkHttpClient = OkHttpClient.Builder()
+private fun connectorHttpClient(): OkHttpClient = NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS).newBuilder()
     .connectTimeout(10, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .callTimeout(45, TimeUnit.SECONDS)

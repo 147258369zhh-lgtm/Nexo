@@ -23,36 +23,39 @@ import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import java.net.BindException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class NexoGatewayForegroundService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope by lazy {
+        io.github.mangi.nexo.NexoApp.scopeFor(application).service("NexoGatewayForegroundService")
+    }
     private var launched = false
+    private val closing = AtomicBoolean(false)
     private val server by lazy {
         NexoGatewayHttpServer(
+            parentJob = scope.coroutineContext[kotlinx.coroutines.Job],
             authorized = NexoGatewayHost::authorized,
             onFailure = { scope.launch { stopGateway("本地模型网关连接已中断") } },
-            modelCatalog = { runBlocking { NexoGatewayModelCatalog.chatRoutes(ProviderRepository.allProviders()) } },
-            mediaCatalog = { runBlocking { NexoGatewayModelCatalog.mediaRoutes(ProviderRepository.allProviders()) } },
+            modelCatalog = { NexoGatewayModelCatalog.chatRoutes(ProviderRepository.allProviders()) },
+            mediaCatalog = { NexoGatewayModelCatalog.mediaRoutes(ProviderRepository.allProviders()) },
             requestBuilder = NexoGatewayRequest(::resolveModelConfig),
             completeProvider = { request, controller, onEvent ->
                 val runController = toRunController(controller)
-                runBlocking { ProviderClientFactory.getClient(request.config).completeSuspend(request, runController, onEvent) }
+                ProviderClientFactory.getClient(request.config).completeSuspend(request, runController, onEvent)
             },
             generateImage = { imageArgs, _, controller ->
                 val runController = toRunController(controller)
                 val captured = mutableListOf<Pair<String, ByteArray>>()
-                val config = runBlocking { CloudToolsSettingsRepository.resolveRuntimeConfig(applicationContext) }
-                val result = runBlocking {
-                    CloudMediaTools.executeConfigured(
+                val config = CloudToolsSettingsRepository.resolveRuntimeConfig(applicationContext)
+                val result = CloudMediaTools.executeConfigured(
                         CloudToolContext(
                             androidContext = applicationContext,
                             controller = runController,
@@ -68,7 +71,6 @@ internal class NexoGatewayForegroundService : Service() {
                         transport = CloudApiTransport(),
                         downloader = CloudMediaDownload(),
                     )
-                }
                 GatewayImageResult(
                     ok = result.optBoolean("ok", false),
                     images = captured,
@@ -116,8 +118,10 @@ internal class NexoGatewayForegroundService : Service() {
         scope.launch(Dispatchers.IO) {
             try {
                 NexoGatewayHost.activate(applicationContext)
+                coroutineContext.ensureActive()
                 val allowLan = NexoGatewayHost.lanEnabled(applicationContext)
                 val port = server.start(port = NexoGatewayHost.PORT, allowLan = allowLan)
+                coroutineContext.ensureActive()
                 val address = NexoGatewayNetwork.loopbackUrl(port)
                 val lanAddresses = if (allowLan) NexoGatewayNetwork.lanUrls(port) else emptyList()
                 NexoGatewayHost.listening(address, lanAddresses)
@@ -146,24 +150,36 @@ internal class NexoGatewayForegroundService : Service() {
 
     private fun stopGateway(error: String? = null) {
         NexoGatewayHost.stopped(error)
-        if (launched) runCatching { server.close() }
+        closeServer()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    override fun onDestroy() {
+    private fun closeServer() {
         scope.cancel()
-        if (launched) runCatching { server.close() }
+        if (launched && closing.compareAndSet(false, true)) {
+            Thread({
+                try {
+                    server.close()
+                } catch (failure: Exception) {
+                    AndroidAgentLogger.warn("Gateway shutdown failed (${failure.javaClass.simpleName})")
+                }
+            }, "nexo-gateway-shutdown").start()
+        }
+    }
+
+    override fun onDestroy() {
+        closeServer()
         NexoGatewayHost.stopped(NexoGatewayHost.state.value.error)
         super.onDestroy()
     }
 
-    private fun resolveModelConfig(route: GatewayModelRoute): ModelConfig = runBlocking {
+    private suspend fun resolveModelConfig(route: GatewayModelRoute): ModelConfig {
         val provider = ProviderRepository.allProviders().firstOrNull { it.id == route.providerId }
             ?: throw GatewayRequestException(404, "model_not_found", "Model provider is no longer available")
         val model = provider.models.firstOrNull { it.modelId == route.modelId && it.isEnabled }
             ?: throw GatewayRequestException(404, "model_not_found", "Model is no longer enabled")
-        RuntimeConfigRepository.buildRuntimeConfig(provider, model)
+        return RuntimeConfigRepository.buildRuntimeConfig(provider, model)
     }
 
     private fun toRunController(control: ModelCallControl): AgentRunController =

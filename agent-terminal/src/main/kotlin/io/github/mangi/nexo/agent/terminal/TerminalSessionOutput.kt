@@ -5,6 +5,7 @@ import java.io.InputStream
 
 /** Keep a bounded response prefix and a separate tail for the shell's final status record. */
 internal class TerminalSessionOutput {
+    var onChange: () -> Unit = {}
     private val prefix = StringBuilder()
     private val tail = StringBuilder()
     private var expected = ""
@@ -28,12 +29,15 @@ internal class TerminalSessionOutput {
         } catch (failure: IOException) {
             // Closing the shell closes both pipes while the reader is blocked.
             if (failure is java.io.InterruptedIOException) Thread.currentThread().interrupt()
+        } finally {
+            onChange()
         }
     }
 
     // Detect the delimiter before discarding any tail bytes. Even a busy background job
     // cannot push a completed record out between polls, or append to a completed reply.
     @Synchronized private fun accept(chunk: CharArray, count: Int) {
+        onChange()
         if (completion != null || expected.isEmpty()) return
         received += count
         prefix.append(chunk, 0, minOf(count, PREFIX_CHARS - prefix.length))

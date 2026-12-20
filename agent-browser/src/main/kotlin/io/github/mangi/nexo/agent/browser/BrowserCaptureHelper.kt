@@ -117,6 +117,7 @@ internal object BrowserCaptureHelper {
         evaluate: (String) -> JSONObject,
         callOnMain: (() -> Bitmap) -> Bitmap,
         checkInterrupted: () -> Unit,
+        waitForVisualState: () -> Unit,
     ): Pair<BrowserImage, JSONObject> {
         val info = evaluate(BrowserDomScripts.pageInfo())
         val origX = info.optInt("scroll_x", 0)
@@ -141,7 +142,7 @@ internal object BrowserCaptureHelper {
             } else {
                 firstTile.recycle()
                 evaluate("window.scrollTo(0, 0); return { y: window.scrollY || 0 };")
-                Thread.sleep(140L)
+                waitForVisualState()
                 tiles += 0 to callOnMain { BrowserTabManager.drawViewportBitmap(view, appContext, preview = false) }
             }
             var capturedPx = tileH
@@ -152,7 +153,7 @@ internal object BrowserCaptureHelper {
                 val nextCssY = ((totalPxTarget - remainingPx) / pxPerCss).roundToInt()
                 val scrolled = evaluate("window.scrollTo(0, $nextCssY); return { y: window.scrollY || 0 };")
                 val actualCssY = scrolled.optInt("y", nextCssY)
-                Thread.sleep(140L)
+                waitForVisualState()
                 val tile = callOnMain { BrowserTabManager.drawViewportBitmap(view, appContext, preview = false) }
                 val destY = (actualCssY * pxPerCss).roundToInt().coerceAtMost(totalPxTarget - tileH).coerceAtLeast(0)
                 if (tiles.isNotEmpty() && destY <= tiles.last().first) {
@@ -201,6 +202,7 @@ internal object BrowserCaptureHelper {
         fileTransferBridge: BrowserFileTransferBridge,
         evaluate: (String) -> JSONObject,
         callOnMainUnit: ((() -> Unit) -> Unit),
+        waitForVisualState: () -> Unit,
     ): JSONObject {
         val fmt = format.trim().lowercase(Locale.ROOT).ifEmpty { "mhtml" }
         val (ext, mimeType) = when (fmt) {
@@ -225,7 +227,7 @@ internal object BrowserCaptureHelper {
         val targetFile = fileTransferBridge.allocateUniqueFile(root, cleanName)
         when (ext) {
             "mht" -> saveMhtml(view, targetFile, callOnMainUnit)
-            "pdf" -> savePdf(view, appContext, targetFile, evaluate, callOnMainUnit)
+            "pdf" -> savePdf(view, appContext, targetFile, evaluate, callOnMainUnit, waitForVisualState)
             "md" -> saveMarkdown(tab, targetFile, evaluate)
         }
         if (!targetFile.isFile || targetFile.length() <= 0L) {
@@ -258,8 +260,9 @@ internal object BrowserCaptureHelper {
         targetFile: File,
         evaluate: (String) -> JSONObject,
         callOnMainUnit: ((() -> Unit) -> Unit),
+        waitForVisualState: () -> Unit,
     ) {
-        val info = runCatching { evaluate(BrowserDomScripts.pageInfo()) }.getOrElse { JSONObject() }
+        val info = evaluate(BrowserDomScripts.pageInfo())
         val origX = info.optInt("scroll_x", 0)
         val origY = info.optInt("scroll_y", 0)
         val cssVpH = info.optInt("viewport_height", 800).coerceAtLeast(1)
@@ -278,8 +281,8 @@ internal object BrowserCaptureHelper {
             val totalPages = ceil(cssContentH.toDouble() / cssVpH.toDouble()).toInt().coerceIn(1, MAX_PDF_PAGES)
             for (pageIndex in 0 until totalPages) {
                 val targetCssY = pageIndex * cssVpH
-                runCatching { evaluate("window.scrollTo(0, $targetCssY); return { y: window.scrollY || 0 };") }
-                if (pageIndex > 0) Thread.sleep(100L)
+                evaluate("window.scrollTo(0, $targetCssY); return { y: window.scrollY || 0 };")
+                waitForVisualState()
                 val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, pageIndex + 1).create()
                 val page = pdf.startPage(pageInfo)
                 try {

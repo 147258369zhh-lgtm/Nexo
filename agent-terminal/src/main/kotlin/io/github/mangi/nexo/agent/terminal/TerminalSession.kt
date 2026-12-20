@@ -34,6 +34,12 @@ internal class TerminalSession(
     val stderr: TerminalSessionOutput
 ) {
     val lock = Any()
+    val changes = TerminalChangeSignal()
+
+    init {
+        stdout.onChange = changes::signal
+        stderr.onChange = changes::signal
+    }
 
     var runtime: JSONObject? = null
     var statusPipesReady = false
@@ -114,6 +120,7 @@ internal fun ShellProcessSupervisor.runSessionCommandLocked(
         return session.result(if (cancelled) -3 else -1, error = cause.message ?: "命令输入传输失败")
     }
     while (deadline - System.nanoTime() > 0L) {
+        val version = session.changes.snapshot()
         if (session.rootLifetime?.isRevoked == true) return revoked(RootCommandRevocation.AFTER_DISPATCH)
         if (session.closed || isClosing) return session.result(-3, error = "操作已取消")
         if (!session.process.isAlive) {
@@ -129,7 +136,7 @@ internal fun ShellProcessSupervisor.runSessionCommandLocked(
             session.cwd = status.cwd ?: session.cwd
             return session.result(status.exitCode, session.cwd)
         }
-        Thread.sleep(20)
+        session.changes.awaitChange(version, minOf(100L, TimeUnit.NANOSECONDS.toMillis((deadline - System.nanoTime()).coerceAtLeast(0L)) + 1))
     }
     return timeoutSession(session)
 }

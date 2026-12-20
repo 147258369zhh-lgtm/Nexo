@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.mcp
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -16,7 +17,6 @@ import okhttp3.Callback
 import okhttp3.Challenge
 import okhttp3.Dns
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
@@ -116,7 +116,7 @@ internal class McpOAuthHttpsTransport : McpOAuthTransport {
         const val MAX_RESPONSE_BYTES = 128L * 1024
         const val MAX_REDIRECTS = 3
         val REDIRECT_STATUS_CODES = setOf(301, 302, 307, 308)
-        val client = OkHttpClient.Builder()
+        val client = NexoHttpClient.base.newBuilder()
             .proxySelector(NexoNetworkProxyProvider.proxySelector(TailscaleTrafficScope.CONNECTORS))
             .followRedirects(false)
             .followSslRedirects(false)

@@ -17,12 +17,15 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
-import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,30 +41,30 @@ data class GatewayImageResult(
 class NexoGatewayHttpServer(
     private val authorized: (String) -> Boolean,
     private val onFailure: () -> Unit = {},
-    private val modelCatalog: () -> List<GatewayModelRoute>,
-    private val mediaCatalog: () -> List<GatewayModelRoute> = { emptyList() },
+    private val modelCatalog: suspend () -> List<GatewayModelRoute>,
+    private val mediaCatalog: suspend () -> List<GatewayModelRoute> = { emptyList() },
     private val requestBuilder: NexoGatewayRequest,
-    private val completeProvider: (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse,
-    private val generateImage: ((JSONObject, GatewayModelRoute, ModelCallControl) -> GatewayImageResult)? = null,
+    private val completeProvider: suspend (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse,
+    private val generateImage: (suspend (JSONObject, GatewayModelRoute, ModelCallControl) -> GatewayImageResult)? = null,
     private val createCallControl: () -> ModelCallControl = { SimpleModelCallControl() },
     private val recordRequest: (GatewayModelRoute, GatewayProtocol, AgentTokenUsage?, Long, Boolean) -> Unit =
         { _, _, _, _, _ -> },
     private val onMetricsError: (Exception) -> Unit = {},
+    parentJob: Job? = null,
 ) : AutoCloseable {
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activeControllers = ConcurrentHashMap.newKeySet<ModelCallControl>()
-    private val workers = ThreadPoolExecutor(
-        2, 6, 30, TimeUnit.SECONDS, ArrayBlockingQueue(12),
-        { task -> Thread(task, "nexo-gateway-request").apply { isDaemon = true } },
-        ThreadPoolExecutor.AbortPolicy(),
-    )
+    private val lifetime = SupervisorJob(parentJob)
+    private val workers = object : CoroutineScope {
+        override val coroutineContext = lifetime + Dispatchers.IO
+    }
     private val attempts = GatewayAttemptLimit()
     private val connectionSlots = Semaphore(6, true)
     private val modelSlots = Semaphore(4, true)
     @Volatile private var server: ServerSocket? = null
 
     @Synchronized fun start(port: Int = DEFAULT_GATEWAY_PORT, allowLan: Boolean = false): Int {
-        check(server == null && !workers.isShutdown)
+        check(server == null && lifetime.isActive)
         val listener = ServerSocket()
         try {
             listener.reuseAddress = false
@@ -77,14 +80,23 @@ class NexoGatewayHttpServer(
                             continue
                         }
                         sockets += socket
-                        try {
-                            workers.execute {
-                                try { socket.use { handle(it, allowLan) } }
-                                catch (_: IOException) { socket.close() }
-                                catch (_: Exception) { sendJson(socket, 502, error("upstream_error", "The gateway request failed")) }
-                                finally { sockets -= socket; connectionSlots.release() }
+                        workers.launch {
+                            try {
+                                handle(socket, allowLan)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: IOException) {
+                                // A disconnected peer cannot accept an error response.
+                                socket.close()
+                            } catch (_: Exception) {
+                                if (!socket.isClosed) try {
+                                    sendJson(socket, 502, error("upstream_error", "The gateway request failed"))
+                                } catch (_: IOException) {
+                                    socket.close()
+                                }
                             }
-                        } catch (_: RejectedExecutionException) {
+                        }.invokeOnCompletion {
+                            // Also runs if close races with dispatch before the body starts.
                             sockets -= socket
                             connectionSlots.release()
                             runCatching { socket.close() }.onFailure { onFailure() }
@@ -101,7 +113,7 @@ class NexoGatewayHttpServer(
         }
     }
 
-    private fun handle(socket: Socket, allowLan: Boolean) {
+    private suspend fun handle(socket: Socket, allowLan: Boolean) {
         socket.soTimeout = 5_000
         val request = readRequest(socket, allowLan) ?: return
         if (!request.path.startsWith("/v1/")) return sendJson(socket, 404, error("not_found", "Unknown endpoint"))
@@ -179,6 +191,8 @@ class NexoGatewayHttpServer(
                         controller.cancel()
                         activeControllers -= controller
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (failure: GatewayRequestException) {
                     sendJson(socket, failure.status, error(failure.type, failure.message ?: "Invalid request"))
                 } catch (_: IllegalArgumentException) {
@@ -194,7 +208,7 @@ class NexoGatewayHttpServer(
         }
     }
 
-    private fun complete(
+    private suspend fun complete(
         socket: Socket,
         body: JSONObject,
         route: GatewayModelRoute,
@@ -221,8 +235,10 @@ class NexoGatewayHttpServer(
         sendJson(socket, 200, adapted)
     }
 
-    private fun completeImage(socket: Socket, body: JSONObject, controller: ModelCallControl) {
+    private suspend fun completeImage(socket: Socket, body: JSONObject, controller: ModelCallControl) {
         val captured = mutableListOf<Pair<String, ByteArray>>()
+        activeControllers += controller
+        val binding = controller.registerCancel { runCatching { socket.close() } }
         try {
             val generator = generateImage
                 ?: throw GatewayRequestException(501, "unsupported_capability", "Image gateway is unavailable in this test host")
@@ -250,11 +266,13 @@ class NexoGatewayHttpServer(
             sendJson(socket, 200, JSONObject().put("created", System.currentTimeMillis() / 1000L).put("data", data))
         } finally {
             captured.forEach { it.second.fill(0) }
+            binding.close()
             controller.cancel()
+            activeControllers -= controller
         }
     }
 
-    private fun executeProvider(
+    private suspend fun executeProvider(
         route: GatewayModelRoute,
         protocol: GatewayProtocol,
         request: ProviderRequest,
@@ -275,6 +293,8 @@ class NexoGatewayHttpServer(
             val durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt).coerceAtLeast(1)
             try {
                 recordRequest(route, protocol, usage, durationMs, succeeded)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 onMetricsError(failure)
             }
@@ -287,7 +307,7 @@ class NexoGatewayHttpServer(
         runCatching { current?.close() }
         sockets.forEach { runCatching { it.close() } }
         activeControllers.forEach { runCatching { it.cancel() } }
-        workers.shutdownNow()
+        lifetime.cancel()
     }
 }
 

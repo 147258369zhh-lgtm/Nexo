@@ -507,7 +507,7 @@ class PrivilegedRpcServerSession(
         val sleepMs = watchdogIntervalMs.coerceIn(10L, 10_000L)
         while (running.get()) {
             try {
-                Thread.sleep(sleepMs)
+                if (shutdownLatch.await(sleepMs, TimeUnit.MILLISECONDS)) break
             } catch (_: InterruptedException) {
                 break
             }

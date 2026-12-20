@@ -38,7 +38,7 @@ internal object AgentPromptBuilder {
         workflowModeInstruction = workflowModeInstruction,
         simpleChat = simpleChat,
         runtimeSummary = runtimeSummary,
-        resolvePlatformSummary = { AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady) },
+        resolvePlatformSummary = { AgentPromptRuntimeSummaryProvider.resolvePreview(executionContext?.linuxReady) },
     )
 
     fun buildInitialMessages(
@@ -76,6 +76,6 @@ internal object AgentPromptBuilder {
         runtimeSummary = runtimeSummary,
         hydrateHistoricalImage = hydrateHistoricalImage,
         builtInSubagentProfileNames = io.github.mangi.nexo.agent.subagent.SubagentProfile.BUILTIN_PROFILES.map { it.name },
-        resolvePlatformSummary = { AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady) },
+        resolvePlatformSummary = { AgentPromptRuntimeSummaryProvider.resolvePreview(executionContext?.linuxReady) },
     )
 }

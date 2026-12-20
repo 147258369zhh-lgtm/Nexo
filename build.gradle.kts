@@ -72,6 +72,10 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
 
     @get:org.gradle.api.tasks.InputFile
     @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val scopeBaselineFile: org.gradle.api.file.RegularFileProperty
+
+    @get:org.gradle.api.tasks.InputFile
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     abstract val dataAgentBaselineFile: org.gradle.api.file.RegularFileProperty
 
     @get:org.gradle.api.tasks.InputFile
@@ -106,12 +110,12 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "agent-run" to setOf("kernel-api"),
             "agent-approval" to setOf("kernel-api", "tool-permissions"),
             "agent-android" to emptySet(),
-            "agent-browser" to setOf("agent-android"),
+            "agent-browser" to setOf("agent-android", "agent-run"),
             "agent-model" to setOf("application-api", "run-metrics", "core-store", "agent-approval", "agent-run", "agent-network"),
             "agent-gateway" to setOf("agent-model"),
             "agent-workflow" to setOf("agent-run", "agent-model"),
             "agent-subagent" to setOf("agent-run", "agent-model"),
-            "agent-local-model" to setOf("agent-model", "agent-network", "agent-runtime-core", "core-runtime"),
+            "agent-local-model" to setOf("agent-model", "agent-run", "agent-network", "agent-runtime-core", "core-runtime"),
             "agent-settings" to setOf("agent-model", "agent-voice-android", "agent-web", "agent-cloud", "agent-subagent"),
             "agent-knowledge" to setOf("agent-learning", "agent-terminal", "agent-model", "agent-network", "agent-notebook"),
             "agent-control" to setOf("application-api", "agent-runtime-core", "agent-capability", "agent-connector", "agent-run", "agent-settings", "agent-learning", "agent-subagent", "agent-local-model", "agent-media"),
@@ -340,12 +344,12 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val platformProjects = mapOf(
             "plugin-runtime" to emptySet<String>(),
             "agent-android" to emptySet<String>(),
-            "agent-browser" to setOf("agent-android"),
+            "agent-browser" to setOf("agent-android", "agent-run"),
         "agent-model" to setOf("application-api", "run-metrics", "core-store", "agent-approval", "agent-run", "agent-network"),
         "agent-gateway" to setOf("agent-model"),
         "agent-workflow" to setOf("agent-run", "agent-model"),
         "agent-subagent" to setOf("agent-run", "agent-model"),
-        "agent-local-model" to setOf("agent-model", "agent-network", "agent-runtime-core", "core-runtime"),
+        "agent-local-model" to setOf("agent-model", "agent-run", "agent-network", "agent-runtime-core", "core-runtime"),
         "agent-settings" to setOf("agent-model", "agent-voice-android", "agent-web", "agent-cloud", "agent-subagent"),
         "agent-knowledge" to setOf("agent-learning", "agent-terminal", "agent-model", "agent-network", "agent-notebook"),
         "agent-control" to setOf("application-api", "agent-runtime-core", "agent-capability", "agent-connector", "agent-run", "agent-settings", "agent-learning", "agent-subagent", "agent-local-model", "agent-media"),
@@ -517,6 +521,26 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             .filter { it.isFile && it.extension == "kt" }
             .sortedBy { it.relativeTo(repoRoot).invariantSeparatorsPath }
             .toList()
+
+        val scopes = parseRatchetBaseline(scopeBaselineFile.get().asFile)
+        val scopeConstructor = Regex("""\bCoroutineScope\s*\(""")
+        val httpConstructor = Regex("""\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(""")
+        val httpOwner = "agent-network/src/main/kotlin/io/github/mangi/nexo/agent/network/NexoHttpClient.kt"
+        val transportViolations = mutableListOf<String>()
+        for (file in mainKtFiles) {
+            val path = file.relativeTo(repoRoot).invariantSeparatorsPath
+            val text = file.readText()
+            val actual = scopeConstructor.findAll(text).count()
+            if (actual > (scopes[path] ?: 0)) transportViolations += "$path: new unmanaged CoroutineScope ($actual)"
+            val created = httpConstructor.findAll(text).count()
+            if (created != (if (path == httpOwner) 1 else 0)) {
+                transportViolations += "$path: derive clients from NexoHttpClient.base"
+            }
+            if (Regex("""import\s+okhttp3\.OkHttpClient(?:\.Builder)?\s+as\s+|import\s+okhttp3\.OkHttpClient\.Builder\b""").containsMatchIn(text)) {
+                transportViolations += "$path: direct OkHttp constructor aliases are prohibited"
+            }
+        }
+        check(transportViolations.isEmpty()) { transportViolations.joinToString("\n") }
 
         // 1. Only NexoApp.kt may call SettingsDataStore.init(...) across all main Kotlin sources.
         val allowedSettingsInitPath = "app/src/main/kotlin/io/github/mangi/nexo/NexoApp.kt"
@@ -841,6 +865,7 @@ tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
         moduleBuildFiles.from(sub.layout.projectDirectory.file("build.gradle.kts"))
     }
     oversizeBaselineFile.set(layout.projectDirectory.file("config/architecture/oversize-baseline.txt"))
+    scopeBaselineFile.set(layout.projectDirectory.file("config/architecture/coroutine-scopes.txt"))
     dataAgentBaselineFile.set(layout.projectDirectory.file("config/architecture/data-agent-baseline.txt"))
     uiStorageBaselineFile.set(layout.projectDirectory.file("config/architecture/ui-storage-baseline.txt"))
     repoRootDir.set(layout.projectDirectory)

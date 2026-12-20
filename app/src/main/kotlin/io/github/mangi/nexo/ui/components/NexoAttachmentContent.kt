@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -393,6 +394,6 @@ private suspend fun probeMediaDecoder(context: Context, source: NexoAttachmentSo
 }
 
 private object AttachmentNetwork {
-    val client = okhttp3.OkHttpClient.Builder().connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+    val client = NexoHttpClient.base.newBuilder().connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
 }

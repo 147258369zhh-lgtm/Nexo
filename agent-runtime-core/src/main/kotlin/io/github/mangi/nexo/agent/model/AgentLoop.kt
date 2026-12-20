@@ -36,7 +36,7 @@ class AgentLoop<C>(
     internal val runController: C,
     private val traceFormatter: AgentToolTraceFormatter,
     private val onEvent: (AgentEvent) -> Unit,
-    private val toolsForRound: (() -> JSONArray)? = null,
+    private val toolsForRound: (suspend () -> JSONArray)? = null,
     private val lazyDiscovery: Boolean = false,
     private val embeddedModel: Boolean = false,
     private val modelRetry: AgentModelRetry = AgentModelRetry(),
@@ -266,6 +266,9 @@ class AgentLoop<C>(
     ): AgentTurnDriver.Reply<ModelTurn.Reply, AgentToolProtocol.ToolCall> {
         val workflowRound = workflow?.beginModelRound()
         val presentReply = workflowRound?.presentReply != false
+        val refreshedTools = if (purpose.allowsTools && !SignedToolContext.hasPendingResponse(messages)) {
+            visibleTools(workflow)
+        } else null
         val turn = ModelTurn(
             messages, config, sessionId, purpose, promptInjection, accumulatedReasoning,
             presentReply = presentReply,
@@ -273,7 +276,7 @@ class AgentLoop<C>(
             onDeviceOnly = runController.isOnDeviceOnly,
             initialTools = tools,
             precedingTools = precedingTools,
-            refreshTools = { visibleTools(workflow) },
+            refreshTools = { checkNotNull(refreshedTools) },
             filterPublished = { io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary.filterPublished(it, runController) },
             localChatSelection = localChatSelection.takeIf { workflow == null || workflow.mode == RunMode.CHAT },
         )
@@ -305,7 +308,7 @@ class AgentLoop<C>(
         return AgentTurnDriver.Reply(reply.round, presentReply, reply, reply.calls)
     }
 
-    private fun visibleTools(workflow: WorkflowRunPolicyEngine?): JSONArray {
+    private suspend fun visibleTools(workflow: WorkflowRunPolicyEngine?): JSONArray {
         val candidates = toolsForRound?.invoke() ?: tools
         if (workflow == null) return candidates
         return JSONArray().also { visible ->

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.cloud
 
+import io.github.mangi.nexo.agent.model.AgentHttpClient
 import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -38,7 +39,7 @@ class CloudToolContext(
 data class CloudBinaryResponse(val bytes: ByteArray, val mimeType: String)
 
 /** No automatic retry: a disconnected upload may already be billed by the provider. */
-class CloudApiTransport(private val client: OkHttpClient = OkHttpClient()) {
+class CloudApiTransport(private val client: OkHttpClient = AgentHttpClient.cloudClient) {
     fun json(
         controller: CloudCallControl,
         method: String,

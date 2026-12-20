@@ -2,9 +2,8 @@ package io.github.mangi.nexo.agent.runtime
 
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.ConversationMessage
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
@@ -19,7 +18,8 @@ interface CheckpointWriter {
 class AgentRunCheckpointRecorder(
     private val journal: CheckpointWriter,
     private val runId: String,
-    private val nanoTime: () -> Long,
+    writerScope: CoroutineScope,
+    @Suppress("UNUSED_PARAMETER") nanoTime: () -> Long,
 ) {
     private sealed interface Op {
         data class Append(val sortIndex: Int, val event: AgentEvent, val now: Long) : Op
@@ -33,12 +33,10 @@ class AgentRunCheckpointRecorder(
     private val finished = CompletableDeferred<Unit>()
     private val queue = Channel<Op>(Channel.UNLIMITED)
     private var nextSortIndex = 0
-    private var pendingDelta: AgentEvent.AssistantBlockDelta? = null
-    private var lastFlushNanos = nanoTime()
     private var closed = false
 
     init {
-        val worker = CoroutineScope(Dispatchers.IO).launch {
+        val worker = writerScope.launch {
             var failure: Exception? = null
             for (op in queue) {
                 try {
@@ -88,29 +86,6 @@ class AgentRunCheckpointRecorder(
         val checkpointEvent = event.recoveryProjection() ?: return
         synchronized(lock) {
             if (closed) return
-            if (checkpointEvent is AgentEvent.AssistantBlockDelta) {
-                val pending = pendingDelta
-                if (
-                    pending != null &&
-                    pending.round == checkpointEvent.round &&
-                    pending.kind == checkpointEvent.kind &&
-                    pending.index == checkpointEvent.index
-                ) {
-                    pendingDelta = pending.copy(
-                        deltaChars = pending.deltaChars + checkpointEvent.deltaChars,
-                        delta = pending.delta + checkpointEvent.delta,
-                    )
-                } else {
-                    flushPendingDeltaLocked()
-                    pendingDelta = checkpointEvent
-                }
-                val elapsed = nanoTime() - lastFlushNanos
-                if ((pendingDelta?.deltaChars ?: 0) >= MAX_BUFFERED_DELTA_CHARS || elapsed >= MAX_BUFFERED_DELTA_NANOS) {
-                    flushPendingDeltaLocked()
-                }
-                return
-            }
-            flushPendingDeltaLocked()
             enqueueLocked(checkpointEvent)
         }
     }
@@ -118,7 +93,6 @@ class AgentRunCheckpointRecorder(
     fun saveContext(snapshot: AgentContextSnapshot) {
         synchronized(lock) {
             if (closed) return
-            flushPendingDeltaLocked()
             queue.trySend(Op.SaveContext(snapshot))
         }
     }
@@ -126,7 +100,6 @@ class AgentRunCheckpointRecorder(
     fun saveTranscript(transcript: List<ConversationMessage>) {
         synchronized(lock) {
             if (closed) return
-            flushPendingDeltaLocked()
             queue.trySend(Op.SaveTranscript(transcript))
         }
     }
@@ -134,7 +107,6 @@ class AgentRunCheckpointRecorder(
     suspend fun flush() {
         val barrier = synchronized(lock) {
             if (closed) finished else {
-                flushPendingDeltaLocked()
                 CompletableDeferred<Unit>().also { queue.trySend(Op.Flush(it)).getOrThrow() }
             }
         }
@@ -148,7 +120,6 @@ class AgentRunCheckpointRecorder(
     private suspend fun finish(discard: Boolean) {
         synchronized(lock) {
             if (!closed) {
-                if (discard) pendingDelta = null else flushPendingDeltaLocked()
                 closed = true
                 queue.trySend(if (discard) Op.Discard(finished) else Op.Flush(finished)).getOrThrow()
                 queue.close()
@@ -158,19 +129,9 @@ class AgentRunCheckpointRecorder(
         finished.await()
     }
 
-    private fun flushPendingDeltaLocked() {
-        val event = pendingDelta ?: return
-        pendingDelta = null
-        enqueueLocked(event)
-        lastFlushNanos = nanoTime()
-    }
-
     private fun enqueueLocked(event: AgentEvent) {
         queue.trySend(Op.Append(nextSortIndex++, event, System.currentTimeMillis()))
     }
 
-    companion object {
-        private const val MAX_BUFFERED_DELTA_CHARS = 512
-        private const val MAX_BUFFERED_DELTA_NANOS = 250_000_000L
-    }
+    companion object
 }

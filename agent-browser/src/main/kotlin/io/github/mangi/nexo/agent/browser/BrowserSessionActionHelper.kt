@@ -47,6 +47,7 @@ internal object BrowserSessionActionHelper {
         fun ensureWebView(tab: BrowserTabState): WebView
         fun evaluate(tab: BrowserTabState, view: WebView, script: String): JSONObject
         fun captureViewport(view: WebView, preview: Boolean = false): BrowserImage
+        fun waitForVisualState(tab: BrowserTabState, view: WebView)
         fun waitForPostAction(tab: BrowserTabState)
         fun throwIfInterrupted(tab: BrowserTabState)
         fun baseEnvelope(action: String, ok: Boolean, status: String, tab: BrowserTabState): JSONObject
@@ -182,8 +183,8 @@ internal object BrowserSessionActionHelper {
         val fullPage = args.optBoolean("full_page", false)
         var overlayInfo: JSONObject? = null
         if (annotate) {
-            overlayInfo = runCatching { host.evaluate(tab, view, BrowserSomScripts.showSomOverlays()) }.getOrNull()
-            Thread.sleep(80L)
+            overlayInfo = host.evaluate(tab, view, BrowserSomScripts.showSomOverlays())
+            host.waitForVisualState(tab, view)
         }
         val (captured, extraMeta) = try {
             if (fullPage) {
@@ -192,6 +193,7 @@ internal object BrowserSessionActionHelper {
                     evaluate = { host.evaluate(tab, view, it) },
                     callOnMain = { block -> host.callOnMain(block) },
                     checkInterrupted = { host.throwIfInterrupted(tab) },
+                    waitForVisualState = { host.waitForVisualState(tab, view) },
                 )
             } else {
                 host.captureViewport(view, false) to JSONObject().put("full_page", false)
@@ -214,6 +216,7 @@ internal object BrowserSessionActionHelper {
             format = format, requestedName = fileName, tab = tab, view = view, appContext = host.appContext,
             fileTransferBridge = host.fileTransferBridge, evaluate = { host.evaluate(tab, view, it) },
             callOnMainUnit = { block -> host.callOnMain { block() } },
+            waitForVisualState = { host.waitForVisualState(tab, view) },
         )
         return host.toolResult(host.mergeValue(host.baseEnvelope("save_archive", true, "ok", tab), res))
     }
@@ -305,7 +308,7 @@ internal object BrowserSessionActionHelper {
         val ref = BrowserDomInspectScripts.parseRef(args)
         val selector = BrowserDomInspectScripts.parseSelector(args, false)
         val value = host.evaluate(tab, view, BrowserDomScripts.scroll(selector, direction, args.optInt("amount", 600).coerceIn(1, 5_000), ref = ref))
-        Thread.sleep(200)
+        host.waitForVisualState(tab, view)
         return host.toolResult(host.mergeValue(host.baseEnvelope("scroll", true, "ok", tab), value))
     }
 
@@ -368,12 +371,13 @@ internal object BrowserSessionActionHelper {
         val deadline = System.currentTimeMillis() + args.optLong("timeout_ms", 5_000L).coerceIn(500L, 30_000L)
         var last = JSONObject().put("found", false).put("visible", false).put("state", state)
         while (System.currentTimeMillis() < deadline) {
+            val revision = tab.queue.revision
             host.throwIfInterrupted(tab)
             last = host.evaluate(tab, view, BrowserDomScripts.selectorState(selector, state))
             if (last.optBoolean("found")) {
                 return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_selector", true, "ok", tab), last).put("selector", selector.take(240)))
             }
-            Thread.sleep(200L)
+            tab.queue.awaitChange(revision, minOf(200L, deadline - System.currentTimeMillis())) { host.throwIfInterrupted(tab) }
         }
         return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_selector", false, "not_found", tab), last).put("code", "ELEMENT_NOT_FOUND").put("message", "等待的网页元素未达到预期状态($state)"))
     }
@@ -384,13 +388,14 @@ internal object BrowserSessionActionHelper {
         val deadline = System.currentTimeMillis() + args.optLong("timeout_ms", 8_000L).coerceIn(500L, 30_000L)
         var last = JSONObject().put("idle", false)
         while (System.currentTimeMillis() < deadline) {
+            val revision = tab.queue.revision
             host.throwIfInterrupted(tab)
             last = host.evaluate(tab, view, BrowserInteractionScripts.waitNetworkIdleState(idleMs))
             if (!tab.isLoading && last.optBoolean("idle")) {
                 drainDevTools(host, tab, view)
                 return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_network_idle", true, "ok", tab), last))
             }
-            Thread.sleep(150L)
+            tab.queue.awaitChange(revision, minOf(150L, deadline - System.currentTimeMillis())) { host.throwIfInterrupted(tab) }
         }
         return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_network_idle", false, "timeout", tab), last).put("code", "NETWORK_IDLE_TIMEOUT").put("message", "等待网络空闲超时"))
     }
@@ -402,12 +407,13 @@ internal object BrowserSessionActionHelper {
         val deadline = System.currentTimeMillis() + args.optLong("timeout_ms", 5_000L).coerceIn(500L, 30_000L)
         var last = JSONObject().put("found", false)
         while (System.currentTimeMillis() < deadline) {
+            val revision = tab.queue.revision
             host.throwIfInterrupted(tab)
             last = host.evaluate(tab, view, BrowserInteractionScripts.waitTextState(needle, caseSensitive))
             if (last.optBoolean("found")) {
                 return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_text", true, "ok", tab), last).put("text_query", needle.take(160)))
             }
-            Thread.sleep(200L)
+            tab.queue.awaitChange(revision, minOf(200L, deadline - System.currentTimeMillis())) { host.throwIfInterrupted(tab) }
         }
         return host.toolResult(host.mergeValue(host.baseEnvelope("wait_for_text", false, "not_found", tab), last).put("code", "TEXT_NOT_FOUND").put("message", "等待的网页文本未出现"))
     }
@@ -419,13 +425,19 @@ internal object BrowserSessionActionHelper {
         val matcher = BrowserDevToolsCollector.buildUrlMatcher(pattern)!!
         val deadline = System.currentTimeMillis() + args.optLong("timeout_ms", 5_000L).coerceIn(500L, 30_000L)
         while (System.currentTimeMillis() < deadline) {
+            val revision = tab.queue.revision
             host.throwIfInterrupted(tab)
             val liveUrl = tab.url.takeIf(matcher)
-                ?: runCatching { host.evaluate(tab, view, "return { url: location.href };").optString("url") }.getOrNull().orEmpty()
+                ?: try {
+                    host.evaluate(tab, view, "return { url: location.href };").optString("url")
+                } catch (failure: BrowserSessionFailure) {
+                    if (failure.code != "SCRIPT_FAILED") throw failure
+                    ""
+                }
             if (matcher(liveUrl)) {
                 return host.toolResult(host.baseEnvelope("wait_for_url", true, "ok", tab).put("matched", true).put("matched_url", liveUrl).put("url_pattern", pattern.take(240)))
             }
-            Thread.sleep(150L)
+            tab.queue.awaitChange(revision, minOf(150L, deadline - System.currentTimeMillis())) { host.throwIfInterrupted(tab) }
         }
         return host.toolResult(host.baseEnvelope("wait_for_url", false, "timeout", tab).put("matched", false).put("url_pattern", pattern.take(240)).put("code", "URL_WAIT_TIMEOUT").put("message", "等待网页 URL 匹配超时"))
     }
@@ -437,12 +449,13 @@ internal object BrowserSessionActionHelper {
         val sinceId = if (args.optBoolean("from_now", false)) tab.devTools.latestNetworkId else 0L
         val deadline = System.currentTimeMillis() + args.optLong("timeout_ms", 8_000L).coerceIn(500L, 30_000L)
         while (System.currentTimeMillis() < deadline) {
+            val revision = tab.queue.revision
             host.throwIfInterrupted(tab)
             drainDevTools(host, tab, view)
             tab.devTools.findMatchingResponse(pattern, sinceId)?.let { entry ->
                 return host.toolResult(host.baseEnvelope("wait_for_response", true, "ok", tab).put("matched", true).put("response", entry.toJson(includeBody = includeBodies)))
             }
-            Thread.sleep(150L)
+            tab.queue.awaitChange(revision, minOf(150L, deadline - System.currentTimeMillis())) { host.throwIfInterrupted(tab) }
         }
         return host.toolResult(host.baseEnvelope("wait_for_response", false, "timeout", tab).put("matched", false).put("url_pattern", pattern.take(240)).put("code", "RESPONSE_WAIT_TIMEOUT").put("message", "等待匹配的网络响应超时"))
     }

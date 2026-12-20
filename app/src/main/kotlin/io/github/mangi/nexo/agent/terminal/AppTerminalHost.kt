@@ -23,7 +23,7 @@ internal object AppTerminalHost : TerminalHost {
     }
 
     override fun adbEnv(context: Context): Map<String, String> =
-        runCatching { NexoLocalAdbBridgeServer.ensureStartedForContext(context).env() }.getOrDefault(emptyMap())
+        runCatching { NexoLocalAdbBridgeServer.envForContext(context) }.getOrDefault(emptyMap())
 
     override fun installError(context: Context, code: String): String = context.getString(
         when (code) {

@@ -199,9 +199,20 @@ class DeviceRootShellTransport(
         if (outcome == ShellActionOutcomePolicy.Outcome.FAILED) {
             return RootDeviceJsonFormatter.scrollErrorJson(tool, direction, "COMMAND_FAILED", result.output.ifBlank { "exit=${result.exitCode}" })
         }
-        if (outcome == ShellActionOutcomePolicy.Outcome.SUCCEEDED) Thread.sleep(450L)
-        val afterNodes = dumpUiNodes(maxNodes)
-        val inferredDelta = UiAutomatorDumpParser.inferRootScrollDelta(beforeNodes, afterNodes, bounds, direction)
+        var afterNodes = dumpUiNodes(maxNodes, displayId)
+        var inferredDelta = UiAutomatorDumpParser.inferRootScrollDelta(beforeNodes, afterNodes, bounds, direction)
+        if (outcome == ShellActionOutcomePolicy.Outcome.SUCCEEDED) {
+            val deadline = SystemClock.elapsedRealtime() + 450L
+            while (inferredDelta == null && SystemClock.elapsedRealtime() < deadline) {
+                if (isClosing) throw InterruptedException()
+                RunExecutionScope.current()?.throwIfStopped()
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(minOf(100L, deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)))
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                afterNodes = dumpUiNodes(maxNodes, displayId)
+                inferredDelta = UiAutomatorDumpParser.inferRootScrollDelta(beforeNodes, afterNodes, bounds, direction)
+            }
+        }
         val evidence = ScrollEvidenceContract.classify(direction, inferredDelta, inferredDelta?.let { ScrollMovementSource.ANCHOR_MOTION }, false)
         val moved = evidence == ScrollEvidence.MOVED_BY_ANCHOR_MOTION
         val json = JSONObject().put("ok", moved).put("tool", tool).put("direction", direction.name.lowercase())

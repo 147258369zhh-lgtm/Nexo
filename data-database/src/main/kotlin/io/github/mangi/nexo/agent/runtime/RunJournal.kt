@@ -47,7 +47,7 @@ class RunJournal private constructor(context: Context) : RuntimeJournalStore(
                     payload = stored.run.handoffPayload,
                     dismissEntrySurfaceOnForegroundOperation = stored.run.dismissEntrySurface,
                 ),
-                events = stored.events.sortedBy { it.sortIndex }.mapNotNull { AgentEventJsonCodec.decode(it.eventJson) },
+                events = mergeAdjacentDeltas(stored.events.sortedBy { it.sortIndex }.mapNotNull { AgentEventJsonCodec.decode(it.eventJson) }),
                 createdAt = stored.run.createdAt,
                 updatedAt = stored.run.updatedAt,
             )
@@ -124,10 +124,12 @@ class RunJournal private constructor(context: Context) : RuntimeJournalStore(
             else listOf(ConversationMessage(role = "assistant", content = content, reasoningContent = reasoning))
         }
 
-    private fun compactArchiveEvents(events: List<AgentEvent>): List<AgentEvent> {
+    private fun compactArchiveEvents(events: List<AgentEvent>): List<AgentEvent> =
+        mergeAdjacentDeltas(events.mapNotNull { it.recoveryProjection() })
+
+    private fun mergeAdjacentDeltas(events: List<AgentEvent>): List<AgentEvent> {
         val compacted = mutableListOf<AgentEvent>()
-        events.forEach { rawEvent ->
-            val event = rawEvent.recoveryProjection() ?: return@forEach
+        events.forEach { event ->
             val previous = compacted.lastOrNull()
             val merged = if (previous is AgentEvent.AssistantBlockDelta && event is AgentEvent.AssistantBlockDelta &&
                 previous.round == event.round && previous.kind == event.kind && previous.index == event.index

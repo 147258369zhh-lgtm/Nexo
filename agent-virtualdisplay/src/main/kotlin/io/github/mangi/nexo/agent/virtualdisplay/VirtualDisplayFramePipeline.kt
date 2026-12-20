@@ -42,6 +42,7 @@ class VirtualDisplayFramePipeline(
 
     private var lastDecodedAt = 0L
     private var pictureGeneration = 0L
+    private val frameChanged = lock.newCondition()
     private var pendingReadAt = 0L
     private var pendingReadEpoch = 0L
     private var lastPreviewAt = 0L
@@ -54,6 +55,7 @@ class VirtualDisplayFramePipeline(
     fun currentReaderLocked(): ImageReader? = imageReader
     fun currentPreviewBitmap(): Bitmap? = mutablePreview.value
     fun pictureGenerationLocked(): Long = pictureGeneration
+    fun awaitFrameLocked(timeoutMs: Long) = frameChanged.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     fun hasResourcesLocked(): Boolean = imageReader != null || frameThread != null
 
     fun startLocked(width: Int, height: Int): StartedResources? {
@@ -89,6 +91,7 @@ class VirtualDisplayFramePipeline(
         pendingReadEpoch++
         lastPreviewAt = 0L
         mutablePreview.value = null
+        frameChanged.signalAll()
     }
 
     fun invalidatePictureLocked() {
@@ -96,6 +99,7 @@ class VirtualDisplayFramePipeline(
         setLatestBitmap(null)
         mutablePreview.value = null
         lastPreviewAt = 0L
+        frameChanged.signalAll()
     }
 
     fun setPreviewHeight(heightPx: Int) {
@@ -149,6 +153,7 @@ class VirtualDisplayFramePipeline(
             lock.withLock {
                 if (imageReader !== reader || pictureGeneration != pictureEpoch || !isActiveDisplayId()) return
                 setLatestBitmap(bitmap)
+                frameChanged.signalAll()
                 lastDecodedAt = SystemClock.uptimeMillis()
                 onFrameDecodedLocked(now)
             }

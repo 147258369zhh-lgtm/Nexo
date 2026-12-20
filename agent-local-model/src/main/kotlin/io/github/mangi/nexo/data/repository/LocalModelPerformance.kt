@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.app.ActivityManager
 import android.content.Context
 import android.os.BatteryManager
@@ -14,7 +16,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -87,7 +88,7 @@ abstract class LocalModelPerformance(
     @Volatile
     private var cachedSnapshot: LocalDevicePerformanceSnapshot? = null
 
-    private val probeHttp = ModelHttpTransport.httpsOnly(OkHttpClient.Builder())
+    private val probeHttp = ModelHttpTransport.httpsOnly(NexoHttpClient.forScope(TailscaleTrafficScope.MODELS).newBuilder())
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -95,7 +96,7 @@ abstract class LocalModelPerformance(
         .writeTimeout(4, TimeUnit.SECONDS)
         .build()
 
-    private val benchmarkHttp = ModelHttpTransport.httpsOnly(OkHttpClient.Builder())
+    private val benchmarkHttp = ModelHttpTransport.httpsOnly(NexoHttpClient.forScope(TailscaleTrafficScope.MODELS).newBuilder())
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)

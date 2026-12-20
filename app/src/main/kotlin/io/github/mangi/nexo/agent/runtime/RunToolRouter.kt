@@ -6,6 +6,9 @@ import io.github.mangi.nexo.agent.mcp.mcpRuntime
 import io.github.mangi.nexo.agent.device.deviceRuntime
 import io.github.mangi.nexo.agent.device.toolCapabilities
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import io.github.mangi.nexo.agent.accessibility.AccessibilityRunGate
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityKeeper
@@ -125,6 +128,18 @@ internal class RunToolRouter(
         controller = runController,
         gui = guiRun,
         serviceAvailable = { AgentAccessibilityBridge.isAvailable(appContext) },
+        observeAvailability = { notify ->
+            val resolver = appContext.contentResolver
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = notify()
+            }
+            try {
+                resolver.registerContentObserver(AgentAccessibilityBridge.stateUri(appContext), false, observer)
+                AutoCloseable { resolver.unregisterContentObserver(observer) }
+            } catch (_: RuntimeException) {
+                AutoCloseable {}
+            }
+        },
         requestRecovery = { AgentAccessibilityKeeper.ensureEnabledForGuiOperation(appContext) },
         onEvent = onEvent,
         requiresAccessibility = AgentToolRequirements::requiresAccessibility,

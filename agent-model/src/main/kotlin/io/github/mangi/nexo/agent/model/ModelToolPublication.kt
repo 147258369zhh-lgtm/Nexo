@@ -11,7 +11,7 @@ class ModelToolPublication<Capabilities>(
     initialTools: JSONArray,
     private val hasDiscoveryCatalog: Boolean,
     private val rootAvailable: (Capabilities) -> Boolean,
-    private val buildSystemMessages: (Capabilities) -> JSONArray,
+    private val buildSystemMessages: suspend (Capabilities) -> JSONArray,
     private val candidateTools: (Capabilities) -> JSONArray,
     private val prepare: (JSONArray, Int, JSONArray) -> JSONArray,
     private val extensionTools: (JSONArray) -> JSONArray,
@@ -22,7 +22,7 @@ class ModelToolPublication<Capabilities>(
     private var promptRootAvailable = initialRootAvailable
     private var publishedTools = initialTools
 
-    fun forRound(capabilities: Capabilities): JSONArray {
+    suspend fun forRound(capabilities: Capabilities): JSONArray {
         val hasRoot = rootAvailable(capabilities)
         if (hasRoot != promptRootAvailable) {
             val prefix = buildSystemMessages(capabilities)

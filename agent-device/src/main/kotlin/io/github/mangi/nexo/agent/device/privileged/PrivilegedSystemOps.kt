@@ -111,9 +111,9 @@ fun executeClipboardPaste(
         )
     }
     try {
-        if (prePasteDelayMs > 0L) Thread.sleep(prePasteDelayMs)
+        InputTimeline().awaitOffsetMillis(prePasteDelayMs)
         injectPasteKey()
-        if (postPasteDelayMs > 0L) Thread.sleep(postPasteDelayMs)
+        InputTimeline().awaitOffsetMillis(postPasteDelayMs)
     } finally {
         confirmed.previousClip?.let { saved ->
             val restoreLatch = CountDownLatch(1)
@@ -265,16 +265,8 @@ class AndroidPrivilegedSystemOps(
         runInputOp {
             val duration = durationMs.toLong().coerceIn(80L, 3_000L)
             val fx1 = x1.toFloat(); val fy1 = y1.toFloat(); val fx2 = x2.toFloat(); val fy2 = y2.toFloat()
-            val downTime = SystemClock.uptimeMillis()
-            obtainAndInjectTouch(displayId, downTime, downTime, MotionEvent.ACTION_DOWN, fx1, fy1)
             val steps = (duration / 16L).toInt().coerceIn(5, 45)
-            val stepSleep = (duration / steps).coerceAtLeast(8L)
-            for (i in 1..steps) {
-                Thread.sleep(stepSleep)
-                val f = i.toFloat() / steps
-                obtainAndInjectTouch(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, fx1 + (fx2 - fx1) * f, fy1 + (fy2 - fy1) * f)
-            }
-            obtainAndInjectTouch(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, fx2, fy2)
+            injectTouchTimeline(displayId, fx1, fy1, fx2, fy2, duration, steps)
         }
 
     override fun injectKey(displayId: Int, keyCode: Int, metaState: Int): PrivilegedOpResult =
@@ -295,6 +287,7 @@ class AndroidPrivilegedSystemOps(
     private fun runInputOp(block: () -> Unit): PrivilegedOpResult = runCatching {
         block(); PrivilegedOpResult(ok = true, executor = executorTag)
     }.getOrElse { failure ->
+        if (failure is InterruptedException) Thread.currentThread().interrupt()
         val code = when (failure) {
             is ClipboardPasteException -> failure.code
             is UnsupportedOperationException -> "INPUT_UNSUPPORTED"
@@ -304,10 +297,15 @@ class AndroidPrivilegedSystemOps(
     }
 
     private fun injectTouch(displayId: Int, x: Float, y: Float, holdMs: Long) {
+        injectTouchTimeline(displayId, x, y, x, y, holdMs.coerceIn(20L, 4_000L), 0)
+    }
+
+    private fun injectTouchTimeline(displayId: Int, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long, steps: Int) {
         val downTime = SystemClock.uptimeMillis()
-        obtainAndInjectTouch(displayId, downTime, downTime, MotionEvent.ACTION_DOWN, x, y)
-        Thread.sleep(holdMs.coerceIn(20L, 4_000L))
-        obtainAndInjectTouch(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y)
+        val timeline = InputTimeline()
+        injectGestureTimeline(x1, y1, x2, y2, durationMs, steps, timeline::awaitOffsetMillis) { action, x, y ->
+            obtainAndInjectTouch(displayId, downTime, SystemClock.uptimeMillis(), action, x, y)
+        }
     }
 
     private fun obtainAndInjectTouch(displayId: Int, downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.markdown
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -50,7 +51,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
@@ -202,7 +202,7 @@ internal sealed interface ImageLoadState {
 }
 
 internal object MarkdownImageLoader {
-    private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
+    private val client = NexoHttpClient.base.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
     private val decoding = Semaphore(2)
     private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount

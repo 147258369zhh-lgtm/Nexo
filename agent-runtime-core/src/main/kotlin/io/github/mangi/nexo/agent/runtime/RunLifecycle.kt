@@ -608,6 +608,11 @@ open class RunLifecycle(
         awaitIfPaused()
     }
 
+    fun bindChild(child: RunLifecycle): AutoCloseable = register {
+        val failure = abortFailure
+        if (failure == null) child.cancel() else child.abort(failure)
+    }
+
     override fun registerCancel(cancel: () -> Unit): AutoCloseable = register(cancel)
 
     fun register(cancel: () -> Unit): AutoCloseable {

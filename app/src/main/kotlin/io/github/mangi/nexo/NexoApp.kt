@@ -42,9 +42,7 @@ import io.github.mangi.nexo.ui.app.EnhancementSettingsHistory
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.util.concurrent.CopyOnWriteArraySet
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +64,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         get() = androidx.work.Configuration.Builder()
             .build()
 
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val applicationScope = io.github.mangi.nexo.agent.runtime.AppScope()
     private val servicePreferencesMutex = Mutex()
 
     interface ServiceStateListener {
@@ -80,6 +78,9 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
 
     override fun onTerminate() {
         applicationScope.cancel()
+        io.github.mangi.nexo.agent.terminal.NexoLocalAdbBridgeServer.stopForProcess()
+        io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon.stop()
+        io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager.stopIfInitialized()
         super.onTerminate()
     }
 
@@ -132,14 +133,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                         "Nexo full backup startup restore failed: type=${error.safeLogType()}",
                     )
                 }
-            runCatching {
-                val removed = io.github.mangi.nexo.storage.DatabaseRegistry.cleanupRetiredDatabases(this@NexoApp)
-                if (removed > 0) {
-                    AndroidAgentLogger.info("Retired pre-consolidation databases cleaned up: count=$removed")
-                }
-            }.onFailure { error ->
-                AndroidAgentLogger.warn("Retired database cleanup unavailable: type=${error.safeLogType()}")
-            }
+
         }
         Prefs.initLocal(this)
         TerminalRuntime.bind(AppTerminalHost)
@@ -147,6 +141,16 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             LocalNetworkPermission.accessState(it) == LocalNetworkPermission.AccessState.DENIED
         }
         if (!fullRuntime) return
+        io.github.mangi.nexo.agent.browser.BrowserFaviconStore.bindTransport {
+            io.github.mangi.nexo.agent.network.NexoHttpClient.forScope(
+                io.github.mangi.nexo.agent.network.TailscaleTrafficScope.BROWSER,
+            )
+        }
+        applicationScope.launch {
+            runStartupStep("Tailscale initialization unavailable") {
+                io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager.get(this@NexoApp).startIfEnabled()
+            }
+        }
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.initialize(this)
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.registerSyncHook { limits ->
             io.github.zhh_lgtm.nexo.run.SubagentConcurrencyGate.shared.setLimit(limits.subagentGlobalMaxConcurrency)
@@ -172,6 +176,18 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.initialize(this)
         AgentRunMetricsStore.init(this)
         applicationScope.launch {
+            runStartupStep("Abandoned run reconciliation unavailable") {
+                val runDatabase = io.github.mangi.nexo.storage.DatabaseRegistry.RUN_DB_NAME
+                if (getDatabasePath(runDatabase).isFile) {
+                    io.github.mangi.nexo.agent.runtime.AgentRuntimeService.reconcileAbandoned(this@NexoApp)
+                }
+            }
+            runStartupStep("Retired database cleanup unavailable") {
+                val removed = io.github.mangi.nexo.storage.DatabaseRegistry.cleanupRetiredDatabases(this@NexoApp)
+                if (removed > 0) AndroidAgentLogger.info("Retired pre-consolidation databases cleaned up: count=$removed")
+            }
+        }
+        applicationScope.launch {
             try { io.github.mangi.nexo.data.repository.ConversationBranchSetupCoordinator.recoverPending(this@NexoApp) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { AndroidAgentLogger.warn("Branch settings recovery unavailable: type=${failure.safeLogType()}") }
@@ -193,6 +209,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             val predictiveBackEnabled = runCatching {
                 AppearanceSettingsRepository.settings().predictiveBackEnabled
             }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 AndroidAgentLogger.warn("Startup appearance read unavailable: type=${error.safeLogType()}")
                 true
             }
@@ -501,6 +518,12 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
     }
 
     companion object {
+        // Service hosts can provide a plain Application. Keep a single process owner in that case.
+        private val hostScope by lazy { io.github.mangi.nexo.agent.runtime.AppScope() }
+
+        internal fun scopeFor(context: android.content.Context): io.github.mangi.nexo.agent.runtime.AppScope =
+            (context.applicationContext as? NexoApp)?.applicationScope ?: hostScope
+
         @Volatile
         var serviceInstance: XposedService? = null
             private set

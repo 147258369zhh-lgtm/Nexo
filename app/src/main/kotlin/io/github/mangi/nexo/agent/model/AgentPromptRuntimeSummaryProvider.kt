@@ -1,5 +1,10 @@
 package io.github.mangi.nexo.agent.model
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+
 /** Android host adapter for live platform, plugin, MCP, and media-provider state. */
 internal object AgentPromptRuntimeSummaryProvider {
     private const val PLATFORM_MINI_APPS_CACHE_TTL_NANOS = 5_000_000_000L
@@ -23,31 +28,31 @@ internal object AgentPromptRuntimeSummaryProvider {
     @Volatile
     private var cachedMediaModels: CachedMediaModels? = null
 
-    private fun resolveMediaSummaries(): Triple<List<String>, List<String>, List<String>> {
+    private suspend fun resolveMediaSummaries(): Triple<List<String>, List<String>, List<String>> {
         val nowNanos = System.nanoTime()
         val cached = cachedMediaModels
         if (cached != null && nowNanos - cached.cachedAtNanos in 0L until PLATFORM_MINI_APPS_CACHE_TTL_NANOS) {
             return Triple(cached.images, cached.videos, cached.musics)
         }
-        val providers = runCatching {
-            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val providers = catchingCancellation {
+            withContext(Dispatchers.IO) {
                 io.github.mangi.nexo.data.repository.ProviderRepository.allProviders()
             }
         }.getOrDefault(emptyList())
-        val images = runCatching {
+        val images = catchingCancellation {
             io.github.mangi.nexo.agent.cloud.OnlineImageGeneration.candidates(providers, edit = false)
                 .filter(io.github.mangi.nexo.agent.cloud.OnlineImageGeneration::candidateValid)
                 .take(4)
                 .map { "${it.provider.name}/${it.model.displayName}(provider_id=${it.provider.id},model=${it.model.modelId})" }
         }.getOrDefault(emptyList())
-        val videos = runCatching {
+        val videos = catchingCancellation {
             (io.github.mangi.nexo.agent.cloud.OnlineVideoGeneration.candidates(providers, fromImage = false) +
                 io.github.mangi.nexo.agent.cloud.OnlineVideoGeneration.candidates(providers, fromImage = true))
                 .distinctBy { it.provider.id to it.model.id }
                 .take(4)
                 .map { "${it.provider.name}/${it.model.displayName}(provider_id=${it.provider.id},model_id=${it.model.id},model=${it.model.modelId})" }
         }.getOrDefault(emptyList())
-        val musics = runCatching {
+        val musics = catchingCancellation {
             io.github.mangi.nexo.agent.cloud.OnlineMusicGeneration.candidates(providers)
                 .take(3)
                 .map { "${it.provider.name}/${it.model.displayName}(provider_id=${it.provider.id},model=${it.model.modelId})" }
@@ -56,10 +61,12 @@ internal object AgentPromptRuntimeSummaryProvider {
         return Triple(images, videos, musics)
     }
 
-    fun resolve(linuxReady: Boolean?): PromptPlatformSummary {
-        val ctx = runCatching { io.github.mangi.nexo.agent.terminal.TerminalRuntime.applicationContextOrNull }.getOrNull()
+    fun resolvePreview(linuxReady: Boolean?): PromptPlatformSummary = runBlocking { resolve(linuxReady) }
+
+    suspend fun resolve(linuxReady: Boolean?): PromptPlatformSummary {
+        val ctx = catchingCancellation { io.github.mangi.nexo.agent.terminal.TerminalRuntime.applicationContextOrNull }.getOrNull()
         val activePorts = if (ctx != null) {
-            runCatching {
+            catchingCancellation {
                 io.github.mangi.nexo.agent.terminal.NexoRemoteDevService.get(ctx).state.value.ports.count { it.alive }
             }.getOrDefault(0)
         } else 0
@@ -73,7 +80,7 @@ internal object AgentPromptRuntimeSummaryProvider {
             ) {
                 cached.count
             } else {
-                runCatching {
+                catchingCancellation {
                     io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(ctx).store.listRecords().size
                 }.onSuccess { count ->
                     cachedMiniAppsCount = CachedMiniAppsCount(contextId, nowNanos, count)
@@ -82,8 +89,8 @@ internal object AgentPromptRuntimeSummaryProvider {
         } else 0
         val mcpCount = if (ctx != null) {
             io.github.mangi.nexo.data.repository.McpServerRepository.cachedEnabledServerCountOrNull()
-                ?: runCatching {
-                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                ?: catchingCancellation {
+                    withContext(Dispatchers.IO) {
                         io.github.mangi.nexo.data.repository.McpServerRepository.enabledServers().size
                     }
                 }.getOrDefault(0)
@@ -99,6 +106,14 @@ internal object AgentPromptRuntimeSummaryProvider {
             videoModelsSummary = videoModels,
             musicModelsSummary = musicModels,
         )
+    }
+
+    private inline fun <T> catchingCancellation(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Throwable) {
+        Result.failure(failure)
     }
 
 }

@@ -146,117 +146,135 @@ class ShellProcessSupervisor(
             File.createTempFile("nexo-terminal-", ".owner")
         }.getOrNull() ?: return null
         val ownershipToken = UUID.randomUUID().toString().replace("-", "")
-        val mergedEnv = if (environment.isLinux && !isolateFromHostStorage) cliEnvProvider() + extraEnv else extraEnv
-        val launcher = try {
-            buildTrackedShellLauncher(
-                ownershipFile = ownershipFile,
-                ownershipToken = ownershipToken,
-                command = command,
-                identity = identity,
-                environment = environment,
-                linuxRootfsPath = linuxRootfsPath,
-                linuxSharedMounts = linuxSharedMounts,
-                pty = pty,
-                ptyCols = ptyCols,
-                ptyRows = ptyRows,
-                linuxBackend = resolvedBackend,
-                extraEnv = mergedEnv,
-                readOnlyFileQuery = readOnlyFileQuery,
-                extraReadOnlyMounts = extraReadOnlyMounts,
-                extraWritableMounts = extraWritableMounts,
-                isolateFromHostStorage = isolateFromHostStorage,
-                restrictDirectNetwork = restrictDirectNetwork,
-            )
-        } catch (_: IllegalArgumentException) {
-            ownershipFile.delete()
-            return null
-        } catch (_: java.io.IOException) {
-            ownershipFile.delete()
-            return null
-        }
-        if (lifetime?.isRevoked == true) {
-            ownershipFile.delete()
-            return null
-        }
-        val process = runCatching {
-            val builder = if (identity == "root") {
-                ProcessBuilder("su", "-c", launcher)
-            } else {
-                ProcessBuilder("sh", "-c", launcher)
+        val adbLease = TerminalRuntime.applicationContextOrNull
+            ?.takeIf { !isolateFromHostStorage }
+            ?.let { runCatching { NexoLocalAdbBridgeServer.acquireForContext(it) }.getOrNull() }
+        var leaseTransferred = false
+        try {
+            val mergedEnv = if (environment.isLinux && !isolateFromHostStorage) cliEnvProvider() + extraEnv else extraEnv
+            val launcher = try {
+                buildTrackedShellLauncher(
+                    ownershipFile = ownershipFile,
+                    ownershipToken = ownershipToken,
+                    command = command,
+                    identity = identity,
+                    environment = environment,
+                    linuxRootfsPath = linuxRootfsPath,
+                    linuxSharedMounts = linuxSharedMounts,
+                    pty = pty,
+                    ptyCols = ptyCols,
+                    ptyRows = ptyRows,
+                    linuxBackend = resolvedBackend,
+                    extraEnv = mergedEnv,
+                    readOnlyFileQuery = readOnlyFileQuery,
+                    extraReadOnlyMounts = extraReadOnlyMounts,
+                    extraWritableMounts = extraWritableMounts,
+                    isolateFromHostStorage = isolateFromHostStorage,
+                    restrictDirectNetwork = restrictDirectNetwork,
+                )
+            } catch (_: IllegalArgumentException) {
+                ownershipFile.delete()
+                return null
+            } catch (_: java.io.IOException) {
+                ownershipFile.delete()
+                return null
             }
-            if (environment == TerminalEnvironment.ANDROID) {
-                val envMap = builder.environment()
-                if (identity == "user") {
-                    envMap["HOME"] = workspacePath ?: TerminalRuntime.userWorkspacePath
+            if (lifetime?.isRevoked == true) {
+                ownershipFile.delete()
+                return null
+            }
+            val process = runCatching {
+                val builder = if (identity == "root") {
+                    ProcessBuilder("su", "-c", launcher)
+                } else {
+                    ProcessBuilder("sh", "-c", launcher)
                 }
-                TerminalRuntime.applicationContextOrNull?.let { appCtx ->
-                    TerminalRuntime.ensureAndroidBinShims(appCtx)?.takeIf { it.isDirectory }?.let { binDir ->
-                        val curPath = envMap["PATH"] ?: "/system/bin:/system/xbin:/vendor/bin"
-                        if (!curPath.contains(binDir.absolutePath)) envMap["PATH"] = "${binDir.absolutePath}:$curPath"
+                if (environment == TerminalEnvironment.ANDROID) {
+                    val envMap = builder.environment()
+                    if (identity == "user") {
+                        envMap["HOME"] = workspacePath ?: TerminalRuntime.userWorkspacePath
                     }
-                    TerminalRuntime.host?.adbEnv(appCtx).orEmpty().forEach { (k, v) -> envMap[k] = v }
+                    TerminalRuntime.applicationContextOrNull?.let { appCtx ->
+                        TerminalRuntime.ensureAndroidBinShims(appCtx)?.takeIf { it.isDirectory }?.let { binDir ->
+                            val curPath = envMap["PATH"] ?: "/system/bin:/system/xbin:/vendor/bin"
+                            if (!curPath.contains(binDir.absolutePath)) envMap["PATH"] = "${binDir.absolutePath}:$curPath"
+                        }
+                        TerminalRuntime.host?.adbEnv(appCtx).orEmpty().forEach { (k, v) -> envMap[k] = v }
+                    }
+                }
+                processStarter(builder.redirectErrorStream(mergeStderr))
+            }.getOrElse { err ->
+                lastStartFailureDetail = "${err.javaClass.simpleName}: ${err.message.orEmpty()}".take(240)
+                ownershipFile.delete()
+                return null
+            }
+            if (adbLease != null) {
+                Thread({
+                    try {
+                        process.waitFor()
+                    } finally {
+                        adbLease.close()
+                    }
+                }, "nexo-adb-shell-lease").apply { isDaemon = true; start() }
+                leaseTransferred = true
+            }
+            lastStartFailureDetail = null
+            onProcessStarted()
+            val chrootWs = if (!readOnlyFileQuery && identity == "root" && environment.isLinux && resolvedBackend == LinuxExecutionBackend.CHROOT) {
+                workspacePath ?: TerminalRuntime.userWorkspacePath
+            } else null
+            val metadata = ProcessMetadata(identity, ownershipFile, ownershipToken, lifetime, chrootWs)
+            val accepted = synchronized(activeProcesses) {
+                if (isClosing || lifetime?.register(process) == false) {
+                    false
+                } else {
+                    activeProcesses += process
+                    processMetadata[process] = metadata
+                    true
                 }
             }
-            processStarter(builder.redirectErrorStream(mergeStderr))
-        }.getOrElse { err ->
-            lastStartFailureDetail = "${err.javaClass.simpleName}: ${err.message.orEmpty()}".take(240)
-            ownershipFile.delete()
-            return null
-        }
-        lastStartFailureDetail = null
-        onProcessStarted()
-        val chrootWs = if (!readOnlyFileQuery && identity == "root" && environment.isLinux && resolvedBackend == LinuxExecutionBackend.CHROOT) {
-            workspacePath ?: TerminalRuntime.userWorkspacePath
-        } else null
-        val metadata = ProcessMetadata(identity, ownershipFile, ownershipToken, lifetime, chrootWs)
-        val accepted = synchronized(activeProcesses) {
-            if (isClosing || lifetime?.register(process) == false) {
-                false
-            } else {
-                activeProcesses += process
-                processMetadata[process] = metadata
-                true
-            }
-        }
-        if (!accepted) {
-            terminateAndReap(process, metadata)
-            metadata.ownershipFile.delete()
-            return null
-        }
-        val ownership = try {
-            resolveProcessOwnership(metadata)
-        } catch (interrupted: InterruptedException) {
-            // No caller has received the process yet. This handoff still owns cleanup.
-            try {
+            if (!accepted) {
                 terminateAndReap(process, metadata)
-            } finally {
-                fixupWorkspaceOwnershipForProcess(process)
+                metadata.ownershipFile.delete()
+                return null
+            }
+            val ownership = try {
+                resolveProcessOwnership(metadata)
+            } catch (interrupted: InterruptedException) {
+                // No caller has received the process yet. This handoff still owns cleanup.
+                try {
+                    terminateAndReap(process, metadata)
+                } finally {
+                    fixupWorkspaceOwnershipForProcess(process)
+                    unregisterProcess(process)
+                }
+                throw interrupted
+            }
+            val stillAccepted = synchronized(activeProcesses) {
+                processMetadata[process] === metadata && !isClosing && lifetime?.isRevoked != true
+            }
+            if (ownership == null || !stillAccepted) {
+                if (ownership == null) {
+                    val diag = runCatching {
+                        val buf = ByteArray(1024)
+                        val avail = process.inputStream.available().coerceAtMost(buf.size)
+                        val outPart = if (avail > 0) String(buf, 0, process.inputStream.read(buf, 0, avail), Charsets.UTF_8).trim() else ""
+                        val errAvail = process.errorStream.available().coerceAtMost(buf.size)
+                        val errPart = if (errAvail > 0) String(buf, 0, process.errorStream.read(buf, 0, errAvail), Charsets.UTF_8).trim() else ""
+                        val exitInfo = if (!process.isAlive) "exit=${process.exitValue()}" else "handshake_timeout"
+                        listOf(exitInfo, errPart, outPart).filter(String::isNotBlank).joinToString(" | ").take(240)
+                    }.getOrDefault("ownership_handshake_failed")
+                    lastStartFailureDetail = diag
+                    io.github.mangi.nexo.core.AndroidAgentLogger.warn("ShellProcessSupervisor start failed ($identity/$resolvedBackend): $diag")
+                }
+                terminateAndReap(process, metadata)
                 unregisterProcess(process)
+                return null
             }
-            throw interrupted
+            return process
+        } finally {
+            if (!leaseTransferred) adbLease?.close()
         }
-        val stillAccepted = synchronized(activeProcesses) {
-            processMetadata[process] === metadata && !isClosing && lifetime?.isRevoked != true
-        }
-        if (ownership == null || !stillAccepted) {
-            if (ownership == null) {
-                val diag = runCatching {
-                    val buf = ByteArray(1024)
-                    val avail = process.inputStream.available().coerceAtMost(buf.size)
-                    val outPart = if (avail > 0) String(buf, 0, process.inputStream.read(buf, 0, avail), Charsets.UTF_8).trim() else ""
-                    val errAvail = process.errorStream.available().coerceAtMost(buf.size)
-                    val errPart = if (errAvail > 0) String(buf, 0, process.errorStream.read(buf, 0, errAvail), Charsets.UTF_8).trim() else ""
-                    val exitInfo = if (!process.isAlive) "exit=${process.exitValue()}" else "handshake_timeout"
-                    listOf(exitInfo, errPart, outPart).filter(String::isNotBlank).joinToString(" | ").take(240)
-                }.getOrDefault("ownership_handshake_failed")
-                lastStartFailureDetail = diag
-                io.github.mangi.nexo.core.AndroidAgentLogger.warn("ShellProcessSupervisor start failed ($identity/$resolvedBackend): $diag")
-            }
-            terminateAndReap(process, metadata)
-            unregisterProcess(process)
-            return null
-        }
-        return process
     }
 
     internal fun ownershipOf(process: Process): ShellProcessOwnership? {
@@ -709,7 +727,8 @@ class ShellProcessSupervisor(
                 return ownership
             }
             if (System.nanoTime() >= deadline) return null
-            Thread.sleep(10)
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10))
+            if (Thread.interrupted()) throw InterruptedException()
         } while (true)
     }
 

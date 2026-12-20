@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.a2a
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -38,7 +39,7 @@ import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 /** HTTP client for the A2A 1.0 JSON-RPC binding. All URLs pass through [A2APeerPolicy]. */
 class A2AHttpClient(
     private val policy: A2APeerPolicy,
-    baseClient: OkHttpClient = OkHttpClient(),
+    baseClient: OkHttpClient = NexoHttpClient.base,
     private val json: Json = A2A_JSON,
     private val requestIdFactory: () -> String = { UUID.randomUUID().toString() },
     private val clockSeconds: () -> Long = { System.currentTimeMillis() / 1_000L },

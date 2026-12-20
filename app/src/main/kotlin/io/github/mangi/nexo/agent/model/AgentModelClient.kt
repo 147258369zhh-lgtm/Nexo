@@ -125,6 +125,9 @@ internal object AgentModelClient {
         )
         require(initialRound > 0)
         val initialCapabilities = capabilitiesProvider()
+        val initialRuntimeSummary = if (!simpleChat && !config.isEmbeddedLocalTextModel() &&
+            !(promptInjection.basePromptPolicy == io.github.mangi.nexo.agent.prompt.PromptBasePolicy.MINIMAL && !config.supportsTools)
+        ) AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady) else null
         val initial = AgentPromptBuilder.buildInitialMessages(
             config,
             prompt,
@@ -140,6 +143,7 @@ internal object AgentModelClient {
             workflowModeInstruction = workflowModeInstruction,
             resumeToolResult = resumeToolResult,
             simpleChat = simpleChat,
+            runtimeSummary = initialRuntimeSummary,
             hydrateHistoricalImage = hydrateHistoricalImage,
         )
         val messages = initial.messages
@@ -251,6 +255,7 @@ internal object AgentModelClient {
                     executionContext, taskPrompt = prompt, promptInjection = promptInjection,
                     lazyToolDiscovery = useLazyDiscovery && lazyToolCatalog.enabled(),
                     workflowModeInstruction = workflowModeInstruction,
+                    runtimeSummary = AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady),
                 )
             },
             candidateTools = ::toolsFor,

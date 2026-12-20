@@ -25,9 +25,17 @@ class CheckpointWriterTest {
         round = 1, kind = AgentEvent.AssistantBlockKind.TEXT, index = 0, deltaChars = 1, delta = "x",
     )
 
+    @Test fun isolatedDeltaIsWrittenWithoutAnotherEventOrFlush() = runBlocking {
+        val written = CompletableDeferred<AgentEvent>()
+        val recorder = AgentRunCheckpointRecorder(Sink { written.complete(it) }, "run", this) { 0L }
+        recorder.accept(event)
+        assertEquals(event, withTimeout(5_000) { written.await() })
+        recorder.seal()
+    }
+
     @Test fun flushIncludesBufferedTextAndDoesNotCloseTheRecorder() = runBlocking {
         val events = mutableListOf<AgentEvent>()
-        val recorder = AgentRunCheckpointRecorder(Sink { events.add(it) }, "run") { 0L }
+        val recorder = AgentRunCheckpointRecorder(Sink { events.add(it) }, "run", this) { 0L }
         recorder.accept(event)
         recorder.flush()
         assertEquals(listOf(event), events)
@@ -39,7 +47,7 @@ class CheckpointWriterTest {
     @Test fun stoppedWriterFailsQueuedAndSubsequentBarriers() = runBlocking<Unit> {
         withTimeout(5_000) {
             for (stop in listOf(InterruptedException("interrupt"), kotlinx.coroutines.CancellationException("cancel"))) {
-                val recorder = AgentRunCheckpointRecorder(Sink { throw stop }, "run") { 0L }
+                val recorder = AgentRunCheckpointRecorder(Sink { throw stop }, "run", this) { 0L }
                 recorder.accept(event)
                 val failure = runCatching { recorder.flush() }.exceptionOrNull()
                 assertTrue(failure is kotlinx.coroutines.CancellationException)
@@ -50,10 +58,29 @@ class CheckpointWriterTest {
     }
 
     @Test fun diskFailureIsReportedByFlushAndSeal() = runBlocking<Unit> {
-        val recorder = AgentRunCheckpointRecorder(Sink { throw IOException("disk full") }, "run") { 0L }
+        val recorder = AgentRunCheckpointRecorder(Sink { throw IOException("disk full") }, "run", this) { 0L }
         recorder.accept(event)
         assertTrue(runCatching { recorder.flush() }.exceptionOrNull() is IOException)
         assertTrue(runCatching { recorder.seal() }.exceptionOrNull() is IOException)
+    }
+
+    @Test fun cancellingRunDoesNotCancelApplicationOwnedWriter() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val written = CompletableDeferred<Unit>()
+        val recorder = AgentRunCheckpointRecorder(Sink {
+            started.complete(Unit)
+            release.await()
+            written.complete(Unit)
+        }, "run", this) { 0L }
+        val run = async {
+            recorder.accept(event)
+            recorder.seal()
+        }
+        started.await()
+        run.cancelAndJoin()
+        release.complete(Unit)
+        withTimeout(5_000) { written.await(); recorder.seal() }
     }
 
     @Test fun cancelledCloserDoesNotInterruptDrainOrReportSuccessToConcurrentDiscard() = runBlocking<Unit> {
@@ -61,7 +88,7 @@ class CheckpointWriterTest {
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             val sink = Sink { started.complete(Unit); release.await() }
-            val recorder = AgentRunCheckpointRecorder(sink, "run") { 0L }
+            val recorder = AgentRunCheckpointRecorder(sink, "run", this) { 0L }
             recorder.accept(event)
             val first = async(start = CoroutineStart.UNDISPATCHED) { recorder.seal() }
             started.await()

@@ -2,6 +2,8 @@ package io.github.mangi.nexo.agent.model
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -46,7 +48,7 @@ class ModelToolPublicationTest {
         assertEquals(false, result.getJSONObject(0).has("marker"))
     }
 
-    @Test fun transientLossKeepsPublishedToolsButLiveBoundaryCanRemoveThem() {
+    @Test fun transientLossKeepsPublishedToolsButLiveBoundaryCanRemoveThem() = runBlocking {
         val trace = mutableListOf<String>()
         var allowed = true
         val publication = ModelToolPublication(
@@ -68,7 +70,7 @@ class ModelToolPublicationTest {
         assertEquals(listOf("boundary:[original, added]", "extension:[original, added]", "boundary:[original, added]", "extension:[added]"), trace)
     }
 
-    @Test fun changedRootRebuildsTheSystemPrefixAndPreservesExactHistoryObjects() {
+    @Test fun changedRootRebuildsTheSystemPrefixAndPreservesExactHistoryObjects() = runBlocking {
         val oldPrefix = JSONObject().put("role", "system")
         val history = JSONObject().put("role", "tool").put("_fixture_private", "keep")
         val messages = JSONArray().put(oldPrefix).put(history)
@@ -97,6 +99,38 @@ class ModelToolPublicationTest {
         publication.forRound(Snapshot(true))
         assertEquals(listOf("build:true", "candidates:true", "prepare:2", "candidates:true", "extension"), trace)
         assertEquals("keep", messages.getJSONObject(2).getString("_fixture_private"))
+    }
+
+    @Test fun cancelledPrefixRefreshLeavesPublicationUntouchedAndRetries() = runBlocking {
+        val original = JSONObject().put("role", "system")
+        val messages = JSONArray().put(original)
+        val cancelled = CancellationException("cancel refresh")
+        var attempts = 0
+        val publication = ModelToolPublication(
+            messages = messages, initialSystemCount = 1, initialRootAvailable = false,
+            initialTools = JSONArray(), hasDiscoveryCatalog = false,
+            rootAvailable = Snapshot::root,
+            buildSystemMessages = {
+                attempts++
+                if (attempts == 1) throw cancelled
+                JSONArray().put(JSONObject().put("role", "system").put("content", "fresh"))
+            },
+            candidateTools = { JSONArray() },
+            prepare = { _, _, tools -> tools },
+            extensionTools = { it },
+            revalidatePublished = { it },
+        )
+        try {
+            publication.forRound(Snapshot(true))
+            throw AssertionError("cancellation must propagate")
+        } catch (actual: CancellationException) {
+            assertSame(cancelled, actual)
+        }
+        assertSame(original, messages.getJSONObject(0))
+        assertEquals(1, publication.systemCount)
+        publication.forRound(Snapshot(true))
+        assertEquals(2, attempts)
+        assertEquals("fresh", messages.getJSONObject(0).getString("content"))
     }
 
     private data class Snapshot(val root: Boolean)

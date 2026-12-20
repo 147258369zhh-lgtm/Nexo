@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -193,7 +195,7 @@ class OutlookDeviceAuthorization(
 }
 
 private val outlookHttp by lazy {
-    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+    NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS).newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(10, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
 }
 

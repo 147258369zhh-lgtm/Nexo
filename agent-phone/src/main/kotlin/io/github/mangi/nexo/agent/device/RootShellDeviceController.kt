@@ -562,14 +562,29 @@ class RootShellDeviceController(
     }
 
     private fun sleepWhileActive(durationMs: Long) {
-        val start = System.nanoTime()
-        var remaining = durationMs
-        while (remaining > 0) {
-            checkActive()
-            Thread.sleep(minOf(remaining, 100L))
-            remaining = durationMs - (System.nanoTime() - start) / 1_000_000L
+        val lock = java.util.concurrent.locks.ReentrantLock()
+        val wake = lock.newCondition()
+        val binding = RunExecutionScope.current()?.registerCancel {
+            lock.lock()
+            try { wake.signalAll() } finally { lock.unlock() }
         }
-        checkActive()
+        try {
+            val start = System.nanoTime()
+            lock.lockInterruptibly()
+            try {
+                var remaining = durationMs
+                while (remaining > 0) {
+                    checkActive()
+                    wake.await(minOf(remaining, 100L), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    remaining = durationMs - (System.nanoTime() - start) / 1_000_000L
+                }
+                checkActive()
+            } finally {
+                lock.unlock()
+            }
+        } finally {
+            binding?.close()
+        }
     }
 
     fun waitForText(text: String, timeoutMs: Int, includeDesc: Boolean, matchMode: String, displayId: Int = Display.DEFAULT_DISPLAY): String {
@@ -606,7 +621,7 @@ class RootShellDeviceController(
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) break
             previous = sample?.revision?.takeUnless { useShell }
-            if (previous == null) Thread.sleep(minOf(remaining, TextWaitSignal.POLL_MS))
+            if (previous == null) sleepWhileActive(minOf(remaining, TextWaitSignal.POLL_MS))
         }
         return JSONObject().put("ok", false).put("tool", "wait_for_text").put("code", "TIMEOUT")
             .put("message", "等待文本超时：$needle").put("attempts", attempts).toString()
@@ -760,7 +775,32 @@ class RootShellDeviceController(
         shellTransport.canUseShell(displayId) || privilegedBridge.canAttemptPrivileged(displayId)
 
     private fun waitForUiSettle(tool: String) {
-        Thread.sleep(when (tool) { "tap", "long_press", "press_key" -> 350L; "swipe" -> 650L; "input_text" -> 500L; else -> 250L })
+        val timeout = when (tool) { "tap", "long_press", "press_key" -> 350L; "swipe" -> 650L; "input_text" -> 500L; else -> 250L }
+        val service = accessibilityClient()
+        if (service == null) {
+            sleepWhileActive(timeout)
+            return
+        }
+        val started = SystemClock.elapsedRealtime()
+        var revision = service.displayChangeRevision(Display.DEFAULT_DISPLAY, null, 0)
+        if (revision == null) {
+            sleepWhileActive(timeout)
+            return
+        }
+        while (true) {
+            checkActive()
+            val remaining = timeout - (SystemClock.elapsedRealtime() - started)
+            if (remaining <= 0) return
+            val wait = minOf(remaining, 250L)
+            val next = service.displayChangeRevision(Display.DEFAULT_DISPLAY, revision, wait)
+            checkActive()
+            if (next == null) {
+                sleepWhileActive((timeout - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(0))
+                return
+            }
+            if (next == revision) return
+            revision = next
+        }
     }
 
     private fun validatePoint(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY) {

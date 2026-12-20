@@ -492,7 +492,15 @@ class VoiceSessionEngine(
     private suspend fun cleanupDetachedSuspend(d: Detached, monitorStopped: Boolean = false) = withContext(NonCancellable) {
         d.monitor?.let { monitor ->
             if (!monitorStopped) runCatching { monitor.stop() }
-            withTimeoutOrNull(monitorCloseTimeoutMs) { runCatching { monitor.awaitStopped(monitorCloseTimeoutMs) } }
+            withTimeoutOrNull(monitorCloseTimeoutMs) {
+                try {
+                    monitor.awaitStopped(monitorCloseTimeoutMs)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    AndroidAgentLogger.warn("Voice monitor close failed: type=${error.javaClass.simpleName}")
+                }
+            }
         }
         d.lease?.let { runCatching { it.close() } }
         d.reservation?.let { arbiterProvider().releaseVoice(it) }

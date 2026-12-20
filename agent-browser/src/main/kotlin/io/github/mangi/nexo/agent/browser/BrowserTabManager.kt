@@ -67,6 +67,21 @@ data class BrowserTabSummary(
 }
 
 internal class BrowserTabState(val tabId: String) {
+    val queue = BrowserTabQueue()
+    private var publishedNavigation: NavigationState? = null
+
+    fun signalNavigationOnMain() {
+        val next = NavigationState(navigationGeneration.get(), url, isLoading, isPageVisible, error)
+        if (publishedNavigation != next) {
+            publishedNavigation = next
+            queue.signal()
+        }
+    }
+
+    private data class NavigationState(
+        val generation: Long, val url: String, val loading: Boolean, val visible: Boolean, val error: String?,
+    )
+
     @Volatile var webView: WebView? = null
     @Volatile var popupParent: WebView? = null
     @Volatile var contextWrapper: MutableContextWrapper? = null
@@ -114,11 +129,13 @@ internal class BrowserTabState(val tabId: String) {
         error = null; httpStatus = null; isLoading = true; isPageVisible = false; progress = 0
         activeFrameDescriptor = "top"
         dialogs.dismissAll()
+        queue.signal()
     }
 
     fun markNavigationFinished(finalUrl: String, finalTitle: String) {
         url = finalUrl; host = BrowserCookieIsolation.extractHost(finalUrl); committedMainFrameUrl = finalUrl
         isPageVisible = true; title = finalTitle; isLoading = false; progress = 100
+        queue.signal()
     }
 
     fun markPopupOpening(parent: WebView, popup: WebView) {

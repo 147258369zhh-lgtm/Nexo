@@ -479,7 +479,9 @@ class DetachedTaskSupervisor(
 
     private fun awaitUserPid(pidFile: File, process: Process): Long? {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-        while (pidFile.length() == 0L && process.isAlive && System.nanoTime() < deadline) Thread.sleep(10)
+        while (pidFile.length() == 0L && process.isAlive && System.nanoTime() < deadline) {
+            process.waitFor(10, TimeUnit.MILLISECONDS)
+        }
         return if (pidFile.isFile) pidFile.readText().trim().toLongOrNull() else null
     }
 
@@ -619,7 +621,8 @@ class DetachedTaskSupervisor(
         if (!USER_WAITERS.add(task.id)) return true
         val lease = "daemon:${task.id}"
         val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
-        if (!acquireUserLease(lease) { stopped.set(true); stop(task.id) }) {
+        val stopSignal = java.util.concurrent.CountDownLatch(1)
+        if (!acquireUserLease(lease) { stopped.set(true); stopSignal.countDown(); stop(task.id) }) {
             USER_WAITERS.remove(task.id)
             return !stop(task.id)
         }
@@ -632,7 +635,7 @@ class DetachedTaskSupervisor(
                         timeoutSeconds = 5,
                     )
                     if (result.exitCode == 0 && result.output.decodeToString().trim() == "exited") break
-                    Thread.sleep(2_000)
+                    stopSignal.await(2, TimeUnit.SECONDS)
                 }
             } finally {
                 USER_WAITERS.remove(task.id)

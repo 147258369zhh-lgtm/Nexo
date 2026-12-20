@@ -137,10 +137,10 @@ class UserTerminalController(
                 stderr = ByteArrayOutputCollector(),
             )
             newSession.stdoutThread = thread(name = "user-terminal-stdout", isDaemon = true) {
-                process.inputStream.use { input -> newSession.stdout.readFrom(input, STREAM_MAX_BYTES) }
+                process.inputStream.use { input -> newSession.stdout.readFrom(input, STREAM_MAX_BYTES, newSession.changes::signal) }
             }
             newSession.stderrThread = thread(name = "user-terminal-stderr", isDaemon = true) {
-                process.errorStream.use { input -> newSession.stderr.readFrom(input, STREAM_MAX_BYTES) }
+                process.errorStream.use { input -> newSession.stderr.readFrom(input, STREAM_MAX_BYTES, newSession.changes::signal) }
             }
             val sessionId = "s${++nextSessionNumber}"
             newSession.waiterThread = thread(name = "user-terminal-waiter", isDaemon = true) {
@@ -148,6 +148,7 @@ class UserTerminalController(
                     runCatching { process.waitFor() }
                 } finally {
                     newSession.closed = true
+                    newSession.changes.signal()
                     processSupervisor.fixupWorkspaceOwnershipForProcess(process)
                     processSupervisor.retireExitedProcess(process)
                     onSessionExit(sessionId)
@@ -326,6 +327,7 @@ class UserTerminalController(
             var stdoutOffset = 0
             var stderrOffset = 0
             while (true) {
+                val version = session.changes.snapshot()
                 val stdoutNow = session.stdout.text()
                 val stderrNow = session.stderr.text()
                 // 先判状态行再发增量：状态行完整到达后（含结尾换行）不再是"尾部未完成行"，
@@ -372,7 +374,7 @@ class UserTerminalController(
                         stderrOffset = stderrNow.length
                     }
                 }
-                Thread.sleep(POLL_INTERVAL_MS)
+                session.changes.awaitChange(version, POLL_INTERVAL_MS)
             }
         }
     }
@@ -428,6 +430,7 @@ class UserTerminalController(
         val stderr: ByteArrayOutputCollector,
     ) {
         val execLock = Any()
+        val changes = TerminalChangeSignal()
 
         /** exec 的命令行写入与运行期的用户输入写入共用同一把锁，避免字节交错。 */
         val stdinLock = Any()

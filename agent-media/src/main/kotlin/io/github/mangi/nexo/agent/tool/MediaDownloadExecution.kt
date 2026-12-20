@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
+import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
@@ -21,7 +22,6 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.CookieJar
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl
 import org.json.JSONObject
@@ -32,7 +32,7 @@ object MediaDownloadExecution {
         val limits = RuntimeLimitsProvider.current()
         return maxOf(limits.browserDownloadMaxMb, limits.fileAttachmentMaxMb).coerceAtLeast(32)
     }
-    private val client by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
+    private val client by lazy { AgentHttpClient.client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build() }
 

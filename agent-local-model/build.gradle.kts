@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":core-runtime"))
     implementation(libs.kotlinx.serialization.json)
     implementation(project(":agent-network"))
+    implementation(project(":agent-run"))
     implementation(project(":agent-model"))
     implementation(libs.androidx.core)
     implementation(libs.androidx.work.runtime)

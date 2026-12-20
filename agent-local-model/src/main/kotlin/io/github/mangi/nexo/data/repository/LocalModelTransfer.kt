@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.content.Context
 import android.os.StatFs
 import io.github.mangi.nexo.agent.model.ModelHttpTransport
@@ -27,7 +29,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
@@ -41,7 +42,7 @@ internal data class LocalModelPartMeta(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
-private val http = ModelHttpTransport.httpsOnly(OkHttpClient.Builder())
+private val http = ModelHttpTransport.httpsOnly(NexoHttpClient.forScope(TailscaleTrafficScope.MODELS).newBuilder())
     .followRedirects(true)
     .followSslRedirects(false)
     .connectTimeout(30, TimeUnit.SECONDS)

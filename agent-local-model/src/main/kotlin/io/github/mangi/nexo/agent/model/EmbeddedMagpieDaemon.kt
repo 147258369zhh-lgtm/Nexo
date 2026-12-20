@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.network.DaemonIdleTimeout
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.guardSingleHttpDispatch
 import io.github.mangi.nexo.agent.capability.withSingleHttpDispatch
@@ -15,7 +18,6 @@ import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,6 +45,8 @@ object EmbeddedMagpieDaemon {
     }
 
     private val lock = Any()
+    // The native sign-in session is valid for 15 minutes. Do not expire it mid-login.
+    private val idle = DaemonIdleTimeout(lock, TimeUnit.MINUTES.toMillis(16), ::stopLocked)
     private val random = SecureRandom()
     private val hexDigits = "0123456789abcdef"
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
@@ -53,7 +57,7 @@ object EmbeddedMagpieDaemon {
     @Volatile
     private var activeSession: Session? = null
 
-    private val controlClient: OkHttpClient = OkHttpClient.Builder()
+    private val controlClient: OkHttpClient by lazy { NexoHttpClient.base.newBuilder()
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -61,24 +65,34 @@ object EmbeddedMagpieDaemon {
         .retryOnConnectionFailure(false)
         .guardSingleHttpDispatch()
         .followRedirects(false)
-        .connectionPool(ConnectionPool(2, 30, TimeUnit.SECONDS))
         .build()
+    }
+
+    private fun leased(builder: OkHttpClient.Builder, session: Session): OkHttpClient =
+        NexoHttpClient.withLease(builder) {
+            synchronized(lock) { if (session === activeSession) idle.acquire() else null }
+        }.build()
 
     private fun controlClient(session: Session): OkHttpClient =
         ModelHttpTransport.loopback(controlClient.newBuilder(), "127.0.0.1", session.port).build()
 
     fun modelHttpClient(purpose: ProviderRequestPurpose, session: Session): OkHttpClient =
-        ModelHttpTransport.loopback(AgentHttpClient.modelClient(purpose).newBuilder(), "127.0.0.1", session.port)
-            .retryOnConnectionFailure(false)
-            .build()
+        leased(
+            ModelHttpTransport.loopback(AgentHttpClient.modelClient(purpose).newBuilder(), "127.0.0.1", session.port)
+                .retryOnConnectionFailure(false),
+            session,
+        )
 
     fun ensureRunning(context: Context = applicationContext()): Session {
-        activeSession?.let { current ->
-            if (activeProcess?.isAlive == true && checkHealth(current)) return current
-        }
         synchronized(lock) {
+            RunExecutionScope.current()?.throwIfStopped()
             activeSession?.let { current ->
-                if (activeProcess?.isAlive == true && checkHealth(current)) return current
+                if (activeProcess?.isAlive == true) {
+                    // Keep the session alive across client construction. A health probe here
+                    // would serialize all requests and could kill unrelated active streams.
+                    idle.acquire().close()
+                    return current
+                }
             }
             stopLocked()
             val binary = File(context.applicationInfo.nativeLibraryDir, "libnexo_magpie_exec.so")
@@ -104,11 +118,17 @@ object EmbeddedMagpieDaemon {
                         }
                     }
                     .start()
-            } catch (_: IOException) {
+            } catch (failure: Exception) {
+                LocalAndroidConnectProxy.stop()
+                if (failure !is IOException && failure !is SecurityException) throw failure
                 throw AgentModelFailure("EMBEDDED_MAGPIE_UNAVAILABLE", false, "无法启动网关守护进程。")
             }
             var adopted = false
+            val owner = RunExecutionScope.current()
+            var cancellation: AutoCloseable? = null
             try {
+                cancellation = owner?.registerCancel { process.destroyForcibly() }
+                owner?.throwIfStopped()
                 val handshakeTask = FutureTask {
                     val payload = JSONObject()
                         .put("capability", capability)
@@ -127,16 +147,25 @@ object EmbeddedMagpieDaemon {
                 } finally {
                     handshakeTask.cancel(true)
                 }
+                cancellation?.close()
+                cancellation = null
+                owner?.throwIfStopped()
                 val port = EmbeddedMagpieConnection.daemonPortFromHandshake(line) ?: run {
                     throw AgentModelFailure("EMBEDDED_MAGPIE_UNAVAILABLE", false, "账号网关握手格式无效。")
                 }
                 val session = Session(port, capability)
                 activeProcess = process
                 activeSession = session
+                idle.start()
                 adopted = true
                 return session
             } finally {
-                if (!adopted) terminateGateway(process)
+                cancellation?.close()
+                if (!adopted) {
+                    terminateGateway(process)
+                    LocalAndroidConnectProxy.stop()
+                    owner?.throwIfStopped()
+                }
             }
         }
     }
@@ -410,17 +439,24 @@ object EmbeddedMagpieDaemon {
         val old = activeProcess
         activeProcess = null
         activeSession = null
-        if (old != null) terminateGateway(old)
+        idle.stop()
+        if (old != null) {
+            terminateGateway(old)
+            LocalAndroidConnectProxy.stop()
+        }
     }
 
-    private fun checkHealth(session: Session): Boolean = runCatching {
+    private fun checkHealth(session: Session): Boolean = try {
         val req = Request.Builder()
             .url("http://127.0.0.1:${session.port}/nexo-magpie/health")
             .header("Authorization", "Bearer ${session.capability}")
             .get()
             .build()
-        controlClient(session).newCall(req).execute().use { it.isSuccessful }
-    }.getOrDefault(false)
+        leased(controlClient(session).newBuilder(), session).newCall(req).execute().use { it.isSuccessful }
+    } catch (_: IOException) {
+        RunExecutionScope.current()?.throwIfStopped()
+        false
+    }
 
     private suspend fun getJson(path: String): JSONObject {
         val session = ensureRunning()
@@ -454,7 +490,7 @@ object EmbeddedMagpieDaemon {
         } else {
             controlClient(session).newBuilder().readTimeout(readTimeoutSec, TimeUnit.SECONDS).build()
         }
-        return executeGatewayControl(client.newCall(request))
+        return executeGatewayControl(leased(client.newBuilder(), session).newCall(request))
     }
 
     private fun parseRoutingConfig(json: JSONObject): MagpieRoutingConfig = MagpieRoutingConfig(

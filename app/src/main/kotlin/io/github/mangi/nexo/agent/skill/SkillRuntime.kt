@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.skill
 
 import android.content.Context
+import android.os.Looper
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.db.SkillRegistryEntity
 import kotlinx.coroutines.Dispatchers
@@ -12,10 +13,15 @@ private class RoomSkillRegistryStore(
 ) : SkillRegistryStore {
     private val appContext = context.applicationContext
 
-    override fun readStrict(): LinkedHashMap<String, SkillRegistryEntry> = runBlocking(Dispatchers.IO) {
+    // Room rejects synchronous access on the main thread. Existing synchronous callers
+    // retain that compatibility bridge while background callers execute on their own thread.
+    private fun <T> databaseCall(block: () -> T): T =
+        if (Looper.myLooper() == Looper.getMainLooper()) runBlocking(Dispatchers.IO) { block() } else block()
+
+    override fun readStrict(): LinkedHashMap<String, SkillRegistryEntry> = databaseCall {
         NexoDatabase.get(appContext)
             .skillDao()
-            .registryEntries()
+            .registryEntriesBlocking()
             .associateTo(linkedMapOf()) { entity ->
                 entity.skillId to SkillRegistryEntry(
                     enabled = entity.enabled,
@@ -26,10 +32,10 @@ private class RoomSkillRegistryStore(
     }
 
     override fun write(entries: Map<String, SkillRegistryEntry>) {
-        runBlocking(Dispatchers.IO) {
+        databaseCall {
             NexoDatabase.get(appContext)
                 .skillDao()
-                .replaceRegistry(
+                .replaceRegistryBlocking(
                     entries.toSortedMap().map { (skillId, value) ->
                         SkillRegistryEntity(
                             skillId = skillId,
@@ -43,10 +49,10 @@ private class RoomSkillRegistryStore(
     }
 
     override fun set(skillId: String, entry: SkillRegistryEntry) {
-        runBlocking(Dispatchers.IO) {
+        databaseCall {
             NexoDatabase.get(appContext)
                 .skillDao()
-                .upsertRegistryEntry(
+                .upsertRegistryEntryBlocking(
                     SkillRegistryEntity(
                         skillId = skillId,
                         enabled = entry.enabled,
@@ -58,10 +64,10 @@ private class RoomSkillRegistryStore(
     }
 
     override fun remove(skillId: String) {
-        runBlocking(Dispatchers.IO) {
+        databaseCall {
             NexoDatabase.get(appContext)
                 .skillDao()
-                .deleteRegistryEntry(skillId)
+                .deleteRegistryEntryBlocking(skillId)
         }
     }
 }

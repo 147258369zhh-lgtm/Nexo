@@ -8,10 +8,13 @@ import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
@@ -25,39 +28,92 @@ class NexoLocalAdbBridgeServer private constructor(
     private val token: String = ByteArray(32).also { SecureRandom().nextBytes(it) }.let {
         Base64.getUrlEncoder().withoutPadding().encodeToString(it)
     }
-    private val executor = Executors.newCachedThreadPool { r ->
-        Thread(r, "nexo-adb-bridge").apply { isDaemon = true }
-    }
-    @Volatile private var serverSocket: ServerSocket? = null
-    @Volatile private var port: Int = 0
+    private var executor: ExecutorService? = null
+    private var serverSocket: ServerSocket? = null
+    private var port: Int = 0
+    private var leases = 0
+    private var lastActivity = System.nanoTime()
+    private val clients = mutableSetOf<Socket>()
 
     @Synchronized
     private fun ensureStarted(): NexoLocalAdbBridgeServer {
-        if (serverSocket?.isClosed == false && port > 0) return this
-        val socket = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+        if (serverSocket?.isClosed == false) return this
+        val socket = ServerSocket(0, 16, InetAddress.getLoopbackAddress()).apply { soTimeout = 1_000 }
+        val worker = Executors.newCachedThreadPool { r ->
+            Thread(r, "nexo-adb-bridge").apply { isDaemon = true }
+        }
         serverSocket = socket
         port = socket.localPort
-        executor.execute { acceptLoop(socket) }
+        executor = worker
+        lastActivity = System.nanoTime()
+        worker.execute { acceptLoop(socket, worker) }
         return this
     }
 
+    @Synchronized
     fun env(): Map<String, String> {
-        val currentPort = port
-        if (currentPort <= 0) return emptyMap()
+        if (port <= 0) return emptyMap()
         return mapOf(
-            "NEXO_ADB_BRIDGE_PORT" to currentPort.toString(),
+            "NEXO_ADB_BRIDGE_PORT" to port.toString(),
             "NEXO_ADB_BRIDGE_TOKEN" to token,
         )
     }
 
-    private fun acceptLoop(server: ServerSocket) {
+    @Synchronized
+    private fun acquire(): AutoCloseable {
+        ensureStarted()
+        leases++
+        val closed = AtomicBoolean(false)
+        return AutoCloseable {
+            if (closed.compareAndSet(false, true)) synchronized(this) {
+                leases--
+                lastActivity = System.nanoTime()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun stop() {
+        serverSocket?.close()
+        serverSocket = null
+        port = 0
+        clients.forEach { runCatching { it.close() } }
+        clients.clear()
+        executor?.shutdownNow()
+        executor = null
+    }
+
+    private fun acceptLoop(server: ServerSocket, worker: ExecutorService) {
         while (!server.isClosed) {
             val client = try {
                 server.accept()
-            } catch (_: Throwable) {
+            } catch (_: SocketTimeoutException) {
+                synchronized(this) {
+                    if (serverSocket === server && leases == 0 && clients.isEmpty() &&
+                        System.nanoTime() - lastActivity >= IDLE_TIMEOUT_NANOS) stop()
+                }
+                continue
+            } catch (_: java.io.IOException) {
                 break
             }
-            executor.execute { handleClient(client) }
+            synchronized(this) {
+                if (serverSocket !== server) {
+                    client.close()
+                } else {
+                    clients.add(client)
+                    lastActivity = System.nanoTime()
+                    worker.execute {
+                        try {
+                            handleClient(client)
+                        } finally {
+                            synchronized(this) {
+                                clients.remove(client)
+                                lastActivity = System.nanoTime()
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -151,15 +207,26 @@ class NexoLocalAdbBridgeServer private constructor(
     }
 
     companion object {
+        private const val IDLE_TIMEOUT_NANOS = 60_000_000_000L
         @Volatile private var instance: NexoLocalAdbBridgeServer? = null
 
-        fun ensureStartedForContext(context: Context): NexoLocalAdbBridgeServer {
-            val existing = instance
-            if (existing != null) return existing.ensureStarted()
-            return synchronized(this) {
-                (instance ?: NexoLocalAdbBridgeServer(context.applicationContext).also { instance = it })
-                    .ensureStarted()
-            }
+        private fun available(context: Context): Boolean {
+            val snapshot = WirelessAdbRuntime.connectionSnapshot(context)
+            return snapshot.enabled && snapshot.paired
+        }
+
+        private fun get(context: Context): NexoLocalAdbBridgeServer = synchronized(this) {
+            instance ?: NexoLocalAdbBridgeServer(context.applicationContext).also { instance = it }
+        }
+
+        fun envForContext(context: Context): Map<String, String> =
+            if (available(context)) get(context).ensureStarted().env() else emptyMap()
+
+        fun acquireForContext(context: Context): AutoCloseable? =
+            if (available(context)) get(context).acquire() else null
+
+        fun stopForProcess() {
+            synchronized(this) { instance?.stop() }
         }
     }
 }

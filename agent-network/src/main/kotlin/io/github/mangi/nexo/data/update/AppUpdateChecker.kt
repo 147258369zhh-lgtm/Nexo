@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.data.update
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.json.JSONObject
@@ -84,7 +84,7 @@ object AppUpdateChecker {
         return false
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = NexoHttpClient.base.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(8, TimeUnit.SECONDS)

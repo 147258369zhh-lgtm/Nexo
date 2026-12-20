@@ -47,7 +47,7 @@ class ByteArrayOutputCollector {
     private var totalBytesRead = 0L
     private var truncated = false
 
-    fun readFrom(input: java.io.InputStream, maxBytes: Int = Int.MAX_VALUE) {
+    fun readFrom(input: java.io.InputStream, maxBytes: Int = Int.MAX_VALUE, onChange: () -> Unit = {}) {
         runCatching {
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             while (true) {
@@ -63,10 +63,12 @@ class ByteArrayOutputCollector {
                         truncated = true
                     }
                 }
+                onChange()
             }
         }.onFailure { throwable ->
             if (throwable !is IOException) throw throwable
         }
+        onChange()
     }
 
     fun bytes(): ByteArray = synchronized(this) { output.toByteArray() }

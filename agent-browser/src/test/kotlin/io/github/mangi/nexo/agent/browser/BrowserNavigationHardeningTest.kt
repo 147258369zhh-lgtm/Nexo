@@ -36,6 +36,21 @@ class BrowserNavigationHardeningTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun requiringAnEmptyPageDoesNotCreateWebView() {
+        val session = AgentBrowserSession()
+        session.initialize(context)
+        val tab = BrowserTabState("tab_1")
+        val requirePage = AgentBrowserSession::class.java.getDeclaredMethod("requirePage", BrowserTabState::class.java)
+            .apply { isAccessible = true }
+
+        val failure = org.junit.Assert.assertThrows(java.lang.reflect.InvocationTargetException::class.java) {
+            requirePage.invoke(session, tab)
+        }
+        assertTrue(failure.cause is BrowserSessionFailure)
+        assertNull(tab.webView)
+    }
+
+    @Test
     fun errAbortedAndStaleSupersededErrorsAreSuppressedWithoutFlashingFailure() {
         val tab = BrowserTabState("tab_1")
         tab.markNavigationStarted("https://www.baidu.com/s?wd=test")

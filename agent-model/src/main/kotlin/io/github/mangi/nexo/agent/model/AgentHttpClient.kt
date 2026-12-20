@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.content.Context
 import io.github.mangi.nexo.agent.device.LocalNetworkFailureInterceptor
-import io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager
 import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.mangi.nexo.data.repository.RuntimeLimitsProvider
@@ -23,13 +23,15 @@ object AgentHttpClient {
     fun initialize(context: Context, permissionMessage: Int, accessDenied: (Context) -> Boolean) {
         val app = context.applicationContext
         networkContext = NetworkContext({ accessDenied(app) }, { app.getString(permissionMessage) })
-        runCatching { NexoGlobalTailscaleManager.initializeAsync(app) }
+        NexoHttpClient.configure(
+            LocalNetworkFailureInterceptor(
+                accessDenied = { networkContext?.denied?.invoke() == true },
+                permissionMessage = { checkNotNull(networkContext).message() },
+            ),
+        )
     }
 
     const val TITLE_TIMEOUT_MS = 8_000L
-    private const val CONNECT_TIMEOUT_MS = 15_000L
-    private const val READ_TIMEOUT_MS = 60_000L
-    private const val WRITE_TIMEOUT_MS = 30_000L
 
     const val MODEL_READ_TIMEOUT_MS = AgentModelFailure.MODEL_READ_TIMEOUT_MS
 
@@ -96,17 +98,6 @@ object AgentHttpClient {
             ProviderRequestPurpose.FALLBACK -> modelClient
         }
 
-    val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .proxySelector(NexoNetworkProxyProvider.proxySelector(TailscaleTrafficScope.GENERAL))
-            .addInterceptor(LocalNetworkFailureInterceptor(
-                accessDenied = { networkContext?.denied?.invoke() == true },
-                permissionMessage = { checkNotNull(networkContext).message() },
-            ))
-            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .writeTimeout(WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .followSslRedirects(false)
-            .build()
-    }
+    val client: OkHttpClient get() = NexoHttpClient.base
+    val cloudClient by lazy { NexoHttpClient.forScope(TailscaleTrafficScope.MODELS) }
 }

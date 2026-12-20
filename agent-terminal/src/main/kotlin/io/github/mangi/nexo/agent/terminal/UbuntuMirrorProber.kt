@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.os.Build
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +83,7 @@ object UbuntuMirrorProber {
     )
 
     private val defaultClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        NexoHttpClient.base.newBuilder()
             .connectTimeout(DEFAULT_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(DEFAULT_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .callTimeout(DEFAULT_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)

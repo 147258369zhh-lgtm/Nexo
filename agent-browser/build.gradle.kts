@@ -32,6 +32,7 @@ android {
 
 dependencies {
     implementation(project(":agent-android"))
+    implementation(project(":agent-run"))
     api(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.json)

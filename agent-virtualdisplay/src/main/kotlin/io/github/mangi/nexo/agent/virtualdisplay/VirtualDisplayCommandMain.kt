@@ -12,6 +12,8 @@ import android.view.Surface
 import io.github.mangi.nexo.agent.accessibility.AccessibilityProtectionProtocol
 import io.github.mangi.nexo.agent.device.privileged.ClipboardWriteOutcome
 import io.github.mangi.nexo.agent.device.privileged.executeClipboardPaste
+import io.github.mangi.nexo.agent.device.privileged.InputTimeline
+import io.github.mangi.nexo.agent.device.privileged.injectGestureTimeline
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.UUID
@@ -271,6 +273,7 @@ object VirtualDisplayCommandMain {
             else -> formatRpcReply(rpc.id, false, "UNKNOWN_CMD")
         }
     }.getOrElse { failure ->
+        if (failure is InterruptedException) Thread.currentThread().interrupt()
         val code = if (failure is UnsupportedOperationException) "UNSUPPORTED" else "CMD_FAILED"
         formatRpcReply(rpc.id, false, code, JSONObject().put("message", failure.message ?: failure.javaClass.simpleName))
     }
@@ -292,50 +295,24 @@ object VirtualDisplayCommandMain {
     }
 
     private fun injectTapDirect(displayId: Int, x: Float, y: Float, holdMs: Long) {
-        val downTime = android.os.SystemClock.uptimeMillis()
-        val down = android.view.MotionEvent.obtain(downTime, downTime, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
-        try {
-            down.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-            injectInputEvent(down, displayId)
-        } finally { down.recycle() }
-        Thread.sleep(holdMs.coerceIn(20L, 4_000L))
-        val upTime = android.os.SystemClock.uptimeMillis()
-        val up = android.view.MotionEvent.obtain(downTime, upTime, android.view.MotionEvent.ACTION_UP, x, y, 0)
-        try {
-            up.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-            injectInputEvent(up, displayId)
-        } finally { up.recycle() }
+        injectTouchTimeline(displayId, x, y, x, y, holdMs.coerceIn(20L, 4_000L), 0)
     }
 
     private fun injectSwipeDirect(displayId: Int, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) {
-        val downTime = android.os.SystemClock.uptimeMillis()
-        val down = android.view.MotionEvent.obtain(downTime, downTime, android.view.MotionEvent.ACTION_DOWN, x1, y1, 0)
-        try {
-            down.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-            injectInputEvent(down, displayId)
-        } finally { down.recycle() }
         val steps = (durationMs / 16L).toInt().coerceIn(5, 40)
-        val stepSleep = (durationMs / steps).coerceAtLeast(8L)
-        for (i in 1..steps) {
-            Thread.sleep(stepSleep)
-            val fraction = i.toFloat() / steps
-            val cx = x1 + (x2 - x1) * fraction
-            val cy = y1 + (y2 - y1) * fraction
-            val move = android.view.MotionEvent.obtain(
-                downTime, android.os.SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_MOVE, cx, cy, 0,
-            )
+        injectTouchTimeline(displayId, x1, y1, x2, y2, durationMs, steps)
+    }
+
+    private fun injectTouchTimeline(displayId: Int, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long, steps: Int) {
+        val downTime = android.os.SystemClock.uptimeMillis()
+        val timeline = InputTimeline()
+        injectGestureTimeline(x1, y1, x2, y2, durationMs, steps, timeline::awaitOffsetMillis) { action, x, y ->
+            val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
             try {
-                move.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                injectInputEvent(move, displayId)
-            } finally { move.recycle() }
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                injectInputEvent(event, displayId)
+            } finally { event.recycle() }
         }
-        val up = android.view.MotionEvent.obtain(
-            downTime, android.os.SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_UP, x2, y2, 0,
-        )
-        try {
-            up.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-            injectInputEvent(up, displayId)
-        } finally { up.recycle() }
     }
 
     private fun injectKeyDirect(displayId: Int, keyCode: Int, metaState: Int) {

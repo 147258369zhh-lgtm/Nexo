@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** A claimed run needs terminal cleanup even if service shutdown prevents its coroutine from starting. */
+@OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
 fun CoroutineScope.launchClaimedRun(
     run: RuntimeRunHandle<*>,
     binding: AutoCloseable,
@@ -25,6 +26,14 @@ fun CoroutineScope.launchClaimedRun(
             run.session.cancel("执行意外中止，请核对运行记录")
         }
     }
+    val control = run.session.controller
+    val cancellation = control.register {
+        if (control.isUserCancelled) job.cancel(CancellationException("Run stopped"))
+    }
+    // Completion can wait for a synchronous transport. Stop its resources when cancellation starts.
+    job.invokeOnCompletion(onCancelling = true) { cause ->
+        if (cause is CancellationException) control.cancel()
+    }
     job.invokeOnCompletion { failure ->
         try {
             if (failure != null) {
@@ -32,6 +41,7 @@ fun CoroutineScope.launchClaimedRun(
                 run.session.cancel("已停止")
             }
         } finally {
+            cancellation.close()
             binding.close()
         }
     }

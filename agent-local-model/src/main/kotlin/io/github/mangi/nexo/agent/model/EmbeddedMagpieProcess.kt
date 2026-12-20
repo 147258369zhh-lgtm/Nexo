@@ -11,7 +11,6 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -37,7 +36,9 @@ object EmbeddedMagpieProcess {
     )
         .retryOnConnectionFailure(false)
         // Don't keep idle sockets (or reuse a stale pooled socket after a port is recycled).
-        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().header("Connection", "close").build())
+        }
         .build()
 
     fun <T> withSession(config: ModelConfig, controller: ModelCallControl, consume: (Session) -> T): T {

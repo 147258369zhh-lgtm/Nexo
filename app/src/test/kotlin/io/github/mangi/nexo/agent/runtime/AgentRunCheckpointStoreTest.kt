@@ -16,7 +16,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+// This fixture deletes the database between cases. Do not race application startup writers.
+@Config(sdk = [36], application = android.app.Application::class)
 class AgentRunCheckpointStoreTest {
     private lateinit var context: Context
 
@@ -30,7 +31,7 @@ class AgentRunCheckpointStoreTest {
     @Test
     fun searchSuggestionsNeverReachCheckpointEvenThroughDirectAppend() = runBlocking {
         val request = request("search-transient")
-        val recorder = AgentRunCheckpointRecorder.create(context, request)!!
+        val recorder = AgentRunCheckpointRecorder.create(context, request, this)!!
         val event = AgentEvent.SearchSuggestions(1, 0, "<div>短期搜索建议</div>")
         recorder.accept(event)
         AgentRunCheckpointStore.append(context, request.runId, 0, event)
@@ -41,12 +42,31 @@ class AgentRunCheckpointStoreTest {
     }
 
     @Test
+    fun partialTextIsRecoverableBeforeAnotherEventOrFlush() = runBlocking {
+        val recorder = AgentRunCheckpointRecorder.create(context, request("partial"), this)!!
+        recorder.accept(textDelta("半截"))
+        kotlinx.coroutines.withTimeout(5_000) {
+            while (true) {
+                val events = AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict)
+                    .single().events
+                if (events.isNotEmpty()) {
+                    assertEquals("半截", events.filterIsInstance<AgentEvent.AssistantBlockDelta>().single().delta)
+                    break
+                }
+                kotlinx.coroutines.delay(10)
+            }
+        }
+        recorder.seal()
+    }
+
+    @Test
     fun recorderCoalescesTextAndPreservesVisibleToolTrace() = runBlocking {
         var nowNanos = 0L
         val request = request("run-1")
         val recorder = AgentRunCheckpointRecorder.create(
             context = context,
             request = request,
+            writerScope = this,
             nanoTime = { nowNanos },
         )!!
 
@@ -137,6 +157,7 @@ class AgentRunCheckpointStoreTest {
         val recorder = AgentRunCheckpointRecorder.create(
             context = context,
             request = request("run-discard"),
+            writerScope = this,
             nanoTime = { 0L },
         )!!
         recorder.accept(textDelta("不应保留"))

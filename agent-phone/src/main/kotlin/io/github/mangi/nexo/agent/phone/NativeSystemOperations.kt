@@ -11,6 +11,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.json.JSONObject
 
 internal class NativeSystemOperations(
@@ -137,11 +139,16 @@ internal class NativeSystemOperations(
         val executor = Executor { it.run() }
         val current = AtomicReference<Boolean?>(null)
         val initial = CountDownLatch(1)
+        val stateLock = ReentrantLock()
+        val stateChanged = stateLock.newCondition()
         val event =
             object : TetheringManager.TetheringEventCallback {
                 override fun onTetheredInterfacesChanged(interfaces: Set<TetheringInterface>) {
-                    current.set(interfaces.any { it.type == TetheringManager.TETHERING_WIFI })
-                    initial.countDown()
+                    stateLock.withLock {
+                        current.set(interfaces.any { it.type == TetheringManager.TETHERING_WIFI })
+                        initial.countDown()
+                        stateChanged.signalAll()
+                    }
                 }
             }
         manager.registerTetheringEventCallback(executor, event)
@@ -200,9 +207,11 @@ internal class NativeSystemOperations(
                     },
                 )
             done.await(5, TimeUnit.SECONDS)
-            repeat(10) {
-                if (current.get() != expected && !Thread.currentThread().isInterrupted)
-                    Thread.sleep(100)
+            stateLock.withLock {
+                var remaining = TimeUnit.SECONDS.toNanos(1)
+                while (current.get() != expected && remaining > 0L) {
+                    remaining = stateChanged.awaitNanos(remaining)
+                }
             }
             return DeviceMutationResult.observed(
                 tool,

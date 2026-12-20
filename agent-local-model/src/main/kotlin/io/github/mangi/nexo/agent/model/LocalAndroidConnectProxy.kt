@@ -29,6 +29,20 @@ object LocalAndroidConnectProxy {
     @Volatile
     private var boundPort: Int = -1
 
+    private val clients = mutableSetOf<Socket>()
+    private val upstreams = mutableMapOf<Socket, Socket>()
+
+    fun stop() = synchronized(lock) {
+        val server = serverSocket
+        serverSocket = null
+        boundPort = -1
+        server?.close()
+        clients.toList().forEach { it.close() }
+        clients.clear()
+        upstreams.values.forEach { it.close() }
+        upstreams.clear()
+    }
+
     fun ensureStarted(): Int {
         val current = serverSocket
         if (current != null && !current.isClosed && boundPort > 0) return boundPort
@@ -56,7 +70,20 @@ object LocalAndroidConnectProxy {
                 runCatching { client.close() }
                 continue
             }
-            workers.submit { handleClient(client) }
+            synchronized(lock) {
+                if (serverSocket !== server) {
+                    client.close()
+                } else {
+                    clients += client
+                    workers.submit {
+                        try {
+                            handleClient(client)
+                        } finally {
+                            synchronized(lock) { clients.remove(client) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -78,7 +105,7 @@ object LocalAndroidConnectProxy {
                 val host = (if (lastColon > 0) hostPort.substring(0, lastColon) else hostPort)
                     .removeSurrounding("[", "]")
                 val port = if (lastColon > 0) hostPort.substring(lastColon + 1).toIntOrNull() ?: 443 else 443
-                val upstream = dialSystem(host, port) ?: run {
+                val upstream = dialSystem(client, host, port) ?: run {
                     output.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
                     output.flush()
                     return
@@ -94,7 +121,7 @@ object LocalAndroidConnectProxy {
             val uri = runCatching { URI(target) }.getOrNull() ?: return
             val host = uri.host?.removeSurrounding("[", "]") ?: return
             val port = if (uri.port > 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
-            val upstream = dialSystem(host, port) ?: run {
+            val upstream = dialSystem(client, host, port) ?: run {
                 output.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
                 output.flush()
                 return
@@ -117,18 +144,23 @@ object LocalAndroidConnectProxy {
             upOut.write(rewritten.toString().toByteArray(Charsets.ISO_8859_1))
             upOut.flush()
             relayBidirectional(input, output, upstream)
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
             // Closed or reset socket is expected during cancellation or idle expiry.
         } finally {
+            val peer = synchronized(lock) { upstreams.remove(client) }
+            runCatching { peer?.close() }
             runCatching { client.close() }
         }
     }
 
-    private fun dialSystem(host: String, port: Int): Socket? {
+    private fun dialSystem(client: Socket, host: String, port: Int): Socket? {
         if (host.isBlank() || port !in 1..65535) return null
         val addresses = runCatching { Dns.SYSTEM.lookup(host) }.getOrNull().orEmpty()
         for (addr in addresses) {
-            val socket = Socket()
+            val socket = synchronized(lock) {
+                if (client !in clients) return null
+                Socket().also { upstreams[client] = it }
+            }
             try {
                 socket.connect(InetSocketAddress(addr, port), 10_000)
                 return socket

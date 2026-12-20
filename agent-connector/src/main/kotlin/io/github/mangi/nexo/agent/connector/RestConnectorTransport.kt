@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.mangi.nexo.agent.web.WebHttpTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,7 +12,7 @@ class RestConnectorTransport(
     private val endpoint: String,
     private val bearerToken: String?,
     private val security: ConnectorSecurityManager,
-    baseClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
+    baseClient: okhttp3.OkHttpClient = NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS),
     private val protectBoundHeaders: Boolean = false,
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
 ) : ConnectorTransport {

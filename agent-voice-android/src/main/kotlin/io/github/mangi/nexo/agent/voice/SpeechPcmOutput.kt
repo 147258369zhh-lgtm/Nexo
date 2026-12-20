@@ -32,6 +32,7 @@ class SpeechPcmOutput(
         .setBufferSizeInBytes(maxOf(SAMPLE_RATE, AudioTrack.getMinBufferSize(SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)))
         .setTransferMode(AudioTrack.MODE_STREAM).build()
+    private val playbackChanged = java.lang.Object()
     private var frames = 0L
     private var started = false
     private var finished = false
@@ -56,7 +57,14 @@ class SpeechPcmOutput(
                 count
             }
             offset += written
-            if (written == 0) Thread.sleep(5)
+            if (written == 0) {
+                synchronized(playbackChanged) {
+                    synchronized(this) {
+                        if (track == null) throw CancellationException("Speech playback stopped")
+                    }
+                    playbackChanged.wait(5L)
+                }
+            }
         }
     }
 
@@ -97,7 +105,19 @@ class SpeechPcmOutput(
         val stepMs = (total / FADE_STEPS).coerceAtLeast(1)
         for (step in FADE_STEPS - 1 downTo 0) {
             setVolume(initialGain * (step / FADE_STEPS.toFloat()))
-            Thread.sleep(stepMs.toLong())
+            val deadline = System.nanoTime() + stepMs * 1_000_000L
+            synchronized(playbackChanged) {
+                while (true) {
+                    synchronized(this) {
+                        if (track == null) return
+                    }
+                    val remainingNanos = deadline - System.nanoTime()
+                    if (remainingNanos <= 0) break
+                    val millis = remainingNanos / 1_000_000L
+                    val nanos = (remainingNanos % 1_000_000L).toInt()
+                    playbackChanged.wait(millis, nanos)
+                }
+            }
         }
         setVolume(0f)
     }
@@ -106,19 +126,27 @@ class SpeechPcmOutput(
         track?.setVolume(volume.coerceIn(0f, 1f))
     }
 
-    @Synchronized override fun close() {
-        val audio = track ?: return
-        track = null
-        var failure: Throwable? = null
-        fun attempt(action: () -> Unit) {
-            try { action() } catch (error: Throwable) {
-                if (failure == null) failure = error else failure?.addSuppressed(error)
+    override fun close() {
+        synchronized(playbackChanged) {
+            try {
+                synchronized(this) {
+                    val audio = track ?: return
+                    track = null
+                    var failure: Throwable? = null
+                    fun attempt(action: () -> Unit) {
+                        try { action() } catch (error: Throwable) {
+                            if (failure == null) failure = error else failure?.addSuppressed(error)
+                        }
+                    }
+                    attempt { audio.pause() }
+                    attempt { audio.flush() }
+                    attempt { audio.release() }
+                    failure?.let { throw it }
+                }
+            } finally {
+                playbackChanged.notifyAll()
             }
         }
-        attempt { audio.pause() }
-        attempt { audio.flush() }
-        attempt { audio.release() }
-        failure?.let { throw it }
     }
 
     private companion object {

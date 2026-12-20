@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -57,7 +59,7 @@ class CloudDriveProtocolException(
 
 // Dedicated client: no cookies, login fallback, logging interceptors, redirect or implicit auth retry.
 val cloudDriveHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
+    NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS).newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)

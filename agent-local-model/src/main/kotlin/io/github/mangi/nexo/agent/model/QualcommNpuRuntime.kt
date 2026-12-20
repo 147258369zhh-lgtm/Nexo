@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.content.Context
 import android.os.Build
 import java.io.File
@@ -14,7 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** Rules shared by the importer, backend picker, and LiteRT-LM loader. */
@@ -87,7 +88,7 @@ object QualcommNpuRuntimeManager {
         "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/$QNN_VERSION/qnn-runtime-$QNN_VERSION.aar",
         "https://maven.aliyun.com/repository/central/com/qualcomm/qti/qnn-runtime/$QNN_VERSION/qnn-runtime-$QNN_VERSION.aar",
     )
-    private val http = OkHttpClient.Builder()
+    private val http = NexoHttpClient.forScope(TailscaleTrafficScope.MODELS).newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.MINUTES)

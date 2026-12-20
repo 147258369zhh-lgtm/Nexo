@@ -113,7 +113,7 @@ class NexoEffectReviewTest {
         requests.forEach { run -> startTool(store, run.runId.value, "write_file", itemId(run.runId.value, "tool")) }
 
         store.reconcileAbandonedRuns(10, setOf(live.runId))
-        assertEquals(RunState.VERIFYING, store.find(orphan.runId)?.state)
+        assertEquals(RunState.INTERRUPTED, store.find(orphan.runId)?.state)
         listOf(live, child).forEach { run ->
             assertEquals(RunState.RUNNING, store.find(run.runId)?.state)
             assertTrue(store.timeline(run.runId).none { it.event.type == RunEventType.TOOL_ITEM_COMPLETED })

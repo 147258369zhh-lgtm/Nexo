@@ -158,7 +158,7 @@ class NexoGatewayHttpServerTest {
         }
     }
 
-    @Test fun requestOverridesRespectCapabilityAndOutputLimit() {
+    @Test fun requestOverridesRespectCapabilityAndOutputLimit() = kotlinx.coroutines.runBlocking {
         val route = route()
         val config = ModelConfig(baseUrl = "https://example.invalid/v1", apiKey = "secret", model = "model", systemPrompt = "")
         val builder = NexoGatewayRequest { config }
@@ -199,7 +199,7 @@ class NexoGatewayHttpServerTest {
             requestBuilder = NexoGatewayRequest {
                 ModelConfig(baseUrl = "https://example.invalid/v1", apiKey = "provider-secret", model = it.modelId, systemPrompt = "")
             },
-            completeProvider = complete,
+            completeProvider = { request, control, onEvent -> complete(request, control, onEvent) },
             recordRequest = recordRequest,
         )
         try { block(server, server.start(0)) } finally { server.close() }

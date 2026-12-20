@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -132,7 +133,7 @@ class WebSocketConnectorTransport(
 ) : ConnectorTransport {
     private val eventChannel = Channel<ConnectorEvent>(32)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
-    private val client = OkHttpClient.Builder()
+    private val client = NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS).newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .apply {
@@ -214,7 +215,6 @@ class WebSocketConnectorTransport(
         eventChannel.close()
         pending.values.forEach { it.cancel() }
         pending.clear()
-        client.dispatcher.executorService.shutdown()
     }
 }
 

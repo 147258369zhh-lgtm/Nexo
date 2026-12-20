@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.cloud
 
+import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.mangi.nexo.agent.model.ModelHttpTransport
 import io.github.mangi.nexo.core.isPublicNetworkAddress
 import java.io.ByteArrayOutputStream
@@ -15,7 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** Only anonymous provider result downloads; credentials never leave the configured API origin. */
-class CloudMediaDownload(baseClient: OkHttpClient = OkHttpClient()) {
+class CloudMediaDownload(baseClient: OkHttpClient = AgentHttpClient.cloudClient) {
     private val client = baseClient.newBuilder().cookieJar(CookieJar.NO_COOKIES)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).cache(null)
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)

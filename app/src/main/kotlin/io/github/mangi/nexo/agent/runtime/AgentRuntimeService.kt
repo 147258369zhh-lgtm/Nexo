@@ -40,9 +40,6 @@ import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.zhh_lgtm.nexo.kernel.api.RunId
 import io.github.zhh_lgtm.nexo.run.RuntimeIngressQueue
 import java.util.concurrent.Executors
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,7 +88,9 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
         }
     }
     private val guiControl = GuiControlCoordinator()
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope by lazy {
+        io.github.mangi.nexo.NexoApp.scopeFor(application).service("AgentRuntimeService")
+    }
     private val destroyed: Boolean get() = ingress.isStopped
     private val ipc: RuntimeServiceIpcSupport<RuntimeServiceRun> by lazy {
         RuntimeServiceIpcSupport(
@@ -546,6 +545,8 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
 
         // The service is exported. An external bind may reconcile abandoned work, but it must
         // never initiate a replay. Only Nexo's initial in-process recovery calls this entry.
+        internal fun reconcileAbandoned(context: Context) = ledger.reconcileAbandoned(context)
+
         internal suspend fun reconcileLedger(context: Context) {
             ledger.restore(context, RuntimeApprovalRecovery::restoreBound) { activeInstance?.recoveryTarget }
         }

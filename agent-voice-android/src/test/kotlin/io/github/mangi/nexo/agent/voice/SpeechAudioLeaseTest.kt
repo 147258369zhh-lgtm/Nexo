@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Looper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -28,6 +29,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class SpeechAudioLeaseTest {
     private lateinit var context: Application
+
+    @Test
+    fun stoppingMonitorInterruptsCaptureAdmissionWithoutReleasingAnotherOwner() {
+        val captureField = SpeechBargeInMonitor::class.java.getDeclaredField("CAPTURING").apply { isAccessible = true }
+        val capture = captureField.get(null) as Semaphore
+        assertTrue(capture.tryAcquire(1, TimeUnit.SECONDS))
+        try {
+            val monitor = SpeechBargeInMonitor(context)
+            monitor.start({}, {}, {})
+            val workerField = SpeechBargeInMonitor::class.java.getDeclaredField("worker").apply { isAccessible = true }
+            val worker = workerField.get(monitor) as Thread
+            monitor.stop()
+            worker.join(1_000)
+            assertFalse(worker.isAlive)
+            assertEquals(0, capture.availablePermits())
+        } finally {
+            capture.release()
+        }
+    }
 
     @Before
     fun setUp() {

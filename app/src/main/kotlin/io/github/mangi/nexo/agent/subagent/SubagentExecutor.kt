@@ -89,10 +89,7 @@ internal class SubagentExecutor(
                 catalog = { SubagentProfileCatalog.listAll() },
             ) { invocation ->
                 val childController = AgentRunController(instructionParent = parentController)
-                controllerBinding = parentController.register {
-                    val failure = parentController.abortFailure
-                    if (failure == null) childController.cancel() else childController.abort(failure)
-                }
+                controllerBinding = parentController.bindChild(childController)
                 executeRegistered(invocation, childController, parentRound, toolCall)
             }
         } finally {

@@ -3,6 +3,9 @@ package io.github.mangi.nexo.agent.voice
 import android.app.Application
 import android.media.AudioTrack
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -23,6 +26,7 @@ class SpeechPcmOutputTest {
         BufferedAudioTrack.capacityBytes = 24_000
         BufferedAudioTrack.throwOnPause = false
         BufferedAudioTrack.releases = 0
+        BufferedAudioTrack.zeroWrite = CountDownLatch(1)
     }
 
     @Test fun waitsForBufferAcrossChunksBeforeStarting() {
@@ -98,6 +102,31 @@ class SpeechPcmOutputTest {
         assertThrows(CancellationException::class.java) { output.finish() }
     }
 
+    @Test fun closingUnblocksWriterWaitingForAudioCapacity() {
+        BufferedAudioTrack.capacityBytes = 0
+        val output = SpeechPcmOutput()
+        val failure = AtomicReference<Throwable?>()
+        val writer = Thread {
+            try {
+                output.write(byteArrayOf(1, 2))
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        writer.start()
+        try {
+            assertTrue(BufferedAudioTrack.zeroWrite.await(2, TimeUnit.SECONDS))
+            output.close()
+            writer.join(2_000)
+            assertFalse(writer.isAlive)
+            assertTrue(failure.get() is CancellationException)
+        } finally {
+            output.close()
+            writer.interrupt()
+            writer.join(2_000)
+        }
+    }
+
     @Test fun closeReleasesTrackEvenWhenPauseFailsAndRemainsIdempotent() {
         val output = SpeechPcmOutput()
         BufferedAudioTrack.throwOnPause = true
@@ -118,6 +147,7 @@ class SpeechPcmOutputTest {
         ): Int {
             val count = if (started) size else minOf(size, capacityBytes - acceptedBytes)
             val written = super.native_write_byte(data, offset, count, format, blocking)
+            if (written == 0) zeroWrite.countDown()
             acceptedBytes += written
             writtenBytes += written
             return written
@@ -149,6 +179,7 @@ class SpeechPcmOutputTest {
             var capacityBytes = 24_000
             var throwOnPause = false
             var releases = 0
+            var zeroWrite = CountDownLatch(1)
         }
     }
 }

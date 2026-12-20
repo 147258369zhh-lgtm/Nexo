@@ -32,6 +32,26 @@ internal class ExecutionRecovery(
         reconcileAbandonedToolEffects(now, protectedIds)
         reconcileAbandonedEventWaits(now, protectedIds)
         reconcileAbandonedApprovals(now, protectedIds)
+        val abandoned = NexoRunLedgerSchema.rawQuery(
+            db,
+            "SELECT run_id FROM execution_runs WHERE state IN ('RUNNING','VERIFYING')",
+        ).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val id = rows.getString(0)
+                    if (id !in protectedIds) add(RunId(id))
+                }
+            }
+        }
+        abandoned.forEach { runId ->
+            append(runId, ExecutionFact(
+                key = "run:process-restarted",
+                type = RunEventType.RUN_INTERRUPTED,
+                createdAt = now,
+                state = RunState.INTERRUPTED,
+                errorCode = "RUN_PROCESS_RESTARTED",
+            ))
+        }
     }
 
     /** Make interrupted writes visible to the existing explicit local review path. */

@@ -115,6 +115,8 @@ class NexoRemoteDevServiceTest {
         val daemons = FakeDaemonBackend()
         val mdnsBackend = FakeMdnsBackend()
         val mdns = NexoMdnsServiceAdvertiser(mdnsBackend)
+        val leasesAcquired = AtomicInteger()
+        val leasesReleased = AtomicInteger()
         val service = NexoRemoteDevService(
             workspaceDirProvider = { tempFolder.root },
             daemonBackend = daemons,
@@ -123,6 +125,10 @@ class NexoRemoteDevServiceTest {
             lanAddressProvider = { "192.168.1.42" },
             tokenGenerator = { "fixedPairToken123" },
             sshdInstalledProvider = { true },
+            adbLeaseProvider = {
+                leasesAcquired.incrementAndGet()
+                AutoCloseable { leasesReleased.incrementAndGet() }
+            },
             cliEnvProvider = {
                 mapOf(
                     "NEXO_CLI_URL" to "http://127.0.0.1:41234",
@@ -140,6 +146,10 @@ class NexoRemoteDevServiceTest {
 
         val started = service.startSsh(port = 8022)
         assertTrue(started.ssh.running)
+        assertEquals(1, leasesAcquired.get())
+        service.refresh()
+        assertEquals(1, leasesAcquired.get())
+        assertEquals(0, leasesReleased.get())
         assertFalse(started.ssh.sshPackageMissing)
         assertEquals(8022, started.ssh.port)
         assertEquals("ssh -p 8022 root@192.168.1.42", started.ssh.sshCommand)
@@ -174,6 +184,7 @@ class NexoRemoteDevServiceTest {
         // Verify stopSsh tears down daemon, ssh_env, and mDNS cleanly.
         val stopped = service.stopSsh()
         assertFalse(stopped.ssh.running)
+        assertEquals(1, leasesReleased.get())
         assertFalse("ssh_env must be cleaned up on stopSsh", sshEnvFile.exists())
         assertEquals(MdnsAdvertiserState.STOPPED, stopped.mdns.state)
         assertTrue(mdnsBackend.registered.isEmpty())

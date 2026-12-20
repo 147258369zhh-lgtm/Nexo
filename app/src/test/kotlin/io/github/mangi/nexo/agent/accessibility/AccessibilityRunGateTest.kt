@@ -41,6 +41,34 @@ class AccessibilityRunGateTest {
         totalWaitMs = budget, nowMs = now, pollMs = 10, minimumRecoveryBudgetMs = 0,
     )
 
+    @Test fun availabilityNotificationWakesWaitAndUnregistersObserver() {
+        val subscribed = CountDownLatch(1)
+        val closed = AtomicBoolean(false)
+        var notify: (() -> Unit)? = null
+        val gate = AccessibilityRunGate(
+            controller, gui, available::get, { AccessibilityEnableResult.available(false) }, { events += it },
+            AgentToolRequirements::requiresAccessibility, AgentToolRequirements::requiresFreshObservation,
+            totalWaitMs = 5_000, pollMs = 4_000, minimumRecoveryBudgetMs = 0,
+            observeAvailability = { callback ->
+                notify = callback
+                subscribed.countDown()
+                AutoCloseable { closed.set(true) }
+            },
+        )
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<ToolExecutionDecision> { gate.prepare("observe_screen") }
+            assertTrue(subscribed.await(2, TimeUnit.SECONDS))
+            available.set(true)
+            notify!!()
+            assertSame(ToolExecutionDecision.Allow, result.get(2, TimeUnit.SECONDS))
+            assertTrue(closed.get())
+        } finally {
+            executor.shutdownNow()
+            gui.close()
+        }
+    }
+
     @Test fun availableAndBackgroundToolsNeverRequestRecoveryOrChangeGui() {
         val gate = gate(recovery = { error("Should not recover") })
         assertSame(ToolExecutionDecision.Allow, gate.prepare("memory_get"))

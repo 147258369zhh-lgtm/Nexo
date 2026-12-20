@@ -25,14 +25,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -97,19 +98,23 @@ class NexoGlobalTailscaleManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val proxyExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "nexo-tsnet-control").apply { isDaemon = true } }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val controlHttp = OkHttpClient.Builder()
+    private val controlHttp by lazy { NexoHttpClient.base.newBuilder()
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
-        .connectionPool(ConnectionPool(2, 30, TimeUnit.SECONDS))
         .build()
+    }
 
     @Volatile private var session: DaemonSession? = null
     @Volatile private var pollJob: Job? = null
     @Volatile private var lastAppliedWebViewProxyPort: Int = -1
+    @Volatile private var webViewCreated = false
+    @Volatile private var httpBridge: LoopbackWakeProxy? = null
+    private var socksBridge: LoopbackWakeProxy? = null
+    private val idle = DaemonIdleTimeout(lock, TimeUnit.MINUTES.toMillis(15), ::suspendDaemon)
     private val recentStderr = ArrayDeque<String>()
 
     private val mutableSnapshot = MutableStateFlow(TailscaleRuntimeSnapshot(binaryAvailable = isBinaryExecutable()))
@@ -118,10 +123,18 @@ class NexoGlobalTailscaleManager(
 
     private val forwardListener = object : TailscaleInboundForwardListener {
         override fun onForwardRegistered(spec: TailscaleInboundForwardSpec) {
-            proxyExecutor.execute { pushForwardIfRunning(spec) }
+            proxyExecutor.execute {
+                synchronized(lock) {
+                    if (session == null && httpBridge != null && settingsStore.current().enabled) startDaemon(false, false)
+                }
+                pushForwardIfRunning(spec)
+            }
         }
         override fun onForwardUnregistered(name: String) {
-            proxyExecutor.execute { deleteForwardIfRunning(name) }
+            proxyExecutor.execute {
+                deleteForwardIfRunning(name)
+                idle.touch()
+            }
         }
     }
 
@@ -137,9 +150,13 @@ class NexoGlobalTailscaleManager(
         if (cfg.enabled) start() else probeSystemFallbackWhenStopped()
     }
 
-    fun start(ignoreAuthKey: Boolean = false): TailscaleRuntimeSnapshot {
+    fun start(ignoreAuthKey: Boolean = false): TailscaleRuntimeSnapshot =
+        startDaemon(ignoreAuthKey, immediateStatus = true)
+
+    private fun startDaemon(ignoreAuthKey: Boolean, immediateStatus: Boolean): TailscaleRuntimeSnapshot {
         val cfg = settingsStore.current()
         syncRoutingPolicy(cfg)
+        if (!cfg.enabled) return stop()
         val binary = binaryProvider()
         if (!binary.isFile || !binary.canExecute()) {
             val sysIp = runCatching { systemTailnetIpDetector() }.getOrNull()
@@ -160,27 +177,37 @@ class NexoGlobalTailscaleManager(
         }
 
         val launched = synchronized(lock) {
-            session?.takeIf { it.process.isAlive && (!ignoreAuthKey || !it.usesAuthKey) }?.let { return@synchronized it }
+            if (!scope.isActive || !settingsStore.current().enabled) return mutableSnapshot.value
+            session?.takeIf { it.process.isAlive && (!ignoreAuthKey || !it.usesAuthKey) }?.let {
+                idle.touch()
+                return mutableSnapshot.value
+            }
             stopLocked(sendShutdown = false)
-            launchDaemonLocked(binary, cfg, ignoreAuthKey = ignoreAuthKey)
+            launchDaemonLocked(binary, cfg, ignoreAuthKey = ignoreAuthKey)?.also {
+                idle.start()
+                publishSnapshot(
+                    TailscaleRuntimeSnapshot(
+                        state = TailscaleConnectionState.STARTING,
+                        binaryAvailable = true, updatedAtMs = System.currentTimeMillis(),
+                    ),
+                    cfg,
+                )
+                startPollingLoop(launchedByUser = immediateStatus)
+            }
         } ?: return mutableSnapshot.value
-
-        publishSnapshot(
-            TailscaleRuntimeSnapshot(
-                state = TailscaleConnectionState.STARTING, socksPort = launched.socksPort,
-                httpPort = launched.httpPort, binaryAvailable = true, updatedAtMs = System.currentTimeMillis(),
-            ),
-            cfg,
-        )
+        if (!immediateStatus) return mutableSnapshot.value
         syncAllForwardsToDaemon(launched)
-        startPollingLoop()
-        return refreshStatus()
+        return refreshStatus(wake = false)
     }
 
-    fun stop(): TailscaleRuntimeSnapshot {
-        pollJob?.cancel()
-        pollJob = null
-        synchronized(lock) { stopLocked(sendShutdown = true) }
+    fun stop(): TailscaleRuntimeSnapshot = stopInternal(shutdown = true)
+
+    private fun stopInternal(shutdown: Boolean): TailscaleRuntimeSnapshot = synchronized(lock) {
+        httpBridge?.close()
+        socksBridge?.close()
+        httpBridge = null
+        socksBridge = null
+        stopLocked(sendShutdown = shutdown)
         val cfg = settingsStore.current()
         val snap = TailscaleRuntimeSnapshot(
             state = TailscaleConnectionState.STOPPED,
@@ -189,6 +216,34 @@ class NexoGlobalTailscaleManager(
         )
         publishSnapshot(snap, cfg)
         return snap
+    }
+
+    private fun suspendDaemon() {
+        if (NexoNetworkProxyProvider.registeredInboundForwards().isNotEmpty()) {
+            idle.start()
+            return
+        }
+        stopLocked(sendShutdown = false)
+        // Keep the loopback routing policy intact while the native process is asleep.
+        mutableSnapshot.value = TailscaleRuntimeSnapshot(
+            state = TailscaleConnectionState.STOPPED,
+            binaryAvailable = true, updatedAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    private suspend fun wakeTarget(socks: Boolean): LoopbackWakeProxy.Target? {
+        val owner = synchronized(lock) {
+            if (!settingsStore.current().enabled || httpBridge == null) return null
+            if (session?.process?.isAlive != true) startDaemon(false, false)
+            session ?: return null
+        }
+        val ready = withTimeoutOrNull(15_000L) {
+            snapshot.first { it.state != TailscaleConnectionState.STARTING }
+        } ?: return null
+        return synchronized(lock) {
+            if (session !== owner || ready.state != TailscaleConnectionState.CONNECTED) return null
+            LoopbackWakeProxy.Target(if (socks) owner.socksPort else owner.httpPort, idle.acquire())
+        }
     }
 
     fun restart(): TailscaleRuntimeSnapshot { stop(); return start() }
@@ -218,7 +273,7 @@ class NexoGlobalTailscaleManager(
             start(ignoreAuthKey = true)
         }
         val ready = session?.takeIf { it.process.isAlive } ?: return mutableSnapshot.value
-        val loginJson = runCatching { postControlJson(ready, "/login", JSONObject()) }.getOrNull()
+        val loginJson = controlAttempt { postControlJson(ready, "/login", JSONObject()) }.getOrNull()
         if (loginJson != null) {
             val parsed = parseStatusSnapshot(loginJson, ready)
             if (parsed.loginUrl.isNotBlank() || parsed.state == TailscaleConnectionState.CONNECTED) {
@@ -226,7 +281,7 @@ class NexoGlobalTailscaleManager(
                     syncAllForwardsToDaemon(ready)
                     if (!ready.usesAuthKey && settingsStore.current().hasAuthKey) settingsStore.clearAuthKey()
                 }
-                publishSnapshot(parsed, settingsStore.current())
+                synchronized(lock) { if (session === ready) publishSnapshot(parsed, settingsStore.current()) }
                 return parsed
             }
         }
@@ -237,12 +292,13 @@ class NexoGlobalTailscaleManager(
         val previous = settingsStore.current()
         val next = settingsStore.update(transform)
         syncRoutingPolicy(next)
+        if (previous.enabled && !next.enabled) stop()
+        if (webViewCreated && previous.routeBrowser != next.routeBrowser) syncWebViewProxy(next)
         val currentSession = session?.takeIf { it.process.isAlive }
         if (currentSession != null) {
             if (previous.routeAllTraffic != next.routeAllTraffic) {
-                proxyExecutor.execute { runCatching { postControlJson(currentSession, "/config", JSONObject().put("routeAll", next.routeAllTraffic)) } }
+                proxyExecutor.execute { controlAttempt { postControlJson(currentSession, "/config", JSONObject().put("routeAll", next.routeAllTraffic)) } }
             }
-            if (previous.routeBrowser != next.routeBrowser) syncWebViewProxy(mutableSnapshot.value, next)
             if (next.enabled && (previous.hostname != next.hostname || previous.controlUrl != next.controlUrl)) {
                 scope.launch { restart() }
             }
@@ -258,15 +314,19 @@ class NexoGlobalTailscaleManager(
     fun clearAuthKey() = settingsStore.clearAuthKey()
 
     fun logout(): TailscaleRuntimeSnapshot {
-        session?.takeIf { it.process.isAlive }?.let { runCatching { postControlJson(it, "/logout", JSONObject()) } }
+        if (session == null && settingsStore.current().enabled) start()
+        session?.takeIf { it.process.isAlive }?.let { controlAttempt { postControlJson(it, "/logout", JSONObject()) } }
         return refreshStatus()
     }
 
-    fun refreshStatus(): TailscaleRuntimeSnapshot {
+    fun refreshStatus(): TailscaleRuntimeSnapshot = refreshStatus(wake = true)
+
+    private fun refreshStatus(wake: Boolean): TailscaleRuntimeSnapshot {
         val cfg = settingsStore.current()
         val currentSession = session
         if (currentSession == null || !currentSession.process.isAlive) {
             if (!cfg.enabled) return probeSystemFallbackWhenStopped()
+            if (currentSession == null && httpBridge != null) return if (wake) start() else mutableSnapshot.value
             val sysIp = runCatching { systemTailnetIpDetector() }.getOrNull()
             val snap = if (sysIp != null && !isBinaryExecutable()) {
                 TailscaleRuntimeSnapshot(
@@ -279,16 +339,17 @@ class NexoGlobalTailscaleManager(
                     updatedAtMs = System.currentTimeMillis(),
                 )
             }
-            publishSnapshot(snap, cfg)
+            synchronized(lock) { if (session === currentSession) publishSnapshot(snap, cfg) }
             return snap
         }
 
         val json = runCatching { getControlJson(currentSession, "/status") }.getOrElse { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
             val snap = mutableSnapshot.value.copy(
                 lastError = failure.message ?: "无法读取 Tailscale 运行状态",
                 updatedAtMs = System.currentTimeMillis(),
             )
-            publishSnapshot(snap, cfg)
+            synchronized(lock) { if (session === currentSession) publishSnapshot(snap, cfg) }
             return snap
         }
 
@@ -299,11 +360,14 @@ class NexoGlobalTailscaleManager(
                 settingsStore.clearAuthKey()
             }
         }
-        publishSnapshot(parsed, settingsStore.current())
+        synchronized(lock) { if (session === currentSession) publishSnapshot(parsed, settingsStore.current()) }
         return parsed
     }
 
-    fun applyCurrentWebViewProxy() = syncWebViewProxy(mutableSnapshot.value, settingsStore.current())
+    fun applyCurrentWebViewProxy() {
+        webViewCreated = true
+        syncWebViewProxy(settingsStore.current())
+    }
 
     private fun probeSystemFallbackWhenStopped(): TailscaleRuntimeSnapshot {
         val cfg = settingsStore.current()
@@ -317,13 +381,14 @@ class NexoGlobalTailscaleManager(
         return snap
     }
 
-    private fun startPollingLoop() {
+    private fun startPollingLoop(launchedByUser: Boolean) {
         pollJob?.cancel()
         pollJob = scope.launch {
+            if (launchedByUser) delay(FAST_POLL_MS)
             while (isActive) {
                 val active = session
                 if (active == null || !active.process.isAlive) break
-                val snap = refreshStatus()
+                val snap = refreshStatus(wake = false)
                 val intervalMs = when (snap.state) {
                     TailscaleConnectionState.CONNECTED -> CONNECTED_POLL_MS
                     TailscaleConnectionState.STARTING, TailscaleConnectionState.NEEDS_LOGIN -> FAST_POLL_MS
@@ -394,6 +459,10 @@ class NexoGlobalTailscaleManager(
         Thread(handshakeTask, "nexo-tsnet-handshake").apply { isDaemon = true }.start()
         val rawLine = try {
             handshakeTask.get(HANDSHAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (failure: InterruptedException) {
+            process.destroyForcibly()
+            Thread.currentThread().interrupt()
+            throw failure
         } catch (_: TimeoutException) {
             process.destroyForcibly()
             val detail = latestStderrSummary()
@@ -461,10 +530,13 @@ class NexoGlobalTailscaleManager(
     )
 
     private fun stopLocked(sendShutdown: Boolean) {
+        idle.stop()
+        pollJob?.cancel()
+        pollJob = null
         val old = session
         session = null
         if (old != null) {
-            if (sendShutdown && old.process.isAlive) runCatching { postControlJson(old, "/shutdown", JSONObject()) }
+            if (sendShutdown && old.process.isAlive) controlAttempt { postControlJson(old, "/shutdown", JSONObject()) }
             runCatching { old.process.outputStream.close() }
             runCatching { old.process.waitFor(400, TimeUnit.MILLISECONDS) }
             if (old.process.isAlive) old.process.destroyForcibly()
@@ -472,34 +544,44 @@ class NexoGlobalTailscaleManager(
     }
 
     private fun publishSnapshot(snap: TailscaleRuntimeSnapshot, cfg: TailscaleSettings) {
-        mutableSnapshot.value = snap
-        val proxyActive = snap.state == TailscaleConnectionState.CONNECTED
-        val tailnetReachable = proxyActive || snap.state == TailscaleConnectionState.SYSTEM_FALLBACK
+        if (snap.state == TailscaleConnectionState.CONNECTED && cfg.enabled && session != null) {
+            if (httpBridge == null) httpBridge = LoopbackWakeProxy(scope) { wakeTarget(false) }
+            if (socksBridge == null) socksBridge = LoopbackWakeProxy(scope) { wakeTarget(true) }
+        }
+        val proxyActive = cfg.enabled && httpBridge != null
+        val httpPort = httpBridge?.port ?: 0
+        val socksPort = socksBridge?.port ?: 0
+        mutableSnapshot.value = snap.copy(httpPort = httpPort, socksPort = socksPort)
         NexoNetworkProxyProvider.updateRuntimeState(
-            active = tailnetReachable,
-            socksPort = if (proxyActive) snap.socksPort else 0,
-            httpPort = if (proxyActive) snap.httpPort else 0,
+            active = proxyActive || snap.state == TailscaleConnectionState.SYSTEM_FALLBACK,
+            socksPort = socksPort,
+            httpPort = httpPort,
             tailnetIp = snap.tailnetIp,
             magicDnsName = snap.magicDnsName,
             exitNodeActive = proxyActive && snap.exitNodeActive,
         )
-        syncWebViewProxy(snap, cfg)
+        if (webViewCreated) syncWebViewProxy(cfg)
     }
 
     private fun syncRoutingPolicy(cfg: TailscaleSettings) = NexoNetworkProxyProvider.updateRoutingPolicy(
         cfg.routeAllTraffic, cfg.routeModels, cfg.routeBrowser, cfg.routeConnectors, cfg.routeRemoteDev,
     )
 
-    private fun syncWebViewProxy(snap: TailscaleRuntimeSnapshot, cfg: TailscaleSettings) {
-        val desiredPort = if (snap.state == TailscaleConnectionState.CONNECTED && cfg.routeBrowser && snap.httpPort in 1..65535) snap.httpPort else 0
+    private fun syncWebViewProxy(cfg: TailscaleSettings) {
+        val desiredPort = if (cfg.enabled && cfg.routeBrowser) httpBridge?.port ?: 0 else 0
         if (desiredPort == lastAppliedWebViewProxyPort) return
         lastAppliedWebViewProxyPort = desiredPort
         runCatching { webViewProxyApplier(desiredPort, desiredPort > 0) }
     }
 
+    private inline fun <T> controlAttempt(block: () -> T): Result<T> = runCatching(block).onFailure {
+        if (it is kotlinx.coroutines.CancellationException || it is InterruptedException || it is Error) throw it
+        AndroidAgentLogger.warn("Tailscale control failed: ${it.javaClass.simpleName}")
+    }
+
     private fun syncAllForwardsToDaemon(active: DaemonSession) {
         NexoNetworkProxyProvider.registeredInboundForwards().forEach { spec ->
-            runCatching {
+            controlAttempt {
                 postControlJson(
                     active, "/forwards",
                     JSONObject().put("name", spec.name).put("listenPort", spec.listenPort).put("localPort", spec.localPort),
@@ -510,7 +592,7 @@ class NexoGlobalTailscaleManager(
 
     private fun pushForwardIfRunning(spec: TailscaleInboundForwardSpec) {
         val active = session?.takeIf { it.process.isAlive } ?: return
-        runCatching {
+        controlAttempt {
             postControlJson(
                 active, "/forwards",
                 JSONObject().put("name", spec.name).put("listenPort", spec.listenPort).put("localPort", spec.localPort),
@@ -520,7 +602,7 @@ class NexoGlobalTailscaleManager(
 
     private fun deleteForwardIfRunning(name: String) {
         val active = session?.takeIf { it.process.isAlive } ?: return
-        runCatching {
+        controlAttempt {
             val encoded = URLEncoder.encode(name, "UTF-8")
             val req = Request.Builder()
                 .url("http://127.0.0.1:${active.controlPort}/forwards?name=$encoded")
@@ -611,11 +693,21 @@ class NexoGlobalTailscaleManager(
 
         @Volatile private var instance: NexoGlobalTailscaleManager? = null
 
+        fun stopIfInitialized() = synchronized(this) {
+            instance?.let { manager ->
+                instance = null
+                NexoNetworkProxyProvider.removeForwardListener(manager.forwardListener)
+                manager.proxyExecutor.shutdownNow()
+                manager.scope.cancel()
+                manager.stopInternal(shutdown = false)
+            }
+        }
+
         fun get(context: Context): NexoGlobalTailscaleManager = instance ?: synchronized(this) {
             instance ?: NexoGlobalTailscaleManager(context.applicationContext ?: context).also { instance = it }
         }
 
-        fun initialize(context: Context): NexoGlobalTailscaleManager = get(context).also { runCatching { it.startIfEnabled() } }
+        fun initialize(context: Context): NexoGlobalTailscaleManager = get(context).also { manager -> manager.controlAttempt { manager.startIfEnabled() } }
 
         fun initializeAsync(context: Context): NexoGlobalTailscaleManager = get(context).also { mgr ->
             mgr.scope.launch { runCatching { mgr.startIfEnabled() } }

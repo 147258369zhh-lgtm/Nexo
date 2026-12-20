@@ -85,7 +85,7 @@ internal class DirectMediaRunExecutor(
             guard.watch(controller).use {
                 session.beginExecution()
                 session.prepareInput(request)
-                checkpoint = AgentRunCheckpointRecorder.create(appContext, request)
+                checkpoint = AgentRunCheckpointRecorder.create(appContext, request, io.github.mangi.nexo.NexoApp.scopeFor(appContext))
                 event(AgentEvent.RunStarted(0, 0, 1, false))
                 event(AgentEvent.RoundStarted(1, 0))
                 RuntimeInvocationScope.withControllerSuspend(controller) {

@@ -9,9 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class NexoGatewayRequest(
-    private val configuration: (GatewayModelRoute) -> ModelConfig,
+    private val configuration: suspend (GatewayModelRoute) -> ModelConfig,
 ) {
-    fun build(body: JSONObject, route: GatewayModelRoute): ProviderRequest {
+    suspend fun build(body: JSONObject, route: GatewayModelRoute): ProviderRequest {
         val tools = body.optJSONArray("tools") ?: JSONArray()
         if (body.has("tools") && body.opt("tools") != JSONObject.NULL && body.optJSONArray("tools") == null) {
             throw GatewayRequestException(400, "invalid_request_error", "tools must be an array")

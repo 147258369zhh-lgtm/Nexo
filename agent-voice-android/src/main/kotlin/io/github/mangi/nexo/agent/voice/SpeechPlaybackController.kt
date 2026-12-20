@@ -276,7 +276,13 @@ class SpeechPlaybackController(
             if (player != null) {
                 val fade = fadeMs.coerceIn(0, MAX_FADE_MS)
                 if (fade > 0) {
-                    withContext(Dispatchers.IO) { runCatching { player.fadeOut(fade) } }
+                    try {
+                        runInterruptible(Dispatchers.IO) { player.fadeOut(fade) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        AndroidAgentLogger.warn("Speech fade failed: type=${error.javaClass.simpleName}")
+                    }
                 }
             }
         } finally {
