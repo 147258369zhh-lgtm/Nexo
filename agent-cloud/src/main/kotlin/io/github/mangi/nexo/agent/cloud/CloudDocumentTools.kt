@@ -87,7 +87,7 @@ object CloudDocumentTools {
                         .put("rerank", config.settings.bailian.rerankModel)
                         .put("translate", config.settings.bailian.translationModel))
                 CloudRequestLedger(context.androidContext, context.scopeKey).execute(requestId, operation,
-                    CloudRequestLedger.fingerprint(fingerprintArgs), call)
+                    CloudRequestLedger.fingerprint(fingerprintArgs), block = call)
             }
         } catch (failure: CancellationException) { throw failure }
         catch (failure: CloudApiException) { failure.toJson() }

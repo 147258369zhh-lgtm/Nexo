@@ -91,7 +91,16 @@ object PromptAssembler {
         val ordered = if (compose == null) queue else buildList {
             val grouped = queue.groupBy { it.slot.key }
             val custom = resolved.directives.associateBy { it.slot.key }
-            compose.slots.forEach { slot ->
+            val anchor = compose.slots.indexOfFirst { it.source == PromptSource.HISTORY || it.source == PromptSource.INPUT }
+                .let { if (it < 0) compose.slots.size else it }
+            val prefix = compose.slots.take(anchor).sortedBy { slot ->
+                when {
+                    custom[slot.key]?.frozenPrefix == true -> 0
+                    slot.source?.dynamic == false -> 0
+                    else -> 1
+                }
+            }
+            (prefix + compose.slots.drop(anchor)).forEach { slot ->
                 addAll(grouped[slot.key].orEmpty())
                 custom[slot.key]?.let { directive ->
                     val raw = PromptRuntimeHooks.applySystemPromptRegex(JSONArray(directive.messages), resolved.regexRules)

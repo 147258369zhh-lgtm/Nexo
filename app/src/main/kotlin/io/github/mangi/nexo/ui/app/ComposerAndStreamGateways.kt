@@ -127,6 +127,7 @@ internal interface ComposerDraftGateway {
     fun saveRecalledAttachments(subject: ConversationSubject, attachments: ConversationAttachments): Deferred<Unit>
     fun isTerminalToolsEnabled(): Boolean
     fun bindNewConversationDefault(conversationId: String): Boolean
+    fun promptBinding(conversationId: String): io.github.mangi.nexo.agent.prompt.PromptScopeBinding?
     suspend fun preparePreset(preset: DraftPreset, text: String): PreparedPromptPreset
     fun bindPreset(template: PromptTemplate, conversationId: String): PromptTemplateStore.SubmissionBinding?
     fun rollbackPreset(binding: PromptTemplateStore.SubmissionBinding): Boolean
@@ -222,6 +223,9 @@ internal class AndroidComposerDraftGateway(
 
     override fun bindNewConversationDefault(conversationId: String): Boolean =
         PromptInjectionStore.bindNewConversationDefault(conversationId)
+
+    override fun promptBinding(conversationId: String) =
+        PromptInjectionStore.binding(PromptTarget.conversation(conversationId))
 
     override suspend fun preparePreset(preset: DraftPreset, text: String) = promptPresetAccess.prepare(appContext, preset, text)
 

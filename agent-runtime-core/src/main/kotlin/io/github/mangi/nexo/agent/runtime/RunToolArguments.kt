@@ -5,6 +5,7 @@ import io.github.mangi.nexo.agent.model.hasUnsupportedControlCharacter
 import io.github.mangi.nexo.agent.model.AgentToolArgumentSanitizer.stripNullFields
 import io.github.mangi.nexo.agent.model.AgentToolArgumentSanitizer.stripUnknownKeys
 import org.json.JSONObject
+import org.json.JSONArray
 
 object RunToolArguments {
     fun bindExplicitFile(call: AgentToolProtocol.ToolCall, paths: List<String>): AgentToolProtocol.ToolCall {
@@ -40,8 +41,13 @@ object RunToolArguments {
             "request_user_input", "plan_manage", "goal_manage",
         )
         if (!needsStructuredNormalization && !raw.contains("null")) return call
-        val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return call
-        var changed = stripNullFields(parsed)
+        var changed = false
+        val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: if (call.name == "plan_manage") {
+            val steps = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray().put(raw)
+            changed = true
+            JSONObject().put("action", "set").put("steps", steps)
+        } else return call
+        if (stripNullFields(parsed)) changed = true
         if (call.name == "request_user_input" && RunInputArguments.normalizeUserInputArguments(parsed)) {
             changed = true
         }
@@ -79,9 +85,27 @@ object RunToolArguments {
                 changed = true
             }
         }
-        val steps = root.optJSONArray("steps") ?: return changed
+        val rawSteps = root.opt("steps")
+        val steps = when (rawSteps) {
+            is JSONArray -> rawSteps
+            is String -> {
+                if (rawSteps.isBlank()) return changed
+                changed = true
+                (runCatching { JSONArray(rawSteps) }.getOrNull() ?: JSONArray().put(rawSteps))
+                    .also { root.put("steps", it) }
+            }
+            else -> return changed
+        }
+        if (!root.has("action")) {
+            root.put("action", "set")
+            changed = true
+        }
         for (i in 0 until steps.length()) {
-            val step = steps.optJSONObject(i) ?: continue
+            val step = steps.optJSONObject(i) ?: (steps.opt(i) as? String)?.trim()
+                ?.takeIf(String::isNotBlank)?.let { title ->
+                    changed = true
+                    JSONObject().put("title", title).put("effect", "HIGH_RISK").also { steps.put(i, it) }
+                } ?: continue
             if (step.optString("title").isBlank()) {
                 val altTitle = step.optString("name").trim()
                 if (altTitle.isNotEmpty()) {

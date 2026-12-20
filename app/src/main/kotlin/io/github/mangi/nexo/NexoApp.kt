@@ -170,7 +170,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 maxDownloadBytes = limits.browserDownloadMaxMb.toLong() * 1024L * 1024L,
             )
             io.github.zhh_lgtm.nexo.run.AgentRunBudgets.configureInteractiveGoal(
-                io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.main(limits),
+                io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.goal(limits),
             )
         }
         // Voice/recognition processes are system bridges; native speech is owned by the main

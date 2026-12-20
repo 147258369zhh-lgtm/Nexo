@@ -56,7 +56,8 @@ class SkillRunSelectionTest {
     )
 
     @Test fun onlyScheduledPreloadsReceiveCreditAndLocalFailureDoesNotBlockEvolution() = runBlocking {
-        val evidence = SkillRunEvidence()
+        val warnings = mutableListOf<String>()
+        val evidence = SkillRunEvidence { warnings.add(it) }
         evidence.accept(AgentEvent.ToolStarted(1, "call", "read_file", ""))
         evidence.accept(AgentEvent.ToolFinished(1, "call", "read_file", "", 0, 0, success = true, confirmedForSkill = true))
         val recorded = mutableListOf<Pair<List<String>, Boolean?>>()
@@ -67,10 +68,23 @@ class SkillRunSelectionTest {
                 recordEvolution = { ids, result -> recorded += ids to result },
             )
         }
+        assertEquals(List(2) { "Skill usage record unavailable: IllegalStateException" }, warnings)
         assertEquals(2, recorded.size)
         assertTrue(recorded.first().first.isEmpty())
         assertNull(recorded.first().second)
         assertEquals(listOf("alpha") to true, recorded.last())
+    }
+
+    @Test fun cancelledUsageDoesNotContinueRecording() = runBlocking {
+        val stop = kotlinx.coroutines.CancellationException("stop")
+        val caught = runCatching {
+            SkillRunEvidence().recordUsage(
+                request(AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE), true, { false },
+                recordLocal = { _, _ -> throw stop },
+                recordEvolution = { _, _ -> throw AssertionError("recording after cancellation") },
+            )
+        }.exceptionOrNull()
+        assertTrue(caught === stop)
     }
 
     @Test fun truncatedEvidenceDoesNotAttributeQuality() = runBlocking {

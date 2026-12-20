@@ -4,6 +4,8 @@ import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.data.repository.ResolvedSubagentConfig
+import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
+import io.github.zhh_lgtm.nexo.run.artifacts.RunArtifactReferenceCodec
 import org.json.JSONObject
 
 /** Shared metadata for progress and the parent tool's completion or failure receipt. */
@@ -36,8 +38,8 @@ class SubagentReport(
         resumed = invocation.isResume,
     )
 
-    fun modelConfig(promptScope: PromptRunScope): ModelConfig = resolvedConfig.copy(
-        systemPrompt = profile.buildSystemPrompt() + SubagentProfile.buildHandoffContextSuffix(promptScope) +
+    fun modelConfig(promptScope: PromptRunScope, parentPrefix: String = ""): ModelConfig = resolvedConfig.copy(
+        systemPrompt = listOf(parentPrefix, profile.buildSystemPrompt()).filter(String::isNotBlank).joinToString("\n\n") + SubagentProfile.buildHandoffContextSuffix(promptScope) +
             if (readOnly) "\n本次子任务仅可只读调研，向主助手汇报依据。需要写入或授权时请说明原因并停止。" else "",
         subagentTools = false,
         supportsSearchSuggestions = false,
@@ -58,22 +60,25 @@ class SubagentReport(
         .put("max_tool_calls", resolved.maxToolCalls ?: JSONObject.NULL)
         .apply { resolved.fallbackReason?.let { put("fallback_reason", it) } }
 
-    fun success(content: String, count: Int, command: String?): AgentToolProtocol.ToolResult =
+    fun success(content: String, count: Int, command: String?, artifacts: List<RunArtifactReference> = emptyList()): AgentToolProtocol.ToolResult =
         AgentToolProtocol.ToolResult(
             content = JSONObject().put("ok", true).withMetadata()
                 .put("status", SubagentActivitySnapshot.STATUS_COMPLETED)
                 .put("tool_calls", count)
                 .put("summary", content)
+                .apply { if (artifacts.isNotEmpty()) put("artifacts", RunArtifactReferenceCodec.encode(artifacts)) }
                 .put(
                     "resume_hint",
                     "如需在此 Subagent 已有上下文基础上继续追问或深挖，可调用 subagent(resume=\"$subagentId\", prompt=\"...\", description=\"...\")。",
                 )
                 .toString(),
             command = command,
+            artifacts = artifacts,
         )
 
     fun failure(
         cancelled: Boolean, errorMessage: String, partial: String, command: String?,
+        artifacts: List<RunArtifactReference> = emptyList(),
     ): AgentToolProtocol.ToolResult =
         AgentToolProtocol.ToolResult(
             content = JSONObject()
@@ -88,9 +93,10 @@ class SubagentReport(
                         SubagentActivitySnapshot.STATUS_FAILED
                     },
                 )
-                .put("message", errorMessage)
+                .put("message", errorMessage.take(500))
                 .apply {
-                    if (partial.isNotBlank()) put("partial_output", partial)
+                    if (partial.isNotBlank()) put("partial_output", partial.take(1000))
+                    if (artifacts.isNotEmpty()) put("artifacts", RunArtifactReferenceCodec.encode(artifacts))
                     if (!cancelled) {
                         put(
                             "resume_hint",
@@ -100,5 +106,6 @@ class SubagentReport(
                 }
                 .toString(),
             command = command,
+            artifacts = artifacts,
         )
 }

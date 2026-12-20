@@ -93,6 +93,9 @@ internal class AndroidConversationSnapshotPersister(
 }
 
 internal interface SessionBranchStorage {
+    fun hasPendingInput(id: String): Boolean = false
+    fun trackPending(id: String) = Unit
+    fun untrackPending(id: String) = Unit
     suspend fun ensureExtensions(ids: Collection<String>, defaultLastActiveAt: Long, lastActiveAt: (String) -> Long?)
     fun observeExtensions(): Flow<ConversationExtensionSnapshot>
     fun observeBranchLinks(): Flow<List<ConversationBranchLink>>
@@ -130,6 +133,10 @@ internal interface SessionBranchStorage {
 }
 
 internal class AndroidSessionBranchStorage(private val appContext: Context) : SessionBranchStorage {
+    private val drafts get() = ConversationDraftRepository.get(appContext)
+    override fun hasPendingInput(id: String) = drafts.hasPendingInput(ConversationSubject.chat(id))
+    override fun trackPending(id: String) { drafts.trackPending(id) }
+    override fun untrackPending(id: String) { drafts.untrackPending(id) }
     override suspend fun ensureExtensions(
         ids: Collection<String>,
         defaultLastActiveAt: Long,

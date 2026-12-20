@@ -45,6 +45,25 @@ class OneShotShellTest {
         assertEquals(-2, result.exitCode)
     }
 
+    @Test
+    fun waitsForSlowOutputTapBeforeReturning() {
+        val captured = java.io.ByteArrayOutputStream()
+        val result = runOneShotShell(
+            processSupervisor = ShellProcessSupervisor(),
+            identity = "user",
+            command = "printf complete",
+            timeoutSeconds = 5,
+            stdoutTap = { bytes, count ->
+                Thread.sleep(700)
+                captured.write(bytes, 0, count)
+            },
+        )
+
+        assertEquals("complete", captured.toString("UTF-8"))
+        assertEquals("complete", result.output.decodeToString())
+        assertEquals(false, result.stdoutDrainIncomplete)
+    }
+
     private fun execute(command: String, input: ByteArray?, timeoutSeconds: Long = 5): OneShotShellResult =
         runOneShotShell(
             processSupervisor = ShellProcessSupervisor(),

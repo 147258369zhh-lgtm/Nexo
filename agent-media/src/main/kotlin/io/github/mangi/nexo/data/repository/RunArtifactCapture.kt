@@ -113,9 +113,10 @@ object RunArtifactCapture {
     ): String {
         if (subjectType.isNullOrBlank() || subjectId.isNullOrBlank() || call.name != "terminal") return wrappedRaw
         val owner = RunExecutionScope.current()?.executionIdentity ?: return wrappedRaw
-        val payload = runCatching { JSONObject(wrappedRaw) }.getOrNull()
-            ?.takeIf { it.optBoolean("ok") && it.optInt("exit_code", 0) == 0 } ?: return wrappedRaw
-        val generated = payload.optJSONArray("generated_files") ?: return wrappedRaw
+        val payload = try { JSONObject(wrappedRaw) } catch (_: org.json.JSONException) { return wrappedRaw }
+        registerTerminalLogs(context, call, payload, owner, subjectType, subjectId)
+        if (!payload.optBoolean("ok") || payload.optInt("exit_code", 0) != 0) return payload.toString()
+        val generated = payload.optJSONArray("generated_files") ?: return payload.toString()
         val registeredIds = org.json.JSONArray()
         for (index in 0 until generated.length()) {
             if (registeredIds.length() >= MAX_AUTO_REGISTERED_TERMINAL_FILES) break
@@ -140,7 +141,29 @@ object RunArtifactCapture {
         if (registeredIds.length() > 0) payload.put("auto_registered_artifact_ids", registeredIds)
         return payload.toString()
     }
-
+    /** Raw command logs remain private workspace artifacts, including logs of failed builds. */
+    private fun registerTerminalLogs(
+        context: Context, call: AgentToolProtocol.ToolCall, payload: JSONObject,
+        owner: io.github.zhh_lgtm.nexo.kernel.api.RunRequest, subjectType: String, subjectId: String,
+    ) {
+        val run = owner.runId.value
+        val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
+        val logs = File(root, ".terminal-logs/" + WorkspaceLayout.outputRelative(run).substringAfterLast('/'))
+        for (channel in listOf("stdout", "stderr")) {
+            val path = payload.optString(channel + "_path").takeIf { it.isNotBlank() } ?: continue
+            val file = File(path)
+            if (file.parentFile != logs || file.canonicalFile != file || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) ||
+                !file.name.endsWith("-$channel.log") || file.length() != payload.optLong(channel + "_bytes")) continue
+            val now = System.currentTimeMillis()
+            val id = fileArtifactId(run, call.id, path)
+            val artifact = NexoArtifactLedger(context).record(ArtifactRecord(
+                id, run, file.relativeTo(root).invariantSeparatorsPath, file.name, "terminal_log",
+                ArtifactStatus.VERIFIED, now, now, owner.projectId, subjectType, subjectId, "workspace",
+                "text/plain", file.length(),
+            ))
+            payload.put(channel + "_artifact_id", artifact.id)
+        }
+    }
     private fun mirrorFileIntoWorkspace(
         workspaceRoot: File,
         runId: String,

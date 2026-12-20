@@ -20,7 +20,6 @@ api agent-model core-store
 api agent-model run-metrics
 api agent-run kernel-api
 api agent-runtime-core agent-cloud
-api agent-runtime-core agent-workflow
 api agent-settings agent-cloud
 api agent-settings agent-model
 api agent-settings agent-voice-android

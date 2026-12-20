@@ -90,12 +90,46 @@ class NexoLazyToolCatalog(
         return denial(id)?.let { error(it.code, it.reason) }
     }
 
-    /** Signed providers need a stable catalogue, with the same grant/capability checks. */
-    fun authorizedSchemas(schemas: JSONArray, capabilities: ToolCapabilityFacts? = null): JSONArray = JSONArray().also { allowed ->
+    /** Project only authorized names. The prompt never receives remote instructions or schemas here. */
+    fun mcpIndex(capabilities: ToolCapabilityFacts?, eligible: Set<String>): List<String> =
+        additional.keys.asSequence().filter { it in eligible && it.startsWith("mcp_") }
+            .filter { it.matches(Regex("[a-zA-Z0-9_-]{1,80}")) && denial(it, capabilities) == null }
+            .take(12).toList()
+
+    fun matchMcp(task: String, capabilities: ToolCapabilityFacts?): Set<String> {
+        val text = task.take(4096).lowercase()
+        if (text.isBlank()) return emptySet()
+        val words = Regex("[a-z0-9-]{3,}|[\\p{IsHan}]{2,}").findAll(text).map { it.value }
+            .filterNot { it in setOf("mcp", "the", "get", "set", "and", "for", "use", "read", "list") }
+            .take(40).toSet()
+        return additional.asSequence().filter { it.key.startsWith("mcp_") }
+            .mapNotNull { (id, schema) ->
+                val score = when {
+                    text.contains(id.lowercase()) -> 100
+                    id.lowercase().split('_').any { it in words } -> 10
+                    else -> {
+                        val desc = schema.optJSONObject("function")?.optString("description").orEmpty().take(256).lowercase()
+                        if (words.any { desc.contains(it) } ||
+                            Regex("[\\p{IsHan}]{2,}").findAll(desc).any { text.contains(it.value) }) 1 else 0
+                    }
+                }
+                if (score == 0 || denial(id, capabilities) != null) null else id to score
+            }.sortedByDescending { it.second }.take(4).map { it.first }.toSet()
+    }
+
+    /** Signed calls keep this initial selection until the response chain ends. */
+    fun authorizedSchemas(
+        schemas: JSONArray,
+        capabilities: ToolCapabilityFacts? = null,
+        matchedMcp: Set<String>? = null,
+        compactIds: Set<String>? = null,
+    ): JSONArray = JSONArray().also { allowed ->
         if (now() >= validUntil) return@also
         for (index in 0 until schemas.length()) {
             val schema = schemas.optJSONObject(index) ?: continue
             val id = schema.optJSONObject("function")?.optString("name") ?: continue
+            if (id.startsWith("mcp_") && matchedMcp != null && id !in matchedMcp) continue
+            if (compactIds != null && id !in compactIds) continue
             if (denial(id, capabilities) == null) {
                 allowed.put(JSONObject(schema.toString()))
             }
@@ -157,11 +191,16 @@ class NexoLazyToolCatalog(
         return usable
     }
 
+    fun initialSelection(recommended: Collection<String>, compact: Boolean): Set<String> {
+        val initial = initialToolIdsProvider?.invoke() ?: initialToolIds
+        return if (!compact) initial + recommended
+        else initial.intersect(CORE_TOOLS) + recommended
+    }
+
     fun localSchemas(fullCatalog: JSONArray, recommended: Collection<String> = emptyList(),
-        capabilities: ToolCapabilityFacts? = null): JSONArray {
+        capabilities: ToolCapabilityFacts? = null, compact: Boolean = false): JSONArray {
         val ids = activeToolIds(capabilities).toMutableSet()
-        // Initial schemas are a convenience, not an activation or a grant. Recheck every turn.
-        val currentInitialIds = (initialToolIdsProvider?.invoke() ?: initialToolIds) + recommended
+        val currentInitialIds = initialSelection(recommended, compact)
         if (now() < validUntil) currentInitialIds.forEach { id ->
             if (id !in ids && denial(id, capabilities) == null) {
                 ids.add(id)
@@ -236,7 +275,7 @@ class NexoLazyToolCatalog(
             return JSONObject().put("ok", true).put("tools", JSONArray()).put("code", "TOOL_NOT_FOUND")
                 .put("hint", "未安装或未向本轮开放该工具，请核对名称与运行范围")
         }
-        val ranked = if (requested == null) CapabilitySearch.rank(query, candidates) else candidates
+        val ranked = if (requested == null) CapabilitySearch.select(query, candidates) { denial(it) == null } else candidates
         val results = ranked.take(limit).map { summary ->
             val block = denial(summary.id)
             val available = summary.available && block == null
@@ -395,6 +434,8 @@ class NexoLazyToolCatalog(
     }
 
     private companion object {
+        val CORE_TOOLS = setOf("skills_read", "request_user_input", "plan_manage", "goal_manage",
+            "read_file", "terminal", "get_current_context", "nexo_control", "memory_write")
         const val DEFAULT_SEARCH_LIMIT = 8
         const val MAX_SEARCH_LIMIT = 20
         const val MAX_ACTIVE_TOOLS = 16

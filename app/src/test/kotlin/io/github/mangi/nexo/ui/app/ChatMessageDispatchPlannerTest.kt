@@ -34,6 +34,19 @@ class ChatMessageDispatchPlannerTest {
     }
 
     @Test
+    fun localImageIsKeptForRuntimeWithoutLeakingUriIntoProviderContent() {
+        val uri = "content://media/1"
+        val image = imageDraft().copy(uri = uri, dataUrl = uri)
+        val plan = plan(state().copy(pendingImages = listOf(image)), "look", listOf(image), emptyList())
+        assertEquals(listOf(uri), plan.userMessage.images)
+        assertEquals(listOf(uri), plan.userHistoryMessage.imageRefs)
+        assertFalse(plan.userHistoryMessage.contentJson.contains(uri))
+        assertFalse(plan.userHistoryMessage.content.contains(uri))
+        assertTrue(plan.runtimePrompt.contains("look"))
+        assertEquals(plan.runtimePrompt, plan.userHistoryMessage.content)
+    }
+
+    @Test
     fun queuedSendPreservesCurrentComposerDraft() {
         val draftImage = imageDraft("draft")
         val draftFile = fileDraft("draft-file")

@@ -194,6 +194,9 @@ enum class PromptBlockPosition(val wireValue: String, val label: String) {
     MEMORY_GATEWAY("memory_gateway", "记忆注入网关"),
     AGENT_HANDOFF_GATEWAY("agent_handoff_gateway", "跨 Agent 交接网关");
 
+    /** Only identity and fixed instructions precede live state. Other hooks keep their turn semantics. */
+    val frozenPrefix: Boolean get() = this == SYSTEM_TOP || this == SYSTEM_PREFIX
+
     companion object {
         fun fromWire(value: String?): PromptBlockPosition =
             entries.firstOrNull { it.wireValue == value } ?: SYSTEM_PREFIX

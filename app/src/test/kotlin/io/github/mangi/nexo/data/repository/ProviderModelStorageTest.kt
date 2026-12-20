@@ -22,7 +22,7 @@ import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
-import io.github.mangi.nexo.agent.control.StewardControlProvider
+import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.data.model.CustomProviderSetting
@@ -111,7 +111,7 @@ class ProviderModelStorageTest {
     }
 
     @Test fun connectionUpdateUsesPrivateOverridesFromTheLatestRowsInsideTheLock() = runBlocking {
-        val upsert = StewardControlProvider.capabilities().single { it.info.id == "settings.provider.upsert_connection" }
+        val upsert = NexoAppControlRegistry.settingsControls.capabilities().single { it.info.id == "settings.provider.upsert_connection" }
         val initial = JSONObject().put("providerId", "active").put("apiKey", "old")
             .put("baseUrl", "https://one.invalid/v1")
         upsert.execute(context, initial)
@@ -228,7 +228,7 @@ class ProviderModelStorageTest {
     }
 
     @Test fun stewardSameWireIdAcrossConnectionsUsesTheActualRowForSelectionAndReplays() = runBlocking {
-        val upsert = StewardControlProvider.capabilities().single { it.info.id == "settings.provider.upsert_connection" }
+        val upsert = NexoAppControlRegistry.settingsControls.capabilities().single { it.info.id == "settings.provider.upsert_connection" }
         suspend fun configure(id: String, vararg models: String) = upsert.execute(
             context, JSONObject().put("providerId", id).put("baseUrl", "https://example.invalid/v1")
                 .put("apiKey", "fixture").put("models", JSONArray(models.toList())),

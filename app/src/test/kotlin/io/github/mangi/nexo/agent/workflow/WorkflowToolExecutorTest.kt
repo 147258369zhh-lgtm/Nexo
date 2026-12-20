@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.*
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization
@@ -23,6 +24,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class WorkflowToolExecutorTest {
+    @Test fun weakModelPlanArrayReachesRecordedDraftDuringReadOnlyReview() = runBlocking {
+        NexoExecutionStore(context).use { ledger ->
+            val controller = AgentRunController()
+            val run = request().copy(mode = RunMode.PLAN, source = RunSource.CHAT)
+            val recorder = NexoExecutionRecorder(ledger, run)
+            recorder.bindController(controller)
+            recorder.start()
+            val state = GoalPlanNotepadStore.get(context)
+            val policy = WorkflowRunPolicy(RunMode.PLAN, "workflow-run", scope, false,
+                requirePlanReview = true) { state.executionSnapshot(scope) }
+            controller.workflowPolicy = policy
+            try {
+                val message = JSONObject().put("tool_calls", JSONArray().put(JSONObject().put("id", "draft")
+                    .put("function", JSONObject().put("name", "plan_manage")
+                        .put("arguments", JSONArray().put("Inspect the source")))))
+                val call = AgentToolProtocol.parseToolCalls(message, preserveInvalidShape = true).single()
+                val draft = JSONObject(RunToolArguments.normalizeWorkflowToolCall(call).argumentsJson)
+                assertTrue(invoke(controller, call.name, draft).getBoolean("ok"))
+                assertEquals("Inspect the source", state.executionSnapshot(scope).checklist?.steps?.single()?.title)
+                assertEquals(EffectClass.HIGH_RISK, state.executionSnapshot(scope).checklist?.steps?.single()?.effectClass)
+                assertFalse(policy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
+                assertFalse(policy.allows("plan_manage", EffectClass.REVERSIBLE_WRITE, draft, child = true))
+                recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "draft"), false)
+            } finally { controller.cancel() }
+        }
+    }
+
     @org.junit.Before fun initializePolicyStorage() {
         io.github.mangi.nexo.data.datastore.SettingsDataStore.init(RuntimeEnvironment.getApplication())
     }
@@ -318,17 +346,18 @@ class WorkflowToolExecutorTest {
         }
     }
 
-    @Test fun optimisticConflictSettlesAsFailedWithoutLeavingAnUncertainMutation(): Unit = runBlocking {
+    @Test fun optimisticConflictMergesAndRecordsExactlyOneCompletedMutation(): Unit = runBlocking {
         NexoExecutionStore(context).use { store ->
             val controller = AgentRunController(); val recorder = NexoExecutionRecorder(store, request())
             recorder.bindController(controller); recorder.start()
             val result = invoke(controller, "plan_manage", plan(9))
-            assertFalse(result.getBoolean("ok"))
-            assertEquals("PLAN_REVISION_CONFLICT", result.getString("code"))
+            assertTrue(result.getBoolean("ok"))
+            assertEquals("verify fixture", GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.steps?.single()?.title)
             val item = store.items(request().runId).single()
-            assertEquals(RunState.FAILED, item.state)
+            assertEquals(RunState.SUCCEEDED, item.state)
             assertNotNull(item.completedAt)
-            recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "conflict reported"), false)
+            assertEquals(1, store.timeline(request().runId).count { it.event.type == RunEventType.PLAN_UPDATED })
+            recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "merged"), false)
             assertEquals(RunState.SUCCEEDED, store.find(request().runId)?.state)
         }
     }

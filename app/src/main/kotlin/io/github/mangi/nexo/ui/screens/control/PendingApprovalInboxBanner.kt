@@ -45,8 +45,12 @@ internal fun PendingApprovalInboxBanner(
     // Do not bleed stale pending approvals from previous chats into a brand-new blank conversation.
     if (subjectId.isNullOrBlank()) return
     val context = LocalContext.current.applicationContext
-    val pendingFlow = remember(context) { PendingApprovalInboxService.observePending(context) }
-    val pendingItems by pendingFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pendingFlow = remember(context, subjectId) {
+        io.github.mangi.nexo.application.approval.observeConversationPendingDecisions(context, subjectId)
+    }
+    val pendingItems = androidx.compose.runtime.key(subjectId) {
+        pendingFlow.collectAsStateWithLifecycle(initialValue = null).value?.approvals.orEmpty()
+    }
     LaunchedEffect(context) {
         runCatching { PendingApprovalInboxService.expireStale(context) }
     }

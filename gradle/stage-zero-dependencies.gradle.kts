@@ -34,10 +34,13 @@ abstract class CheckStageZeroDependencies : DefaultTask() {
             "agent-connector" to setOf("agent-a2a"),
         )
         val files = sources.files.associateBy { it.relativeTo(root.get().asFile).invariantSeparatorsPath }
-        val frozenFiles = files.keys.filter {
-            it.startsWith("agent-workflow/")
-        }.toSet()
+        // F2 and F6 retired the two original freezes. Inventory entries must still be real source paths.
         val expected = frozen.get().asFile.readLines().filter(String::isNotBlank).toSet()
+        val frozenFiles = expected.filterTo(mutableSetOf()) { path ->
+            val file = root.get().asFile.resolve(path)
+            file.isFile && file.canonicalFile.startsWith(root.get().asFile.canonicalFile) &&
+                path.substringBefore('/') in modules.get() && "/src/" in path
+        }
         check(frozenFiles == expected) {
             "Frozen sources changed, added: ${frozenFiles - expected}, removed: ${expected - frozenFiles}"
         }
@@ -102,7 +105,7 @@ val stageZero = tasks.register<CheckStageZeroDependencies>("checkNexoStageZeroDe
     inventory.set(layout.projectDirectory.file("config/architecture/stage0-dependencies.txt"))
     frozen.set(layout.projectDirectory.file("config/architecture/stage0-frozen-files.txt"))
     modules.set(subprojects.map { it.name }.sorted())
-    subprojects.filter { it.name in watchedConsumers || it.name in watchedOwners || it.name == "agent-workflow" }.forEach {
+    subprojects.filter { it.name in watchedConsumers || it.name in watchedOwners }.forEach {
         sources.from(it.fileTree("src"))
     }
 }

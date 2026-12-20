@@ -199,7 +199,6 @@ internal fun AgentRootRoutedShell(
             onOpenCharacters = { controller.pushRoute(AppRoute.Characters) },
             onOpenPermissions = { controller.pushRoute(AppRoute.Permissions) },
             onOpenSettings = { controller.pushRoute(AppRoute.Settings) },
-            onOpenAppControl = { controller.pushRoute(AppRoute.AppControlCenter) },
             onOpenModelProviders = { controller.pushRoute(AppRoute.ModelProviders) },
             homeTitle = if (route is AppRoute.Home && controller.activeMeetingRoomId != null) {
                 activeMeetingRoom?.title?.takeIf(String::isNotBlank)

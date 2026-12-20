@@ -286,12 +286,6 @@ internal fun defaultSettingsSearchEntries(
         target = SettingsSearchTarget.Route(AppRoute.Tools),
     ),
     SettingsSearchEntry(
-        title = "软件管家与应用控制",
-        group = "安全、系统与环境 / 设备控制",
-        keywords = "软件管家 应用管理 应用控制 冻结 卸载 启停应用 白名单 app control center",
-        target = SettingsSearchTarget.Route(AppRoute.AppControlCenter),
-    ),
-    SettingsSearchEntry(
         title = "内置浏览器",
         group = "安全、系统与环境 / 工具",
         keywords = "内置浏览器 浏览器 网页 会话 cookie browser webview",

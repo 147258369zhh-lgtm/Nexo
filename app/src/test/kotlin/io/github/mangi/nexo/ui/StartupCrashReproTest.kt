@@ -106,7 +106,6 @@ class StartupCrashReproTest {
                         onOpenCharacters = {},
                         onOpenPermissions = {},
                         onOpenSettings = {},
-                        onOpenAppControl = {},
                         onOpenModelProviders = {},
                     ) {
                         AgentChatBody(

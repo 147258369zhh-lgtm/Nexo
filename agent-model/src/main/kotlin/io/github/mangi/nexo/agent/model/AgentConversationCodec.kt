@@ -136,7 +136,14 @@ object AgentConversationCodec {
     fun durableUserMessage(
         text: String,
         images: List<AgentToolProtocol.ModelImage>,
-    ): ConversationMessage = durableMessage(userMessage(text, images))
+    ): ConversationMessage {
+        // A draft can still point at local content. Only the runtime may materialize it for a provider.
+        val ready = images.filter { it.reference.isProviderImageReference() }
+        val refs = images.map { it.reference.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("data:", ignoreCase = true) }
+            .distinct().take(8)
+        return durableMessage(userMessage(text, ready)).copy(imageRefs = refs)
+    }
 
     fun userTextMessage(text: String): JSONObject =
         JSONObject()

@@ -34,7 +34,7 @@ object AutomationInputFiles {
     private const val MAX_STATE_BYTES = 1024 * 1024
 
     private fun limitMb(): Int =
-        RuntimeLimitsProvider.current().fileAttachmentMaxMb.coerceAtLeast(32)
+        RuntimeLimitsProvider.current().fileAttachmentMaxMb
     fun import(context: Context, runId: String, payload: JSONObject): JSONObject {
         val maxMb = limitMb()
         val limitBytes = maxMb.toLong() * 1024L * 1024L

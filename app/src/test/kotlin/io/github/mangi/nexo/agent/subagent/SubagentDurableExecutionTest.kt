@@ -37,6 +37,96 @@ import kotlinx.coroutines.flow.first
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[36],application=Application::class)
 class SubagentDurableExecutionTest {
+    @Test fun failedChildReturnsOnlyLocallyVerifiedArtifactReferences() = runBlocking {
+        Prefs.initLocal(RuntimeEnvironment.getApplication())
+        val reference = RunArtifactReference("verified-file", "report.txt", "text/plain")
+        val executor = SubagentExecutor(
+            conversationKey = "artifact-failure", parentController = AgentRunController(),
+            configProvider = { _, _, _, _, _ ->
+                ResolvedSubagentConfig(config, SubagentConfigSource.PRIMARY, SubagentConfigSource.PRIMARY)
+            },
+            capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor {
+                AgentToolProtocol.ToolResult("""{"ok":true,"artifact_id":"forged"}""", artifacts = listOf(reference))
+            },
+            skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
+            mcpTools = JSONArray(), executionContext = null, onProgress = {},
+            providerFactory = { object : AgentProviderClient {
+                override val id = "artifact-fixture"
+                override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, false, false, false, false)
+                var round = 0
+                override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                    if (++round > 1) throw IllegalStateException("fixture failure")
+                    onEvent(ProviderEvent.RequestStarted)
+                    return ProviderResponse(JSONObject().put("role", "assistant").put("content", "")
+                        .put("finish_reason", "tool_calls").put("tool_calls", JSONArray().put(
+                            JSONObject().put("id", "read-1").put("type", "function").put("function",
+                                JSONObject().put("name", "read_file").put("arguments", """{"path":"fixture.txt"}""")),
+                        )))
+                }
+            } },
+        )
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("artifact", "subagent", JSONObject()
+            .put("subagent_type", "explore").put("prompt", "inspect fixture").put("description", "inspect").toString()))
+        assertFalse(JSONObject(result.content).getBoolean("ok"))
+        assertTrue(result.content.contains("fixture failure"))
+        assertEquals(listOf(reference), result.artifacts)
+        assertEquals("verified-file", JSONObject(result.content).getJSONArray("artifacts").getJSONObject(0).getString("id"))
+    }
+
+    @Test fun childSwitchesModelWithinFailedRoundWithoutReplayingTool() = runBlocking {
+        Prefs.initLocal(RuntimeEnvironment.getApplication())
+        val backup = config.copy(providerId = "fallback-fixture", model = "backup-fixture")
+        val gateway = ModelGateway()
+        val attempts = mutableListOf<String>()
+        var toolsExecuted = 0
+        var primaryCalls = 0
+        val executor = SubagentExecutor(
+            conversationKey = "fallback-integration", parentController = AgentRunController(),
+            configProvider = { _, _, _, _, _ ->
+                ResolvedSubagentConfig(config, SubagentConfigSource.EXPLICIT, SubagentConfigSource.PRIMARY)
+            },
+            capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+            baseToolExecutor = AgentToolProtocol.ToolExecutor {
+                toolsExecuted++
+                AgentToolProtocol.ToolResult("""{"ok":true}""")
+            },
+            skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
+            mcpTools = JSONArray(), executionContext = null, onProgress = {},
+            fallbackConfigsProvider = { _, _ -> listOf(backup) },
+            providerFactory = { object : AgentProviderClient {
+                override val id = "gateway-fixture"
+                override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, false, false, false, false)
+                override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                    val selected = mutableSetOf<String>()
+                    return gateway.execute(request, io.github.mangi.nexo.data.model.ModelPool.SUBAGENT, false,
+                        { runController.preferredAlternates }, {},
+                        { it.takeIf { candidate -> selected.add(candidate.config.model) } }, {}, {}, onEvent,
+                    ) { actual, emit ->
+                        attempts += actual.config.model
+                        emit(ProviderEvent.RequestStarted)
+                        if (actual.config.model == config.model && ++primaryCalls == 1) {
+                            ProviderResponse(JSONObject().put("role", "assistant").put("content", "")
+                                .put("finish_reason", "tool_calls").put("tool_calls", JSONArray().put(
+                                    JSONObject().put("id", "read-1").put("type", "function").put("function",
+                                        JSONObject().put("name", "read_file").put("arguments", """{"path":"fixture.txt"}""")),
+                                )))
+                        } else if (actual.config.model == config.model) {
+                            throw AgentModelFailure.http(503, "unavailable")
+                        } else {
+                            ProviderResponse(JSONObject().put("role", "assistant").put("content", "finished")
+                                .put("finish_reason", "stop"))
+                        }
+                    }
+                }
+            } },
+        )
+        val result = executor.execute(1, AgentToolProtocol.ToolCall("fallback", "subagent", JSONObject()
+            .put("subagent_type", "explore").put("prompt", "inspect fixture").put("description", "inspect").toString()))
+        assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
+        assertEquals(listOf(config.model, config.model, backup.model), attempts)
+        assertEquals(1, toolsExecuted)
+    }
     @Test fun researchOnlyChildCannotExpandAccessViaOverridesResumeOrNestedCalls() = runBlocking {
         Prefs.initLocal(RuntimeEnvironment.getApplication())
         for (mode in listOf(RunMode.PLAN)) {

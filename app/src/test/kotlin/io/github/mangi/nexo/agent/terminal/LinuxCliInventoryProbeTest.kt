@@ -15,9 +15,22 @@ class LinuxCliInventoryProbeTest {
     @Test
     fun probesCuratedBinariesAcrossVenvUsrLocalAndUsrBin() {
         val rootfs = temporary.newFolder("ubuntu-rootfs")
-        File(rootfs, "opt/nexo/venv/bin").apply { mkdirs(); File(this, "python3").writeText(""); File(this, "pip").writeText("") }
-        File(rootfs, "usr/local/bin").apply { mkdirs(); File(this, "nexo").writeText(""); File(this, "uv").writeText(""); File(this, "node").writeText("") }
-        File(rootfs, "usr/bin").apply { mkdirs(); File(this, "git").writeText(""); File(this, "jq").writeText(""); File(this, "random_ignored_tool").writeText("") }
+        fun install(folder: String, vararg names: String) {
+            val bin = File(rootfs, folder).apply { mkdirs() }
+            names.forEach { name ->
+                File(bin, name).apply {
+                    writeText("#!/bin/sh\nexit 0\n")
+                    check(setExecutable(true) || canExecute())
+                }
+            }
+        }
+        install("opt/nexo/venv/bin", "python3", "pip")
+        install("usr/local/bin", "nexo", "uv", "node")
+        install("usr/bin", "git", "jq", "random_ignored_tool")
+        File(rootfs, "usr/bin/rg").createNewFile()
+        File(rootfs, "usr/bin/curl").mkdirs()
+        val disabled = File(rootfs, "usr/bin/ffmpeg").apply { writeText("disabled") }
+        if (!disabled.setExecutable(false) || disabled.canExecute()) check(disabled.delete())
 
         val installed = LinuxCliInventoryProbe.probeInstalled(rootfs.absolutePath)
         assertEquals(listOf("nexo", "uv", "python3", "pip", "node", "git", "jq"), installed)

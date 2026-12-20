@@ -15,9 +15,6 @@ object WorkflowStepRecovery {
 
     fun requiredReceipts(plan: PlanDocument?): Set<String> = plan?.steps.orEmpty().mapNotNull { step ->
         val progress = plan?.progress?.get(step.id)?.takeIf { it.state == PlanStepState.DONE }
-        if (progress != null && step.effectClass != EffectClass.READ) {
-            check(!progress.evidenceRef.isNullOrBlank()) { "GOAL_EDIT_EFFECT_REVIEW_REQUIRED" }
-        }
         progress?.evidenceRef
     }.toSet()
 

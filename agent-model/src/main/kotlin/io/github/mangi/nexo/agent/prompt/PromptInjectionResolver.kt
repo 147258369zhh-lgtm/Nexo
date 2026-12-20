@@ -220,7 +220,7 @@ object PromptInjectionResolver {
                 }
                 listOf(JSONObject().put("role", role).put("content", render(item.trace)).put(PROMPT_INJECTION_MARKER, true))
             }
-            ComposedDirective(slot, item.block.title.ifBlank { item.block.position.label }, messages)
+            ComposedDirective(slot, item.block.title.ifBlank { item.block.position.label }, messages, item.block.position.frozenPrefix)
         }
         val actual = actualEntries.map { it.trace }
         val active = candidates.map { it.trace }

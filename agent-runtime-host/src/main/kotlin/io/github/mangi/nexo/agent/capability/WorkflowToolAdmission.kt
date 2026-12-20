@@ -64,6 +64,7 @@ internal class WorkflowToolAdmission(
                 workflowEffect,
                 arguments,
                 child = controller.executionIdentity?.runId?.value?.let { it != workflowPolicy.runId } == true,
+                descriptor = effectiveDescriptor,
             )
         ) {
             return CapabilityAuthorization.Denied(
@@ -90,6 +91,7 @@ internal class WorkflowToolAdmission(
                 workflowEffect,
                 arguments,
                 child = controller.executionIdentity?.runId?.value?.let { it != workflowPolicy.runId } == true,
+                descriptor = effectiveDescriptor,
             )
         ) {
             return CapabilityAuthorization.Denied("WORKFLOW_STAGE_DENIED", "工作流阶段已改变，本次操作未执行。")

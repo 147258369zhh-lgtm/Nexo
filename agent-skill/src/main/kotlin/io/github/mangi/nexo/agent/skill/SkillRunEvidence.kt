@@ -6,7 +6,9 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /** One run's read receipts and bounded tool history. Evidence never grants access to a tool. */
-class SkillRunEvidence {
+class SkillRunEvidence(
+    private val warn: (String) -> Unit = io.github.mangi.nexo.core.AndroidAgentLogger::warn,
+) {
     private val used = ConcurrentHashMap.newKeySet<String>()
     private val history = mutableListOf<AgentEvent>()
     val events: List<AgentEvent> get() = history
@@ -48,7 +50,14 @@ class SkillRunEvidence {
         val successful = if (ids.size == 1 && !truncated) {
             SkillRunQuality.outcome(completed, interrupted(), events, preloaded != null, preloaded?.tools ?: evidenceTools)
         } else null
-        runCatching { recordLocal(ids, successful) }
-        runCatching { recordEvolution(ids, successful) }
+        runCatching { recordLocal(ids, successful) }.onFailure(::reportFailure)
+        runCatching { recordEvolution(ids, successful) }.onFailure(::reportFailure)
+    }
+
+    private fun reportFailure(failure: Throwable) {
+        if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException ||
+            failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || failure is Error
+        ) throw failure
+        warn("Skill usage record unavailable: ${failure.javaClass.simpleName}")
     }
 }

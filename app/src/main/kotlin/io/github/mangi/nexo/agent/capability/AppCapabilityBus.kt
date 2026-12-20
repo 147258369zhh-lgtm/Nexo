@@ -30,7 +30,7 @@ internal fun appCapabilityBus(
     return UnifiedCapabilityBusRegistry(
         hasSecret = custodian::hasSecret,
         secretRevision = custodian::secretRevision,
-        mcpServersProvider = mcpServersProvider,
+        mcpServersProvider = { mcpServersProvider().filter { io.github.mangi.nexo.agent.mcp.McpPresetServerIds.visibleToAgent(it) } },
         apiConnectorsProvider = { ApiConnectorStore(context.applicationContext).load() },
         savedConnectorsProvider = { custodian.connectorConfigStore().load() },
         pluginInventoryProvider = {

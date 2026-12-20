@@ -126,9 +126,19 @@ internal object AgentModelClient {
         )
         require(initialRound > 0)
         val initialCapabilities = capabilitiesProvider()
+        suspend fun platformSummary(capabilities: AgentToolCapabilities): PromptPlatformSummary {
+            val summary = AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady)
+            if (!config.supportsTools || lazyToolCatalog == null || runController.isOnDeviceOnly) return summary
+            val exposed = io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load()
+                .filterSchemas(toolFilter?.invoke(JSONArray(additionalTools.toString())) ?: additionalTools)
+            val ids = (0 until exposed.length()).mapNotNull {
+                exposed.optJSONObject(it)?.optJSONObject("function")?.optString("name")
+            }.toSet()
+            return summary.copy(mcpIndex = lazyToolCatalog.mcpIndex(capabilities, ids))
+        }
         val initialRuntimeSummary = if (!simpleChat && !config.isEmbeddedLocalTextModel() &&
             !(promptInjection.basePromptPolicy == io.github.mangi.nexo.agent.prompt.PromptBasePolicy.MINIMAL && !config.supportsTools)
-        ) AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady) else null
+        ) platformSummary(initialCapabilities) else null
         val initial = AgentPromptBuilder.buildInitialMessages(
             config,
             prompt,
@@ -156,12 +166,18 @@ internal object AgentModelClient {
             onDeviceOnly = { runController.isOnDeviceOnly },
         )
         val transcript = JSONArray()
-        val cloudToolsEnabled = runCatching {
-            val context = io.github.mangi.nexo.data.datastore.SettingsDataStore.applicationContext()
-            val cloud = io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository.resolveRuntimeConfig(context)
-            cloud.settings.enabled || io.github.mangi.nexo.agent.cloud.CloudToolAvailability
-                .isAvailable(AgentCloudToolCatalog.MEDIA, cloud)
-        }.getOrDefault(false)
+        val cloudToolsEnabled = try {
+            io.github.mangi.nexo.data.datastore.SettingsDataStore.applicationContextOrNull()?.let { context ->
+                val cloud = io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository.resolveRuntimeConfig(context)
+                cloud.settings.enabled || io.github.mangi.nexo.agent.cloud.CloudToolAvailability
+                    .isAvailable(AgentCloudToolCatalog.MEDIA, cloud)
+            } ?: false
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException ||
+                failure is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw failure
+            AndroidAgentLogger.warn("云工具配置读取失败，请检查服务商设置后重试（${failure.javaClass.simpleName}）")
+            false
+        }
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (simpleChat || rewriteReply || textOnlyFallback || !config.supportsTools) return JSONArray()
             val fullTools = AgentToolCatalog.build(
@@ -187,14 +203,23 @@ internal object AgentModelClient {
                 lazyToolCatalog?.restoreUsedTools(projectedHistory)
             }
             val discover = useLazyDiscovery && !embedded && !runController.isOnDeviceOnly && lazyToolCatalog.enabled()
+            val compact = !embedded && config.knownContextWindow?.let { it <= 8192 } == true
+            val matches = lazyToolCatalog?.matchMcp(prompt, capabilities).orEmpty()
+            val recommendations = promptInjection.recommendedTools + matches
             val candidates = ModelToolPublication.candidates(
                 built = fullTools,
                 additional = additionalTools,
                 discover = discover,
                 localSchemas = lazyToolCatalog?.let { catalog ->
-                    { schemas -> catalog.localSchemas(schemas, promptInjection.recommendedTools, capabilities) }
+                    { schemas -> catalog.localSchemas(schemas, recommendations, capabilities, compact) }
                 },
-                authorizedSchemas = lazyToolCatalog?.let { catalog -> { schemas -> catalog.authorizedSchemas(schemas, capabilities) } },
+                authorizedSchemas = lazyToolCatalog?.let { catalog ->
+                    { schemas ->
+                        val compactIds = if (compact && catalog.enabled())
+                            catalog.initialSelection(recommendations, true) + catalog.activeToolIds(capabilities) else null
+                        catalog.authorizedSchemas(schemas, capabilities, recommendations.toSet(), compactIds)
+                    }
+                },
                 appendDiscovery = lazyToolCatalog?.let { it::appendDiscoverySchemas },
                 filter = toolFilter,
                 boundaryFilter = { schemas ->
@@ -256,7 +281,7 @@ internal object AgentModelClient {
                     executionContext, taskPrompt = prompt, promptInjection = promptInjection,
                     lazyToolDiscovery = useLazyDiscovery && lazyToolCatalog.enabled(),
                     workflowModeInstruction = workflowModeInstruction,
-                    runtimeSummary = AgentPromptRuntimeSummaryProvider.resolve(executionContext?.linuxReady),
+                    runtimeSummary = platformSummary(capabilities),
                 )
             },
             candidateTools = ::toolsFor,

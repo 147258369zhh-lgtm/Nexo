@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.application.conversation
 
+import io.github.mangi.nexo.data.repository.ConversationDraftRepository
+
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
@@ -26,6 +28,10 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         } else {
             null
         }
+        // Retire recovery markers before deleting a room row, so a crash cannot resurrect it.
+        for (id in explicitDeleted.orEmpty()) {
+            if (id.startsWith("draft-")) ConversationDraftRepository.get(context).untrackPending(id).await()
+        }
         AgentConversationStore.saveChanges(
             context = context,
             selectedConversationId = snapshot.selectedConversationId,
@@ -34,6 +40,11 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
             branchDrafts = snapshot.branchDrafts,
             deletedConversationIds = explicitDeleted,
         )
+        for (id in current.keys) {
+            if (id.startsWith("draft-") && id !in knownIds) {
+                ConversationDraftRepository.get(context).untrackPending(id).await()
+            }
+        }
         saved = current
         knownIds = current.keys
     }

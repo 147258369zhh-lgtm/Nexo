@@ -111,9 +111,10 @@ private fun formatCountdown(seconds: Long): String {
 internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false) {
     PendingApprovalInboxBanner(subjectId = subjectId)
     val dock = LocalRunInputDock.current ?: return
+    val minimized by RunUserInput.minimized.collectAsStateWithLifecycle()
     val pending by RunUserInput.pending.collectAsStateWithLifecycle()
     val matching = pending.filter { it.matches(subjectId, meeting) }
-    val request = matching.firstOrNull { dock.minimized[it.part.requestId] == true } ?: return
+    val request = matching.firstOrNull { it.part.requestId in minimized } ?: return
     val colors = MiuixTheme.colorScheme
     val accent = colors.primary
     val rawQuestion = request.part.question.ifBlank {
@@ -132,7 +133,10 @@ internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = { dock.minimized.remove(request.part.requestId) },
+                onClick = {
+                    dock.minimized.remove(request.part.requestId)
+                    RunUserInput.expand(request.part.requestId)
+                },
             ),
         cornerRadius = 20.dp,
         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
@@ -225,6 +229,7 @@ internal fun RunUserInputHost(
     val pending by RunUserInput.pending.collectAsStateWithLifecycle()
     val approval by NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
     val dock = LocalRunInputDock.current ?: return
+    val minimizedIds by RunUserInput.minimized.collectAsStateWithLifecycle()
     val fields = rememberSaveableStateHolder()
     LaunchedEffect(pending) {
         val live = pending.mapTo(hashSetOf()) { it.part.requestId }
@@ -235,7 +240,7 @@ internal fun RunUserInputHost(
     }
     val matchingRequests = pending.filter { it.matches(meetingRoomId ?: conversationId, meetingRoomId != null) }
     val activeRequest = matchingRequests.firstOrNull()
-    var lastRequest by remember { mutableStateOf<RunInputRequest?>(null) }
+    var lastRequest by remember(conversationId, meetingRoomId) { mutableStateOf<RunInputRequest?>(null) }
     if (activeRequest != null) {
         lastRequest = activeRequest
     }
@@ -244,8 +249,13 @@ internal fun RunUserInputHost(
     var busy by remember(request.part.requestId) { mutableStateOf(false) }
     var error by remember(request.part.requestId) { mutableStateOf<String?>(null) }
     val requestId = request.part.requestId
-    val minimized = dock.minimized[requestId] == true
-    val later = { if (!busy) dock.minimized[requestId] = true }
+    val minimized = requestId in minimizedIds
+    val later = {
+        if (!busy) {
+            dock.minimized[requestId] = true
+            RunUserInput.minimize(requestId)
+        }
+    }
     val colors = MiuixTheme.colorScheme
     val tokens = LocalNexoThemeTokens.current
     val accent = colors.primary

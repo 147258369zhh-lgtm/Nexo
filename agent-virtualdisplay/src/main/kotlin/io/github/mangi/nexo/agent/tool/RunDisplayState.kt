@@ -44,13 +44,16 @@ class RunDisplayState(
     }
 
     fun releaseGui() {
-        releaseLeases()
-        updateDisplayLease(null)
+        try {
+            releaseLeases()
+        } finally {
+            updateDisplayLease(null)
+        }
     }
 
+    @Synchronized
     fun releaseLeases() {
         // A late close of an old executor must not drop a newer session of the same Run.
-        sessions.releaseLease(activeDisplayLease)
         ownedDisplayLeases.values.forEach(sessions::releaseLease)
         ownedDisplayLeases.clear()
         activeDisplayLease = null

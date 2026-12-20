@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.agent.model
 
 import io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER
+import io.github.zhh_lgtm.nexo.run.RunStopSignal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,6 +34,9 @@ class AgentContextCompactor(
     var lastDemotedToolResults: Int = 0
         private set
 
+    var lastUsedDeterministicFallback: Boolean = false
+        private set
+
     suspend fun compactMultiple(
         messages: JSONArray,
         systemCount: Int,
@@ -48,13 +53,16 @@ class AgentContextCompactor(
         }
         var working = messages
         var demoted = 0
+        var usedFallback = false
         // Compact from the tail backward so earlier segment indices remain exact across passes.
         for (range in sortedAsc.asReversed()) {
             runtime.checkActive()
             working = compact(working, systemCount, sensitiveIds, range)
             demoted += lastDemotedToolResults
+            usedFallback = usedFallback || lastUsedDeterministicFallback
         }
         lastDemotedToolResults = demoted
+        lastUsedDeterministicFallback = usedFallback
         return working
     }
 
@@ -63,7 +71,9 @@ class AgentContextCompactor(
         systemCount: Int,
         sensitiveIds: Set<String>,
         selection: IntRange? = null,
+        preserveFinalAnswerOnFallback: Boolean = false,
     ): JSONArray {
+        lastUsedDeterministicFallback = false
         runtime.checkActive()
         if (SignedToolContext.hasPendingResponse(messages)) {
             throw SignedToolContext.compactionFailure(messages)
@@ -85,7 +95,7 @@ class AgentContextCompactor(
                 .getOrElse { throw failure("CONTEXT_RANGE_INVALID", it.message ?: "压缩范围不安全。") }
         }
         val start = selected.start - systemCount
-        val end = selected.endExclusive - systemCount
+        var end = selected.endExclusive - systemCount
         val protectedUser = if (selection == null) {
             // 最新用户请求及其后尚在进行的工具链必须可以继续；长任务允许压缩该请求之后的已完成批次。
             history.getOrNull(latestUser)?.takeIf { latestUser < end }
@@ -108,12 +118,31 @@ class AgentContextCompactor(
         }
         val demoted = ConversationBudget.demoteOversizedToolResults(normalized)
         lastDemotedToolResults = demoted.demotedCount
-        val safe = demoted.messages
+        var safe = demoted.messages
         val sensitiveSummary = AgentConversationCodec.Origin.SENSITIVE_RESULT.name in dataOrigins
-        val summarizer = summarizerFor(sensitiveSummary)
-        // The session can still compact locally. Never retry a failed summary
-        // against the chat provider without an explicit model selection.
-        val summary = summarizeInChunks(summarizer, safe)
+        val summary = try {
+            summarizeInChunks(summarizerFor(sensitiveSummary), safe)
+        } catch (failure: Exception) {
+            if (failure is RunStopSignal || failure is CancellationException || failure is InterruptedException) throw failure
+            runtime.checkActive()
+            val code = (failure as? AgentModelFailure)?.code.orEmpty()
+            if (code.startsWith("RUN_") || code.startsWith("MODEL_BUDGET_") ||
+                code.startsWith("MODEL_COST_") || failure.javaClass.simpleName == "ModelBudgetDenied"
+            ) throw failure
+            lastUsedDeterministicFallback = true
+            // A substring of a completed answer must never replace the answer in the final outbox.
+            // Keep it after its request. If it alone exceeds the budget the session retains the
+            // entire original snapshot and can compact it on the next request.
+            if (preserveFinalAnswerOnFallback && protectedUser != null && end == history.size &&
+                history.last().optString("role") == "assistant" && !history.last().optBoolean(PROMPT_INJECTION_MARKER) &&
+                AgentConversationCodec.parseToolCalls(history.last()).isEmpty()
+            ) {
+                if (safe.size == 1) throw failure("CONTEXT_NOT_COMPACTABLE", "本轮完整回答已保留，没有更早的历史可压缩。")
+                end--
+                safe = safe.dropLast(1)
+            }
+            deterministicSummary(safe)
+        }
         val covered = safe.sumOf { it.compactedUserTurns + if (it.role == "user" && !it.contextSummary) 1 else 0 }
         val sourceReferences = safe.asSequence()
             .map(ConversationBudget::sourceReference)
@@ -171,6 +200,21 @@ class AgentContextCompactor(
             throw failure("CONTEXT_NO_REDUCTION", "摘要未能缩小上下文，原始上下文已保留。")
         }
         return result
+    }
+
+    private fun deterministicSummary(history: List<ConversationMessage>): String {
+        val text = history.joinToString("\n") { message ->
+            "[${message.role}] ${message.content}"
+        }
+        val limit = minOf(AgentContextSummarizer.summaryCharLimit(contextWindow), text.length / 2)
+        if (limit < 2) return text
+        val headEnd = (limit / 2).let { index ->
+            if (index > 0 && Character.isHighSurrogate(text[index - 1])) index - 1 else index
+        }
+        val tailStart = (text.length - (limit - limit / 2)).let { index ->
+            if (index < text.length && Character.isLowSurrogate(text[index])) index + 1 else index
+        }
+        return text.substring(0, headEnd) + "\n[中间内容已省略]\n" + text.substring(tailStart)
     }
 
     private suspend fun summarizeInChunks(

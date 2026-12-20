@@ -44,7 +44,7 @@ data class GoalBudgetLimits(val rounds: Int, val toolCalls: Int, val minutes: In
             return GoalBudgetLimits(
                 budget.hardRounds ?: checkNotNull(defaults.hardRounds),
                 budget.hardToolCalls ?: checkNotNull(defaults.hardToolCalls),
-                ((budget.hardDurationMs ?: checkNotNull(defaults.hardDurationMs)) / 60_000L)
+                ((budget.hardDurationMs ?: defaults.hardDurationMs ?: 60L * 60_000L) / 60_000L)
                     .coerceIn(1, Int.MAX_VALUE.toLong()).toInt(),
             )
         }

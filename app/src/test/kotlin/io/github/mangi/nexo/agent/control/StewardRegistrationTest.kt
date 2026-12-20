@@ -5,7 +5,7 @@ import org.junit.Test
 
 class StewardRegistrationTest {
     @Test fun orderedRegistrationsRetainTheirAuthorizationLevels() {
-        assertEquals("steward_suite", StewardControlProvider.providerId)
+        assertEquals("steward_suite", NexoAppControlRegistry.settingsControls.providerId)
         assertEquals(
             listOf(
                 "nexo.guide.search" to NexoControlDanger.SAFE,
@@ -15,7 +15,7 @@ class StewardRegistrationTest {
                 "settings.provider.probe_and_activate" to NexoControlDanger.CONFIRM,
                 "settings.token_price.configure" to NexoControlDanger.WRITE,
             ),
-            StewardControlProvider.capabilities().map { it.info.id to it.info.danger },
+            NexoAppControlRegistry.settingsControls.capabilities().map { it.info.id to it.info.danger },
         )
     }
 }

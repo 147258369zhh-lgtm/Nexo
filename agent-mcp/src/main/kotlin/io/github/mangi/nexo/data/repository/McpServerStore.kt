@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
+
 import android.content.Context
 import io.github.mangi.nexo.agent.mcp.McpHttpAuthorization
 import io.github.mangi.nexo.agent.mcp.McpConnectorAuthorization
@@ -95,7 +97,7 @@ class McpServerStore<DB : RoomDatabase>(
         .map { entities ->
             val generation = enabledCountGeneration.get()
             entities.map { it.toDomain() }.also { servers ->
-                cacheEnabledServerCount(generation, servers.count(McpServerSetting::enabled))
+                cacheEnabledServerCount(generation, servers.count { it.enabled && McpPresetServerIds.visibleToAgent(it) })
             }
         }
         // Tool schemas may contain large JSON documents. Room moves its query off main, but
@@ -105,11 +107,11 @@ class McpServerStore<DB : RoomDatabase>(
     suspend fun servers(): List<McpServerSetting> {
         val generation = enabledCountGeneration.get()
         return dao().servers().map { it.toDomain() }.also { servers ->
-            cacheEnabledServerCount(generation, servers.count(McpServerSetting::enabled))
+            cacheEnabledServerCount(generation, servers.count { it.enabled && McpPresetServerIds.visibleToAgent(it) })
         }
     }
 
-    override suspend fun enabledServers(): List<McpServerSetting> = servers().filter(McpServerSetting::enabled)
+    override suspend fun enabledServers(): List<McpServerSetting> = servers().filter { it.enabled && McpPresetServerIds.visibleToAgent(it) }
 
     override suspend fun serverById(id: String): McpServerSetting? = dao().serverById(id)?.toDomain()
 

@@ -101,7 +101,7 @@ internal fun NexoAppControlConfirmationHost() {
         show = true,
         title = if (isRedLine) "安全红线确认" else "审批确认",
         cornerRadius = DialogDefaults.CornerRadius,
-        onDismissRequest = { NexoAppControlConfirmation.cancel(request.id) },
+        onDismissRequest = { NexoAppControlConfirmation.dismiss(request.id) },
     ) {
         val scheme = MiuixTheme.colorScheme
         val dark = scheme.surface.luminance() < 0.42f

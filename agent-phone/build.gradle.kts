@@ -41,6 +41,7 @@ dependencies {
     implementation(project(":agent-media"))
     implementation(project(":core-runtime"))
     implementation(project(":agent-runtime-core"))
+    implementation(project(":agent-model"))
     implementation(project(":agent-device"))
     implementation(project(":agent-context"))
     implementation(libs.kotlinx.coroutines.core)

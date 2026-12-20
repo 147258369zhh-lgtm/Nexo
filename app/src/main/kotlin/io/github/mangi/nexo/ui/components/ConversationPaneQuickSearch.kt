@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.runtime.Composable
@@ -78,14 +77,6 @@ private val PaneShortcutCatalog = listOf(
         keywords = "自动任务 定时 计划 触发 自动化 建议 早晚报 task automation cron",
         icon = Icons.Rounded.Schedule,
         route = AppRoute.TaskCenter,
-    ),
-    PaneShortcutCatalogItem(
-        id = "app_control",
-        title = "软件管家",
-        subtitle = "对话式调整软件设置与审计回滚",
-        keywords = "软件管家 管家 审计 回滚 控制 butler control",
-        icon = Icons.Rounded.SmartToy,
-        route = AppRoute.AppControlCenter,
     ),
     PaneShortcutCatalogItem(
         id = "characters",

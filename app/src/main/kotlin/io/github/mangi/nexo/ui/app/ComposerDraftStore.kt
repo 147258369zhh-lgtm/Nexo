@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.model.AgentFileReferencePolicy
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
 import io.github.mangi.nexo.application.prompt.PreparedPromptPreset
 import io.github.mangi.nexo.application.prompt.PresetUnavailable
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.data.model.ConversationSubject
@@ -44,6 +45,10 @@ internal data class ComposerDraftUiState(
     val messageEdit: MessageEditUiState? = null,
     val hasPendingQueueCommit: Boolean = false,
 )
+
+internal fun isFirstOrdinaryDraft(id: String?, state: AgentChatHomeUiState): Boolean =
+    id?.startsWith("draft-") == true && state.messages.isEmpty() && state.history.isEmpty() &&
+        !state.hasEarlierMessages && state.roleplay == null
 
 /**
  * Narrow StateFlow store owning composer input sync, attachment drafts, shared content intake,
@@ -481,22 +486,33 @@ internal class ComposerDraftStore(
             return false
         }
 
-        val wasNew = readSelectedConversationId() == null
-        val conversationId = readSelectedConversationId() ?: newConversationId()
+        val originalId = readSelectedConversationId()
+        val wasNew = originalId == null
+        val firstDraft = isFirstOrdinaryDraft(originalId, currentHome)
+        val conversationId = originalId ?: newConversationId()
         val binding = prepared?.let {
             gateway.bindPreset(it.template, conversationId) ?: run {
                 gateway.showToastText("模板已更改或无法绑定，请重新选择")
                 return false
             }
         }
-        if (wasNew) {
-            if (binding == null && !gateway.bindNewConversationDefault(conversationId)) {
+        var defaultBinding: PromptTemplateStore.SubmissionBinding? = null
+        if ((wasNew || firstDraft) && binding == null) {
+            val previous = gateway.promptBinding(conversationId)
+            if (!gateway.bindNewConversationDefault(conversationId)) {
                 gateway.showToastText("无法保存新会话的默认提示词，请检查提示词设置后重试。", long = true)
                 return false
             }
+            val current = gateway.promptBinding(conversationId)
+            if (previous == null && current != null) {
+                defaultBinding = PromptTemplateStore.SubmissionBinding(current, null)
+            }
+        }
+        if (wasNew) {
             setSelectedConversationId(conversationId)
             gateway.markAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
         }
+        val previousTitle = readConversationTitle(conversationId)
         var accepted = false
         try {
             accepted = dispatchMessageToConversation(
@@ -514,12 +530,15 @@ internal class ComposerDraftStore(
             if (!accepted && binding != null && !gateway.rollbackPreset(binding)) {
                 gateway.showToastText("未发出，原模板绑定未能恢复，请检查指令注入")
             }
-            if (!accepted && wasNew) {
+            if (!accepted && (wasNew || firstDraft)) {
                 invalidateAutoTitle(conversationId)
-                setSelectedConversationId(null)
-                removeConversationTitle(conversationId)
-                gateway.forgetAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
-                if (binding == null && !gateway.unbindPrompt(conversationId)) {
+                if (wasNew) {
+                    setSelectedConversationId(null)
+                    gateway.forgetAttachmentDraftLoaded(ConversationSubject.chat(conversationId))
+                }
+                if (previousTitle == null) removeConversationTitle(conversationId)
+                else putConversationTitle(conversationId, previousTitle)
+                if (defaultBinding != null && !gateway.rollbackPreset(defaultBinding)) {
                     AndroidAgentLogger.warn("New conversation prompt binding rollback failed")
                 }
             }

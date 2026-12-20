@@ -357,6 +357,8 @@ class VirtualDisplaySessionController(
             if (!hasResourcesLocked() && mutableSnapshots.value.lifecycle == VirtualDisplayLifecycle.IDLE) {
                 launchHealth.resetRecoveryStateLocked()
                 modeManager.stateMachine.dispatch(VirtualDisplayEvent.Release("noop"))
+                // Ownership can already be reserved before the first surface is allocated.
+                mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
                 return
             }
             if (current.active || current.lifecycle != VirtualDisplayLifecycle.IDLE) {

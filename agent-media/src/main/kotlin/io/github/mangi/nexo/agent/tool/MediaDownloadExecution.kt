@@ -31,7 +31,7 @@ import org.json.JSONObject
 object MediaDownloadExecution {
     private fun maxDownloadMb(): Int {
         val limits = RuntimeLimitsProvider.current()
-        return maxOf(limits.browserDownloadMaxMb, limits.fileAttachmentMaxMb).coerceAtLeast(32)
+        return limits.browserDownloadMaxMb
     }
     private val client by lazy { AgentHttpClient.client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)

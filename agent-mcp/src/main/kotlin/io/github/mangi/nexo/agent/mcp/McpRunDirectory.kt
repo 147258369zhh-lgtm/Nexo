@@ -70,7 +70,7 @@ class McpRunDirectory(
             val projected = mutableListOf<McpRunTool>()
             val resourceReaders = mutableListOf<McpRunTool>()
             val now = System.currentTimeMillis()
-            val discoveredServers = discoverMcpBatch(connections.enabledServers(), onHostFailure = { failure ->
+            val discoveredServers = discoverMcpBatch(connections.enabledServers().filter { McpPresetServerIds.visibleToAgent(it) }, onHostFailure = { failure ->
                 AndroidAgentLogger.warnThrottled("agent_mcp_discovery_host_failed") {
                     "MCP host excluded during preparation: type=${failure.safeLogType()}"
                 }

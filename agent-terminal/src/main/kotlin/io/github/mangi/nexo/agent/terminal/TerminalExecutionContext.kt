@@ -120,7 +120,9 @@ data class TerminalExecutionContext(
             append(" Linux 基础工具安装记录已就绪，实际可用命令以 Shell 自检结果为准。")
         }
         if (linuxReady) {
-            val cliLine = LinuxCliInventoryProbe.compactPromptLineForRootfs(linuxRootfsPath)
+            val installed = LinuxCliInventoryProbe.probeInstalled(linuxRootfsPath)
+            if ("nexo" in installed) append(" 已验证 `nexo` CLI 桥（可用 `nexo capabilities` 查询全部能力，共 19 个命名空间：`capabilities`、`memory`、`browser`、`artifact`、`notify`、`plugin`、`skill`、`mcp`、`llm`、`embed`、`speech`、`vision`、`bus`、`device`、`clipboard`、`share`、`schedule`、`app`、`intent`，默认 `--json` 并受统一 PolicyEngine 审批约束；同时注入 `NEXO_OPENAI_BASE_URL` 本机 OpenAI 兼容代理与 `NEXO_DEV_HOST=127.0.0.1`、`NEXO_DEV_PORT_RANGE=18000-18999` 本地 Web 开发端口约定），可直接用 Shell 管道组合多步工作流。")
+            val cliLine = LinuxCliInventoryProbe.formatCompactPromptLine(installed)
             if (cliLine.isNotEmpty()) {
                 append(' ').append(cliLine).append('。')
             }

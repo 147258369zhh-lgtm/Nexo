@@ -32,7 +32,7 @@ class WorkflowStepRecoveryTest {
     }
 
     @Test
-    fun requiredReceiptsRequiresEvidenceOnlyForCompletedNonReadSteps() {
+    fun requiredReceiptsRetainsAvailableEvidenceAndAllowsLegacyMissingEvidence() {
         val readOnly = plan(
             steps = listOf(step("read")),
             progress = mapOf("read" to progress(PlanStepState.DONE)),
@@ -48,10 +48,7 @@ class WorkflowStepRecoveryTest {
 
         assertTrue(WorkflowStepRecovery.requiredReceipts(readOnly).isEmpty())
         assertEquals(setOf("run/evidence/1"), WorkflowStepRecovery.requiredReceipts(completedWrite))
-        assertEquals(
-            "GOAL_EDIT_EFFECT_REVIEW_REQUIRED",
-            runCatching { WorkflowStepRecovery.requiredReceipts(missingEvidence) }.exceptionOrNull()?.message,
-        )
+        assertTrue(WorkflowStepRecovery.requiredReceipts(missingEvidence).isEmpty())
     }
 
     @Test

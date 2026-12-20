@@ -54,11 +54,11 @@ class RuntimeToolCatalog(
         suspend fun <T> optional(key: String, label: String, empty: () -> T, read: suspend () -> T): T =
             try {
                 read()
-            } catch (failure: Throwable) {
-                if (failure is CancellationException || failure is AgentRunCancelledException ||
-                    failure is AgentRunPauseException) throw failure
+            } catch (failure: Exception) {
+                if (failure is CancellationException || failure is InterruptedException ||
+                    failure is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw failure
                 controller.throwIfStopped()
-                warn("agent_${key}_snapshot_failed") { "$label tool snapshot unavailable: type=${failure.safeLogType()}" }
+                warn("agent_${key}_snapshot_failed") { "$label 能力清单读取失败，请检查连接状态与凭据后重试。type=${failure.safeLogType()}" }
                 empty()
             }
 

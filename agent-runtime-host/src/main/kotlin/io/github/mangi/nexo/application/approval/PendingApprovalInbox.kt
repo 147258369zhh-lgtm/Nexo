@@ -161,12 +161,14 @@ abstract class PendingApprovalInbox(
                         item = item,
                     )
                 }
-                if (item.runId.startsWith(DirectPluginApprovalWaiters.RUN_PREFIX)) {
+                if (item.runId.startsWith(DirectPluginApprovalWaiters.RUN_PREFIX) ||
+                    item.toolName.startsWith("run_budget:") || item.reasonCode == DirectPluginApprovalWaiters.INLINE_REASON
+                ) {
                     val delivered = DirectPluginApprovalWaiters.resolve(item.approvalId, approved)
                     return InboxActionResult(
                         accepted = delivered,
                         code = if (!delivered) "RESUME_UNAVAILABLE" else if (approved) "APPROVED" else "REJECTED",
-                        message = if (!delivered) "原插件请求已结束，请重新发起" else if (approved) "已批准该插件请求" else "已拒绝该插件请求",
+                        message = if (!delivered) "原请求已结束，请重新发起" else if (approved) "已批准该请求" else "已拒绝该请求",
                         item = item,
                     )
                 }

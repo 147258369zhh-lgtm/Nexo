@@ -55,8 +55,8 @@ internal class ChatAttachmentDraftCoordinator(
                     // The load already owns these bytes. Only write if a live change needs merging.
                     if (value != stored) save(lease, value)
                     apply(current.copy(pendingImages = images, pendingFileReferences = files, selectedSkillIds = skills))
+                    markLoaded(subject)
                 }
-                markLoaded(subject)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

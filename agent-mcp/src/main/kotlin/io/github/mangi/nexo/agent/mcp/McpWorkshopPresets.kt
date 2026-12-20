@@ -25,6 +25,10 @@ object McpPresetServerIds {
     ): McpServerSetting? = servers.firstOrNull { it.id == STORED_PREFIX + catalogId && matches(it) }
         ?: servers.firstOrNull { it.id == newId(catalogId) && matches(it) }
 
+    /** Desktop presets require a connected computer. Custom local STDIO and HTTP are independent. */
+    fun visibleToAgent(server: McpServerSetting, desktopConnected: Boolean = false): Boolean =
+        desktopConnected || server.transportType != McpTransportType.STDIO || catalogId(server.id) == null
+
     fun installedStdio(servers: List<McpServerSetting>, catalogId: String): McpServerSetting? =
         installed(servers, catalogId) { it.transportType == McpTransportType.STDIO }
 }

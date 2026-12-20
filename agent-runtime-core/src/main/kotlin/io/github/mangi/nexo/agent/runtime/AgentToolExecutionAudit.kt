@@ -53,7 +53,16 @@ class AgentToolExecutionAudit(
         } catch (pause: AgentRunPauseException) {
             throw pause
         } catch (failure: Throwable) {
-            runCatching { record(if (handlerHost == null) "not_dispatched" else "uncertain_or_failed") }
+            try {
+                record(if (handlerHost == null) "not_dispatched" else "uncertain_or_failed")
+            } catch (audit: Exception) {
+                if (audit is kotlinx.coroutines.CancellationException || audit is InterruptedException ||
+                    audit is io.github.zhh_lgtm.nexo.run.RunStopSignal) {
+                    if (audit !== failure) audit.addSuppressed(failure)
+                    throw audit
+                }
+                if (audit !== failure) failure.addSuppressed(audit)
+            }
             throw failure
         }
     }
@@ -95,7 +104,16 @@ class AgentToolExecutionAudit(
         } catch (pause: AgentRunPauseException) {
             throw pause
         } catch (failure: Throwable) {
-            runCatching { record(if (handlerHost == null) "not_dispatched" else "uncertain_or_failed") }
+            try {
+                record(if (handlerHost == null) "not_dispatched" else "uncertain_or_failed")
+            } catch (audit: Exception) {
+                if (audit is kotlinx.coroutines.CancellationException || audit is InterruptedException ||
+                    audit is io.github.zhh_lgtm.nexo.run.RunStopSignal) {
+                    if (audit !== failure) audit.addSuppressed(failure)
+                    throw audit
+                }
+                if (audit !== failure) failure.addSuppressed(audit)
+            }
             throw failure
         }
     }

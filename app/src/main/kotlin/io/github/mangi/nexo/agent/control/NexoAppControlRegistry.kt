@@ -3,6 +3,16 @@ package io.github.mangi.nexo.agent.control
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import org.json.JSONArray
 import io.github.mangi.nexo.agent.connector.connectorConfigStore
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
+import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
+import io.github.mangi.nexo.agent.device.RootAccess
+import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
+import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
+import io.github.mangi.nexo.agent.runtime.CustomPriceScheduleStore
+import io.github.mangi.nexo.agent.terminal.TerminalRuntime
+import io.github.mangi.nexo.data.repository.ProviderCredentialRepository
+import io.github.mangi.nexo.data.repository.ProviderConnectionProbe
+import io.github.mangi.nexo.data.repository.connectionHealthFailure
 import android.content.Context
 import io.github.mangi.nexo.agent.mcp.mcpServerLifecycle
 import io.github.mangi.nexo.agent.mcp.McpServerManager
@@ -43,6 +53,32 @@ internal object NexoAppControlRegistry : NexoControlRegistry(NexoControlPolicyAd
         settingsFor = { NexoSettingsControlPlane.get(it) },
         currentIdentity = { RuntimeInvocationScope.controller?.executionIdentity },
     )
+    internal val settingsControls = StewardControls(
+        registry = { NexoAppControlRegistry },
+        providerStore = ProviderRepository,
+        models = ModelRepository,
+        probe = ProviderConnectionProbe,
+        activate = {
+            probeAndActivateModelRegistration(
+                ProviderRepository, ModelRepository, SettingsDataStore,
+                ProviderCredentialRepository::binding, ProviderCredentialRepository::isCurrent,
+                NexoControlPolicyAdapter::effectiveMode, ::connectionHealthFailure,
+            ) { context, provider, model -> ProviderConnectionProbe.test(context, provider, model).map { it.message } }
+        },
+        runtime = RuntimeConfigRepository,
+        localModelCount = { LocalModelRepository.recordsForAbility().size },
+        metricCount = { NexoMetricsDatabase.get(it).dao().records().size },
+        hasExecutable = { TerminalRuntime.nativeExecutable(it) != null },
+        wirelessStatus = { context ->
+            val snapshot = WirelessAdbRuntime.connectionSnapshot(context)
+            StewardControls.WirelessStatus(snapshot.paired, snapshot.connected)
+        },
+        rootGranted = { RootAccess.isGranted },
+        accessibilityAvailable = { AgentAccessibilityBridge.isAvailable(it) },
+        schedules = CustomPriceScheduleStore,
+        prices = ::AgentTokenPriceStore,
+    )
+
     private val modelSettings = ModelSettingsControlProvider(ProviderRepository, ModelRepository)
     val webToolsSettings = WebToolsSettingsControlProvider(io.github.mangi.nexo.data.repository.WebToolsSettingsRepository)
     val providerSettings = ProviderSettingsControlProvider(ProviderRepository)
@@ -85,7 +121,7 @@ internal object NexoAppControlRegistry : NexoControlRegistry(NexoControlPolicyAd
             io.github.mangi.nexo.agent.capability.ApiConnectorService.MUTATION_LOCK,
         ) { io.github.mangi.nexo.agent.capability.ApiConnectorService(it) })
         registerProvider(providerSettings)
-        registerProvider(StewardControlProvider)
+        registerProvider(settingsControls)
         registerProvider(webToolsSettings)
         registerProvider(ModelCatalogControlProvider(SettingsDataStore, catalog))
         registerProvider(LocalModelsControlProvider(LocalModelRepository) {

@@ -247,6 +247,9 @@ class Pass2RuntimeMemoryPluginAuditTest {
         try {
             withTimeout(3_000) { NexoAppControlConfirmation.pendingCount.first { it == 2 } }
             assertTrue(NexoAppControlConfirmation.deferActiveOnBackground())
+            withTimeout(3_000) { NexoAppControlConfirmation.pendingCount.first { it == 0 } }
+            c1.cancel()
+            c2.cancel()
             val err1 = withTimeout(3_000) { j1.await() }
             val err2 = withTimeout(3_000) { j2.await() }
             assertNotNull(err1)

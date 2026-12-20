@@ -42,6 +42,7 @@ import java.util.UUID
 /** Live continuations for direct plugin calls. Persisted entries cannot replay after process death. */
 internal object DirectPluginApprovalWaiters {
     const val RUN_PREFIX = "direct-plugin:"
+    const val INLINE_REASON = "inline_waiter"
     private val waiters = mutableMapOf<String, CompletableDeferred<Boolean>>()
 
     fun register(id: String): CompletableDeferred<Boolean> = synchronized(waiters) {
@@ -134,8 +135,9 @@ class AppControlApprovalQueue(
         val runId = controller?.executionIdentity?.runId?.value ?: controller?.approvalPolicy?.runId.orEmpty()
         val parentRunId = controller?.executionIdentity?.parentRunId?.value?.takeIf(String::isNotBlank)
         val directPlugin = controller == null && runId.isBlank() && origin == PolicyOrigin.PLUGIN_RUNTIME
+        val inline = directPlugin || !suspendToInboxOnDefer || runId.isBlank()
         val effectiveInboxRunId = parentRunId ?: runId.ifBlank {
-            if (directPlugin) DirectPluginApprovalWaiters.RUN_PREFIX + UUID.randomUUID() else ""
+            DirectPluginApprovalWaiters.RUN_PREFIX + UUID.randomUUID()
         }
         val toolId = runToolId(info.id)
         val canonicalDigest = argumentsDigest?.takeIf { it.length == A2AToolCallIdentity.DIGEST_CHARS }
@@ -260,9 +262,9 @@ class AppControlApprovalQueue(
             val decision = withTimeoutOrNull(timeoutMillis) { completion.await() }
             if (decision == null || decision.deferredToInbox) {
                 outcome = RuntimePhaseOutcome.TIMED_OUT
-                wait?.resolve(RunApprovalPhase.TIMED_OUT)
+                if (!inline) wait?.resolve(RunApprovalPhase.TIMED_OUT)
                 val ctx = approvalContext ?: runCatching { AgentAppContext.resolve() }.getOrNull()
-                if (suspendToInboxOnDefer && effectiveInboxRunId.isNotBlank() && ctx != null) {
+                if (effectiveInboxRunId.isNotBlank() && ctx != null) {
                     val now = System.currentTimeMillis()
                     val inboxItem = PendingApprovalItem(
                         approvalId = request.id,
@@ -279,7 +281,7 @@ class AppControlApprovalQueue(
                         redLine = redLine,
                         allowForThisRunOption = canGrantForRun,
                         learnable = isLearnable,
-                        reasonCode = policyDecision?.reasonCode ?: approvalCause?.name.orEmpty(),
+                        reasonCode = if (inline) DirectPluginApprovalWaiters.INLINE_REASON else policyDecision?.reasonCode ?: approvalCause?.name.orEmpty(),
                         toolCallId = toolCallId,
                         argumentsDigest = canonicalDigest,
                         scopeKey = scope?.key,
@@ -287,11 +289,16 @@ class AppControlApprovalQueue(
                         expiresAtMs = now + PendingApprovalInboxRepository.DEFAULT_TTL_MS,
                         learningScopeJson = if (isLearnable && scope != null) scope.json().toString() else null,
                     )
-                    if (directPlugin) {
+                    if (inline) {
                         val waiter = DirectPluginApprovalWaiters.register(request.id)
+                        val waiterCancellation = controller?.register { waiter.cancel() }
+                        val waiterInstructionChange = controller?.onInstructionChange {
+                            waiter.completeExceptionally(taskUpdated())
+                        }
                         val repository = PendingApprovalInboxRepository(ctx)
+                        var linked: io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalRequest? = null
                         try {
-                            repository.enqueue(inboxItem)
+                            linked = repository.enqueue(inboxItem.copy(allowForThisRunOption = false, learnable = false))
                             synchronized(lock) {
                                 if (active === pendingItem) active = null else queue.remove(pendingItem)
                                 if (active == null && queue.isNotEmpty()) active = queue.removeFirst()
@@ -309,11 +316,16 @@ class AppControlApprovalQueue(
                             val remaining = (inboxItem.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
                             val approved = withTimeoutOrNull(remaining) { waiter.await() } ?: false
                             outcome = if (approved) RuntimePhaseOutcome.SUCCESS else RuntimePhaseOutcome.REJECTED
+                            controller?.throwIfStopped()
+                            if (controller?.instructionsPending == true) throw taskUpdated()
+                            wait?.resolve(if (approved) RunApprovalPhase.APPROVED else RunApprovalPhase.REJECTED)
                             return approved
                         } finally {
+                            waiterCancellation?.close()
+                            waiterInstructionChange?.close()
                             DirectPluginApprovalWaiters.remove(request.id, waiter)
                             withContext(NonCancellable) {
-                                repository.cancelForRun(effectiveInboxRunId)
+                                linked?.let { repository.cancelLinked(it) }
                                 notifications.cancel(ctx, request.id)
                             }
                         }
@@ -411,6 +423,9 @@ class AppControlApprovalQueue(
     fun deferToInbox(requestId: String): Boolean =
         resolve(requestId, approved = false, recordEvidence = false, deferredToInbox = true)
 
+    /** Dismissing a confirmation preserves the decision through the inbox suspension path. */
+    fun dismiss(requestId: String): Boolean = deferToInbox(requestId)
+
     /** Called when app moves to background so all active and queued foreground prompts immediately suspend to inbox. */
     fun deferActiveOnBackground(): Boolean {
         val toDefer = synchronized(lock) {
@@ -440,7 +455,7 @@ class AppControlApprovalQueue(
         return deferredAny
     }
 
-    /** Closing a dialog is cancellation, not a negative preference. */
+    /** Explicit cancellation does not record a negative preference. */
     fun cancel(requestId: String): Boolean =
         resolve(requestId, approved = false, recordEvidence = false)
 

@@ -258,13 +258,19 @@ class AgentContextCompactionTest {
             },
         )
 
+        messages.getJSONObject(1).put("content", "首部标记 " + messages.getJSONObject(1).getString("content"))
+        messages.getJSONObject(10).put("content", messages.getJSONObject(10).getString("content") + " 尾部标记")
         val original = messages.toString()
-        val failure = runCatching { compactor.compact(messages, 1, emptySet()) }.exceptionOrNull()
+        val result = compactor.compact(messages, 1, emptySet())
 
         assertTrue(summaryRequests >= 1)
-        assertTrue(failure is AgentModelFailure)
         assertEquals(0, primaryRequests)
         assertEquals(original, messages.toString())
+        val summary = (0 until result.length()).map(result::getJSONObject)
+            .single { it.optBoolean("_nexo_context_summary") }.getString("content")
+        assertTrue(summary.contains("首部标记"))
+        assertTrue(summary.contains("尾部标记"))
+        assertTrue(summary.contains("中间内容已省略"))
     }
 
     @Test fun sensitiveHistoryCompactsWithSelectedModelAndNeverUsesSummaryModel() = runBlocking {
@@ -415,15 +421,23 @@ class AgentContextCompactionTest {
     }
 
     @Test
-    fun truncatedSummaryNeverReplacesOriginalContext() {
+    fun truncatedSummaryUsesDeterministicFallbackAndCommitsSnapshot() {
         val original = jsonHistory()
-        val before = original.toString()
+        original.getJSONObject(1).put("content", "首部标记")
+        original.getJSONObject(10).put("content", original.getJSONObject(10).getString("content") + " 尾部标记")
+        var persisted = false
+        val events = mutableListOf<AgentEvent>()
         val session = createAgentContextSession(config, original, 1, "operation", provider { _, _ ->
             response("半截摘要", "length")
-        }, AgentRunController(), { emptySet() }, {}, { fail("不应提交快照") })
-        assertThrows(AgentModelFailure::class.java) { runBlocking { session.compact(force = true) } }
-        assertEquals(before, original.toString())
-        assertNull(session.snapshot())
+        }, AgentRunController(), { emptySet() }, events::add, { persisted = true })
+        runBlocking { session.compact(force = true) }
+        val summary = checkNotNull(session.snapshot()).messages.single { it.contextSummary }.content
+        assertTrue(persisted)
+        assertTrue(summary.contains("首部标记"))
+        assertTrue(summary.contains("尾部标记"))
+        assertTrue(summary.contains("中间内容已省略"))
+        assertFalse(summary.contains("半截摘要"))
+        assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any { it.reasonCode == "DETERMINISTIC_FALLBACK" })
     }
 
     @Test
@@ -602,6 +616,29 @@ class AgentContextCompactionTest {
         assertTrue(requests.get() >= 1)
         for (turn in 1..4) assertTrue(seen.any { it.contains("问题 $turn") })
         assertTrue(result.toString().contains("问题 6"))
+    }
+
+    @Test
+    fun finalFallbackSummarizesOlderTurnsAndRetainsTheFullLatestAnswer() {
+        val events = mutableListOf<AgentEvent>()
+        val finalText = "保留原文".repeat(8_000)
+        val result = AgentModelClient.complete(config.copy(contextWindow = 80_000), "继续", AgentToolProtocol.ToolExecutor { error("不应执行工具") },
+            history = history(), provider = provider { request, emit ->
+                if (request.purpose == ProviderRequestPurpose.COMPACTION) response("不完整", "length")
+                else {
+                    emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 70_000)))
+                    response(finalText)
+                }
+            }, onEvent = events::add)
+        val snapshot = checkNotNull(result.contextSnapshot)
+        assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any {
+            it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED && it.reasonCode == "DETERMINISTIC_FALLBACK"
+        })
+        assertTrue(snapshot.messages.single { it.contextSummary }.content.contains("中间内容已省略"))
+        assertEquals("继续", snapshot.messages[snapshot.messages.lastIndex - 1].content)
+        assertEquals(finalText, snapshot.messages.last().content)
+        assertEquals(finalText, result.transcript.last().content)
+        assertEquals(finalText, result.content)
     }
 
     @Test

@@ -37,6 +37,7 @@ fun RuntimeModelRouting.resolveSubagentRuntimeConfig(
     candidateSettings: ModelCandidateSettings = ModelCandidateSettings(),
     fallbackSettings: ModelFallbackSettings = ModelFallbackSettings(),
     useBuiltinDefaults: Boolean = true,
+    defaultMaxTools: Int = RuntimeLimitsProvider.current().subagentDefaultMaxTools,
 ): ResolvedSubagentConfig {
     val normalizedProfile = profileName.trim().lowercase()
     val builtinProfile = SubagentProfile.BUILTIN_PROFILES.takeIf { useBuiltinDefaults }.orEmpty()
@@ -93,7 +94,10 @@ fun RuntimeModelRouting.resolveSubagentRuntimeConfig(
     }
     var modelSource = selected?.attempt?.source ?: SubagentConfigSource.PRIMARY
     var base = selected?.let { buildRuntimeConfig(it.provider, it.model) } ?: primaryConfig
-    if (candidateSettings.globalOrder && selected == null) {
+    val parentUnavailable = ready[primaryConfig.providerId] == false ||
+        ModelCandidateSelector.capabilityRejection(primaryConfig, requirements) != null
+    if (candidateSettings.globalOrder && selected == null &&
+        (candidatePurpose != ModelCandidatePurpose.SUBAGENT || parentUnavailable)) {
         val decision = ModelCandidateSelector.selectInOrder(
             globalOptions(primaryConfig, providers, candidateSettings, ready), requirements,
         )
@@ -178,6 +182,7 @@ fun RuntimeModelRouting.resolveSubagentRuntimeConfig(
     return applyProfile(
         primaryConfig, base, modelSource, profileBinding, normalizedProfile, builtinProfile,
         explicitReasoningEffort, settings, fallbackReasons,
+        unlimitedSubagentTools = candidatePurpose == ModelCandidatePurpose.SUBAGENT && defaultMaxTools == 0,
     )
 }
 
@@ -191,6 +196,7 @@ private fun applyProfile(
     explicitReasoningEffort: ReasoningEffort?,
     settings: SubagentSettings,
     fallbackReasons: MutableList<String>,
+    unlimitedSubagentTools: Boolean,
 ): ResolvedSubagentConfig {
     val reasoningAttempts = buildList {
         explicitReasoningEffort?.let { add(SubagentConfigSource.EXPLICIT to it) }
@@ -239,7 +245,8 @@ private fun applyProfile(
         baseContextWindow == null -> contextWindowOverride
         else -> minOf(baseContextWindow, contextWindowOverride)
     }
-    val maxToolCalls = (profileBinding?.maxToolCalls ?: builtinProfile?.defaultMaxToolCalls)?.let { requested ->
+    val presetLimit = builtinProfile?.defaultMaxToolCalls?.takeUnless { unlimitedSubagentTools }
+    val maxToolCalls = (profileBinding?.maxToolCalls ?: presetLimit)?.let { requested ->
         if (requested > 0) {
             requested
         } else {

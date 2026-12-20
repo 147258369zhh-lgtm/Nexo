@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
@@ -160,7 +159,6 @@ internal fun AgentAppShell(
     onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAppControl: () -> Unit,
     onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
     homeTitle: String? = null,
@@ -241,7 +239,6 @@ internal fun AgentAppShell(
                                         homeCharacter = homeCharacter,
                                         onOpenCharacter = onOpenCharacter,
                                         onDetachCharacter = onDetachCharacter,
-                                        onOpenAppControl = onOpenAppControl,
                                     )
                                     if (currentRoute is AppRoute.Home) {
                                         Box(
@@ -352,7 +349,6 @@ private fun AgentTopBar(
     homeCharacter: RoleplayChatUi?,
     onOpenCharacter: () -> Unit,
     onDetachCharacter: (() -> Unit)?,
-    onOpenAppControl: () -> Unit,
 ) {
     val isHome = route is AppRoute.Home
     val navigationIcon: @Composable () -> Unit = {
@@ -395,7 +391,6 @@ private fun AgentTopBar(
                     onOpenTerminal = onOpenTerminal,
                     onOpenBrowser = onOpenBrowser,
                     onOpenBranches = onOpenBranches,
-                    onOpenAppControl = onOpenAppControl,
                 )
             }
         }
@@ -607,7 +602,6 @@ private fun TopBarOverflowMenu(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenBranches: () -> Unit,
-    onOpenAppControl: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var menuMounted by remember { mutableStateOf(false) }
@@ -641,7 +635,6 @@ private fun TopBarOverflowMenu(
                 onDismissFinished = { menuMounted = false },
             ) {
                 val openTerminalText = stringResource(R.string.action_open_terminal)
-                val appControlText = "软件管家"
                 val openBrowserText = stringResource(R.string.action_open_browser)
                 val branchesText = stringResource(R.string.branch_graph_title)
                 val autoReadText = stringResource(
@@ -649,7 +642,6 @@ private fun TopBarOverflowMenu(
                 )
                 val menuItems = remember(
                     openTerminalText,
-                    appControlText,
                     openBrowserText,
                     branchesText,
                     autoReadText,
@@ -658,16 +650,6 @@ private fun TopBarOverflowMenu(
                     onDetachCharacter != null,
                 ) {
                     listOf(
-                        DropdownItem(
-                            text = appControlText,
-                            icon = { modifier ->
-                                Icon(
-                                    imageVector = Icons.Rounded.SupportAgent,
-                                    contentDescription = null,
-                                    modifier = modifier.size(TopBarMenuIconSize),
-                                )
-                            },
-                        ),
                         DropdownItem(
                             text = openTerminalText,
                             icon = { modifier ->
@@ -731,12 +713,11 @@ private fun TopBarOverflowMenu(
                             onSelectedIndexChange = {
                                 showMenu = false
                                 when {
-                                    index == 0 -> onOpenAppControl()
-                                    index == 1 -> onOpenTerminal()
-                                    index == 2 -> onOpenBrowser()
-                                    index == 3 -> onOpenBranches()
+                                    index == 0 -> onOpenTerminal()
+                                    index == 1 -> onOpenBrowser()
+                                    index == 2 -> onOpenBranches()
                                     onDetachCharacter != null && index == menuItems.lastIndex -> onDetachCharacter()
-                                    hasSpeechPlayback && index == 4 -> speechSettings?.let { current ->
+                                    hasSpeechPlayback && index == 3 -> speechSettings?.let { current ->
                                         scope.launch {
                                             SpeechSettingsRepository.save(current.copy(chatAutoSpeak = !current.chatAutoSpeak))
                                         }
@@ -754,7 +735,6 @@ private fun TopBarOverflowMenu(
 @Composable
 private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Home, is AppRoute.Browser -> ""
-    is AppRoute.AppControlCenter -> "软件管家"
     is AppRoute.Terminal -> stringResource(R.string.route_terminal)
     is AppRoute.Tools -> stringResource(R.string.route_tools)
     is AppRoute.ToolsAndDevices -> "系统与权限"
@@ -783,6 +763,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ConnectorCenter -> "统一连接中心"
     is AppRoute.Permissions -> stringResource(R.string.route_permissions)
     is AppRoute.SystemEnhance -> stringResource(R.string.route_system_enhancements)
+    is AppRoute.SettingsHistory -> "设置变更历史"
     is AppRoute.Settings -> stringResource(R.string.route_settings)
     is AppRoute.DigitalAssistantSettings -> stringResource(R.string.settings_digital_assistant_title)
     is AppRoute.SearchGestureSettings -> stringResource(R.string.settings_search_gestures_title)

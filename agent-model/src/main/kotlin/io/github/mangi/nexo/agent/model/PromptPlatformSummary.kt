@@ -9,4 +9,5 @@ data class PromptPlatformSummary(
     val imageModelsSummary: List<String> = emptyList(),
     val videoModelsSummary: List<String> = emptyList(),
     val musicModelsSummary: List<String> = emptyList(),
+    val mcpIndex: List<String> = emptyList(),
 )

@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], shadows = [io.github.mangi.nexo.agent.cloud.CloudAtomicFileRenameShadow::class])
+@Config(application = android.app.Application::class, sdk = [36], shadows = [io.github.mangi.nexo.agent.cloud.CloudAtomicFileRenameShadow::class])
 class SkillRuntimeTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()

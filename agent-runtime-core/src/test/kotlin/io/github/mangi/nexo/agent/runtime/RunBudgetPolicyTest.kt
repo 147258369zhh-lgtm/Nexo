@@ -8,6 +8,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RunBudgetPolicyTest {
+    @Test fun grantExpiryTracksUnlimitedAndExtendedDurationsWithoutOverflow() {
+        assertEquals(Long.MAX_VALUE, RunBudgetPolicy.grantExpiry(1_000L, null))
+        assertEquals(61_000L, RunBudgetPolicy.grantExpiry(1_000L, 60_000L))
+        assertEquals(121_000L, RunBudgetPolicy.grantExpiry(1_000L, 120_000L))
+        assertEquals(Long.MAX_VALUE, RunBudgetPolicy.grantExpiry(1_000L, Long.MAX_VALUE))
+    }
+    @Test fun goalUsesItsOwnConfiguredBudgetsAndRetainsUnlimitedDuration() {
+        val limits = AgentRuntimeLimits(mainSoftRounds = 48, mainHardRounds = 64,
+            mainSoftTools = 100, mainHardTools = 300, mainHardMinutes = 0,
+            goalDefaultRounds = 12, goalDefaultTools = 500)
+        val goal = RunBudgetPolicy.goal(limits)
+        assertEquals(12, goal.softRounds)
+        assertEquals(12, goal.hardRounds)
+        assertEquals(100, goal.softToolCalls)
+        assertEquals(500, goal.hardToolCalls)
+        assertNull(goal.hardDurationMs)
+    }
+
     @Test fun mainHonorsUnlimitedFieldsAndChildKeepsAnyTighterInheritedLimits() {
         val limits = AgentRuntimeLimits(mainSoftRounds = 0, mainHardRounds = 0, mainHardMinutes = 5,
             subagentDefaultMaxRounds = 0, subagentDefaultMaxTools = 30, subagentDefaultTimeoutMinutes = 3)

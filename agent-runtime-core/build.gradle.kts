@@ -38,7 +38,7 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(project(":agent-browser"))
     implementation(project(":agent-terminal"))
-    api(project(":agent-workflow"))
+    implementation(project(":agent-workflow"))
     implementation(project(":agent-media"))
     implementation(project(":agent-run"))
     implementation(project(":agent-model"))

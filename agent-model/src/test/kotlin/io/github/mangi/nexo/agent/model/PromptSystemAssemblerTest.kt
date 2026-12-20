@@ -11,6 +11,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptSystemAssemblerTest {
+    @Test fun liveFactsChangeOnlyAfterTheFrozenInstructions() {
+        fun assemble(ports: Int): List<String> {
+            val messages = PromptSystemAssembler.buildSystemMessages(
+                config = TestPromptModel("provider", "model", "identity", supportsTools = true),
+                skillPrompt = PromptSkillProvider.EMPTY,
+                memoryContext = AgentMemoryContext.DISABLED,
+                rootAvailable = false,
+                runtimeSummary = PromptPlatformSummary(activeDevPortsCount = ports),
+            )
+            return (0 until messages.length()).map { messages.getJSONObject(it).getString("content") }
+        }
+        val first = assemble(1)
+        val next = assemble(2)
+        assertEquals(first.dropLast(1), next.dropLast(1))
+        assertTrue(first.last().contains("活跃开发端口=1"))
+        assertTrue(next.last().contains("活跃开发端口=2"))
+        val positions = io.github.mangi.nexo.agent.prompt.PromptBlockPosition.entries
+        assertEquals(14, positions.size)
+        assertEquals(listOf("system_top", "system_prefix"), positions.filter { it.frozenPrefix }.map { it.wireValue })
+    }
+
     @Test
     fun legacyMemoryMessageCarriesBreenoOriginsOnlyWhenPresent() {
         fun assemble(memory: AgentMemoryContext): JSONObject {

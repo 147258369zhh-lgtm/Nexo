@@ -26,7 +26,7 @@ data class ToolBatchSlot(
  * 一定排在它前面所有调用结算之后，模型给出的调用顺序仍然是唯一的依赖顺序。
  */
 object ToolBatchScheduler {
-    const val MAX_PARALLEL_READ_TOOLS = 3
+    const val MAX_PARALLEL_READ_TOOLS = 4
 
     /** 返回从 [start] 开始可同时执行的连续区间；不足两个调用时返回 null，由调用方串行执行。 */
     fun parallelReadRun(

@@ -19,7 +19,10 @@ fun isSafeBuiltinSkillInstallation(targetDir: File): Boolean {
 /** Upgrade only the exact previous bundled document; keep customized skills and neighboring files. */
 internal fun isPriorBundledButler(text: String): Boolean {
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(text.replace("\r\n", "\n").toByteArray())
-    return digest.joinToString("") { "%02x".format(it) } == "d7799ca12933954d4875f812ba837813885ef9e1080d0675c385be8e2bc3f6e2"
+    return digest.joinToString("") { "%02x".format(it) } in setOf(
+        "d7799ca12933954d4875f812ba837813885ef9e1080d0675c385be8e2bc3f6e2",
+        "e9138408e1845c5f494edc18f8fcafc86b553a39d9d5ac780e6f8cc36c434633",
+    )
 }
 
 /** 内置技能 manifest 条目。 */

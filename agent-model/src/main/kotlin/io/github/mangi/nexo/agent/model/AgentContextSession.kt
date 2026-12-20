@@ -173,10 +173,13 @@ class AgentContextSession(
                 compactor.compactMultiple(messages, systemCount, host.sensitiveToolCallIds(), absoluteRanges)
             } else {
                 val absoluteSelection = selection?.let { (it.first + systemCount)..(it.last + systemCount) }
-                compactor.compact(messages, systemCount, host.sensitiveToolCallIds(), absoluteSelection)
+                compactor.compact(
+                    messages, systemCount, host.sensitiveToolCallIds(), absoluteSelection,
+                    preserveFinalAnswerOnFallback = final && absoluteSelection == null,
+                )
             }
             var demotedCount = compactor.lastDemotedToolResults
-            var reasonCode = ""
+            var reasonCode = if (compactor.lastUsedDeterministicFallback) "DETERMINISTIC_FALLBACK" else ""
             var candidateTokens = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate))
             if (candidateTokens + toolTokens > budget.usableInputTokens) {
                 // 二次抢救：对摘要后残余的旧工具结果再做一次 L1 微压缩，避免因工具目录占比大白白丢弃有效摘要。
@@ -217,6 +220,9 @@ class AgentContextSession(
             if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
             host.checkActive()
             val failureCode = (failure as? AgentModelFailure)?.code
+            if (failureCode?.startsWith("RUN_") == true || failureCode?.startsWith("MODEL_BUDGET_") == true ||
+                failureCode?.startsWith("MODEL_COST_") == true || failure.javaClass.simpleName == "ModelBudgetDenied"
+            ) throw failure
             val canTryLocalRescue = failureCode != "ANTHROPIC_THINKING_CONTEXT_LOCKED" &&
                 failureCode != "PRIVATE_HISTORY_REQUIRES_LOCAL_MODEL" &&
                 selection == null && selections.isEmpty()

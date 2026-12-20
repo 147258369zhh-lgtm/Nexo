@@ -445,73 +445,62 @@ class RootShellTerminalController(
         val trimmed = command.trim()
         if (trimmed.isBlank()) return errorJson("INVALID_ARGUMENT", "command 不能为空")
         val timeout = timeoutMs.coerceIn(1_000, MAX_TIMEOUT_SECONDS * 1000)
-        val result = try {
-            runSessionCommand(session, trimmed, timeout)
-        } catch (interrupted: InterruptedException) {
-            try {
-                closeSession(session.id)
-            } finally {
-                Thread.currentThread().interrupt()
+        return TerminalLogCapture().use { capture ->
+            val result = try {
+                runSessionCommand(session, trimmed, timeout, capture)
+            } catch (interrupted: InterruptedException) {
+                try {
+                    closeSession(session.id)
+                } finally {
+                    Thread.currentThread().interrupt()
+                }
+                throw interrupted
             }
-            throw interrupted
+            result.rootRevocation?.let {
+                closeSession(session.id)
+                return rootRevocationJson(it)
+            }
+            val outcome = when {
+                result.timedOut -> "timed_out"
+                result.exitCode == 0 -> "succeeded"
+                else -> "failed"
+            }
+            val logMessage =
+                "Agent terminal action=exec outcome=$outcome session=true " +
+                    "identity=${session.identity} environment=${session.environment.wireName} " +
+                    "timeoutMs=$timeout commandChars=${trimmed.length} " +
+                    "exitCode=${result.exitCode}"
+            if (result.exitCode == 0) {
+                logger.info(logMessage)
+            } else {
+                logger.warn(logMessage)
+            }
+            if (result.timedOut || session.closed) {
+                closeSession(session.id)
+            }
+            val receipt = JSONObject()
+                .put("ok", result.exitCode == 0)
+                .put("tool", "terminal")
+                .put("action", "exec")
+                .put("session_id", session.id)
+                .put("identity", session.identity)
+                .put("environment", session.environment.wireName)
+                .put("cwd", result.cwd ?: session.cwd)
+                .put("runtime", session.runtime ?: JSONObject.NULL)
+                .put("status", when { result.timedOut -> "timed_out"; result.exitCode == -3 -> "cancelled"; result.exitCode == 0 -> "exited"; else -> "failed" })
+                .put("exit_code", result.exitCode)
+                .put("timed_out", result.timedOut)
+                .put("session_closed", result.timedOut || session.closed)
+            capture.attach(receipt, result.stdout, result.stderr, mergeStderr, result.stdoutTruncated, result.stderrTruncated)
+                .toString()
         }
-        result.rootRevocation?.let {
-            closeSession(session.id)
-            return rootRevocationJson(it)
-        }
-        val outcome = when {
-            result.timedOut -> "timed_out"
-            result.exitCode == 0 -> "succeeded"
-            else -> "failed"
-        }
-        val logMessage =
-            "Agent terminal action=exec outcome=$outcome session=true " +
-                "identity=${session.identity} environment=${session.environment.wireName} " +
-                "timeoutMs=$timeout commandChars=${trimmed.length} " +
-                "exitCode=${result.exitCode}"
-        if (result.exitCode == 0) {
-            logger.info(logMessage)
-        } else {
-            logger.warn(logMessage)
-        }
-        if (result.timedOut || session.closed) {
-            closeSession(session.id)
-        }
-        val rawStdout = if (mergeStderr && result.stderr.isNotBlank()) {
-            result.stdout + "\n[stderr]\n" + result.stderr
-        } else {
-            result.stdout
-        }
-        val stdout = rawStdout.truncateForJson()
-        val stderr = if (mergeStderr) "" else result.stderr.truncateForJson()
-        val stdoutTruncated = result.stdoutTruncated || rawStdout.length > MAX_OUTPUT_CHARS ||
-            (mergeStderr && result.stderrTruncated)
-        val stderrTruncated = !mergeStderr && (result.stderrTruncated || result.stderr.length > MAX_OUTPUT_CHARS)
-        return JSONObject()
-            .put("ok", result.exitCode == 0)
-            .put("tool", "terminal")
-            .put("action", "exec")
-            .put("session_id", session.id)
-            .put("identity", session.identity)
-            .put("environment", session.environment.wireName)
-            .put("cwd", result.cwd ?: session.cwd)
-            .put("runtime", session.runtime ?: JSONObject.NULL)
-            .put("status", when { result.timedOut -> "timed_out"; result.exitCode == -3 -> "cancelled"; result.exitCode == 0 -> "exited"; else -> "failed" })
-            .put("exit_code", result.exitCode)
-            .put("timed_out", result.timedOut)
-            .put("stdout", stdout)
-            .put("stderr", stderr)
-            .put("stdout_truncated", stdoutTruncated)
-            .put("stderr_truncated", stderrTruncated)
-            .put("output_truncated", stdoutTruncated || stderrTruncated)
-            .put("session_closed", result.timedOut || session.closed)
-            .toString()
     }
 
     private fun runSessionCommand(
         session: TerminalSession,
         command: String,
-        timeoutMs: Int
+        timeoutMs: Int,
+        capture: TerminalLogCapture? = null,
     ): SessionCommandResult = synchronized(session.lock) {
         val controller = RunExecutionScope.current()
         controller?.throwIfCancelled()
@@ -521,7 +510,7 @@ class RootShellTerminalController(
         }
         try {
             controller?.throwIfCancelled()
-            processSupervisor.runSessionCommandLocked(session, command, timeoutMs).also { controller?.throwIfCancelled() }
+            processSupervisor.runSessionCommandLocked(session, command, timeoutMs, capture).also { controller?.throwIfCancelled() }
         } finally {
             binding?.close()
         }
@@ -544,53 +533,46 @@ class RootShellTerminalController(
         val setup = if (safeCwd == androidWorkspace()) "mkdir -p ${shellQuote(safeCwd)} && " else ""
         val probeMarker = TerminalExecutionProbe.marker()
         val fullCommand = "${setup}cd ${shellQuote(safeCwd)} && export TERM=dumb NO_COLOR=1 && {\n${TerminalExecutionProbe.script(probeMarker)}\n$trimmed\n}"
-        val result = runText(
-            identity = normalizedIdentity,
-            command = fullCommand,
-            timeoutSeconds = timeout.toLong(),
-            environment = environment,
-            rootLifetime = rootLifetime,
-        )
-        result.rootRevocation?.let { return rootRevocationJson(it) }
-        val outcome = when (result.exitCode) {
-            0 -> "succeeded"
-            -2 -> "timed_out"
-            else -> "failed"
+        return TerminalLogCapture(marker = probeMarker).use { capture ->
+            val result = runText(
+                capture = capture,
+                identity = normalizedIdentity,
+                command = fullCommand,
+                timeoutSeconds = timeout.toLong(),
+                environment = environment,
+                rootLifetime = rootLifetime,
+            )
+            result.rootRevocation?.let { return rootRevocationJson(it) }
+            val outcome = when (result.exitCode) {
+                0 -> "succeeded"
+                -2 -> "timed_out"
+                else -> "failed"
+            }
+            val logMessage =
+                "Agent terminal action=exec outcome=$outcome identity=$normalizedIdentity " +
+                    "environment=${environment.wireName} " +
+                    "timeoutSeconds=$timeout commandChars=${trimmed.length} exitCode=${result.exitCode}"
+            if (result.exitCode == 0) {
+                logger.info(logMessage)
+            } else {
+                logger.warn(logMessage)
+            }
+            val observation = TerminalExecutionProbe.extract(result.output, probeMarker, normalizedIdentity, environment)
+            val receipt = JSONObject()
+                .put("ok", result.exitCode == 0)
+                .put("tool", "terminal")
+                .put("action", "exec")
+                .put("identity", normalizedIdentity)
+                .put("environment", environment.wireName)
+                .put("cwd", safeCwd)
+                .put("runtime", observation.runtime ?: JSONObject.NULL)
+                .put("status", when { processSupervisor.isClosing || result.exitCode == -3 -> "cancelled"; result.exitCode == -2 -> "timed_out"; result.exitCode == 0 -> "exited"; else -> "failed" })
+                .put("exit_code", result.exitCode)
+                .put("timed_out", result.exitCode == -2)
+            capture.attach(receipt, observation.text, result.stderr, mergeStderr, result.outputTruncated, result.stderrTruncated,
+                result.stdoutDrainIncomplete, result.stderrDrainIncomplete)
+                .toString()
         }
-        val logMessage =
-            "Agent terminal action=exec outcome=$outcome identity=$normalizedIdentity " +
-                "environment=${environment.wireName} " +
-                "timeoutSeconds=$timeout commandChars=${trimmed.length} exitCode=${result.exitCode}"
-        if (result.exitCode == 0) {
-            logger.info(logMessage)
-        } else {
-            logger.warn(logMessage)
-        }
-        val observation = TerminalExecutionProbe.extract(result.output, probeMarker, normalizedIdentity, environment)
-        val rawStdout = if (mergeStderr && result.stderr.isNotBlank()) {
-            observation.text + "\n[stderr]\n" + result.stderr
-        } else {
-            observation.text
-        }
-        val stdout = rawStdout.truncateForJson()
-        val stderr = if (mergeStderr) "" else result.stderr.truncateForJson()
-        return JSONObject()
-            .put("ok", result.exitCode == 0)
-            .put("tool", "terminal")
-            .put("action", "exec")
-            .put("identity", normalizedIdentity)
-            .put("environment", environment.wireName)
-            .put("cwd", safeCwd)
-            .put("runtime", observation.runtime ?: JSONObject.NULL)
-            .put("status", when { processSupervisor.isClosing || result.exitCode == -3 -> "cancelled"; result.exitCode == -2 -> "timed_out"; result.exitCode == 0 -> "exited"; else -> "failed" })
-            .put("exit_code", result.exitCode)
-            .put("timed_out", result.exitCode == -2)
-            .put("stdout", stdout)
-            .put("stderr", stderr)
-            .put("stdout_truncated", result.outputTruncated || rawStdout.length > MAX_OUTPUT_CHARS || (mergeStderr && result.stderrTruncated))
-            .put("stderr_truncated", !mergeStderr && (result.stderrTruncated || result.stderr.length > MAX_OUTPUT_CHARS))
-            .put("output_truncated", result.outputTruncated || result.stderrTruncated || rawStdout.length > MAX_OUTPUT_CHARS || result.stderr.length > MAX_OUTPUT_CHARS)
-            .toString()
     }
 
     fun fileTool(name: String, args: JSONObject): String {
@@ -782,6 +764,7 @@ class RootShellTerminalController(
         if (environment.isLinux) executionContext.linuxRootfsPath else null
 
     private fun runText(
+        capture: TerminalLogCapture,
         identity: String,
         command: String,
         timeoutSeconds: Long,
@@ -789,6 +772,7 @@ class RootShellTerminalController(
         rootLifetime: RootExecutionLifetime?,
     ): ShellTextResult {
         val result = runProcess(
+            capture = capture,
             identity = identity,
             command = command,
             timeoutSeconds = timeoutSeconds,
@@ -804,10 +788,13 @@ class RootShellTerminalController(
             outputTruncated = result.outputTruncated,
             stderrTruncated = result.stderrTruncated,
             rootRevocation = result.rootRevocation,
+            stdoutDrainIncomplete = result.stdoutDrainIncomplete,
+            stderrDrainIncomplete = result.stderrDrainIncomplete,
         )
     }
 
     private fun runProcess(
+        capture: TerminalLogCapture,
         identity: String,
         command: String,
         timeoutSeconds: Long,
@@ -817,6 +804,8 @@ class RootShellTerminalController(
         rootLifetime: RootExecutionLifetime?,
     ): OneShotShellResult =
         runOneShotShell(
+            stdoutTap = capture.stdout::accept,
+            stderrTap = capture.stderr::accept,
             processSupervisor = processSupervisor,
             identity = identity,
             command = command,
@@ -851,5 +840,7 @@ class RootShellTerminalController(
         val outputTruncated: Boolean = false,
         val stderrTruncated: Boolean = false,
         val rootRevocation: RootCommandRevocation? = null,
+        val stdoutDrainIncomplete: Boolean = false,
+        val stderrDrainIncomplete: Boolean = false,
     )
 }

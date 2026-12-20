@@ -58,6 +58,8 @@ class SubagentInvocationTest {
         SubagentSessionStore.withInvocation("report", call(), { false }, { listOf(SubagentProfile.EXPLORE) }) {
             val profile = it.profile(resolved) { error("not a read-only workflow") }
             val report = SubagentReport(it, profile, resolved) { 12345 }
+            assertTrue(report.modelConfig(io.github.mangi.nexo.agent.prompt.PromptRunScope(), "parent prefix")
+                .systemPrompt.startsWith("parent prefix\n\n"))
             val success = report.success("full output", 5, "command")
             val completed = JSONObject(success.content)
             assertEquals("command", success.command)
@@ -69,6 +71,9 @@ class SubagentInvocationTest {
             assertEquals(it.subagentId, failed.getString("subagent_id"))
             assertEquals("partial", failed.getString("partial_output"))
             assertTrue(failed.has("resume_hint"))
+            val longFailure = JSONObject(report.failure(false, "e".repeat(700), "p".repeat(2000), null).content)
+            assertEquals(500, longFailure.getString("message").length)
+            assertEquals(1000, longFailure.getString("partial_output").length)
             val cancelled = JSONObject(report.failure(true, "stopped", "", null).content)
             assertFalse(cancelled.has("partial_output") || cancelled.has("resume_hint"))
             success

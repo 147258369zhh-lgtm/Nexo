@@ -119,14 +119,13 @@ internal class AgentRuntimeRunExecutor(
         )
         val grantStartedAt = System.currentTimeMillis()
         fun grantExpiresAt(): Long {
-            val duration = runBudgetGuard.effectiveBudget().hardDurationMs ?: 60L * 60_000L
-            return if (duration >= Long.MAX_VALUE - grantStartedAt) Long.MAX_VALUE else grantStartedAt + duration
+            return RunBudgetPolicy.grantExpiry(grantStartedAt, runBudgetGuard.effectiveBudget().hardDurationMs)
         }
 
         val archivedEvents = AgentRunArchiveStore.createEventBuffer(request.handoff)
         val skillEvidence = SkillRunEvidence()
         var entrySurfaceGuard: EntrySurfaceGuard? = null
-        var toolExecutor: AutoCloseable? = null
+        val toolResources = RunToolResources()
         var toolsBinding: AutoCloseable? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
@@ -137,6 +136,7 @@ internal class AgentRuntimeRunExecutor(
         var executionDeadline: AutoCloseable? = null
         var env: PreparedRunEnvironment? = null
         var memoryConversationId: String? = null
+        var cleanupStop: Exception? = null
         var executionPhase = "prepare"
         val timing = AgentRunTiming(AndroidAgentLogger)
 
@@ -177,9 +177,10 @@ internal class AgentRuntimeRunExecutor(
                 currentPermissions = currentPermissions, entrySurfaceGuard = entrySurfaceGuard,
                 guiRun = activeGuiRun, browserKey = browserKey,
                 skillEvidence = skillEvidence,
+                retainDuringSetup = toolResources::retain,
                 onEvent = { ev -> publication.acceptEvent(session, ev, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical) },
             )
-            toolExecutor = activeRouter.routingExecutor
+            toolResources.replaceLocalExecutor(activeRouter.routingExecutor)
             toolsBinding = runController.register(activeRouter.routingExecutor::close)
             timing.preparationFinished(prepared.skillContext.installedSkills.size)
 
@@ -314,7 +315,7 @@ internal class AgentRuntimeRunExecutor(
                 (request.operation == AgentRuntimeWire.OP_CHAT && AuxiliaryHistoryPrivacy.requiresDevice(request.history))
             if (prepared.skillDraftCommand) runCatching {
                 SkillEvolution.finishDraft(appContext, request.runId, auxiliaryLocalOnly)
-            }.onFailure { AndroidAgentLogger.warn("Skill draft privacy settlement unavailable: type=${it.safeLogType()}") }
+            }.onFailure { reportAuxiliaryFailure("Skill draft privacy settlement", it) }
             if (prepared.projectReceipt == null && !prepared.explicitMemoryCommand && !prepared.skillDraftCommand &&
                 !skillEvidence.truncated && !runController.isCancelled && prepared.roleplayContext == null &&
                 request.operation == AgentRuntimeWire.OP_CHAT
@@ -326,7 +327,7 @@ internal class AgentRuntimeRunExecutor(
                             LayeredMemoryRouting.experienceScope(prepared.subjectMemory), request.prompt, skillEvidence.events, completed = true,
                         )
                     }
-                }.onFailure { AndroidAgentLogger.warn("Memory experience capture unavailable: type=${it.safeLogType()}") }
+                }.onFailure { reportAuxiliaryFailure("Memory experience capture", it) }
                 runCatching {
                     SkillEvolution.capture(
                         appContext, request.runId,
@@ -334,7 +335,7 @@ internal class AgentRuntimeRunExecutor(
                         request.prompt, skillEvidence.events, skillEvidence.usedIds,
                         trustedUserTurn = prepared.trustedMemoryTurn, onDeviceOnly = auxiliaryLocalOnly,
                     )
-                }.onFailure { AndroidAgentLogger.warn("Skill experience capture unavailable: type=${it.safeLogType()}") }
+                }.onFailure { reportAuxiliaryFailure("Skill experience capture", it) }
             }
             AgentRuntimeWire.RunResult(
                 runId = request.runId, ok = true, content = completedResponse.content,
@@ -357,26 +358,30 @@ internal class AgentRuntimeRunExecutor(
                 archivedEvents, entrySurfaceGuard, checkpointRecorder,
             )
         } finally {
-            val activeRecovered = env?.recoveredInput
-            if (activeRecovered != null && !suspendedForApproval) {
-                runCatching { RecoveredRunInputStore(appContext).use { it.finish(request.runId, response != null) } }
-            }
-            if (!suspendedForApproval) {
-                skillEvidence.recordUsage(
-                    request, response != null, interrupted = { cancelled || runController.isCancelled },
-                    recordLocal = { ids, success ->
-                        SkillUsageStore(appContext).recordRun(skillIds = ids, successful = success, runId = request.runId)
-                    },
-                    recordEvolution = { ids, success -> SkillEvolution.recordUse(appContext, request.runId, ids, success) },
-                )
-            }
+            toolResources.retainAll(toolsBinding, guiRun, browserBinding, executionDeadline)
             MemoryAutomationCapture.activeRuns.decrementAndGet()
-            runCatching { MemoryAutomationSettingsStore.touch(appContext) }
-            runCatching { toolsBinding?.close() }
-            runCatching { toolExecutor?.close() }
-            runCatching { guiRun?.close() }
-            runCatching { browserBinding?.close() }
-            runCatching { executionDeadline?.close() }
+            cleanupStop = toolResources.cleanup(
+                { toolResources.close() },
+                {
+                    val activeRecovered = env?.recoveredInput
+                    if (activeRecovered != null && !suspendedForApproval) {
+                        RecoveredRunInputStore(appContext).use { it.finish(request.runId, response != null) }
+                    }
+                },
+                {
+                    if (!suspendedForApproval) {
+                        skillEvidence.recordUsage(
+                            request, response != null, interrupted = { cancelled || runController.isCancelled },
+                            recordLocal = { ids, success ->
+                                SkillUsageStore(appContext).recordRun(skillIds = ids, successful = success, runId = request.runId)
+                            },
+                            recordEvolution = { ids, success -> SkillEvolution.recordUse(appContext, request.runId, ids, success) },
+                        )
+                    }
+                },
+                { MemoryAutomationSettingsStore.touch(appContext) },
+            )
+            if (suspendedForApproval) cleanupStop?.let { throw it }
         }
 
         return withContext(kotlinx.coroutines.NonCancellable) {
@@ -384,6 +389,13 @@ internal class AgentRuntimeRunExecutor(
                 session, request, canonicalRun.runId, originCanonical, result, response, cancelled,
                 archivedEvents, checkpointRecorder, entrySurfaceGuard,
             )
-        }
+        }.also { cleanupStop?.let { failure -> throw failure } }
+    }
+
+    private fun reportAuxiliaryFailure(operation: String, failure: Throwable) {
+        if (failure is kotlinx.coroutines.CancellationException || failure is InterruptedException ||
+            failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || failure is Error
+        ) throw failure
+        AndroidAgentLogger.warn("$operation unavailable: type=${failure.safeLogType()}")
     }
 }

@@ -50,6 +50,7 @@ dependencies {
     implementation(project(":core-runtime"))
     implementation(project(":agent-knowledge"))
     implementation(project(":agent-runtime-core"))
+    implementation(project(":agent-workflow"))
     api(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

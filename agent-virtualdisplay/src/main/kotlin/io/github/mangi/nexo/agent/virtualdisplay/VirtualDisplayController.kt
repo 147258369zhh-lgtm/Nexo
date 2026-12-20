@@ -317,9 +317,26 @@ object VirtualDisplayController : RunDisplaySessions {
     fun leaseRejectionCode(lease: VirtualDisplayLease?): String =
         controllerFor(lease)?.leaseRejectionCode(lease) ?: "DISPLAY_LEASE_EXPIRED"
 
-    fun registerRunGuiControl(runId: String, pause: () -> Boolean, resume: () -> Unit) {
-        if (runId.isBlank()) return
-        runGuiControlHooks[runId] = RunGuiControlHooks(pause, resume)
+    fun registerRunGuiControl(runId: String, pause: () -> Boolean, resume: () -> Unit): AutoCloseable {
+        if (runId.isBlank()) return AutoCloseable {}
+        val hooks = RunGuiControlHooks(pause, resume)
+        synchronized(allocationLock) { runGuiControlHooks[runId] = hooks }
+        return AutoCloseable {
+            synchronized(allocationLock) {
+                if (runGuiControlHooks.remove(runId, hooks)) {
+                    runControllers.remove(runId)
+                    // Covers launch failures before registration and replacement displays after recovery.
+                    controllers.values.toList().forEach { controller ->
+                        val current = controller.snapshots.value
+                        if (current.ownerRunId == runId) {
+                            val lease = current.lease
+                            if (lease != null) controller.releaseLease(lease)
+                            else if (controller.releaseForOwner(runId, null)) cleanupReleased(controller)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun unregisterRunGuiControl(runId: String) {

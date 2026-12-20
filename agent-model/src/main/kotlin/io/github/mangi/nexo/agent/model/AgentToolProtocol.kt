@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
 import org.json.JSONObject
+import org.json.JSONArray
 
 /** Shared model call and receipt format. A parsed call still requires runtime authorization. */
 object AgentToolProtocol {
@@ -53,6 +54,7 @@ object AgentToolProtocol {
                 val rawCall = rawCalls.optJSONObject(index) ?: JSONObject()
                 val function = rawCall.optJSONObject("function")
                 val arguments = function?.opt("arguments")
+                val name = function?.optString("name")?.trim().orEmpty().ifBlank { "unknown_tool" }
                 val candidateId = rawCall.optString("id").ifBlank { "tool_call_$index" }
                 val stableId = if (usedIds.add(candidateId)) {
                     candidateId
@@ -64,14 +66,16 @@ object AgentToolProtocol {
                 add(
                     ToolCall(
                         id = stableId,
-                        name = function?.optString("name")?.trim().orEmpty().ifBlank { "unknown_tool" },
+                        name = name,
                         argumentsJson = when (arguments) {
                             is JSONObject -> arguments.toString()
                             is String -> arguments.ifBlank { "{}" }
+                            is JSONArray -> if (name == "plan_manage") arguments.toString() else "{}"
                             else -> "{}"
                         },
                         invalidArgumentShape = preserveInvalidShape && arguments != null &&
-                            arguments != JSONObject.NULL && arguments !is String && arguments !is JSONObject,
+                            arguments != JSONObject.NULL && arguments !is String && arguments !is JSONObject &&
+                            !(name == "plan_manage" && arguments is JSONArray),
                     )
                 )
             }

@@ -19,6 +19,18 @@ object RunBudgetPolicy {
         )
     }
 
+    fun goal(limits: AgentRuntimeLimits): RunBudget = main(limits).copy(
+        softRounds = limits.mainSoftRounds.takeIf { it > 0 }?.coerceAtMost(limits.goalDefaultRounds),
+        hardRounds = limits.goalDefaultRounds,
+        softToolCalls = limits.mainSoftTools.takeIf { it > 0 }?.coerceAtMost(limits.goalDefaultTools),
+        hardToolCalls = limits.goalDefaultTools,
+    )
+
+    fun grantExpiry(startedAt: Long, hardDurationMs: Long?): Long {
+        val duration = hardDurationMs ?: return Long.MAX_VALUE
+        return if (duration >= Long.MAX_VALUE - startedAt) Long.MAX_VALUE else startedAt + duration
+    }
+
     fun child(base: RunBudget, limits: AgentRuntimeLimits): RunBudget {
         return base.intersect(
             RunBudget(

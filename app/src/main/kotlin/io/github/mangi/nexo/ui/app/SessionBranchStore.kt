@@ -70,6 +70,10 @@ internal class SessionBranchStore(
     var conversationsById: PersistentMap<String, AgentChatHomeUiState> =
         initialConversations.conversationsById.toPersistentMap()
         private set
+    // Only the active, completely untouched draft can be absent from Room and the sidebar.
+    private var unpublishedId: String? = null
+    val publishedConversations: PersistentMap<String, AgentChatHomeUiState>
+        get() = unpublishedId?.let { conversationsById.removing(it) } ?: conversationsById
     var conversationTitles: Map<String, String> = initialConversations.titles
         private set
     var conversationUpdatedAt: PersistentMap<String, Long> =
@@ -144,8 +148,9 @@ internal class SessionBranchStore(
     val state: StateFlow<SessionBranchUiState> = _state.asStateFlow()
 
     fun startObservers() {
+        val initialIds = publishedConversations.keys
         scope.launch(ioDispatcher) {
-            storage.ensureExtensions(conversationsById.keys, System.currentTimeMillis()) { conversationUpdatedAt[it] }
+            storage.ensureExtensions(initialIds, System.currentTimeMillis()) { conversationUpdatedAt[it] }
             storage.observeExtensions().collectLatest { snapshot ->
                 withContext(mainImmediateDispatcher) { applyExtensionsSnapshot(snapshot) }
             }
@@ -181,6 +186,7 @@ internal class SessionBranchStore(
     fun selectConversation(conversationId: String) {
         if (homeState.messageEdit != null) ports.onCancelMessageEdit()
         val state = conversationsById[conversationId] ?: return
+        if (conversationId != selectedConversationId) leaveDraft()
         conversationLoading.select(
             alreadyLoaded = state.isConversationLoaded,
             showSelection = {
@@ -225,6 +231,7 @@ internal class SessionBranchStore(
                     input = current.input,
                     pendingImages = current.pendingImages,
                     pendingFileReferences = current.pendingFileReferences,
+                    selectedSkillIds = current.selectedSkillIds,
                     workflowMode = workflowMode,
                 )
                 snapshotPersister.adoptConversation(
@@ -238,6 +245,7 @@ internal class SessionBranchStore(
                         input = latest.input,
                         pendingImages = latest.pendingImages,
                         pendingFileReferences = latest.pendingFileReferences,
+                        selectedSkillIds = latest.selectedSkillIds,
                     ),
                     updateTimestamp = false,
                 )
@@ -310,21 +318,56 @@ internal class SessionBranchStore(
         }
     }
 
-    fun createConversation() {
+    private fun leaveDraft() {
+        val id = unpublishedId ?: return
+        if (storage.hasPendingInput(id)) {
+            publishDraft(id)
+            persistConversations()
+        } else {
+            unpublishedId = null
+            conversationsById = conversationsById.removing(id)
+            conversationUpdatedAt = conversationUpdatedAt.removing(id)
+            storage.untrackPending(id)
+        }
+    }
+
+    private fun publishDraft(id: String) {
+        if (id != unpublishedId) return
+        unpublishedId = null
+        conversationUpdatedAt = conversationUpdatedAt.putting(id, System.currentTimeMillis())
+        ensureConversationExtension(id)
+        ports.onSummariesChanged()
+    }
+
+    private fun prepareSelectionChange() {
         conversationLoading.clearSelection()
         if (homeState.messageEdit != null) ports.onCancelMessageEdit()
+        leaveDraft()
         ports.onInvalidateAttachments()
-        selectedConversationId = null
-        updateHomeState(emptyChatState(defaultThinkingEnabled))
-        ports.onRestoreAttachmentDraft(null)
+    }
+
+    internal fun openEmptyDraft() {
+        val id = "draft-${java.util.UUID.randomUUID()}"
+        val empty = emptyChatState(defaultThinkingEnabled)
+        storage.trackPending(id)
+        unpublishedId = id
+        conversationsById = conversationsById.putting(id, empty)
+        selectedConversationId = id
+        updateHomeState(empty)
+        ports.onSelectionChanged(id)
+        ports.onRestoreAttachmentDraft(id)
         ports.onModelRefresh()
+    }
+
+    fun createConversation() {
+        prepareSelectionChange()
+        openEmptyDraft()
         ports.onClearSearch()
-        ports.onSelectionChanged(null)
         persistConversations()
     }
 
     fun startCharacterConversation(binding: RoleplayBinding, greeting: String) {
-        createConversation()
+        prepareSelectionChange()
         val id = newConversationId()
         val greetingId = "greeting-$id"
         val text = CharacterMacros.expand(
@@ -345,6 +388,7 @@ internal class SessionBranchStore(
         updateHomeState(nextHome)
         conversationTitles = conversationTitles + (id to uniqueConversationTitle(binding.characterName, id))
         updateConversation(id, nextHome)
+        ports.onModelRefresh()
         ports.onClearSearch()
         ports.onSelectionChanged(id)
         ports.onSummariesChanged()
@@ -397,6 +441,7 @@ internal class SessionBranchStore(
     }
 
     fun deleteSettledConversation(conversationId: String) {
+        forgetPendingDraft(conversationId)
         pendingBranchDrafts = pendingBranchDrafts - conversationId
         ports.onRemovePendingDelete(conversationId)
         ports.onInvalidateAutoTitle(conversationId)
@@ -417,9 +462,7 @@ internal class SessionBranchStore(
                 ports.onRestoreAttachmentDraft(nextId)
                 selectConversation(nextId)
             } else {
-                selectedConversationId = null
-                updateHomeState(emptyChatState(defaultThinkingEnabled))
-                ports.onModelRefresh()
+                openEmptyDraft()
             }
         }
         ports.onSelectionChanged(selectedConversationId)
@@ -451,6 +494,7 @@ internal class SessionBranchStore(
         val trimmed = title.trim()
         if (trimmed.isBlank()) return
         ports.onInvalidateAutoTitle(conversationId)
+        publishDraft(conversationId)
         conversationTitles = conversationTitles + (conversationId to trimmed)
         conversationUpdatedAt = conversationUpdatedAt.putting(conversationId, System.currentTimeMillis())
         ports.onSummariesChanged()
@@ -463,6 +507,7 @@ internal class SessionBranchStore(
 
     fun setConversationPinned(conversationId: String, pinned: Boolean): Deferred<Boolean>? {
         if (conversationId !in conversationsById || (conversationId in conversationPinnedIds) == pinned) return null
+        publishDraft(conversationId)
         conversationPinnedIds = if (pinned) conversationPinnedIds + conversationId else conversationPinnedIds - conversationId
         ports.onSummariesChanged()
         return persistConversations()
@@ -559,8 +604,9 @@ internal class SessionBranchStore(
 
     fun moveCurrentDraftToNewConversation() {
         val draft = homeState
-        selectedConversationId = null
-        updateHomeState(
+        prepareSelectionChange()
+        openEmptyDraft()
+        updateCurrentConversation(
             emptyChatState(defaultThinkingEnabled).copy(
                 input = draft.input,
                 thinkingEnabled = draft.reasoningEffort.enablesReasoning,
@@ -569,9 +615,10 @@ internal class SessionBranchStore(
                 pendingImages = draft.pendingImages,
                 pendingFileReferences = draft.pendingFileReferences,
                 modelId = draft.modelId,
+                selectedSkillIds = draft.selectedSkillIds,
             ),
         )
-        ports.onSelectionChanged(null)
+        persistConversations()
     }
 
     fun updateConversation(conversationId: String, state: AgentChatHomeUiState, updateTimestamp: Boolean = true) {
@@ -602,12 +649,23 @@ internal class SessionBranchStore(
         if (isNewConversation) ensureConversationExtension(conversationId)
         if (updateTimestamp) conversationUpdatedAt = conversationUpdatedAt.putting(conversationId, System.currentTimeMillis())
         if (conversationId == selectedConversationId) updateHomeState(state)
+        if (conversationId == unpublishedId && (
+                state.messages.isNotEmpty() || state.history.isNotEmpty() || state.input.isNotEmpty() ||
+                    state.pendingImages.isNotEmpty() || state.pendingFileReferences.isNotEmpty() ||
+                    state.selectedSkillIds.isNotEmpty() || state.modelId != null || state.roleplay != null ||
+                    state.workflowMode != before?.workflowMode || state.queuedMessages.isNotEmpty() ||
+                    (updateTimestamp && before?.reasoningEffort != state.reasoningEffort)
+            )
+        ) {
+            publishDraft(conversationId)
+            persistConversations()
+        }
     }
 
     fun persistConversations(onSaved: (() -> Unit)? = null): Deferred<Boolean> {
         val drafts = pendingBranchDrafts.values.toList()
         val snapshot = AgentConversationStore.Snapshot(
-            selectedConversationId, conversationsById, conversationTitles,
+            selectedConversationId?.takeUnless { it == unpublishedId }, publishedConversations, conversationTitles,
             conversationUpdatedAt, conversationPinnedIds, branchDrafts = drafts,
         )
         return snapshotPersister.enqueue(snapshot, onSaved) { loaded ->
@@ -627,6 +685,8 @@ internal class SessionBranchStore(
             pendingBranchDrafts = emptyMap()
             conversationLoading.clearSelection()
             ports.onResetSearchForBackup()
+            unpublishedId?.let(storage::untrackPending)
+            unpublishedId = null
             selectedConversationId = snapshot.selectedConversationId
             conversationsById = snapshot.conversationsById.toPersistentMap()
             conversationTitles = snapshot.titles
@@ -635,9 +695,12 @@ internal class SessionBranchStore(
             conversationPinnedIds = snapshot.pinnedIds
             snapshotPersister.replaceRestoreBaseline(snapshot)
             ports.onResetAttachmentsForBackup()
-            ports.onRestoreAttachmentDraft(selectedConversationId)
-            updateHomeState(selectedConversationId?.let(conversationsById::get) ?: emptyChatState(defaultThinkingEnabled))
-            ports.onModelRefresh()
+            val selected = selectedConversationId
+            if (selected == null) openEmptyDraft() else {
+                updateHomeState(conversationsById.getValue(selected))
+                ports.onRestoreAttachmentDraft(selected)
+                ports.onModelRefresh()
+            }
             ports.onSelectionChanged(selectedConversationId)
             ports.onSummariesChanged()
         }
@@ -670,8 +733,9 @@ internal class SessionBranchStore(
     internal fun replaceUnboundHomeState(next: AgentChatHomeUiState) = updateHomeState(next)
 
     internal fun applyLoadedAttachmentDraft(conversationId: String?, next: AgentChatHomeUiState) {
-        if (conversationId == null) updateHomeState(next)
-        else {
+        if (conversationId == null) {
+            if (selectedConversationId == null) updateHomeState(next)
+        } else if (conversationId in conversationsById) {
             conversationsById = conversationsById.putting(conversationId, next)
             if (selectedConversationId == conversationId) updateHomeState(next)
         }
@@ -681,16 +745,21 @@ internal class SessionBranchStore(
     internal fun removeConversationTitle(conversationId: String) { conversationTitles = conversationTitles - conversationId }
     internal fun putUpdatedAt(conversationId: String, millis: Long) { conversationUpdatedAt = conversationUpdatedAt.putting(conversationId, millis) }
 
+    private fun forgetPendingDraft(id: String) {
+        if (unpublishedId == id) unpublishedId = null
+        if (id.startsWith("draft-")) storage.untrackPending(id)
+    }
+
     internal fun removeEmptiedConversation(conversationId: String) {
+        forgetPendingDraft(conversationId)
         conversationsById = conversationsById.removing(conversationId)
         conversationTitles = conversationTitles - conversationId
         conversationUpdatedAt = conversationUpdatedAt.removing(conversationId)
         conversationMessageActivity = conversationMessageActivity.removing(conversationId)
-        ports.onInvalidateAttachments()
-        selectedConversationId = null
-        updateHomeState(emptyChatState(defaultThinkingEnabled))
-        ports.onModelRefresh()
-        ports.onSelectionChanged(null)
+        if (selectedConversationId == conversationId) {
+            ports.onInvalidateAttachments()
+            openEmptyDraft()
+        }
         ports.onSummariesChanged()
         persistConversations(onSaved = {
             if (!storage.unbindPrompt(conversationId)) AndroidAgentLogger.warn("Conversation prompt binding cleanup failed")

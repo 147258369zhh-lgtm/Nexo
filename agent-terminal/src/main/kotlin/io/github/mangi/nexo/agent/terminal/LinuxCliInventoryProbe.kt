@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /**
@@ -69,9 +70,19 @@ object LinuxCliInventoryProbe {
         return CURATED_BINARIES.filter { name ->
             binDirs.any { dir ->
                 val candidate = File(dir, name)
-                candidate.isFile || Files.isSymbolicLink(candidate.toPath())
+                isInstalled(rootfs, candidate)
             }
         }
+    }
+
+    // Resolve only inside this rootfs. Broken links and host-side binaries are not guest tools.
+    private fun isInstalled(rootfs: File, candidate: File): Boolean = try {
+        candidate.isFile && candidate.length() > 0 && Files.isExecutable(candidate.toPath()) &&
+            candidate.canonicalFile.toPath().startsWith(rootfs.canonicalFile.toPath())
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     fun formatCompactPromptLine(

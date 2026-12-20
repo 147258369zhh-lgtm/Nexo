@@ -9,7 +9,9 @@ import org.json.JSONArray
 object WorkflowPlanJsonCodec {
     fun parsePlanSteps(array: JSONArray): List<PlanStep> = buildList {
         for (index in 0 until array.length()) {
-            val item = array.getJSONObject(index)
+            val item = array.optJSONObject(index) ?: array.optString(index).trim().takeIf(String::isNotBlank)
+                ?.let { org.json.JSONObject().put("title", it) }
+                ?: continue
             val parsedEffect = runCatching {
                 EffectClass.valueOf(
                     item.optString("effect").trim().uppercase(java.util.Locale.ROOT).ifBlank { EffectClass.READ.name },

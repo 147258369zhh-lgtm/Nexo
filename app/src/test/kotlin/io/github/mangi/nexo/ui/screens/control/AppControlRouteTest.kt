@@ -28,6 +28,7 @@ class AppControlRouteTest {
 
     @Test
     fun staticRoutesCoverControlAndKnowledgeAreas() {
+        assertEquals(AppRoute.SettingsHistory, appControlRoute("settings_history"))
         assertEquals(AppRoute.SharedFolders, appControlRoute("shared_folders"))
         assertEquals(AppRoute.SpeechRecognition, appControlRoute("speech_recognition"))
         assertEquals(AppRoute.SpeechSynthesis, appControlRoute("speech_synthesis"))

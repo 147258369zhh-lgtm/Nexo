@@ -17,14 +17,19 @@ fun <C : ModelRunControl> AgentContextCompactor(
     controller: C,
     roleplay: Boolean = false,
     metricsScope: AgentMetricScope? = null,
-    summaryConfig: ModelConfig = config,
+    summaryConfig: ModelConfig? = config,
     summaryProvider: ModelProvider<C> = provider,
     operationId: String = "",
     compactionHookText: String = "",
 ) = AgentContextCompactor(config.knownContextWindow, operationId, ContextCompactionRuntime(controller)) { sensitive ->
+    val selectedConfig = if (sensitive) config else summaryConfig
+    val selectedProvider = if (sensitive) provider else summaryProvider
+    if (selectedConfig == null || LocalEngineKind.fromProviderId(selectedProvider.id) != null) {
+        throw AgentModelFailure("AUXILIARY_MODEL_UNAVAILABLE", false, "摘要模型不可用。")
+    }
     AgentContextSummarizer(
-        config = if (sensitive) config else summaryConfig,
-        provider = if (sensitive) provider else summaryProvider,
+        config = selectedConfig,
+        provider = selectedProvider,
         controller = controller,
         roleplay = roleplay,
         metricsScope = metricsScope,

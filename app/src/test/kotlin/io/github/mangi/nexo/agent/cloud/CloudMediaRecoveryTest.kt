@@ -54,6 +54,111 @@ class CloudMediaRecoveryTest {
     private val config get() = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true,
         bailian = CloudBailianConfig(workspaceId = "fixture")), CloudToolsCredentials(bailianApiKey = "fixture-key"))
 
+    @Test fun changedRequestIdCannotRepeatAnUnresolvedGeneration() = runBlocking {
+        val ledger = CloudRequestLedger(app, "dedupe-${UUID.randomUUID()}")
+        val fingerprint = CloudRequestLedger.fingerprint(JSONObject().put("prompt", "fixture"))
+        val submissions = AtomicInteger()
+        val first = ledger.execute("first-request", "video_generate", fingerprint) {
+            submissions.incrementAndGet()
+            JSONObject().put("task_id", "task-1").put("task_status", "PENDING")
+        }
+        assertEquals("task-1", first.getString("task_id"))
+        val blocked = ledger.execute("second-request", "video_generate", fingerprint,
+            resolvePending = { JSONObject().put("task_status", "RUNNING") }) {
+            submissions.incrementAndGet()
+            JSONObject()
+        }
+        assertEquals("matching_request_unresolved", blocked.getString("error"))
+        assertEquals(1, submissions.get())
+        ledger.execute("third-request", "video_generate", fingerprint,
+            resolvePending = { JSONObject().put("task_status", "FAILED").put("error", "media_task_failed") }) {
+            submissions.incrementAndGet()
+            JSONObject().put("ok", true)
+        }
+        assertEquals(2, submissions.get())
+    }
+
+    @Test fun unresolvedGenerationBlocksDifferentRouteAndRequestId() = runBlocking {
+        val scope = "cross-route-${UUID.randomUUID()}"
+        val legacyScope = "legacy-$scope"
+        val old = CloudRequestLedger(app, legacyScope)
+        try {
+            old.execute("first-request", "video_generate", "route-a") {
+                throw CloudApiException("timeout", outcomeUnknown = true)
+            }
+            fail("Expected timeout")
+        } catch (expected: CloudApiException) {
+            assertTrue(expected.outcomeUnknown)
+        }
+        val ledger = CloudRequestLedger(app, scope, setOf(legacyScope))
+        val blocked = ledger.execute("second-request", "video_generate", "route-b") {
+            fail("Must not submit after an unconfirmed request")
+            JSONObject()
+        }
+        assertEquals("matching_request_unresolved", blocked.getString("error"))
+        assertEquals("request_id_conflict", assertThrows(CloudApiException::class.java) {
+            runBlocking { ledger.execute("first-request", "video_generate", "route-b") { JSONObject() } }
+        }.code)
+    }
+
+    @Test fun completedLegacyRequestIsReusedAndRejectedRequestDoesNotBlock() = runBlocking {
+        val scope = "legacy-result-${UUID.randomUUID()}"
+        val legacyScope = "legacy-$scope"
+        val old = CloudRequestLedger(app, legacyScope)
+        old.execute("success-request", "image_generate", "route-a") { JSONObject().put("ok", true) }
+        val ledger = CloudRequestLedger(app, scope, setOf(legacyScope))
+        assertTrue(ledger.execute("success-request", "image_generate", "route-a") {
+            fail("Must reuse the completed request")
+            JSONObject()
+        }.getBoolean("reused_request"))
+        try {
+            old.execute("rejected-request", "video_generate", "route-a") {
+                throw CloudApiException("http_404", httpStatus = 404)
+            }
+            fail("Expected rejection")
+        } catch (expected: CloudApiException) {
+            assertFalse(expected.outcomeUnknown)
+        }
+        assertTrue(ledger.execute("new-request", "video_generate", "route-b") {
+            JSONObject().put("ok", true)
+        }.getBoolean("ok"))
+    }
+
+    @Test fun concurrentDifferentIdsShareOnePendingSubmission() = runBlocking {
+        val ledger = CloudRequestLedger(app, "concurrent-${UUID.randomUUID()}")
+        val fingerprint = CloudRequestLedger.fingerprint(JSONObject().put("prompt", "fixture"))
+        val submissions = AtomicInteger()
+        val results = (1..2).map { index ->
+            async(Dispatchers.IO) {
+                ledger.execute("request-$index", "video_generate", fingerprint) {
+                    submissions.incrementAndGet()
+                    delay(50)
+                    JSONObject().put("task_id", "task-1").put("task_status", "PENDING")
+                }
+            }
+        }.map { it.await() }
+        assertEquals(1, submissions.get())
+        assertEquals(1, results.count { it.optString("error") == "matching_request_unresolved" })
+    }
+
+    @Test fun unknownSubmissionCannotBeRepeatedWithAnotherRequestId() = runBlocking {
+        val ledger = CloudRequestLedger(app, "unknown-${UUID.randomUUID()}")
+        val fingerprint = CloudRequestLedger.fingerprint(JSONObject().put("prompt", "fixture"))
+        try {
+            ledger.execute("first-request", "music_generate", fingerprint) {
+                throw CloudApiException("timeout", outcomeUnknown = true)
+            }
+            fail("Expected timeout")
+        } catch (expected: CloudApiException) {
+            assertTrue(expected.outcomeUnknown)
+        }
+        val result = ledger.execute("second-request", "music_generate", fingerprint) {
+            fail("Must not resubmit")
+            JSONObject()
+        }
+        assertEquals("matching_request_unresolved", result.getString("error"))
+    }
+
     @Test fun duplicateImageTaskCannotReplaceAnExistingVideoFromAnotherAccount() {
         val store = CloudMediaTaskStore(context("task-conflict-${UUID.randomUUID()}"))
         val id = "collision"

@@ -3,6 +3,7 @@ package io.github.mangi.nexo.application.conversation
 import io.github.mangi.nexo.data.db.replaceMessageSuffix
 import android.content.Context
 import androidx.room.withTransaction
+import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.model.ConversationHistoryStore
 import io.github.mangi.nexo.data.db.loadBranchPrefix
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
@@ -166,6 +167,7 @@ internal object AgentConversationStore {
 
     private suspend fun loadSnapshot(context: Context): Snapshot {
         val dao = NexoDatabase.get(context).conversationDao()
+        DraftRecovery.recover(context)
         val conversations = traceStartup("Nexo/conversation index") { dao.conversationIndex() }
         if (conversations.isEmpty()) {
             return Snapshot(
@@ -197,7 +199,9 @@ internal object AgentConversationStore {
             ?.takeIf { it in states }
             ?: states.keys.first()
         val loaded = traceStartup("Nexo/selected conversation") { loadConversation(context, selected) }
-        if (loaded != null) states[selected] = loaded
+        if (loaded != null) states[selected] = loaded.copy(
+            workflowMode = GoalPlanNotepadStore.get(context).snapshot(selected).mode,
+        )
         val unaligned = if (loaded != null &&
             dao.nextMessageIndex(selected) != loaded.messageStartIndex + loaded.messages.size
         ) setOf(selected) else emptySet()

@@ -15,6 +15,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.PlanStepState
 import io.github.zhh_lgtm.nexo.kernel.api.RunBudget
 import io.github.zhh_lgtm.nexo.kernel.api.RunMode
 import io.github.zhh_lgtm.nexo.kernel.api.SessionId
+import io.github.zhh_lgtm.nexo.run.AgentRunBudgets
 import io.github.zhh_lgtm.nexo.run.workflow.WorkflowDocumentCodec.goalJson
 import io.github.zhh_lgtm.nexo.run.workflow.WorkflowDocumentCodec.notepadJson
 import io.github.zhh_lgtm.nexo.run.workflow.WorkflowDocumentCodec.parseGoal
@@ -366,12 +367,15 @@ open class WorkflowStoreEngine(
                 check(current.goal?.state !in activeExecutionStates) { "GOAL_PAUSE_REQUIRED" }
                 val planId = arguments.optString("plan_id").takeIf(String::isNotBlank)?.let(::PlanId)
                     ?: PlanId("plan-${UUID.randomUUID()}")
-                require(arguments.has("expected_revision")) { "expected_revision 不能为空" }
-                val expected = arguments.getLong("expected_revision")
-                require((current.plan?.revision ?: 0L) == expected) { "PLAN_REVISION_CONFLICT" }
-                val steps = WorkflowPlanJsonCodec.parsePlanSteps(arguments.getJSONArray("steps"))
+                val incoming = WorkflowPlanJsonCodec.parsePlanSteps(arguments.getJSONArray("steps"))
+                val stale = arguments.has("expected_revision") &&
+                    arguments.optLong("expected_revision") != (current.plan?.revision ?: 0L)
+                val steps = if (stale) {
+                    current.plan?.steps.orEmpty() +
+                        incoming.filter { step -> current.plan?.steps?.none { it.id == step.id } != false }
+                } else incoming
                 val plan = PlanDocument(
-                    planId = planId,
+                    planId = if (stale) current.plan?.planId ?: planId else planId,
                     goalId = goalId ?: current.goal?.goalId,
                     revision = (current.plan?.revision ?: 0L) + 1,
                     steps = steps,
@@ -621,15 +625,17 @@ open class WorkflowStoreEngine(
         fun integer(name: String, default: Int): Int = positive(name, default.toLong()).also {
             require(it <= Int.MAX_VALUE) { "INVALID_GOAL_BUDGET" }
         }.toInt()
-        val rounds = integer("hard_rounds", 20)
-        val tools = integer("hard_tool_calls", 300)
-        val duration = positive("hard_duration_ms", 60 * 60_000L)
+        val defaults = AgentRunBudgets.forInteractiveGoal()
+        val rounds = integer("hard_rounds", defaults.hardRounds ?: 20)
+        val tools = integer("hard_tool_calls", defaults.hardToolCalls ?: 300)
+        val duration = if (arguments.has("hard_duration_ms")) positive("hard_duration_ms", 1) else defaults.hardDurationMs
         return RunBudget(
             softRounds = integer("soft_rounds", minOf(10, rounds)),
             hardRounds = rounds,
             softToolCalls = integer("soft_tool_calls", minOf(100, tools)),
             hardToolCalls = tools,
-            softDurationMs = positive("soft_duration_ms", minOf(15 * 60_000L, duration)),
+            softDurationMs = if (arguments.has("soft_duration_ms")) positive("soft_duration_ms", 1)
+                else duration?.let { minOf(15 * 60_000L, it) },
             hardDurationMs = duration,
             costLimitMicros = if (arguments.has("cost_limit_micros")) positive("cost_limit_micros", 1) else null,
             costCurrency = arguments.optString("cost_currency", "USD").uppercase(Locale.ROOT),

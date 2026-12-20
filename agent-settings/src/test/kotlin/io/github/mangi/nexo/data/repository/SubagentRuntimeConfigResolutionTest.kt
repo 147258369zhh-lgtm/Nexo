@@ -35,6 +35,20 @@ class SubagentRuntimeConfigResolutionTest {
     }
 
     @Test
+    fun unlimitedSubagentBudgetSkipsOnlyImplicitPresetLimits() {
+        val unlimited = routing.resolveSubagentRuntimeConfig(
+            primary(), SubagentSettings(), emptyList(), "explore", defaultMaxTools = 0,
+        )
+        assertNull(unlimited.maxToolCalls)
+        assertEquals(128_000, unlimited.config.contextWindow)
+        val explicit = routing.resolveSubagentRuntimeConfig(
+            primary(), SubagentSettings(profiles = mapOf("explore" to SubagentProfileBinding(maxToolCalls = 9))),
+            emptyList(), "explore", defaultMaxTools = 0,
+        )
+        assertEquals(9, explicit.maxToolCalls)
+    }
+
+    @Test
     fun explicitModelOverridesProfileGlobalAndPrimary() {
         val providers = listOf(
             provider("profile-provider", "profile-model"),

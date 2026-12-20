@@ -63,7 +63,7 @@ class AgentSelfAwarenessPromptTest {
 
         assertTrue(systemText.contains("Nexo 平台内置能力总览"))
         assertTrue(systemText.contains("127.0.0.1:18000-18999"))
-        assertTrue(systemText.contains("19 个命名空间"))
+        assertFalse(systemText.contains("19 个命名空间"))
         assertTrue(systemText.contains("Plugin 2.0"))
         assertTrue(systemText.contains("Tailscale"))
         assertTrue(systemText.contains("A2A"))
@@ -92,7 +92,7 @@ class AgentSelfAwarenessPromptTest {
             .filter { it.optString("role") == "system" }
             .joinToString("\n") { it.optString("content") }
 
-        // 1. ONLY `terminal` active -> Linux / nexo CLI (all 19 namespaces + 18000-18999) block MUST be injected!
+        // Terminal without an executable inventory must not advertise the CLI.
         val onlyTerminal = systemText(
             ModelRequestProjector.forRequest(
                 ProviderRequest(config, initial.messages, JSONArray().put(schema("terminal"))),
@@ -101,7 +101,8 @@ class AgentSelfAwarenessPromptTest {
         assertTrue(onlyTerminal.contains("Nexo 内置文件与终端工具"))
         assertTrue(onlyTerminal.contains("NEXO_OPENAI_BASE_URL"))
         assertTrue(onlyTerminal.contains("NEXO_DEV_PORT_RANGE=18000-18999"))
-        assertTrue(onlyTerminal.contains("intent"))
+        assertFalse(onlyTerminal.contains("nexo capabilities"))
+        assertTrue(onlyTerminal.contains("test -x"))
         assertFalse(onlyTerminal.contains("调用 browser_use"))
         assertFalse(onlyTerminal.contains("可调用 subagent 派发子智能体"))
 

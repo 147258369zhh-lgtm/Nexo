@@ -76,6 +76,7 @@ internal class RunToolRouter(
     private val browserKey: String,
     private val skillEvidence: SkillRunEvidence,
     private val onEvent: (AgentEvent) -> Unit,
+    retainDuringSetup: (AutoCloseable) -> Unit,
 ) {
     private val selectedSkillPolicy = SkillCoordination.executionPolicy(
         env.skillContext,
@@ -97,7 +98,7 @@ internal class RunToolRouter(
     val plugin2Runtime: Plugin2RuntimeManager = Plugin2RuntimeManager.get(appContext)
 
     init {
-        VirtualDisplayController.registerRunGuiControl(
+        retainDuringSetup(VirtualDisplayController.registerRunGuiControl(
             runId = request.runId,
             pause = {
                 if (runController.isCancelled) false
@@ -107,8 +108,7 @@ internal class RunToolRouter(
                 }
             },
             resume = { runController.resume() },
-        )
-        runController.register { VirtualDisplayController.unregisterRunGuiControl(request.runId) }
+        ))
     }
 
     private fun privilegedFallbackAvailable(toolName: String): Boolean {
@@ -209,7 +209,7 @@ internal class RunToolRouter(
         runAvailableSkillIds = env.skillContext.installedSkills.mapTo(mutableSetOf()) { it.id },
         pendingSkillConflict = env.pendingSkillConflict,
         virtualDisplayEnabled = { currentPermissions().virtualDisplay },
-    )
+    ).also(retainDuringSetup)
 
     private val bindings = env.toolSnapshots.bindings(appContext)
 
@@ -371,10 +371,10 @@ internal class RunToolRouter(
         promptScope = env.promptScope,
         configProvider = { profileName, explicitProviderId, explicitModelId, explicitReasoningEffort, estimatedInputTokens ->
             val resolved = RuntimeConfigRepository.subagentRuntimeConfig(
-                primaryConfig = request.config, profileName = profileName,
+                primaryConfig = env.currentModel.get(), profileName = profileName,
                 explicitProviderId = explicitProviderId, explicitModelId = explicitModelId,
                 explicitReasoningEffort = explicitReasoningEffort,
-                allowCandidateRouting = true, estimatedInputTokens = estimatedInputTokens,
+                allowCandidateRouting = false, estimatedInputTokens = estimatedInputTokens,
             )
             resolved.copy(config = AgentRuntimePolicy.constrain(resolved.config, currentPermissions()))
         },
@@ -383,17 +383,19 @@ internal class RunToolRouter(
             val owner = requireNotNull(RuntimeInvocationScope.controller)
             val childRunId = requireNotNull(owner.executionIdentity).runId.value
             executionAudit.executeSuspend(childRunId, owner, call) { onDispatch ->
-                when {
-                    call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null -> {
-                        onDispatch(call, "conversation-history"); historyTool.execute(call)
-                    }
-                    call.name == "memory_search" && env.roleplayContext == null && env.memoryEnabled -> {
-                        onDispatch(call, "memory"); env.memorySearch.execute(call)
-                    }
-                    else -> {
-                        val arguments = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
-                        onDispatch(call, runHosts.hostId(call.name, arguments).value)
-                        routingExecutor.execute(call)
+                RunToolAdmission.execute(call, owner) {
+                    when {
+                        call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null -> {
+                            onDispatch(call, "conversation-history"); historyTool.execute(call)
+                        }
+                        call.name == "memory_search" && env.roleplayContext == null && env.memoryEnabled -> {
+                            onDispatch(call, "memory"); env.memorySearch.execute(call)
+                        }
+                        else -> {
+                            val arguments = runCatching { JSONObject(call.argumentsJson) }.getOrElse { JSONObject() }
+                            onDispatch(call, runHosts.hostId(call.name, arguments).value)
+                            routingExecutor.execute(call)
+                        }
                     }
                 }
             }
@@ -427,14 +429,19 @@ internal class RunToolRouter(
         allowHighRiskTools = request.handoff?.source != "a2a",
         extensionsFactory = { _, _, _ -> AgentRunExtensions.NONE },
         registeredSchema = runHosts::modelSchema,
-        fallbackConfigsProvider = { cfg ->
-            RuntimeConfigRepository.orderedFallbackConfigs(
-                cfg, io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest(
-                    purpose = io.github.mangi.nexo.data.model.ModelCandidatePurpose.SUBAGENT,
-                    estimatedInputTokens = 0,
-                    requiredTools = cfg.supportsTools,
-                ),
-            )
+        parentPrefix = { env.currentModel.get().systemPrompt },
+        fallbackConfigsProvider = { profileName, _ ->
+            val parent = env.currentModel.get()
+            val default = try {
+                RuntimeConfigRepository.subagentRuntimeConfig(
+                    primaryConfig = parent, profileName = profileName, allowCandidateRouting = false,
+                ).config
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException ||
+                    failure is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw failure
+                parent
+            }
+            listOf(AgentRuntimePolicy.constrain(default, currentPermissions()), parent)
         },
         onProgress = onEvent,
     )
@@ -443,7 +450,15 @@ internal class RunToolRouter(
         call: AgentToolProtocol.ToolCall,
         onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
     ): AgentToolProtocol.ToolResult {
+        runController.throwIfCancelled()
         authorization.authorizeToolCall(call, runController)?.let { return it }
+        return RunToolAdmission.execute(call, runController) { dispatchAuthorized(call, onDispatch) }
+    }
+
+    private suspend fun dispatchAuthorized(
+        call: AgentToolProtocol.ToolCall,
+        onDispatch: (AgentToolProtocol.ToolCall, String) -> Unit,
+    ): AgentToolProtocol.ToolResult {
         if (call.name in AgentSubagentToolCatalog.names) {
             return if (!subagentAllowed()) {
                 AgentToolProtocol.ToolResult(JSONObject().put("ok", false).put("code", "SUBAGENT_DISABLED").put("message", "Subagent 权限已关闭").toString())

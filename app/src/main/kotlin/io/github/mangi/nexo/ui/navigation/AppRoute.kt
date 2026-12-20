@@ -13,7 +13,7 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     @SerialName("io.github.mangi.nexo.ui.navigation.AppRoute.AppControlCenter")
-    data object AppControlCenter : AppRoute
+    data object SettingsHistory : AppRoute
 
     @Serializable
     @SerialName("io.github.mangi.nexo.ui.navigation.AppRoute.Browser")

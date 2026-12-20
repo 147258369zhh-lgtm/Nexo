@@ -27,6 +27,38 @@ object CapabilitySearch {
         return if (phrase.none(Char::isWhitespace)) matches.first() else null
     }
 
+    /** Keep BM25 relevance between distinct tasks. Prefer the cheapest viable execution
+     * layer for equivalent operations. Separate accounts, plugins and effects stay addressable. */
+    fun select(
+        query: String,
+        rows: List<CapabilitySummary>,
+        permitted: (String) -> Boolean = { true },
+    ): List<CapabilitySummary> {
+        val ranked = rank(query, rows)
+        val groups = ranked.groupBy {
+            val description = normalize(it.description).trim().replace(Regex("\\s+"), " ")
+            val scope = when {
+                description.isBlank() || it.id.startsWith("mcp_") || it.id.contains("__") ||
+                    it.id.startsWith("a2a_") || it.id.startsWith("api_") -> it.id
+                else -> ""
+            }
+            Triple(it.effectClass, description, scope)
+        }
+        return groups.values.map { alternatives ->
+            if (alternatives.size == 1) alternatives.single()
+            else alternatives.minWith(compareByDescending<CapabilitySummary> { it.available && permitted(it.id) }
+                .thenBy { layer(it) })
+        }
+    }
+
+    private fun layer(row: CapabilitySummary): Int = when {
+        row.id == "terminal" || row.id.startsWith("terminal_") || row.namespace in setOf("linux", "cli") -> 0
+        row.id == "browser_use" || row.namespace == "browser" -> 2
+        row.id in setOf("observe_screen", "tap_element", "tap", "type_text", "scroll", "press_key") ||
+            row.namespace in setOf("gui", "screen", "mcp", "plugin", "a2a", "external") -> 3
+        else -> 1
+    }
+
     fun rank(query: String, rows: List<CapabilitySummary>): List<CapabilitySummary> {
         if (rows.isEmpty()) return emptyList()
         val phrase = normalize(query.take(MAX_QUERY_CHARS)).trim()

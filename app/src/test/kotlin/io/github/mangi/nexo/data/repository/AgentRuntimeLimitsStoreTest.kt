@@ -68,6 +68,28 @@ class AgentRuntimeLimitsStoreTest {
     }
 
     @Test
+    fun unlimitedValuesSurviveSavingAndReloading() {
+        val context = RuntimeEnvironment.getApplication()
+        val saved = AgentRuntimeLimitsStore.save(context, AgentRuntimeLimits.DEFAULT.copy(
+            mainLimitEnabled = true,
+            mainSoftRounds = 0,
+            mainHardRounds = 0,
+            mainSoftTools = 0,
+            mainHardTools = 0,
+            mainHardMinutes = 0,
+            subagentDefaultMaxRounds = 0,
+            subagentDefaultMaxTools = 0,
+        ))
+        assertEquals(saved, AgentRuntimeLimitsStore.initialize(context))
+        val budget = io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.main(saved)
+        assertNull(budget.softRounds)
+        assertNull(budget.hardRounds)
+        assertNull(budget.softToolCalls)
+        assertNull(budget.hardToolCalls)
+        assertNull(budget.hardDurationMs)
+    }
+
+    @Test
     fun runtimeConsumersHonorUpdatedLimits() {
         // 1. SubagentConcurrencyGate defaults to 8 and resizes dynamically up to 16.
         val gate = SubagentConcurrencyGate()

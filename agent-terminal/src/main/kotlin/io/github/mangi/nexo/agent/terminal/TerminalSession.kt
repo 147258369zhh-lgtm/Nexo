@@ -85,6 +85,7 @@ internal fun ShellProcessSupervisor.runSessionCommandLocked(
     session: TerminalSession,
     command: String,
     timeoutMs: Int,
+    capture: TerminalLogCapture? = null,
 ): SessionCommandResult {
     fun revoked(stage: RootCommandRevocation) =
         SessionCommandResult(-3, "", "", session.cwd, false, stage)
@@ -94,8 +95,8 @@ internal fun ShellProcessSupervisor.runSessionCommandLocked(
         return SessionCommandResult(-1, "", "terminal session 已关闭", session.cwd, false)
     }
     val marker = SessionStatusProtocol.newMarker()
-    session.stdout.begin(marker)
-    session.stderr.begin(marker)
+    session.stdout.begin(marker, capture?.stdout)
+    session.stderr.begin(marker, capture?.stderr)
     val timeout = timeoutMs.coerceIn(1_000, RuntimeLimitsProvider.current().terminalMaxTimeoutSeconds * 1000)
     val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout.toLong())
     val writer = FutureTask<Unit> {

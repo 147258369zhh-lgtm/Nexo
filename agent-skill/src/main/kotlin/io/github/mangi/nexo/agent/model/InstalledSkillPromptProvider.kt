@@ -37,7 +37,7 @@ class InstalledSkillPromptProvider(private val context: SkillContext) : PromptSk
             SkillMatcher.rankForTask(
                 skills = allInstalled,
                 task = task,
-            )
+            ).take(8)
         }
         val coordination = SkillCoordination.plan(
             allInstalled,
@@ -64,7 +64,8 @@ class InstalledSkillPromptProvider(private val context: SkillContext) : PromptSk
             if (suggested != null) {
                 appendLine("本轮任务与 id=${suggested.id} 高度匹配。先调用 skills_read（skillId=${suggested.id}）读取正文，核对适用范围后继续。")
             }
-            installed.forEach { appendIndexEntry(it) }
+            val conflicting = coordination.conflicts.flatMap { listOf(it.leftId, it.rightId) }.toSet()
+            installed.forEach { appendIndexEntry(it, it.id in conflicting) }
             appendLine()
             if (installed.size < allInstalled.size) {
                 appendLine(
@@ -82,29 +83,14 @@ class InstalledSkillPromptProvider(private val context: SkillContext) : PromptSk
         return PromptMessageFactory.system(body, "skills_read")
     }
 
-    private fun StringBuilder.appendIndexEntry(skill: SkillIndexEntry) {
-        val capabilities = buildList {
-            if (skill.hasScripts) add("scripts")
-            if (skill.hasReferences) add("references")
-            if (skill.hasAssets) add("assets")
-            if (skill.hasEvals) add("evals")
-        }.joinToString(", ").ifBlank { "metadata-only" }
-        val description = skill.description
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .let { if (it.length <= 180) it else it.take(180) + "..." }
-            .ifBlank { "无描述" }
-        appendLine(
-            "- id=${skill.id} | name=${skill.name} | source=${skill.source}" +
-                skill.provenance?.version?.takeIf(String::isNotBlank)
-                    ?.let { " | version=$it" }.orEmpty() +
-                skill.declaration.priority.takeIf { it != 0 }
-                    ?.let { " | priority=$it" }.orEmpty() +
-                skill.declaration.allowedTools.takeIf { it.isNotEmpty() }
-                    ?.let { " | tools=${it.joinToString(",")}" }.orEmpty() +
-                " | path=${skill.skillFilePath} | " +
-                "capabilities=$capabilities | description=$description"
-        )
+    private fun StringBuilder.appendIndexEntry(skill: SkillIndexEntry, conflict: Boolean) {
+        val description = skill.description.replace(Regex("\\s+"), " ").trim().take(80)
+        append("- id=${skill.id} | name=${skill.name.lineSequence().first().take(40)} | description=$description")
+        if (conflict) {
+            append(" | source=${skill.source} | version=${skill.declaration.version.orEmpty()}")
+            append(" | tools=${skill.declaration.allowedTools.joinToString(",")}")
+        }
+        appendLine()
     }
 
     private fun StringBuilder.appendCoordination(

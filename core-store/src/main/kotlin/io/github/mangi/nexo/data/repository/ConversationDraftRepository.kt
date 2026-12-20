@@ -47,6 +47,7 @@ class ConversationDraftRepository(
     private sealed interface Command {
         data class Read(val key: String, val result: CompletableDeferred<ConversationDraft?>) : Command
         data class Write(val key: String, val pending: PendingWrite, val result: CompletableDeferred<Unit>) : Command
+        data class SetPending(val id: String, val tracked: Boolean, val result: CompletableDeferred<Unit>) : Command
         data class Flush(val result: CompletableDeferred<Unit>) : Command
         data class Clear(val result: CompletableDeferred<Unit>) : Command
     }
@@ -80,6 +81,16 @@ class ConversationDraftRepository(
                     result.exceptionOrNull()?.let { writeFailures[command.key] = it } ?: writeFailures.remove(command.key)
                     command.result.completeWith(result)
                 }
+                is Command.SetPending -> {
+                    val key = "pending:" + command.id
+                    val result = runCatching {
+                        val editor = preferences.edit()
+                        if (command.tracked) editor.putBoolean(key, true) else editor.remove(key)
+                        check(editor.commit()) { "Pending draft update failed" }
+                    }
+                    result.exceptionOrNull()?.let { writeFailures[key] = it } ?: writeFailures.remove(key)
+                    command.result.completeWith(result)
+                }
                 is Command.Clear -> {
                     val result = runCatching { clearPreferences() }
                     if (result.isSuccess) writeFailures.clear() else writeFailures["clear"] = result.exceptionOrNull()!!
@@ -99,11 +110,31 @@ class ConversationDraftRepository(
                 when (command) {
                     is Command.Read -> command.result.completeExceptionally(error)
                     is Command.Write -> command.result.completeExceptionally(error)
+                    is Command.SetPending -> command.result.completeExceptionally(error)
                     is Command.Flush -> command.result.completeExceptionally(error)
                     is Command.Clear -> command.result.completeExceptionally(error)
                 }
             }
         }
+    }
+
+    // Attachments can be saved independently, before the editor has any text to write.
+    fun trackPending(id: String) {
+        require(id.startsWith("draft-"))
+        setPending(id, true)
+    }
+
+    fun untrackPending(id: String): Deferred<Unit> = setPending(id, false)
+
+    private fun setPending(id: String, tracked: Boolean): Deferred<Unit> = synchronized(lock) {
+        val result = CompletableDeferred<Unit>()
+        check(commands.trySend(Command.SetPending(id, tracked, result)).isSuccess) { "Draft store closed" }
+        result
+    }
+
+    suspend fun pendingIds(): Set<String> {
+        flush()
+        return preferences.all.keys.filter { it.startsWith("pending:draft-") }.map { it.removePrefix("pending:") }.toSet()
     }
 
     fun open(subject: ConversationSubject): Lease = synchronized(lock) { Lease(subject, epochs[subject] ?: 0, generation) }
@@ -132,6 +163,35 @@ class ConversationDraftRepository(
     fun activeDraft(subject: ConversationSubject): ConversationDraft? {
         val editor = synchronized(lock) { activeEditors.values.lastOrNull { it.lease.subject == subject && valid(it.lease) } }
         return editor?.read?.invoke()
+    }
+
+    @androidx.annotation.MainThread
+    fun hasPendingInput(subject: ConversationSubject): Boolean {
+        val editor = synchronized(lock) { activeEditors.values.lastOrNull { it.lease.subject == subject && valid(it.lease) } }
+        if (editor != null) return editor.read()?.isEmpty == false
+        return synchronized(lock) {
+            val key = subject.key
+            (if (pendingWrites.containsKey(key)) pendingWrites[key]?.draft else recent[key])?.isEmpty == false
+        }
+    }
+
+    suspend fun readPersisted(subject: ConversationSubject): ConversationDraft? {
+        val result = CompletableDeferred<ConversationDraft?>()
+        if (commands.trySend(Command.Read(subject.key, result)).isFailure) error("Draft store closed")
+        return result.await()
+    }
+
+    fun existingLegacyMigrationId(): String? = preferences.getString("legacy_migration_id", null)
+
+    fun legacyMigrationId(): String = synchronized(lock) {
+        val key = "legacy_migration_id"
+        preferences.getString(key, null) ?: ("draft-" + java.util.UUID.randomUUID()).also {
+            check(preferences.edit().putString(key, it).commit()) { "Cannot record legacy draft migration" }
+        }
+    }
+
+    fun finishLegacyMigration() {
+        check(preferences.edit().remove("legacy_migration_id").commit()) { "Cannot finish legacy draft migration" }
     }
 
     fun cachedDraft(subject: ConversationSubject, text: String): ConversationDraft? = synchronized(lock) {

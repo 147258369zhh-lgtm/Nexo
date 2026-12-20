@@ -12,9 +12,12 @@ internal class TerminalSessionOutput {
     private var completion: SessionStatusProtocol.Status? = null
     private var received = 0L
 
-    @Synchronized fun begin(marker: String) {
+    private var archive: TerminalLogCapture.Stream? = null
+
+    @Synchronized fun begin(marker: String, capture: TerminalLogCapture.Stream? = null) {
         clear()
         expected = marker
+        archive = capture
     }
 
     fun readFrom(stream: InputStream) {
@@ -49,9 +52,13 @@ internal class TerminalSessionOutput {
             completion = SessionStatusProtocol.parseStatusLine(line, expected)
             received -= tail.length - start
             prefix.setLength(minOf(received, prefix.length.toLong()).toInt())
+            archive?.accept(tail.substring(0, start).toByteArray())
             tail.setLength(0)
         } else if (tail.length > TAIL_CHARS) {
-            tail.delete(0, tail.length - TAIL_CHARS)
+            var split = tail.length - TAIL_CHARS
+            if (tail[split - 1].isHighSurrogate()) split--
+            archive?.accept(tail.substring(0, split).toByteArray())
+            tail.delete(0, split)
         }
     }
 
@@ -63,6 +70,8 @@ internal class TerminalSessionOutput {
         completion.takeIf { marker == expected }
 
     @Synchronized fun clear() {
+        if (tail.isNotEmpty()) archive?.accept(tail.toString().toByteArray())
+        archive = null
         expected = ""
         completion = null
         received = 0

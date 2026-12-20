@@ -36,6 +36,7 @@ dependencies {
     implementation(project(":agent-media"))
     implementation(project(":backup-store"))
     implementation(project(":agent-runtime-core"))
+    implementation(project(":agent-workflow"))
     implementation(project(":core-runtime"))
     implementation(project(":data-database"))
     testImplementation(libs.junit)

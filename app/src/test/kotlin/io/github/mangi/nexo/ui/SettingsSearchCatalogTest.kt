@@ -160,12 +160,6 @@ class SettingsSearchCatalogTest {
         assertTrue("工具权限 should target Permissions tools tab", toolPermRoute != null)
         assertEquals(SettingsNavigationHints.PERMISSIONS_TAB_TOOLS, toolPermRoute!!.permissionsTab)
         assertTrue(
-            "软件管家 should match AppControlCenter",
-            filterSettingsSearchEntries(entries, "软件管家").any {
-                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.AppControlCenter
-            },
-        )
-        assertTrue(
             "Token速度 should match AgentMetrics",
             filterSettingsSearchEntries(entries, "Token速度").any {
                 (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.AgentMetrics

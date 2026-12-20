@@ -39,6 +39,79 @@ class SessionBranchStoreTest {
     }
 
     @Test
+    fun unsubmittedDraftHasStableIdentityWhileEmptyShellAndLateCallbacksStayIsolated() {
+        val persister = FakePersister()
+        val storage = FakeSessionBranchStorage()
+        val store = createStore(persister, storage)
+        store.createConversation()
+        val empty = requireNotNull(store.selectedConversationId)
+        store.createConversation()
+        val first = requireNotNull(store.selectedConversationId)
+        assertTrue(first != empty)
+        assertFalse(empty in store.conversationsById)
+        assertFalse(first in persister.enqueuedSnapshots.last().conversationsById)
+        storage.editing = first
+        store.selectConversation("c1")
+        assertTrue(first in persister.enqueuedSnapshots.last().conversationsById)
+        store.selectConversation(first)
+        store.updateCurrentConversation(store.homeState.copy(modelId = "pinned", selectedSkillIds = listOf("a")))
+        store.createConversation()
+        val second = requireNotNull(store.selectedConversationId)
+        store.applyLoadedAttachmentDraft(empty, store.homeState.copy(input = "orphan"))
+        store.applyLoadedAttachmentDraft(first, store.conversationsById.getValue(first).copy(input = "late"))
+        assertEquals(second, store.state.value.selectedConversationId)
+        assertEquals("", store.homeState.input)
+        assertNull(store.homeState.modelId)
+        assertTrue(store.homeState.selectedSkillIds.isEmpty())
+        store.selectConversation(first)
+        assertEquals("late", store.homeState.input)
+        assertEquals("pinned", store.homeState.modelId)
+        assertEquals(listOf("a"), store.homeState.selectedSkillIds)
+        assertFalse(second in store.conversationsById)
+    }
+
+    @Test
+    fun skillOnlyDraftIsDurableBeforeTheFirstMessage() {
+        val persister = FakePersister()
+        val store = createStore(persister, FakeSessionBranchStorage())
+        store.createConversation()
+        val id = requireNotNull(store.selectedConversationId)
+        store.updateCurrentConversation(store.homeState.copy(selectedSkillIds = listOf("local")), false)
+        val saved = persister.enqueuedSnapshots.last()
+        assertEquals(id, saved.selectedConversationId)
+        assertEquals(listOf("local"), saved.conversationsById.getValue(id).selectedSkillIds)
+    }
+    @Test
+    fun lateDraftRestoreCannotReplaceSelectedOrRecreateDeletedConversation() {
+        val store = createStore(FakePersister(), FakeSessionBranchStorage())
+        val original = store.homeState
+        val lateDraft = original.copy(input = "old draft")
+
+        store.applyLoadedAttachmentDraft(null, lateDraft)
+        assertEquals("c1", store.selectedConversationId)
+        assertEquals(original, store.homeState)
+
+        store.deleteSettledConversation("c2")
+        store.applyLoadedAttachmentDraft("c2", lateDraft)
+        assertFalse("c2" in store.conversationsById)
+        assertEquals(original, store.homeState)
+    }
+
+    @Test
+    fun clearingBackgroundConversationKeepsCurrentSelectionAndState() {
+        val store = createStore(FakePersister(), FakeSessionBranchStorage())
+        val original = store.homeState
+
+        store.removeEmptiedConversation("c2")
+
+        assertEquals("c1", store.selectedConversationId)
+        assertEquals(original, store.homeState)
+        assertEquals("c1", store.state.value.selectedConversationId)
+        assertEquals(original, store.state.value.activeConversation)
+        assertFalse("c2" in store.conversationsById)
+    }
+
+    @Test
     fun detachingOnlyCurrentConversationPersistsAndLateRefreshCannotRebindIt() {
         val persister = FakePersister()
         val storage = FakeSessionBranchStorage()
@@ -274,6 +347,8 @@ class SessionBranchStoreTest {
     }
 
     private class FakeSessionBranchStorage : SessionBranchStorage {
+        var editing: String? = null
+        override fun hasPendingInput(id: String) = editing == id
         val folderOps = mutableListOf<String>()
         var branchSourceGate: CompletableDeferred<AgentConversationStore.BranchSource>? = null
         var nextBranchPlan: AgentConversationBranchPlanner.Plan? = null

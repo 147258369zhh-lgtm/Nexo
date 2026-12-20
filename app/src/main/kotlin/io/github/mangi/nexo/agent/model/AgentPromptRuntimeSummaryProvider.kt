@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.core.AndroidAgentLogger
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -112,7 +114,9 @@ internal object AgentPromptRuntimeSummaryProvider {
         Result.success(block())
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (failure: Throwable) {
+    } catch (failure: Exception) {
+        if (failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || failure is InterruptedException) throw failure
+        AndroidAgentLogger.warn("运行能力清单读取失败，请检查模型和连接器配置后重试（${failure.javaClass.simpleName}）")
         Result.failure(failure)
     }
 

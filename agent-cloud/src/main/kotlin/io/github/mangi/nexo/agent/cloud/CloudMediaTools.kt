@@ -103,7 +103,7 @@ object CloudMediaTools {
         }
         require(route.primary == if (operation.startsWith("speech_")) "deepseek" else "bailian") { "媒体供应商路由无效" }
         val store = CloudMediaTaskStore(context)
-        val ledger = CloudRequestLedger(context.androidContext, store.scope)
+        val ledger = mediaLedger(context, store.scope)
         when (operation) {
             "image_generate", "image_edit" -> image(context, args, config, route, ledger, store, transport, downloader)
             "video_generate" -> video(context, args, config, route, ledger, store, transport, downloader, submitVideoOnly, connectedVideo)
@@ -135,7 +135,7 @@ object CloudMediaTools {
         val key = selected.provider.apiKey
         require(key.isNotBlank() && key.length <= 8192 && key.none { it == '\r' || it == '\n' })
         val id = requestId(args)
-        val ledger = CloudRequestLedger(context.androidContext, "online-image:${context.scopeKey}")
+        val ledger = mediaLedger(context, CloudMediaTaskStore(context).scope)
         val requestSignature = JSONObject().put("endpoint", target).put("body", body)
             .put("account", CloudRequestLedger.fingerprint(JSONObject().put("credential", key)))
         if (interactions) requestSignature.put("api_revision", OnlineImageGeneration.GEMINI_IMAGE_API_REVISION)
@@ -181,10 +181,13 @@ object CloudMediaTools {
             val waitSeconds = CloudMediaProtocol.integer(args, "wait_seconds", 0, 0..180)
             val statusRoute = imageTaskRoute(config, "image_status")
             val store = CloudMediaTaskStore(context)
-            val ledger = CloudRequestLedger(context.androidContext, store.scope)
+            val ledger = mediaLedger(context, store.scope)
             val signature = CloudRequestLedger.fingerprint(JSONObject()
                 .put("request", submissionFingerprint(request, base, key)).put("provider_id", selected.provider.id))
-            val submitted = ledger.execute(id, operation, signature) {
+            val submitted = ledger.execute(id, operation, signature, resolvePending = { previous ->
+                status(context, JSONObject().put("operation", "image_status").put("task_id", previous.getString("task_id")),
+                    config, statusRoute, store, transport, downloader)
+            }) {
                 val response = transport.json(context.controller, "POST", base + request.path, request.body,
                     authorization(key) + ("X-DashScope-Async" to "enable"), timeout, requireJsonContentType = true)
                 val task = providerTaskId(response)
@@ -197,7 +200,7 @@ object CloudMediaTools {
                 .put("wait_seconds", waitSeconds), config, statusRoute, store, transport, downloader)
                 .put("operation", operation).put("request_id", id).put("reused_request", submitted.optBoolean("reused_request"))
         }
-        val ledger = CloudRequestLedger(context.androidContext, "online-image:${context.scopeKey}")
+        val ledger = mediaLedger(context, CloudMediaTaskStore(context).scope)
         return ledger.execute(id, operation, submissionFingerprint(request, base, key)) {
             val response = transport.json(context.controller, "POST", base + request.path, request.body,
                 authorization(key), timeout, maxResponseBytes = 32L * MIB, requireJsonContentType = true)
@@ -233,7 +236,10 @@ object CloudMediaTools {
         val request = CloudMediaProtocol.image(args, model, images, edit)
         val waitSeconds = CloudMediaProtocol.integer(args, "wait_seconds", 0, 0..180)
         val fingerprint = submissionFingerprint(request, base, config.credentials.bailianApiKey)
-        val submitted = ledger.execute(requestId(args), args.getString("operation"), fingerprint) {
+        val submitted = ledger.execute(requestId(args), args.getString("operation"), fingerprint, resolvePending = { previous ->
+            status(context, JSONObject().put("operation", "image_status").put("task_id", previous.getString("task_id")),
+                config, route, store, transport, downloader)
+        }) {
             val response = transport.json(context.controller, "POST", base + request.path, request.body,
                 headers + if (request.asynchronous) mapOf("X-DashScope-Async" to "enable") else emptyMap(),
                 route.timeoutSeconds)
@@ -265,7 +271,10 @@ object CloudMediaTools {
         val key = connected?.provider?.apiKey ?: config.credentials.bailianApiKey
         val headers = authorization(key) + mapOf("X-DashScope-Async" to "enable")
         val fingerprint = submissionFingerprint(request, base, key, connected)
-        val submitted = ledger.execute(requestId(args), "video_generate", fingerprint) {
+        val submitted = ledger.execute(requestId(args), "video_generate", fingerprint, resolvePending = { previous ->
+            status(context, JSONObject().put("operation", "video_status").put("task_id", previous.getString("task_id")),
+                config, if (connected == null) route else OnlineVideoGeneration.route(config, "video_status"), store, transport, downloader)
+        }) {
             val response = transport.json(context.controller, "POST", base + request.path, request.body, headers, route.timeoutSeconds)
             val id = providerTaskId(response)
             store.locked(id) {
@@ -312,7 +321,7 @@ object CloudMediaTools {
                 imageUri?.let { put("image_url", it) }
             }
         val headers = authorization(connected.provider.apiKey)
-        val ledger = CloudRequestLedger(context.androidContext, "relay-video:${context.scopeKey}")
+        val ledger = mediaLedger(context, CloudMediaTaskStore(context).scope)
         val fingerprint = CloudRequestLedger.fingerprint(
             JSONObject().put("endpoint", url).put("request", body).put("key", connected.provider.apiKey.trim()),
         )
@@ -624,6 +633,9 @@ object CloudMediaTools {
         require(result.size in 1..4 && result.all(String::isNotBlank)) { "需提供 1–4 个已授权图片引用" }
         return result
     }
+
+    private fun mediaLedger(context: CloudToolContext, scope: String): CloudRequestLedger =
+        CloudRequestLedger(context.androidContext, scope, setOf("online-image:${context.scopeKey}", "relay-video:${context.scopeKey}"))
 
     private fun submissionFingerprint(request: CloudMediaProtocol.Request, endpoint: String, key: String,
         connectedVideo: ProviderModel? = null): String = CloudRequestLedger.fingerprint(

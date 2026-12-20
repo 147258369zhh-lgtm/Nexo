@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
+
 import io.github.mangi.nexo.agent.mcp.ConnectorAuth
 import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
 import io.github.mangi.nexo.agent.mcp.ConnectorCategory
@@ -52,6 +54,14 @@ class ConnectorCatalogTest {
         val local = entries.filter { it.auth == ConnectorAuth.COMMAND }
         val localIds = Json.parseToJsonElement(asset("catalog/nexo-stdio-v1.json")).jsonObject.keys
         assertEquals(82, local.size)
+        val recipes = StdioPresets.parse(asset(StdioPresets.assetPath))
+        for (entry in local) {
+            val server = recipes.getValue(entry.id).draft(entry, "debian", "project").copy(enabled = true)
+            assertFalse(McpPresetServerIds.visibleToAgent(server))
+            assertFalse(McpPresetServerIds.visibleToAgent(server.copy(id = "eta-mcp-" + entry.id)))
+            assertTrue(McpPresetServerIds.visibleToAgent(server, desktopConnected = true))
+            assertTrue(McpPresetServerIds.visibleToAgent(server.copy(id = "custom")))
+        }
         assertEquals(localIds, local.map { it.id }.toSet())
         assertTrue(local.all { !it.isNonMcp && it.toRemotePreset() == null && it.endpoint == null })
         assertFalse(entries.single { it.id == "box" }.isNonMcp)

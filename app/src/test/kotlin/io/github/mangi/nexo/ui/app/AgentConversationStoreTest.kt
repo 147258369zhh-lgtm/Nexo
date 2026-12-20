@@ -49,7 +49,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "en-rUS")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "en-rUS")
 class AgentConversationStoreTest {
     private lateinit var context: Context
 
@@ -708,10 +708,13 @@ class AgentConversationStoreTest {
         try {
             val state = AgentAppState(context, scope)
 
+            val initial = requireNotNull(state.conversationPaneState.selectedConversationId)
             state.createConversation()
+            val first = requireNotNull(state.conversationPaneState.selectedConversationId)
             state.createConversation()
-
-            assertEquals(null, state.conversationPaneState.selectedConversationId)
+            val second = requireNotNull(state.conversationPaneState.selectedConversationId)
+            assertEquals(3, setOf(initial, first, second).size)
+            assertEquals(second, state.sessionBranchStore.state.value.selectedConversationId)
             assertTrue(state.conversationPaneState.conversations.isEmpty())
             assertTrue(
                 runBlocking {

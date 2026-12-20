@@ -30,24 +30,28 @@ class RunDisplayTools(
     private val controller: VirtualDisplayController,
     private val apps: LauncherAppCatalog,
     private val logger: AgentLogger,
+    private val ensureOpen: () -> Unit = {},
 ) : AgentLaunchAppHandler.Host, AgentOpenUriHandler.Host, AgentPresentToUserHandler.Host {
     private val launch = AgentLaunchAppHandler(this)
     private val open = AgentOpenUriHandler(this)
     private val present = AgentPresentToUserHandler(this)
 
-    fun launchApp(args: JSONObject): String {
+    fun launchApp(args: JSONObject): String = synchronized(display) {
+        ensureOpen()
         clearObservation()
-        return launch.execute(args)
+        launch.execute(args)
     }
 
-    fun openUri(args: JSONObject): String {
+    fun openUri(args: JSONObject): String = synchronized(display) {
+        ensureOpen()
         clearObservation()
-        return open.execute(args)
+        open.execute(args)
     }
 
-    fun presentToUser(args: JSONObject): String {
+    fun presentToUser(args: JSONObject): String = synchronized(display) {
+        ensureOpen()
         clearObservation()
-        return present.execute(args)
+        present.execute(args)
     }
 
     override fun selectRequestedSessionError(args: JSONObject): String? = display.selectRequestedSession(args)

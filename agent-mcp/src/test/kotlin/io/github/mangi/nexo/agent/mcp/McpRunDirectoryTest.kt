@@ -18,6 +18,18 @@ class McpRunDirectoryTest {
         "one", "One", "https://one.invalid", tools = listOf(definition),
         enabledToolNames = setOf(definition.name), lastProtocolVersion = McpProtocolMode.LEGACY,
     )
+    @Test fun offlineDesktopPresetsNeverRequestCredentialsOrDiscovery() = runBlocking {
+        val desktop = server.copy(
+            id = McpPresetServerIds.newId("playwright"),
+            transportType = io.github.mangi.nexo.data.model.McpTransportType.STDIO,
+        )
+        val offline = object : McpConnections by store {
+            override suspend fun enabledServers() = listOf(desktop)
+            override suspend fun connectionSnapshot(id: String): McpConnectionSnapshot = error("secret read")
+        }
+        assertTrue(McpRunDirectory.load(offline, operations).tools.isEmpty())
+    }
+
     private val tool = McpRunTool("lookup", server, definition, null)
     private var current = McpConnectionSnapshot(server, null, null)
     private var unavailable: Exception? = null

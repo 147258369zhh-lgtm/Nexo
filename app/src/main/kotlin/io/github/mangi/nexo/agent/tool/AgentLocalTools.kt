@@ -175,6 +175,7 @@ internal class AgentLocalTools(
         controller = VirtualDisplayController,
         apps = LauncherAppCatalog,
         logger = logger,
+        ensureOpen = { if (closed.get()) throw AgentRunCancelledException() },
     )
     fun linuxHost(directory: io.github.zhh_lgtm.nexo.application.api.CapabilityDirectory) =
         terminal.linuxHost(directory)
@@ -196,17 +197,23 @@ internal class AgentLocalTools(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        observations.clear()
-        if (browserSessionRef.isInitialized()) browserSessionRef.value.interruptAgentAction(browserRunId)
-        webTools.close()
-        terminal.interruptAll()
-        deviceController.close()
-        display.releaseLeases()
-        rootCommandExecutor.close()
-        skillTools.close()
-        preparedGitHubPlugins.values.forEach { it.close() }
-        preparedGitHubPlugins.clear()
-        guiControl?.close()
+        try {
+            observations.clear()
+            if (browserSessionRef.isInitialized()) browserSessionRef.value.interruptAgentAction(browserRunId)
+            webTools.close()
+            terminal.interruptAll()
+            deviceController.close()
+            rootCommandExecutor.close()
+            skillTools.close()
+            preparedGitHubPlugins.values.forEach { it.close() }
+            preparedGitHubPlugins.clear()
+        } finally {
+            try {
+                display.releaseLeases()
+            } finally {
+                guiControl?.close()
+            }
+        }
     }
 
     override suspend fun execute(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult = executeChecked(toolCall).let { result ->

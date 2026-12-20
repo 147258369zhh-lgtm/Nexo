@@ -56,6 +56,20 @@ class AgentWorkflowCoreTest {
     }
 
     @Test
+    fun stalePlanReplacementMergesWithoutDiscardingNewerSteps() {
+        val store = WorkflowStoreEngine(Files.createTempDirectory("wf-merge").toFile())
+        fun replace(revision: Long, vararg titles: String): JSONObject = store.planManage(
+            "scope",
+            JSONObject().put("action", "replace").put("expected_revision", revision)
+                .put("steps", JSONArray(titles.toList())),
+        )
+        assertTrue(replace(0, "first").getBoolean("ok"))
+        assertTrue(replace(1, "first", "second").getBoolean("ok"))
+        assertTrue(replace(1, "first", "second", "third").getBoolean("ok"))
+        assertEquals(listOf("first", "second", "third"), store.executionSnapshot("scope").plan?.steps?.map { it.title })
+    }
+
+    @Test
     fun workflowStoreEngineAndPolicyEnforcePlanReviewReadOnlyAndGoalLifecycle() {
         val dir = Files.createTempDirectory("wf-store").toFile()
         val store = WorkflowStoreEngine(dir)

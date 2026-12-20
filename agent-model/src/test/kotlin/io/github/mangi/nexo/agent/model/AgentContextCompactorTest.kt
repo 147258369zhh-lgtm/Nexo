@@ -54,4 +54,38 @@ class AgentContextCompactorTest {
         }
         assertEquals(before, source.toString())
     }
+    @Test fun failedSummaryRetainsHeadAndTailDeterministically() = runBlocking {
+        val compactor = AgentContextCompactor(8192, "run", runtime) {
+            object : AgentContextCompactor.Summarizer {
+                override fun historyInputBudget() = 4096
+                override suspend fun summarize(history: List<ConversationMessage>): String =
+                    throw AgentModelFailure("CONTEXT_SUMMARY_INVALID", false, "invalid")
+            }
+        }
+        val first = compactor.compact(messages(), 0, emptySet()).toString()
+        val second = compactor.compact(messages(), 0, emptySet()).toString()
+        assertEquals(first, second)
+        assertTrue(first.contains("[user] task"))
+        assertTrue(first.contains("中间内容已省略"))
+        assertTrue(first.contains("result"))
+        assertTrue(first.contains("next request"))
+    }
+
+    @Test fun budgetFailureIsNotConvertedToFallback() {
+        val source = messages()
+        val before = source.toString()
+        val compactor = AgentContextCompactor(8192, "run", runtime) {
+            object : AgentContextCompactor.Summarizer {
+                override fun historyInputBudget() = 4096
+                override suspend fun summarize(history: List<ConversationMessage>): String =
+                    throw AgentModelFailure("RUN_COST_BUDGET_EXCEEDED", false, "budget")
+            }
+        }
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            runBlocking { compactor.compact(source, 0, emptySet()) }
+        }
+        assertEquals("RUN_COST_BUDGET_EXCEEDED", failure.code)
+        assertEquals(before, source.toString())
+    }
+
 }

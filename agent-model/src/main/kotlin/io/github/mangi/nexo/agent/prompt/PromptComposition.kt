@@ -106,4 +106,4 @@ data class PromptComposition(val slots: List<PromptSlot> = emptyList()) {
     }
 }
 
-data class ComposedDirective(val slot: PromptSlot, val title: String, val messages: List<JSONObject>)
+data class ComposedDirective(val slot: PromptSlot, val title: String, val messages: List<JSONObject>, val frozenPrefix: Boolean = false)

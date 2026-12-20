@@ -37,7 +37,7 @@ internal class CliMediaHost(
         val file = paths.resolveExistingWorkspaceFile(audioPath)
             ?: error("Workspace audio file not found: $audioPath")
         val maxAudioMb = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
-            .fileAttachmentMaxMb.coerceAtLeast(32)
+            .fileAttachmentMaxMb
         val maxAudioBytes = maxAudioMb.toLong() * 1024L * 1024L
         require(file.length() in 44L..maxAudioBytes) { "音频文件大小无效或超过 $maxAudioMb MiB 上限" }
         val rawBytes = file.readBytes()

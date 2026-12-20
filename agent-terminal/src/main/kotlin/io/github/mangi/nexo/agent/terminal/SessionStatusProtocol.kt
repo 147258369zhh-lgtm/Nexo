@@ -42,7 +42,7 @@ object SessionStatusProtocol {
 }
 
 /** 有界输出收集器：读取线程持续排空管道，超过上限后丢弃后续内容并标记截断。 */
-class ByteArrayOutputCollector {
+class ByteArrayOutputCollector(private val tap: ((ByteArray, Int) -> Unit)? = null) {
     private val output = ByteArrayOutputStream()
     private var totalBytesRead = 0L
     private var truncated = false
@@ -53,6 +53,7 @@ class ByteArrayOutputCollector {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
+                tap?.invoke(buffer, read)
                 synchronized(this) {
                     totalBytesRead += read.toLong()
                     val allowed = (maxBytes - output.size()).coerceAtLeast(0)

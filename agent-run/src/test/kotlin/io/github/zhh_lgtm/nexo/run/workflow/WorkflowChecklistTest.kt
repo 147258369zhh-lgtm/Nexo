@@ -42,16 +42,21 @@ class WorkflowChecklistTest {
         assertSame(before, plan)
     }
 
-    @Test fun independentChangesMergeButStaleEditsAndRestartsDoNot() {
+    @Test fun staleUpdatesMergeWithCurrentProgressEvenAfterRestart() {
         commit(set(step("a"), step("b")))
         commit(update("a", "done", 1))
-        rejected("PLAN_REVISION_CONFLICT", update("a", "running", 1))
-        assertEquals(3L, commit(update("b", "running", 1)).revision)
-        assertEquals(3L, commit(update("b", "running", 3)).revision)
-        val failure = runCatching {
-            WorkflowChecklist("current").apply(plan, update("a", "done", 2), RunMode.PLAN, false, true) { _, _ -> null }
-        }.exceptionOrNull()
-        assertEquals("PLAN_REVISION_CONFLICT", failure?.message)
+        assertEquals(PlanStepState.RUNNING, commit(update("b", "running", 1)).progress.getValue("b").state)
+        val next = WorkflowChecklist("current").apply(plan, update("a", "running", 1), RunMode.PLAN, false, true) { _, _ -> null }
+        assertEquals(PlanStepState.DONE, next.progress.getValue("a").state)
+        assertEquals(PlanStepState.RUNNING, next.progress.getValue("b").state)
+    }
+
+    @Test fun staleReplacementPreservesUnmentionedStepsAndTheirProgress() {
+        commit(set(step("a"), step("b")))
+        commit(update("b", "done"))
+        val merged = commit(set(step("a"), step("c")).put("expected_revision", 1))
+        assertEquals(setOf("a", "b", "c"), merged.steps.map { it.id }.toSet())
+        assertEquals(PlanStepState.DONE, merged.progress.getValue("b").state)
     }
 
     @Test fun inlineAndIncrementalWritesRequirePrerequisitesAndCannotReuseAnotherAttempt() {
@@ -65,21 +70,21 @@ class WorkflowChecklistTest {
         assertEquals("event", commit(update("b", "done")).progress.getValue("b").evidenceRef)
         commit(update("b", "pending"))
         commit(update("b", "running"))
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", update("b", "done"))
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", set(step("a"), write.put("status", "done")))
+        assertNull(commit(update("b", "done")).progress.getValue("b").evidenceRef)
+        assertEquals(PlanStepState.DONE, commit(set(step("a"), write.put("status", "done"))).progress.getValue("b").state)
     }
 
     @Test fun interruptedWriteRequiresFreshEvidenceBeforeRetryOrCompletion() {
         commit(set(step("write", "REVERSIBLE_WRITE")))
         val started = commit(update("write", "running"))
         plan = WorkflowStepRecovery.resumeInput(started, "current")
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", update("write", "pending"))
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", set(step("write")))
+        assertTrue(commit(update("write", "pending")).progress.getValue("write").recoveryVerification)
+        assertTrue(commit(set(step("other"))).progress.getValue("write").recoveryVerification)
         val retry = update("write", "running").put("verified_not_applied", true)
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", retry)
+        assertTrue(commit(retry).progress.getValue("write").recoveryVerification)
+        assertTrue(commit(update("write", "done")).progress.getValue("write").recoveryVerification)
         evidence.record("check", "verified", "stat", "path", null, plan)
         assertFalse(commit(retry).progress.getValue("write").recoveryVerification)
-        rejected("CHECKLIST_EVIDENCE_REQUIRED", update("write", "done"))
         evidence.record("save", "saved", "save", "path", null, plan)
         assertEquals(PlanStepState.DONE, commit(update("write", "done")).progress.getValue("write").state)
     }

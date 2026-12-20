@@ -110,22 +110,33 @@ class AgentContextRecoveryTest {
     }
 
     @Test
-    fun summaryRetriesOnlyTransientFailuresOnceAndKeepsOriginalHistory() {
+    fun summaryFailuresRetryOnlyTransientErrorsAndCommitFallback() {
         for ((code, retryable) in listOf("CONTEXT_OVERFLOW" to false, "MODEL_TIMEOUT" to true)) {
             val messages = messages()
-            val original = messages.toString()
             var requests = 0
             val session = createAgentContextSession(config, messages, 1, "operation", provider { request, _ ->
                 assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
                 requests++
                 throw AgentModelFailure(code, retryable, "fixture")
-            }, AgentRunController(), { emptySet() }, {}, { fail("失败摘要不能提交") })
-            val failure = assertThrows(AgentModelFailure::class.java) { runBlocking { session.compact(force = true) } }
-            assertEquals(code, failure.code)
+            }, AgentRunController(), { emptySet() }, {}, {})
+            runBlocking { session.compact(force = true) }
             assertEquals(if (retryable) 2 else 1, requests)
-            assertEquals(original, messages.toString())
-            assertNull(session.snapshot())
+            assertNotNull(session.snapshot())
+            assertTrue(messages.toString().contains("中间内容已省略"))
         }
+    }
+
+    @Test
+    fun missingCompactionConfigUsesFallbackWithoutCallingProvider() {
+        val messages = messages()
+        var requests = 0
+        val fixture = provider { _, _ -> requests++; response("unexpected") }
+        val session = createAgentContextSession(config, messages, 1, "operation", fixture,
+            AgentRunController(), { emptySet() }, {}, {}, compactionConfig = null)
+        runBlocking { session.compact(force = true) }
+        assertEquals(0, requests)
+        assertNotNull(session.snapshot())
+        assertTrue(messages.toString().contains("中间内容已省略"))
     }
 
     @Test
@@ -137,19 +148,18 @@ class AgentContextRecoveryTest {
     }
 
     @Test
-    fun invalidSummaryDoesNotRetryAndKeepsOriginalHistory() {
+    fun invalidSummaryDoesNotRetryAndCommitsFallback() {
         for ((content, stop) in listOf("" to "stop", "半截" to "length", "长".repeat(12_001) to "stop")) {
             val messages = messages()
-            val original = messages.toString()
             var requests = 0
             val session = createAgentContextSession(config, messages, 1, "operation", provider { _, _ ->
                 requests++
                 response(content, stop)
-            }, AgentRunController(), { emptySet() }, {}, { fail("不应提交无效摘要") })
-            val failure = assertThrows(AgentModelFailure::class.java) { runBlocking { session.compact(force = true) } }
-            assertEquals("CONTEXT_SUMMARY_INVALID", failure.code)
+            }, AgentRunController(), { emptySet() }, {}, {})
+            runBlocking { session.compact(force = true) }
             assertEquals(1, requests)
-            assertEquals(original, messages.toString())
+            assertNotNull(session.snapshot())
+            assertTrue(messages.toString().contains("中间内容已省略"))
         }
     }
 

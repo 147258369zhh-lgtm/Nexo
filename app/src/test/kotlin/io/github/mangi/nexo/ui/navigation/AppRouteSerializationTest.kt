@@ -16,10 +16,18 @@ class AppRouteSerializationTest {
     }
 
     @Test
+    fun oldControlRouteRestoresOnlyTheSettingsHistory() {
+        val restored = Json.decodeFromString<AppRoute>(
+            """{"type":"io.github.mangi.nexo.ui.navigation.AppRoute.AppControlCenter"}""",
+        )
+        assertEquals(AppRoute.SettingsHistory, restored)
+    }
+
+    @Test
     fun allRoutesRoundTripWithMiuixNavJsonConfiguration() {
         val routes = listOf<AppRoute>(
             AppRoute.Home,
-            AppRoute.AppControlCenter,
+            AppRoute.SettingsHistory,
             AppRoute.ConversationInsights(conversationId = "conversation-a"),
             AppRoute.Browser(),
             AppRoute.Browser("conversation-a"),

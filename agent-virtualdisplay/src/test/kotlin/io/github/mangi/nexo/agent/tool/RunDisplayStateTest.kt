@@ -77,4 +77,14 @@ class RunDisplayStateTest {
         state.selectMainDisplay()
         assertEquals(0, state.activeDisplayId)
     }
+
+    @Test fun releaseLeasesReleasesEachHeldLeaseOnceAndIsIdempotent() {
+        select()
+        selected = VirtualDisplayLease("run", "two", 8)
+        assertNull(state.selectRequestedSession(JSONObject().put("session_id", "two")))
+        state.releaseLeases()
+        state.releaseLeases()
+        assertEquals(listOf(initial, selected).toSet(), releases.toSet())
+        assertEquals(2, releases.size)
+    }
 }

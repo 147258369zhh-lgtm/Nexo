@@ -42,6 +42,7 @@ object AppControlNavigation {
         Page("navigation.shared_folders", "共享文件夹", "文件", "管理 Android 与 Linux 工作区共享目录", "shared_folders"),
         Page("navigation.backup", "数据备份", "系统", "导出、导入、自动备份与恢复", "backup"),
         Page("navigation.terminal", "终端", "系统", "打开设备或 Linux 终端", "terminal"),
+        Page("navigation.settings_history", "设置变更历史", "系统", "查看设置变更和撤销记录", "settings_history"),
         Page("navigation.settings", "设置", "系统", "打开全部软件设置", "settings"),
         Page("navigation.model_provider", "打开模型提供商", "模型", "按提供商 ID 打开模型提供商详情", "model_provider", "providerId"),
         Page("navigation.mcp_server", "打开 MCP 服务", "智能", "按服务 ID 打开 MCP 详情与工具目录", "mcp_server", "serverId"),

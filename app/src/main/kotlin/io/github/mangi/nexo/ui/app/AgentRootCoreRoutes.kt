@@ -25,7 +25,7 @@ import io.github.mangi.nexo.ui.screens.characters.CharacterEditorScreen
 import io.github.mangi.nexo.ui.screens.characters.CharacterLibraryScreen
 import io.github.mangi.nexo.ui.screens.characters.CharacterMemoryScreen
 import io.github.mangi.nexo.ui.screens.characters.CharacterPersonaScreen
-import io.github.mangi.nexo.ui.screens.control.AppControlScreen
+import io.github.mangi.nexo.ui.screens.control.SettingsHistoryDialog
 import io.github.mangi.nexo.ui.screens.conversations.ConversationBranchesScreen
 import io.github.mangi.nexo.ui.screens.conversations.ConversationInsightsScreen
 import io.github.mangi.nexo.ui.screens.meeting.MeetingRoomScreen
@@ -107,13 +107,8 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.AppControlCenter>(swipeDismiss = swipeDismiss, transition = transition) {
-        NexoSettingsTheme {
-            AppControlScreen(
-                onBack = controller::popRoute,
-                onNavigate = { route -> controller.pushRoute(route) },
-            )
-        }
+    entry<AppRoute.SettingsHistory>(swipeDismiss = swipeDismiss, transition = transition) {
+        NexoSettingsTheme { SettingsHistoryDialog(onDismiss = controller::popRoute) }
     }
     entry<AppRoute.TaskCenter>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {

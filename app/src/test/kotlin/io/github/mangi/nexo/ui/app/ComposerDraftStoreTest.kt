@@ -80,6 +80,44 @@ class ComposerDraftStoreTest {
     }
 
     @Test
+    fun firstPreallocatedDraftBindsDefaultAndRollsBackOnFailure() {
+        val image = PendingImageUi("img", "content://1", "content://1", "image/png")
+        val fixture = Fixture("draft-first", emptyChatState(false).copy(pendingImages = listOf(image)))
+        fixture.acceptLaunch = false
+        var result: Boolean? = null
+        fixture.store.submitComposerMessage("hello", false) { result = it }
+        assertEquals(false, result)
+        assertEquals("draft-first", fixture.selectedId)
+        assertEquals(listOf(image), fixture.home.pendingImages)
+        assertNull(fixture.gateway.bound)
+        assertEquals(1, fixture.gateway.defaultBindCalls)
+        assertTrue(fixture.titles.isEmpty())
+
+        fixture.acceptLaunch = true
+        fixture.store.submitComposerMessage("hello", false) { result = it }
+        assertEquals(true, result)
+        assertEquals(PromptTarget.conversation("draft-first"), fixture.gateway.bound?.target)
+    }
+
+    @Test
+    fun firstDraftFailurePreservesExplicitPromptBinding() {
+        val fixture = Fixture("draft-first", emptyChatState(false))
+        val explicit = PromptScopeBinding("explicit", PromptTarget.conversation("draft-first"))
+        fixture.gateway.bound = explicit
+        fixture.acceptLaunch = false
+        fixture.store.submitComposerMessage("hello", false) { }
+        assertEquals(explicit, fixture.gateway.bound)
+    }
+
+    @Test
+    fun firstDraftRequiresEmptyHistoryAndNoEarlierMessages() {
+        val state = emptyChatState(false)
+        assertTrue(isFirstOrdinaryDraft("draft-first", state))
+        assertFalse(isFirstOrdinaryDraft("existing", state))
+        assertFalse(isFirstOrdinaryDraft("draft-first", state.copy(hasEarlierMessages = true)))
+    }
+
+    @Test
     fun consumeInputSyncClearsOnlyExactMatchingVersionAndText() {
         val fixture = Fixture(
             selectedId = "conv-1",
@@ -316,7 +354,14 @@ class ComposerDraftStoreTest {
         override fun saveRecalledAttachments(subject: ConversationSubject, attachments: ConversationAttachments): Deferred<Unit> =
             CompletableDeferred(Unit)
         override fun isTerminalToolsEnabled(): Boolean = true
-        override fun bindNewConversationDefault(conversationId: String): Boolean = true
+        var defaultBindCalls = 0
+        override fun bindNewConversationDefault(conversationId: String): Boolean {
+            defaultBindCalls++
+            if (bound == null) bound = PromptScopeBinding("default", PromptTarget.conversation(conversationId))
+            return true
+        }
+        override fun promptBinding(conversationId: String): PromptScopeBinding? =
+            bound?.takeIf { it.target == PromptTarget.conversation(conversationId) }
         var prepareGate = CompletableDeferred(Unit)
         var bound: PromptScopeBinding? = null
         override suspend fun preparePreset(preset: DraftPreset, text: String): PreparedPromptPreset {

@@ -102,7 +102,7 @@ internal class AgentAppState(
         gateway = AndroidSearchArchiveGateway(appContext),
         projectSummaries = { noticeText ->
             summaryProjector.project(
-                conversationsById = sessionBranchStore.conversationsById,
+                conversationsById = sessionBranchStore.publishedConversations,
                 conversationTitles = sessionBranchStore.conversationTitles,
                 conversationUpdatedAt = sessionBranchStore.conversationUpdatedAt,
                 conversationPinnedIds = sessionBranchStore.conversationPinnedIds,
@@ -219,7 +219,8 @@ internal class AgentAppState(
 
     init {
         wireCollaborators()
-        composerStore.restoreAttachmentDraft()
+        if (sessionBranchStore.selectedConversationId == null) sessionBranchStore.openEmptyDraft()
+        else composerStore.restoreAttachmentDraft()
         searchArchiveStore.refreshConversationSummaries()
         sessionBranchStore.startObservers()
         modelSelectionStore.startObservingCatalog()

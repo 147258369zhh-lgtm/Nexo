@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CapabilitySearchTest {
+    @Test fun equivalentOperationsPreferHealthyLayersWithoutCollapsingServicesOrWrites() {
+        val layers = listOf("observe_screen", "browser_use", "native_read", "terminal")
+            .map { row(it, "查看文件") }
+        for (end in layers.indices) {
+            val selected = CapabilitySearch.select("查看文件", layers) { id ->
+                layers.indexOfFirst { it.id == id } <= end
+            }
+            assertEquals(layers[end], selected.single())
+        }
+        val separate = layers + listOf(row("mcp_a_file", "查看文件"), row("mcp_b_file", "查看文件"),
+            row("save_file", "查看文件").copy(effectClass = EffectClass.REVERSIBLE_WRITE))
+        assertEquals(4, CapabilitySearch.select("查看文件", separate).size)
+    }
+
     private fun row(id: String, description: String = "执行 Shell 命令", available: Boolean = true) =
         CapabilitySummary(id, "native", description, EffectClass.READ, available, false)
 

@@ -362,6 +362,8 @@ abstract class SettingsStorage : LinuxSettingsStorage {
     private var storePath: String? = null
     private var storeScope: CoroutineScope? = null
 
+    fun applicationContextOrNull(): Context? = if (::appContext.isInitialized) appContext else null
+
     fun applicationContext(): Context {
         ensureInitialized()
         return appContext

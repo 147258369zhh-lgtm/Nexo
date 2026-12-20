@@ -26,7 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "en-rUS")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "en-rUS")
 class AgentConversationPersistenceTest {
     private lateinit var context: Context
 

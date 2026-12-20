@@ -70,7 +70,8 @@ internal class SubagentExecutor(
     private val providerFactory: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
     private val extensionsFactory: (AgentRunController, AgentToolProtocol.ToolExecutor, String) -> AgentRunExtensions = { _, _, _ -> AgentRunExtensions.NONE },
     private val registeredSchema: (String) -> JSONObject? = { null },
-    private val fallbackConfigsProvider: suspend (ModelConfig) -> List<ModelConfig> = { emptyList() },
+    private val fallbackConfigsProvider: suspend (String, ModelConfig) -> List<ModelConfig> = { _, _ -> emptyList() },
+    private val parentPrefix: () -> String = { "" },
 ) {
     private val latestSnapshots = ConcurrentHashMap<String, String>()
 
@@ -160,17 +161,21 @@ internal class SubagentExecutor(
             starting = { extensions.toolStarting(it) },
             executor = baseToolExecutor,
         )
+        val childArtifacts = java.util.Collections.synchronizedList(
+            mutableListOf<io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference>(),
+        )
+        fun artifactSnapshot() = synchronized(childArtifacts) { childArtifacts.distinctBy { it.id } }
         lateinit var childToolExecutor: AgentToolProtocol.ToolExecutor
         childToolExecutor = AgentToolProtocol.ToolExecutor { subCall ->
             RuntimeInvocationScope.withControllerSuspend(childController) {
                 RuntimeInvocationScope.withNestedToolsSuspend(childToolExecutor) {
                     childController.awaitIfPaused()
-                    gate.execute(subCall)
+                    gate.execute(subCall).also { childArtifacts.addAll(it.artifacts) }
                 }
             }
         }
 
-        val subagentConfig = report.modelConfig(promptScope)
+        val subagentConfig = report.modelConfig(promptScope, parentPrefix())
 
         val metric = metricsScope?.child("subagent", subagentConfig, parentRound, toolCall.id)
         val operationId="${toolCall.id}-$subagentId"
@@ -190,10 +195,9 @@ internal class SubagentExecutor(
                 childEffectiveBudget.updateAndGet { current -> current.intersect(limit) }
             }
             val childStartedAt = System.currentTimeMillis()
-            fun childGrantExpiresAt(): Long {
-                val duration = childEffectiveBudget.get().hardDurationMs ?: 30L * 60_000L
-                return if (duration >= Long.MAX_VALUE - childStartedAt) Long.MAX_VALUE else childStartedAt + duration
-            }
+            fun childGrantExpiresAt(): Long = io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.grantExpiry(
+                childStartedAt, childEffectiveBudget.get().hardDurationMs,
+            )
             val additional = profile.filterTools(mcpTools)
             fun authorizeSchema(descriptor: io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor, capabilities: io.github.zhh_lgtm.nexo.toolpermissions.ToolCapabilityFacts) =
                 NexoCapabilityPolicyAdapter.authorize(
@@ -220,9 +224,9 @@ internal class SubagentExecutor(
                 )
             }
             extensions = extensionsFactory(childController, childToolExecutor, subagentConfig.model)
-            val finalResponse = runSubagentModels(
-                subagentConfig, fallbackConfigsProvider, cancelled = { childController.isCancelled },
-            ) { attemptConfig, progress ->
+            childController.preferredAlternates = fallbackConfigsProvider(profile.name, subagentConfig)
+            val finalResponse = run {
+                val attemptConfig = subagentConfig
                 AgentModelClient.completeSuspend(
                     config = attemptConfig,
                     provider = providerFactory(attemptConfig),
@@ -255,7 +259,9 @@ internal class SubagentExecutor(
                         childContext = snapshot
                     },
                     onEvent = { childEvent ->
-                        progress.accept(childEvent)
+                        if (childEvent is io.github.mangi.nexo.agent.runtime.AgentEvent.AssistantReceived) {
+                            childArtifacts.addAll(childEvent.artifacts)
+                        }
                         childExecution?.record(childEvent)
                         metric?.accept(childEvent)
                         val force = tracker.onChildEvent(childEvent)
@@ -269,7 +275,7 @@ internal class SubagentExecutor(
             tracker.markCompleted(finalResponse.content)
             publisher.publishSnapshot(force = true)
 
-            report.success(finalResponse.content, tracker.toolCount(), latestSnapshots[toolCall.id])
+            report.success(finalResponse.content, tracker.toolCount(), latestSnapshots[toolCall.id], artifactSnapshot())
         } catch (suspended: io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException) {
             val childRunIdValue = childExecution?.request?.runId?.value ?: operationId
             val rootRunId = parentController.executionIdentity?.runId
@@ -333,7 +339,7 @@ internal class SubagentExecutor(
                 throw rootCause
             }
 
-            report.failure(cancelled, errorMessage, partial, latestSnapshots[toolCall.id])
+            report.failure(cancelled, errorMessage, partial, latestSnapshots[toolCall.id], artifactSnapshot())
         } finally {
             childBudgetBinding?.close()
             childBudgetLimitBinding?.close()

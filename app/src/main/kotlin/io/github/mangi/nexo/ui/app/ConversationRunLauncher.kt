@@ -20,6 +20,7 @@ import io.github.mangi.nexo.agent.model.ConversationContextWindowPolicy
 import io.github.mangi.nexo.agent.model.LongMessagePromptOptimization
 import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
+import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
@@ -78,6 +79,7 @@ internal class ConversationRunLauncher(
         val state = sessionStore.homeState
         val prompt = submittedText.trim()
         val originalId = sessionStore.selectedConversationId
+        val firstDraft = isFirstOrdinaryDraft(originalId, state)
         val query = action is RuntimeDirectMediaActions.Action.Status
         if (!state.isConversationLoaded || state.isStreaming || state.isCompacting || state.messageEdit != null ||
             originalId in streamStore.pendingConversationDeletes || originalId?.isReadOnlyExternalArchiveConversation() == true
@@ -105,11 +107,20 @@ internal class ConversationRunLauncher(
             Toast.makeText(appContext, "媒体请求超出可提交范围。", Toast.LENGTH_SHORT).show()
             return false
         }
-        if (originalId == null) {
+        var defaultBinding: PromptTemplateStore.SubmissionBinding? = null
+        if (!query && (originalId == null || firstDraft)) {
+            val target = PromptTarget.conversation(conversationId)
+            val previous = PromptInjectionStore.binding(target)
             if (!PromptInjectionStore.bindNewConversationDefault(conversationId)) {
                 Toast.makeText(appContext, "无法保存新会话的默认提示词。", Toast.LENGTH_SHORT).show()
                 return false
             }
+            val current = PromptInjectionStore.binding(target)
+            if (previous == null && current != null) {
+                defaultBinding = PromptTemplateStore.SubmissionBinding(current, null)
+            }
+        }
+        if (originalId == null) {
             sessionStore.setSelectedConversationId(conversationId)
             composerStore.markDraftLoaded(ConversationSubject.chat(conversationId))
         }
@@ -143,17 +154,20 @@ internal class ConversationRunLauncher(
                 directMediaRequest = request,
             ),
         )
-        if (originalId == null) {
-            if (accepted) {
+        if (accepted) {
+            if (originalId == null) {
                 composerStore.clearDraft(ConversationSubject.chat(null))
-            } else {
+            }
+        } else if (originalId == null || firstDraft) {
+            if (originalId == null) {
                 sessionStore.setSelectedConversationId(null)
-                sessionStore.removeConversationTitle(conversationId)
                 searchArchiveStore.setSelectedConversationId(null)
                 composerStore.forgetDraftLoaded(ConversationSubject.chat(conversationId))
-                if (!PromptInjectionStore.unbind(PromptTarget.conversation(conversationId))) {
-                    AndroidAgentLogger.warn("Direct media prompt binding rollback failed")
-                }
+            }
+            if (previousTitle == null) sessionStore.removeConversationTitle(conversationId)
+            else sessionStore.putConversationTitle(conversationId, previousTitle)
+            if (defaultBinding != null && !PromptInjectionStore.rollbackSubmission(defaultBinding)) {
+                AndroidAgentLogger.warn("Direct media prompt binding rollback failed")
             }
         }
         return accepted

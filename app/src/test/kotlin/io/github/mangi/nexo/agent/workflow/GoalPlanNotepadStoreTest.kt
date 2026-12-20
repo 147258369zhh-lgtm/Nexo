@@ -11,6 +11,7 @@ import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.data.repository.NexoExecutionStore
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.HostId
+import io.github.zhh_lgtm.nexo.kernel.api.PlanStepState
 import io.github.zhh_lgtm.nexo.kernel.api.RunId
 import io.github.zhh_lgtm.nexo.kernel.api.RunRequest
 import io.github.zhh_lgtm.nexo.kernel.api.GoalState
@@ -39,6 +40,28 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class GoalPlanNotepadStoreTest {
+    @Test fun newGoalUsesConfiguredBudgetAndKeepsUnlimitedDuration() {
+        val budgets = io.github.zhh_lgtm.nexo.run.AgentRunBudgets
+        val configured = io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.goal(
+            io.github.mangi.nexo.data.repository.AgentRuntimeLimits(
+                goalDefaultRounds = 37, goalDefaultTools = 450, mainHardMinutes = 0,
+            ),
+        )
+        budgets.configureInteractiveGoal(configured)
+        try {
+            val store = GoalPlanNotepadStore.get(context)
+            assertTrue(store.goalManage(scope, JSONObject().put("action", "create")
+                .put("objective", "Configured goal")).getBoolean("ok"))
+            val budget = checkNotNull(store.executionSnapshot(scope).goal).budget
+            assertEquals(37, budget.hardRounds)
+            assertEquals(450, budget.hardToolCalls)
+            assertNull(budget.hardDurationMs)
+            assertEquals(budget, GoalBudgetLimits.from(budget).applyTo(budget))
+        } finally {
+            budgets.configureInteractiveGoal(null)
+        }
+    }
+
     @Test fun onlyBudgetPauseIsReleasedByOwnerIncreaseAndKeepsCheckpoint() {
         val store = GoalPlanNotepadStore.get(context)
         for (limited in listOf(true, false)) {
@@ -141,7 +164,8 @@ class GoalPlanNotepadStoreTest {
         assertTrue(recovered.allows("stat_file", EffectClass.READ, JSONObject()))
         recovered.observe(AgentEvent.ToolFinished(1, "failed", "stat_file", "not found", 0, 0, success = false))
         assertNull(recovered.receiptLabel("failed"))
-        assertEquals("CHECKLIST_EVIDENCE_REQUIRED", progress(store, recovered, "send", "done", "Not proven").getString("code"))
+        assertTrue(progress(store, recovered, "send", "done", "Not proven").getBoolean("ok"))
+        assertTrue(store.executionSnapshot(scope).checklist!!.progress.getValue("send").recoveryVerification)
         recovered.observe(AgentEvent.ToolFinished(2, "found", "stat_file", "found result", 0, 0, success = true))
         assertTrue(progress(store, recovered, "send", "done", "Existing result verified", recovered.receiptLabel("found")).getBoolean("ok"))
         assertNull(recovered.nextInstruction())
@@ -317,7 +341,7 @@ class GoalPlanNotepadStoreTest {
             runCatching { store.ownerGoalEditChangesContent(scope, edit) }.exceptionOrNull()?.message)
     }
 
-    @Test fun independentProgressMergesButSameStepConflictAndUnverifiedWritesAreRejected() {
+    @Test fun staleProgressMergesAndOrdinaryWritesCanCompleteWithoutEvidence() {
         val store = GoalPlanNotepadStore.get(context)
         val owner = policy(store, RunMode.PLAN, "direct")
         assertTrue(checklist(store, owner, "replace") {
@@ -326,8 +350,12 @@ class GoalPlanNotepadStoreTest {
         fun done(id: String) = store.checklistManage(scope, JSONObject().put("action", "progress")
             .put("expected_revision", 1).put("status", "done").put("step_id", id).put("detail", "actual result"), owner)
         assertTrue(done("a").getBoolean("ok"))
-        assertEquals("PLAN_REVISION_CONFLICT", done("a").getString("code"))
-        assertEquals("CHECKLIST_EVIDENCE_REQUIRED", done("b").getString("code"))
+        assertTrue(done("a").getBoolean("ok"))
+        assertTrue(done("b").getBoolean("ok"))
+        val merged = requireNotNull(store.executionSnapshot(scope).checklist)
+        assertEquals(PlanStepState.DONE, merged.progress.getValue("a").state)
+        assertEquals(PlanStepState.DONE, merged.progress.getValue("b").state)
+        assertNull(merged.progress.getValue("b").evidenceRef)
         assertTrue(progress(store, owner, "b", "running").getBoolean("ok"))
         owner.observe(AgentEvent.ToolFinished(1, "save", "write_file", "Saved", 0, 0, success = true))
         assertTrue(progress(store, owner, "b", "done", "actual result").getBoolean("ok"))
@@ -335,7 +363,7 @@ class GoalPlanNotepadStoreTest {
         assertNull(owner.incompleteOutcome())
     }
 
-    @Test fun checklistConflictsReturnARecoverableRevisionAndRepeatedRunningIsANoOp() {
+    @Test fun staleProgressMergesAndRepeatedRunningIsANoOp() {
         val store = GoalPlanNotepadStore.get(context)
         val owner = WorkflowRunPolicy(RunMode.PLAN, "run", scope, false) { store.executionSnapshot(scope) }
         fun call(vararg fields: Pair<String, Any>) = store.checklistManage(scope,
@@ -343,9 +371,9 @@ class GoalPlanNotepadStoreTest {
         val step = JSONObject().put("id", "a").put("title", "Inspect").put("verification", "Read").put("reversible", true)
         assertTrue(call("action" to "replace", "expected_revision" to 0, "steps" to JSONArray(listOf(step))).getBoolean("ok"))
         val stale = call("action" to "progress", "status" to "running", "step_id" to "a", "expected_revision" to 0)
-        assertEquals("PLAN_REVISION_CONFLICT", stale.getString("code"))
-        assertEquals(1, stale.getInt("current_revision"))
-        assertTrue(stale.getString("hint").isNotBlank())
+        assertTrue(stale.getBoolean("ok"))
+        assertEquals(2, stale.getInt("current_revision"))
+        assertEquals(PlanStepState.RUNNING, store.executionSnapshot(scope).checklist!!.progress.getValue("a").state)
         val activated = call("action" to "progress", "status" to "running", "step_id" to "a", "expected_revision" to 1)
         assertEquals(2, activated.getInt("current_revision"))
         val resumed = call("action" to "progress", "status" to "running", "step_id" to "a", "expected_revision" to 2)
@@ -391,9 +419,11 @@ class GoalPlanNotepadStoreTest {
         next.activateGoal(goalId, 0)
         assertTrue(plan(next, "progress") { put("step_id", "write"); put("status", "running") }.getBoolean("ok"))
         assertTrue(!next.allows("write_file", io.github.zhh_lgtm.nexo.kernel.api.EffectClass.REVERSIBLE_WRITE, JSONObject()))
-        assertEquals("CHECKLIST_EVIDENCE_REQUIRED", plan(next, "progress") {
+        assertTrue(plan(next, "progress") {
             put("step_id", "write"); put("status", "done"); put("detail", "Unproven")
-        }.getString("code"))
+        }.getBoolean("ok"))
+        assertTrue(store.executionSnapshot(scope).plan!!.progress.getValue("write").recoveryVerification)
+        assertFalse(next.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
         next.observe(io.github.mangi.nexo.agent.runtime.AgentEvent.ToolFinished(1, "verified", "stat_file", "exists", 0, 0,
             success = true))
         val label = requireNotNull(next.receiptLabel("verified"))

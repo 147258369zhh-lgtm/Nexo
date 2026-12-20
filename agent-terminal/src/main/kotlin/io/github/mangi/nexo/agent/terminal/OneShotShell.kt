@@ -16,6 +16,8 @@ data class OneShotShellResult(
     val outputTruncated: Boolean = false,
     val stderrTruncated: Boolean = false,
     val rootRevocation: RootCommandRevocation? = null,
+    val stdoutDrainIncomplete: Boolean = false,
+    val stderrDrainIncomplete: Boolean = false,
 )
 
 /** 控制台 PTY 的前提是随包原生组件已被安装器提取为可执行文件；不启动进程，可在入口直接调用。 */
@@ -46,6 +48,8 @@ fun runOneShotShell(
     isolateFromHostStorage: Boolean = false,
     restrictDirectNetwork: Boolean = false,
     readOnlyFileQuery: Boolean = false,
+    stdoutTap: ((ByteArray, Int) -> Unit)? = null,
+    stderrTap: ((ByteArray, Int) -> Unit)? = null,
 ): OneShotShellResult {
     val scope = RunExecutionScope.current()
     scope?.throwIfCancelled()
@@ -87,12 +91,12 @@ fun runOneShotShell(
             cancelled.set(true)
             thread(name = "agent-terminal-call-cancel", isDaemon = true) { processSupervisor.terminateProcessTree(process) }
         }
-        val output = ByteArrayOutputCollector()
-        val stderr = ByteArrayOutputCollector()
-        val outputThread = thread(name = "agent-terminal-stdout") {
+        val output = ByteArrayOutputCollector(stdoutTap)
+        val stderr = ByteArrayOutputCollector(stderrTap)
+        val outputThread = thread(name = "agent-terminal-stdout", isDaemon = true) {
             process.inputStream.use { input -> output.readFrom(input, maxOutputBytes) }
         }
-        val stderrThread = thread(name = "agent-terminal-stderr") {
+        val stderrThread = thread(name = "agent-terminal-stderr", isDaemon = true) {
             process.errorStream.use { input -> stderr.readFrom(input, minOf(maxOutputBytes, 64 * 1024)) }
         }
         val stdinFailed = AtomicBoolean(false)
@@ -119,11 +123,20 @@ fun runOneShotShell(
             stderrThread.join(500)
             stdinThread.join(500)
             processSupervisor.reapProcess(process)
-            return OneShotShellResult(-2, output.bytes(), "命令执行超时".toByteArray(), output.isTruncated(), stderr.isTruncated())
+            return OneShotShellResult(-2, output.bytes(), "命令执行超时".toByteArray(), output.isTruncated(), stderr.isTruncated(),
+                stdoutDrainIncomplete = outputThread.isAlive, stderrDrainIncomplete = stderrThread.isAlive)
         }
 
-        outputThread.join(500)
-        stderrThread.join(500)
+        // Descendants can retain pipes after the shell exits. Bound the wait while
+        // allowing slow log writers to finish and cancellation to interrupt the drain.
+        val drainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        for (reader in listOf(outputThread, stderrThread)) {
+            while (reader.isAlive && !cancelled.get() && !processSupervisor.isClosing && rootLifetime?.isRevoked != true) {
+                val remaining = drainDeadline - System.nanoTime()
+                if (remaining <= 0) break
+                reader.join(minOf(100L, TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)))
+            }
+        }
         stdinThread.join(500)
         if (rootLifetime?.isRevoked == true) {
             abnormalTermination = true
@@ -133,17 +146,20 @@ fun runOneShotShell(
         if (exitCode < 0) abnormalTermination = true
         if (cancelled.get()) {
             abnormalTermination = true
-            return OneShotShellResult(-3, output.bytes(), "操作已取消".toByteArray(), output.isTruncated(), stderr.isTruncated())
+            return OneShotShellResult(-3, output.bytes(), "操作已取消".toByteArray(), output.isTruncated(), stderr.isTruncated(),
+                stdoutDrainIncomplete = outputThread.isAlive, stderrDrainIncomplete = stderrThread.isAlive)
         }
         // 子进程的失败保留原始语义；声称成功但输入传输失败时不能把不完整写入当作成功。
         if (exitCode == 0 && stdin?.isNotEmpty() == true && stdinFailed.get()) {
             return OneShotShellResult(
                 SHELL_STDIN_FAILED_EXIT_CODE, output.bytes(), "命令输入传输失败".toByteArray(),
                 output.isTruncated(),
+                stdoutDrainIncomplete = outputThread.isAlive, stderrDrainIncomplete = stderrThread.isAlive,
             )
         }
         return OneShotShellResult(
             exitCode, output.bytes(), stderr.bytes(), output.isTruncated(), stderr.isTruncated(),
+            stdoutDrainIncomplete = outputThread.isAlive, stderrDrainIncomplete = stderrThread.isAlive,
         )
     } catch (failure: Throwable) {
         abnormalTermination = true

@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -37,6 +39,24 @@ class RunInputCoordinator<C>(
     private val recoveredRequests = linkedMapOf<String, RunInputRequest>()
     private val mutablePending = MutableStateFlow<List<RunInputRequest>>(emptyList())
     val pending = mutablePending.asStateFlow()
+    private val mutableMinimized = MutableStateFlow<Set<String>>(emptySet())
+    val minimized = mutableMinimized.asStateFlow()
+
+    fun observeConversation(conversationId: String) = pending.map { requests ->
+        requests.filter { it.conversationId == conversationId }
+    }.distinctUntilChanged()
+
+    fun minimize(id: String): Boolean = synchronized(lock) {
+        if (id !in requests && id !in recoveredRequests) return@synchronized false
+        mutableMinimized.value = mutableMinimized.value + id
+        true
+    }
+
+    fun expand(id: String): Boolean = synchronized(lock) {
+        if (id !in requests && id !in recoveredRequests) return@synchronized false
+        mutableMinimized.value = mutableMinimized.value - id
+        true
+    }
 
     /** Rebuilds questions that were committed before the process was reclaimed. */
     suspend fun restore(context: Context): List<Pair<RunInputRequest, String>> = withContext(Dispatchers.IO) {
@@ -78,7 +98,7 @@ class RunInputCoordinator<C>(
     fun cancel(id: String): Boolean = synchronized(lock) { requests[id] }?.complete(RunInputPhase.CANCELLED) ?: false
     fun decline(id: String): Boolean = synchronized(lock) { requests[id] }?.complete(RunInputPhase.DECLINED) ?: false
 
-    fun execute(context: Context, arguments: JSONObject, timeoutMillis: Long = 5 * 60_000L): JSONObject {
+    fun execute(context: Context, arguments: JSONObject, timeoutMillis: Long? = null): JSONObject {
         val controller = currentController() ?: error("RUN_CONTEXT_REQUIRED")
         controller.throwIfCancelled()
         val (id, entry) = preparePending(context, controller, arguments, timeoutMillis)
@@ -88,7 +108,7 @@ class RunInputCoordinator<C>(
             val started = System.nanoTime()
             while (!entry.awaitBlocking(100L)) {
                 controller.throwIfStopped()
-                if (System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)) entry.complete(RunInputPhase.TIMED_OUT)
+                if (timeoutMillis != null && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)) entry.complete(RunInputPhase.TIMED_OUT)
             }
             entry.failure?.let { throw it }
             controller.throwIfCancelled()
@@ -104,7 +124,7 @@ class RunInputCoordinator<C>(
         }
     }
 
-    suspend fun executeSuspend(context: Context, arguments: JSONObject, timeoutMillis: Long = 5 * 60_000L): JSONObject {
+    suspend fun executeSuspend(context: Context, arguments: JSONObject, timeoutMillis: Long? = null): JSONObject {
         val controller = currentController() ?: error("RUN_CONTEXT_REQUIRED")
         controller.awaitIfPaused()
         val (id, entry) = preparePending(context, controller, arguments, timeoutMillis)
@@ -116,7 +136,7 @@ class RunInputCoordinator<C>(
                 withTimeoutOrNull(100L) { entry.done.await() }
                 if (entry.done.isCompleted) break
                 controller.throwIfStopped()
-                if (System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)) entry.complete(RunInputPhase.TIMED_OUT)
+                if (timeoutMillis != null && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)) entry.complete(RunInputPhase.TIMED_OUT)
             }
             entry.failure?.let { throw it }
             controller.awaitIfPaused()
@@ -133,7 +153,7 @@ class RunInputCoordinator<C>(
         context: Context,
         controller: C,
         arguments: JSONObject,
-        timeoutMillis: Long,
+        timeoutMillis: Long?,
     ): Pair<String, Pending> {
         val questions = RunInputForms.parse(arguments)
         val question = arguments.optString("question").trim().ifBlank { questions.firstOrNull()?.title.orEmpty() }
@@ -145,7 +165,7 @@ class RunInputCoordinator<C>(
         } }.also { require(it.distinct().size == it.size) { "INPUT_OPTIONS_INVALID" } }
         val freeText = if (arguments.has("allow_free_text")) arguments.getBoolean("allow_free_text") else true
         require(freeText || options.isNotEmpty() || questions.isNotEmpty()) { "INPUT_OPTIONS_REQUIRED" }
-        require(timeoutMillis in 1..30 * 60_000L)
+        require(timeoutMillis == null || timeoutMillis in 1..30 * 60_000L)
         if (controller.isRemoteA2AInbound) {
             val pause = AgentRunPauseException(
                 AgentRuntimeWire.RunPause(
@@ -160,7 +180,7 @@ class RunInputCoordinator<C>(
         }
         val owner = controller.executionIdentity ?: error("INPUT_LEDGER_UNAVAILABLE")
         val id = "input-${UUID.randomUUID()}"
-        val deadline = System.currentTimeMillis() + timeoutMillis
+        val deadline = timeoutMillis?.let { System.currentTimeMillis() + it }
         val part = UserInputPart(id, id, question, options, freeText, questions, deadline)
         val revisions = WorkflowRevisionStore(context)
         val body = JSONObject().put("request_id", id).put("run_id", owner.runId.value).put("question", question)
@@ -220,6 +240,7 @@ class RunInputCoordinator<C>(
         synchronized(lock) {
             recoveryVersion++
             recoveredRequests.remove(id)
+            mutableMinimized.value = mutableMinimized.value - id
             publish()
         }
         return true
@@ -228,6 +249,7 @@ class RunInputCoordinator<C>(
     private fun removePending(id: String) = synchronized(lock) {
         recoveryVersion++
         requests.remove(id)
+        mutableMinimized.value = mutableMinimized.value - id
         publish()
     }
 

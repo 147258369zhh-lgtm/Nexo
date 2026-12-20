@@ -58,9 +58,7 @@ fun <C : ModelRunControl> createAgentContextSession(
                 controller = runController,
                 roleplay = roleplay,
                 metricsScope = metricsScope,
-                summaryConfig = compactionConfig ?: throw AgentModelFailure(
-                    "AUXILIARY_MODEL_UNAVAILABLE", false, "压缩模型和辅助模型均不可用，未调用聊天主模型。",
-                ),
+                summaryConfig = compactionConfig,
                 summaryProvider = compactionProvider,
                 operationId = runId,
                 compactionHookText = compactionHookText,
