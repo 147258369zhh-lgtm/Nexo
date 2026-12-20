@@ -32,7 +32,7 @@ Evidence:
 
 Status: not started. JVM/Compose and PHY110 visual evidence pending.
 
-## U3 · Settings and notification consolidation
+- Changes: `ui-markdown/StreamingGfmParser.kt` reuses the latest identical streaming snapshot to avoid duplicate AST/projection/document work. Existing `NexoAnimationGate` foreground/lifecycle and animator-scale gating was reviewed and retained.`n- Evidence: `:ui-markdown:testDebugUnitTest --tests io.github.mangi.nexo.ui.markdown.UiMarkdownModuleTest` passed. JVM evidence only. PHY110 120Hz, glass, wallpaper, particles, and physical performance remain unverified.`n- Local milestone commit: pending.`n`n## U3 · Settings and notification consolidation
 
 Status: not started. JVM/Compose and PHY110 visual evidence pending.
 
@@ -55,6 +55,7 @@ Status: not started. JVM/Compose and PHY110 visual evidence pending.
 ## Evidence policy
 
 JVM, Robolectric, and Compose tests are recorded separately from real-device PHY110 checks. 120Hz behavior, glass rendering, fluid cloud presentation, virtual display appearance, and physical-device performance remain unverified until tested on PHY110.
+
 
 
 

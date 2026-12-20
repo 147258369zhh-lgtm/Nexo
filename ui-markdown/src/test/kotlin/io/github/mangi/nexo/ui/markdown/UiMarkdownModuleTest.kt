@@ -1,10 +1,19 @@
 package io.github.mangi.nexo.ui.markdown
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiMarkdownModuleTest {
+    @Test
+    fun repeatedStreamingInputReusesTheLastSnapshot() {
+        val session = StreamingGfmParserSession()
+        val first = session.parse("前缀 **内容**", isComplete = false)
+
+        assertSame(first, session.parse("前缀 **内容**", isComplete = false))
+    }
+
     @Test
     fun streamingMarkdownAndTexFormatterWorkCleanly() {
         val snapshot = StreamingGfmParserSession().parse(

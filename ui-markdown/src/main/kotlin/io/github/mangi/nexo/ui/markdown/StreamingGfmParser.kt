@@ -15,12 +15,16 @@ import org.intellij.markdown.parser.MarkdownParser
 class StreamingGfmParserSession {
     private val parser = MarkdownParser(GFMFlavourDescriptor())
     private val documentBuilder = MarkdownDocumentBuilder()
+    private var lastInput: ParserInput? = null
+    private var lastSnapshot: StreamingGfmSnapshot? = null
 
     fun parse(
         source: String,
         isComplete: Boolean,
         style: MarkdownInlineStyle = MarkdownInlineStyle.Default,
     ): StreamingGfmSnapshot {
+        val input = ParserInput(source, isComplete, style)
+        if (input == lastInput) return requireNotNull(lastSnapshot)
         val renderedSource = StreamingGfmProjection.project(
             source = TexMathDelimiters.normalize(source),
             isComplete = isComplete,
@@ -33,13 +37,22 @@ class StreamingGfmParserSession {
         } else {
             null
         }
-        return StreamingGfmSnapshot(
+        val snapshot = StreamingGfmSnapshot(
             originalSource = source,
             renderedSource = renderedSource,
             isComplete = isComplete,
             document = documentBuilder.build(root, renderedSource, links, style, source),
         )
+        lastInput = input
+        lastSnapshot = snapshot
+        return snapshot
     }
+
+    private data class ParserInput(
+        val source: String,
+        val isComplete: Boolean,
+        val style: MarkdownInlineStyle,
+    )
 
     private fun org.intellij.markdown.ast.ASTNode.hasLinkDefinition(): Boolean {
         if (type == org.intellij.markdown.MarkdownElementTypes.LINK_DEFINITION) return true
