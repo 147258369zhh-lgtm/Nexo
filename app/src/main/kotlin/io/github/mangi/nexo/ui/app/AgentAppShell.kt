@@ -193,6 +193,7 @@ internal fun AgentAppShell(
                         ChatWallpaperLayer(
                             isConversationEmpty = false,
                             renderClock = false,
+                            active = isCurrentRoute && !isConversationPaneOpen,
                             modifier = Modifier.matchParentSize(),
                         )
                     }

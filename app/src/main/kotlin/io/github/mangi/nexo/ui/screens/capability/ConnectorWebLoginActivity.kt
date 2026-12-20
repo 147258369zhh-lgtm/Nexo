@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.screens.capability
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.attachNexoNotices
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -242,6 +243,7 @@ class ConnectorWebLoginActivity : ComponentActivity() {
             windowInsets
         }
         setContentView(root)
+        attachNexoNotices()
         ViewCompat.requestApplyInsets(root)
 
         onBackPressedDispatcher.addCallback(

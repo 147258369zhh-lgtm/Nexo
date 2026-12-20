@@ -43,14 +43,14 @@ fun ChatReferences(references: List<ChatReference>, onOpen: (String) -> Unit, mo
 }
 
 @Composable
-fun ChatArtworkCard(type: String, title: String, version: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun ChatArtworkCard(type: String, title: String, version: String? = null, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerHigh)
         .clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             NexoSingleLineText(title, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface)
-            Text("$type · $version", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
+            Text(if (version.isNullOrBlank()) type else "$type · $version", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
         }
         Text("打开", style = MiuixTheme.textStyles.footnote1, color = colors.primary)
     }

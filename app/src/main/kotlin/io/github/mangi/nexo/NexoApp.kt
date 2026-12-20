@@ -100,6 +100,9 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 else io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.SHORT,
             )
         }
+        io.github.mangi.nexo.core.RuntimeThemeHost.notifyOverlay = { message ->
+            io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.showOverlay(this, message)
+        }
         io.github.mangi.nexo.core.RuntimeThemeHost.install { appearance, content ->
             io.github.mangi.nexo.ui.app.AgentAppTheme(appearance, applyInterfaceScale = false, content = content)
         }

@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.attachNexoNotices
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
@@ -282,6 +283,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
             windowInsets
         }
         setContentView(root)
+        attachNexoNotices()
         ViewCompat.requestApplyInsets(root)
 
         onBackPressedDispatcher.addCallback(

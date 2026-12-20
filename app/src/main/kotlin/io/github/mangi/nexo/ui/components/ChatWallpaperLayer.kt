@@ -137,6 +137,7 @@ internal fun ChatWallpaperLayer(
     modifier: Modifier = Modifier,
     renderClock: Boolean = true,
     appearanceOverride: AppearanceSettings? = null,
+    active: Boolean = true,
 ) {
     val appearance = appearanceOverride ?: LocalAppearanceSettings.current
     val kind = normalizeWallpaperKind(appearance.wallpaperKind)
@@ -176,8 +177,8 @@ internal fun ChatWallpaperLayer(
         when (kind) {
             ChatWallpaperKind.NONE -> Unit
             ChatWallpaperKind.IMAGE -> StaticImageWallpaper(appearance.wallpaperUri, blurDp)
-            ChatWallpaperKind.ANIMATED -> AnimatedDrawableWallpaper(appearance.wallpaperUri, blurDp)
-            ChatWallpaperKind.SHADER -> LiveShaderWallpaper(shaderPreset, blurDp, darkTheme, appearance.animationSpeedScale)
+            ChatWallpaperKind.ANIMATED -> AnimatedDrawableWallpaper(appearance.wallpaperUri, blurDp, active)
+            ChatWallpaperKind.SHADER -> LiveShaderWallpaper(shaderPreset, blurDp, darkTheme, appearance.animationSpeedScale, active)
         }
         if (scrimAlpha > 0.005f) {
             val scrimBase = if (darkTheme) Color.Black else MiuixTheme.colorScheme.surface
@@ -254,10 +255,10 @@ private fun StaticImageWallpaper(uriString: String, blurDp: Float) {
 }
 
 @Composable
-private fun AnimatedDrawableWallpaper(uriString: String, blurDp: Float) {
+private fun AnimatedDrawableWallpaper(uriString: String, blurDp: Float, active: Boolean) {
     if (uriString.isBlank()) return
     val context = LocalContext.current
-    val motionActive = nexoRenderingActive()
+    val motionActive = nexoRenderingActive() && active
     val blurPx = with(LocalDensity.current) { blurDp.dp.toPx() }
     val drawable by produceState<Drawable?>(null, context, uriString) {
         value = withContext(Dispatchers.IO) { decodeAnimatedWallpaperDrawable(context, uriString) }
@@ -309,8 +310,9 @@ private fun LiveShaderWallpaper(
     blurDp: Float,
     darkTheme: Boolean,
     speedScale: Float,
+    active: Boolean,
 ) {
-    val motionActive = nexoRenderingActive()
+    val motionActive = nexoRenderingActive() && active
     val accent = MiuixTheme.colorScheme.primary
     val base = MiuixTheme.colorScheme.surface
     val clampedSpeed = if (speedScale.isFinite()) speedScale.coerceIn(0.4f, 1.6f) else 1f

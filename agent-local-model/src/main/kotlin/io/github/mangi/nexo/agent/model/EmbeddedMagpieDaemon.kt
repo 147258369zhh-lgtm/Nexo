@@ -159,7 +159,7 @@ object EmbeddedMagpieDaemon {
                 val handshakeTask = FutureTask {
                     val payload = JSONObject()
                         .put("capability", capability)
-                        .put("redactionKey", MagpiePrivacy.startupKey(context))
+                        .put("redactionKey", MagpiePrivacy.startupKeyIfEnabled(context))
                         .put("credentialKey", credentialKey)
                         .put("proxy", proxyUrl)
                     process.outputStream.write((payload.toString() + "\n").toByteArray(Charsets.UTF_8))
@@ -490,6 +490,12 @@ object EmbeddedMagpieDaemon {
 
     fun stop() {
         synchronized(lock) { stopLocked() }
+    }
+
+    internal fun updatePrivacySetting(update: () -> Boolean) {
+        synchronized(lock) {
+            if (update()) stopLocked()
+        }
     }
 
     private fun stopLocked() {

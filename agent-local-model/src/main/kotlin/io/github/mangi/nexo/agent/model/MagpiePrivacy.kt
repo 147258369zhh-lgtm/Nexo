@@ -17,8 +17,16 @@ object MagpiePrivacy {
         context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        check(context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
-            .putBoolean(ENABLED, enabled).commit())
+        setEnabled(context, enabled, EmbeddedMagpieDaemon::updatePrivacySetting)
+    }
+
+    internal fun setEnabled(context: Context, enabled: Boolean, updateDaemon: (() -> Boolean) -> Unit) {
+        updateDaemon {
+            val preferences = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+            val wasEnabled = preferences.getBoolean(ENABLED, false)
+            check(preferences.edit().putBoolean(ENABLED, enabled).commit())
+            enabled && !wasEnabled
+        }
     }
 
     internal val interceptor = Interceptor { chain ->

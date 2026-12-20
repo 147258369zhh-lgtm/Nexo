@@ -7,6 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NexoCompactControlsTest {
+    @Test fun shortInactiveTextHasNoPressObserver() {
+        assertEquals(false, acceptMarqueePress(active = false, clipped = false))
+        assertEquals(true, acceptMarqueePress(active = true, clipped = false))
+        assertEquals(true, acceptMarqueePress(active = false, clipped = true))
+        assertEquals(true, acceptMarqueePress(active = true, clipped = true))
+    }
+
     @Test fun mapsLegacyButtonRequestsToThreeSizes() {
         listOf(24 to 28, 28 to 28, 30 to 28, 32 to 32, 36 to 32, 40 to 40, 52 to 40)
             .forEach { (legacy, expected) -> assertEquals(expected.dp, actionHeight(legacy.dp)) }

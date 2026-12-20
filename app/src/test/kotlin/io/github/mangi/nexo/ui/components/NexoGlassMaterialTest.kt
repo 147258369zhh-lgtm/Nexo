@@ -1,6 +1,19 @@
 package io.github.mangi.nexo.ui.components
 
 import android.graphics.RuntimeShader
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.ComposeView
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoAttachedAnimationState
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoMotionHost
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoAttachedAnimationState
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -17,9 +30,68 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NexoGlassMaterialTest {
+    @Test
+    fun attachedOverlayStateDoesNotDependOnWindowFocus() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java)
+        controller.get().window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        controller.setup().visible()
+        try {
+            val activity = controller.get()
+            val view = ComposeView(activity)
+            var state: NexoAttachedAnimationState? = null
+            view.setContent {
+                val current = rememberNexoAttachedAnimationState()
+                SideEffect { state = current }
+            }
+            activity.setContentView(view)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            assertTrue(view.isAttachedToWindow)
+            assertTrue(!view.hasWindowFocus())
+            assertTrue(requireNotNull(state).visible)
+            activity.setContentView(View(activity))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            assertTrue(!view.isAttachedToWindow)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun glassPolicyRemainsStableWhenMotionIsBlocked() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            val view = ComposeView(activity)
+            val blocked = androidx.compose.runtime.mutableStateOf(false)
+            var policy: GlassRenderPolicy? = null
+            var lens: androidx.compose.runtime.State<Boolean>? = null
+            view.setContent {
+                io.github.mangi.nexo.ui.app.AgentAppTheme(
+                    io.github.mangi.nexo.data.model.AppearanceSettings(skin = AppearanceSkin.LIQUID_GLASS), false,
+                ) {
+                    NexoMotionHost {
+                        ReportNexoMotionBlock(blocked.value)
+                        val current = rememberGlassRenderPolicy()
+                        val active = io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoLensActive()
+                        SideEffect { policy = current; lens = active }
+                    }
+                }
+            }
+            activity.setContentView(view)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            val before = requireNotNull(policy)
+            blocked.value = true
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            assertEquals(before, policy)
+            assertEquals(false, requireNotNull(lens).value)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun softwareLowRamAndDisabledEffectsAlwaysSelectStaticMaterial() {
         for (skin in AppearanceSkin.entries) {

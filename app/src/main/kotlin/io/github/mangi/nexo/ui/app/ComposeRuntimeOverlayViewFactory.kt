@@ -32,6 +32,7 @@ internal object ComposeRuntimeOverlayViewFactory : RuntimeOverlayViewFactory {
     ): View = createView(context, owner) {
         val glow = content()
         AgentOverlayGlow(state = glow.state, corners = glow.corners, virtualDisplay = glow.virtualDisplay)
+        io.github.zhh_lgtm.nexo.ui.foundation.NexoNoticeHost(overlay = true)
     }
 
     override fun createCapsule(

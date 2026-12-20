@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.*
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal fun acceptMarqueePress(active: Boolean, clipped: Boolean) = active || clipped
+
 internal fun marqueeIterations(active: Boolean, interacting: Boolean, awake: Boolean): Int =
     if (awake && (active || interacting)) 2 else 0
 
@@ -42,8 +44,8 @@ fun NexoSingleLineText(
     lineHeight: TextUnit = TextUnit.Unspecified,
     staticOverflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    var held by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
+    var held by remember(text) { mutableStateOf(false) }
+    var focused by remember(text) { mutableStateOf(false) }
     var viewport by remember { mutableIntStateOf(0) }
     var contentWidth by remember(text) { mutableIntStateOf(0) }
     var clipped by remember(text) { mutableStateOf(false) }
@@ -52,8 +54,9 @@ fun NexoSingleLineText(
     val moving = iterations > 0
     val overflow = if (moving) viewport > 0 && contentWidth > viewport else clipped
     // Observe the press without intercepting selection or the row's own click.
-    val input = modifier.onFocusChanged { focused = it.isFocused }.focusable(enabled = overflow || focused)
-        .pointerInput(Unit) {
+    val input = if (!acceptMarqueePress(active, clipped)) modifier else modifier
+        .onFocusChanged { focused = it.isFocused }.focusable(enabled = overflow || focused)
+        .pointerInput(text) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 held = true

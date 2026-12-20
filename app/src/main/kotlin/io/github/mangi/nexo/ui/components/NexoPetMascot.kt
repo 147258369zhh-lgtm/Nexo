@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
 import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoAttachedAnimationState
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -141,7 +142,9 @@ fun NexoPetMascot(
         contentAlignment = Alignment.Center,
     ) {
         // Keep the same drawable owner while scrolling. Queue mood changes until rendering resumes.
-        val active = inspectionMode || nexoRenderingActive()
+        val attachedState = if (alwaysAnimateWhenAttached && !inspectionMode) rememberNexoAttachedAnimationState() else null
+        val active = inspectionMode || (attachedState?.visible ?: nexoRenderingActive())
+        val shouldAnimate = active && (attachedState?.animatorEnabled ?: true)
         var displayedMood by remember { mutableStateOf(mood) }
         if (active && displayedMood != mood) {
             androidx.compose.runtime.SideEffect { displayedMood = mood }
@@ -159,6 +162,7 @@ fun NexoPetMascot(
                     mood = targetMood,
                     size = size,
                     contentDescription = contentDescription,
+                    shouldAnimate = shouldAnimate,
                 )
             }
         }
@@ -326,6 +330,7 @@ private fun NexoPetAnimatedFrame(
     mood: NexoPetMood,
     size: Dp,
     contentDescription: String?,
+    shouldAnimate: Boolean,
 ) {
     val appContext = LocalContext.current.applicationContext
     val density = LocalDensity.current
@@ -337,7 +342,6 @@ private fun NexoPetAnimatedFrame(
     var fallbackBitmap by remember(mood.assetPath) {
         mutableStateOf(NexoPetAssetCache.peekFallbackBitmap(mood.assetPath))
     }
-    val shouldAnimate = nexoRenderingActive()
     val latestShouldAnimate by rememberUpdatedState(shouldAnimate)
 
     LaunchedEffect(appContext, mood.assetPath, targetPx) {

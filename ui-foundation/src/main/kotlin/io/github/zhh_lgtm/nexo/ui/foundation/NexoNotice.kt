@@ -19,42 +19,61 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** A single expiring message per process. Background producers never retain an Activity. */
+/** Adds the same focused notice surface above legacy View content without consuming touch. */
+fun android.app.Activity.attachNexoNotices() {
+    val host = androidx.compose.ui.platform.ComposeView(this)
+    host.setContent {
+        NexoTheme(io.github.zhh_lgtm.nexo.application.api.AppearanceSettings(), false,
+            resolveFontFamily = { androidx.compose.ui.text.font.FontFamily.Default }) {
+            NexoNoticeHost()
+        }
+    }
+    addContentView(host, android.view.ViewGroup.LayoutParams(-1, -1))
+}
+
+/** Separate the public overlay from private messages in focused windows. */
 object NexoNotice {
     const val SHORT = 0
     const val LONG = 1
     internal class Entry(val text: String, val until: Long)
     internal val current = MutableStateFlow<Entry?>(null)
+    internal val overlay = MutableStateFlow<Entry?>(null)
     val latestText: String? get() = current.value?.takeIf { it.until > SystemClock.elapsedRealtime() }?.text
 
     fun show(context: Context, message: Int, duration: Int = 0) =
         show(context, context.getText(message), duration)
 
-    fun show(context: Context, message: CharSequence?, duration: Int = 0) {
+    fun show(context: Context, message: CharSequence?, duration: Int = 0) =
+        post(current, context, message, duration)
+
+    fun showOverlay(context: Context, message: String) = post(overlay, context, message, SHORT)
+
+    private fun post(target: MutableStateFlow<Entry?>, context: Context, message: CharSequence?, duration: Int) {
         val text = message?.toString()?.takeIf(String::isNotBlank) ?: return
         val manager = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         val timeout = if (duration == LONG) 3500 else 2200
         val millis = manager?.getRecommendedTimeoutMillis(timeout,
             android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT) ?: timeout
         val notice = Entry(text, SystemClock.elapsedRealtime() + millis)
-        current.value = notice
+        target.value = notice
         // Expire even when no window is currently composed.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            current.compareAndSet(notice, null)
+            target.compareAndSet(notice, null)
         }, millis.toLong())
     }
 }
 
 @Composable
-fun NexoNoticeHost() {
-    val entry by NexoNotice.current.collectAsState()
+fun NexoNoticeHost(overlay: Boolean = false) {
+    val target = if (overlay) NexoNotice.overlay else NexoNotice.current
+    val entry by target.collectAsState()
     val notice = entry ?: return
     val remaining = notice.until - SystemClock.elapsedRealtime()
     LaunchedEffect(notice) {
         delay(remaining.coerceAtLeast(0))
-        NexoNotice.current.compareAndSet(notice, null)
+        target.compareAndSet(notice, null)
     }
-    if (remaining <= 0 || !LocalWindowInfo.current.isWindowFocused) return
+    if (remaining <= 0 || (!overlay && !LocalWindowInfo.current.isWindowFocused)) return
     val tokens = LocalNexoThemeTokens.current
     val shape = RoundedCornerShape(tokens.radius.card)
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(18.dp), Alignment.BottomCenter) {

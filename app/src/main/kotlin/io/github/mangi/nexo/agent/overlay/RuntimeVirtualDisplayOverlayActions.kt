@@ -234,7 +234,7 @@ internal class RuntimeVirtualDisplayOverlayActions(
     }
 
     private fun showToast(message: Int) {
-        if (!isDestroyed()) RuntimeThemeHost.notifyUser(context.getString(message), false)
+        if (!isDestroyed()) RuntimeThemeHost.notifyOverlay(context.getString(message))
     }
 
     private companion object {

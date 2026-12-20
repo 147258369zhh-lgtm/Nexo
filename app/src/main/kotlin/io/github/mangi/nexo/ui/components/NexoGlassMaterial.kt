@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.ui.components
 
-import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
 import android.app.ActivityManager
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -84,7 +83,6 @@ internal fun glassRenderPolicy(
 
 @Composable
 internal fun rememberGlassRenderPolicy(): GlassRenderPolicy {
-    if (!nexoRenderingActive()) return GlassRenderPolicy(sampleBackdrop = false, refract = false)
     val context = LocalContext.current
     val appearance = LocalAppearanceSettings.current
     val skin = LocalNexoDesignTokens.current.skin
@@ -210,7 +208,9 @@ internal fun NexoGlassBackdrop(
         }
     }
 
+    val lensActive = io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoLensActive()
     val material = remember(
+        lensActive,
         policy, backdrop, shape, scaledCorner, clear, dark, effectiveAlpha, selected,
         tokens.glassTint, tokens.blurRadius, tokens.glassNoiseCoefficient, borderScale, maxBlurCap,
         colors.primary, blurColors, progressive, refract,
@@ -262,7 +262,7 @@ internal fun NexoGlassBackdrop(
                             colors = blurColors,
                         )
                     }
-                    if (policy.refract && clear && refract && scaledCorner > 0.dp && size.width > 4f && size.height > 4f) {
+                    if (policy.refract && clear && refract && lensActive.value && scaledCorner > 0.dp && size.width > 4f && size.height > 4f) {
                         val scaled = computeScaledLensUniforms(
                             widthPx = size.width,
                             heightPx = size.height,
@@ -424,7 +424,7 @@ internal fun Modifier.nexoGlassSurface(
     val scaledRadius = if (scaleCorner) cornerRadius.scaledNexoCorner(tokens.cornerRadiusScale) else cornerRadius.coerceAtLeast(4.dp)
     val shape = remember(scaledRadius) { smoothShape(scaledRadius) }
     val shadowMul = appearance.shadowIntensity.coerceIn(0f, 1.8f)
-    val allowShadow = tokens.surfaceShadowEnabled && (!glass || nexoRenderingActive()) &&
+    val allowShadow = tokens.surfaceShadowEnabled &&
         shadowMul > 0.02f &&
         appearance.performanceMode != AppearancePerformanceMode.ULTRA_SMOOTH &&
         shadowElevation > 0.dp

@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(project(":ui-foundation"))
     implementation(libs.miuix.ui)
+    implementation(libs.jsoup)
     testImplementation(libs.junit)
     testImplementation(libs.activity.compose)
     testImplementation(libs.robolectric)

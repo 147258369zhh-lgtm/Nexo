@@ -95,6 +95,14 @@ class ProjectGitWorkbenchTest {
             val empty = git.snapshot()
             Files.writeString(directory.resolve("new.txt"), "new\n")
             val created = git.snapshot()
+            Files.writeString(directory.resolve("new.txt"), "later\n")
+            try {
+                git.undoFile(git.snapshotCommit(empty), git.snapshotCommit(created), "new.txt", true)
+                throw AssertionError("Later edit of a new file was deleted")
+            } catch (_: IllegalStateException) {
+                assertEquals("later\n", Files.readString(directory.resolve("new.txt")))
+            }
+            Files.writeString(directory.resolve("new.txt"), "new\n")
             git.undoFile(git.snapshotCommit(empty), git.snapshotCommit(created), "new.txt", true)
             assertFalse(Files.exists(directory.resolve("new.txt")))
         } finally {
@@ -218,7 +226,11 @@ class ProjectGitWorkbenchTest {
         override suspend fun run(command: ProjectCommand): ProjectCommandResult {
             fun mapped(path: String): Path = directory.parent.resolve(path.substringAfterLast('/'))
             if (command.executable == "rm") {
-                command.arguments.drop(2).forEach { Files.deleteIfExists(mapped(it)) }
+                if (command.arguments.first() == "--") {
+                    Files.delete(directory.resolve(command.arguments[1]))
+                } else {
+                    command.arguments.drop(2).forEach { Files.deleteIfExists(mapped(it)) }
+                }
                 return ProjectCommandResult(0, "", "")
             }
             if (command.executable == "gh") {

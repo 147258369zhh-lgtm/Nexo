@@ -13,6 +13,9 @@ internal object RuntimeThemeHost {
         android.util.Log.w("RuntimeThemeHost", "Notice unavailable before host initialization")
     }
 
+    @Volatile
+    var notifyOverlay: (String) -> Unit = { notifyUser(it, false) }
+
     fun install(theme: @Composable (AppearanceSettings, @Composable () -> Unit) -> Unit) {
         renderer = theme
     }

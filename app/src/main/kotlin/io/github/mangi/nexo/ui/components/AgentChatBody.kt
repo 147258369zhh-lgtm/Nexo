@@ -170,7 +170,7 @@ internal fun AgentChatBody(
 ) {
     val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = messages.size + if (hasEarlierMessages) 1 else 0)
     ObserveStartupScrollActivity(scrollState)
-    ReportNexoMotionBlock(scrollState.isScrollInProgress || pauseEmptyStage || isDrawerOpen)
+    ReportNexoMotionBlock(scrollState.isScrollInProgress)
     val keyboard = LocalSoftwareKeyboardController.current
     // Browser frames carry image/viewport state, which must not invalidate the whole chat.
     val browserSession = LocalAgentBrowserSession.current
@@ -471,7 +471,7 @@ private fun AgentChatScaffold(
                 .then(if (frostEnabled && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier)
                 .then(if (glassSkin && !hasActiveWallpaper) Modifier.nexoPageAtmosphere() else Modifier),
         ) {
-            ChatWallpaperLayer(isConversationEmpty = !hasMessages, modifier = Modifier.matchParentSize())
+            ChatWallpaperLayer(isConversationEmpty = !hasMessages, active = !pauseEmptyStage, modifier = Modifier.matchParentSize())
             if (!hasMessages) {
                 EmptyChatState(active = !pauseEmptyStage, modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding))
             } else {

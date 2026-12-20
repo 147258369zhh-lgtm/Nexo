@@ -2,6 +2,9 @@ package io.github.mangi.nexo.ui.components
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNumberColumn
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNoticeHost
+import io.github.zhh_lgtm.nexo.ui.foundation.attachNexoNotices
 import android.app.Application
 import android.os.Looper
 import android.os.SystemClock
@@ -230,6 +233,43 @@ class NexoControlsUnificationTest {
         }
         assertEquals(1, finished)
         assertTrue(reads > 0)
+    }
+
+    @Test fun overlayFeedbackIsIsolatedAndExpires() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        NexoNotice.show(context, "私有登录提示")
+        NexoNotice.showOverlay(context, "接管未成功")
+        renderInTheme(AppearanceSettings(), inspect = { nodes ->
+            val texts = nodes.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+            assertTrue("接管未成功" in texts)
+            assertEquals("私有登录提示", NexoNotice.latestText)
+        }) { NexoNoticeHost(overlay = true) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertNull(NexoNotice.latestText)
+        renderInTheme(AppearanceSettings(), inspect = { nodes ->
+            assertTrue(nodes.none { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "接管未成功" } })
+        }) { NexoNoticeHost(overlay = true) }
+    }
+
+    @Test fun legacyWindowShowsLoginFeedback() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            activity.setContentView(View(activity))
+            activity.attachNexoNotices()
+            controller.windowFocusChanged(true)
+            NexoNotice.show(activity, "尚未检测到登录信息")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            val root = requireNotNull(findRoot(activity.window.decorView))
+            root.measureAndLayoutForTest()
+            val nodes = mutableListOf<SemanticsNode>()
+            collectNodes(root.semanticsOwner.unmergedRootSemanticsNode, nodes)
+            assertTrue(nodes.any { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "尚未检测到登录信息" }
+            })
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     private fun renderInTheme(

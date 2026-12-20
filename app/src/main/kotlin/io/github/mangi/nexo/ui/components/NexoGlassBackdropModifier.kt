@@ -92,7 +92,9 @@ internal fun Modifier.nexoLiveGlassBackdrop(
             )
         }
     }
+    val lensActive = io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoLensActive()
     val blurMod = remember(
+        lensActive,
         backdrop, shape, scaledCorner, dark, clear, policy.refract, refract,
         tokens.blurRadius, tokens.glassNoiseCoefficient, tokens.glassTint, maxBlurCap, blurColors,
     ) {
@@ -120,7 +122,7 @@ internal fun Modifier.nexoLiveGlassBackdrop(
                         noiseCoefficient = noise,
                         colors = blurColors,
                     )
-                    if (policy.refract && clear && refract && scaledCorner > 0.dp && size.width > 4f && size.height > 4f) {
+                    if (policy.refract && clear && refract && lensActive.value && scaledCorner > 0.dp && size.width > 4f && size.height > 4f) {
                         val scaled = computeScaledLensUniforms(
                             widthPx = size.width,
                             heightPx = size.height,

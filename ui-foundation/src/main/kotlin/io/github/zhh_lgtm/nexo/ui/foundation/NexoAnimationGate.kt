@@ -3,6 +3,8 @@ package io.github.zhh_lgtm.nexo.ui.foundation
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.View
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
@@ -37,11 +39,17 @@ fun NexoMotionHost(content: @Composable () -> Unit) {
     val connection = remember(gate, scope) {
         object : NestedScrollConnection {
             var idleJob: Job? = null
+            var lastScrollTime = 0L
             fun markScrolling() {
+                lastScrollTime = SystemClock.uptimeMillis()
+                if (idleJob?.isActive == true) return
                 gate.blockers[scrollToken] = true
-                idleJob?.cancel()
                 idleJob = scope.launch {
-                    delay(150)
+                    var remaining = 150L
+                    while (remaining > 0) {
+                        delay(remaining)
+                        remaining = 150L - (SystemClock.uptimeMillis() - lastScrollTime)
+                    }
                     gate.blockers.remove(scrollToken)
                 }
             }
@@ -60,6 +68,13 @@ fun NexoMotionHost(content: @Composable () -> Unit) {
         ReportNexoMotionBlock(!environmentActive)
         Box(Modifier.nestedScroll(connection)) { content() }
     }
+}
+
+/** Read inside the effect builder to skip the lens without rebuilding any surfaces. */
+@Composable
+fun rememberNexoLensActive(): State<Boolean> {
+    val gate = LocalMotionGate.current ?: return rememberUpdatedState(rememberMotionEnvironmentActive())
+    return remember(gate) { derivedStateOf { !gate.blocked } }
 }
 
 /** Registers an independent blocker for the lifetime of the calling composition. */
@@ -119,3 +134,46 @@ private fun rememberMotionEnvironmentActive(): Boolean {
 
 internal fun foregroundAnimationActive(resumed: Boolean, animatorEnabled: Boolean): Boolean =
     resumed && animatorEnabled
+
+/** Visibility and system animation settings for non-focusable overlay windows. */
+data class NexoAttachedAnimationState(val visible: Boolean, val animatorEnabled: Boolean)
+
+@Composable
+fun rememberNexoAttachedAnimationState(): NexoAttachedAnimationState {
+    val context = LocalContext.current
+    val view = LocalView.current
+    fun visible() = view.isAttachedToWindow && view.isShown && view.windowVisibility == View.VISIBLE
+    fun animatorEnabled(): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
+    var isVisible by remember(view) { mutableStateOf(visible()) }
+    var enabled by remember(context) { mutableStateOf(animatorEnabled()) }
+    DisposableEffect(view, context) {
+        val layoutListener = android.view.ViewTreeObserver.OnGlobalLayoutListener { isVisible = visible() }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                view.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+                isVisible = visible()
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+                isVisible = false
+            }
+        }
+        val scaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { enabled = animatorEnabled() }
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        if (view.isAttachedToWindow) view.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, scaleObserver,
+        )
+        isVisible = visible()
+        onDispose {
+            view.removeOnAttachStateChangeListener(attachListener)
+            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+            context.contentResolver.unregisterContentObserver(scaleObserver)
+        }
+    }
+    return NexoAttachedAnimationState(isVisible, enabled)
+}

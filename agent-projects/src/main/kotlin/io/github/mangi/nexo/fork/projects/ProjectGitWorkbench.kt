@@ -173,15 +173,21 @@ class ProjectGitWorkbench(
         authorization.authorize(ProjectGitEffect.RESTORE, "restore_snapshot")
         requireObjectId(before)
         requireObjectId(after)
+        require(path.isNotBlank() && path.length <= 2048 && !path.startsWith('/') && '\\' !in path && ':' !in path &&
+            path.split('/').none { it.isEmpty() || it == "." || it == ".." || it.equals(".git", true) })
         val literalPath = ":(literal)$path"
         var beforeExists = false
         var afterExists = false
+        var afterIsRegularFile = false
         for (commit in listOf(before, after)) {
             val entry = checked(git(listOf("ls-tree", "-z", commit, "--", literalPath))).stdout
             check(entry.isEmpty() || entry.startsWith("100644 blob ") || entry.startsWith("100755 blob ") ||
                 entry.startsWith("120000 blob ")) { "Edit path is not a file" }
             if (commit == before) beforeExists = entry.isNotEmpty()
-            if (commit == after) afterExists = entry.isNotEmpty()
+            if (commit == after) {
+                afterExists = entry.isNotEmpty()
+                afterIsRegularFile = entry.startsWith("100644 blob ") || entry.startsWith("100755 blob ")
+            }
         }
         check(afterExists || !exists) { "File has changed since the edit" }
         if (!beforeExists && !afterExists) return
@@ -193,7 +199,12 @@ class ProjectGitWorkbench(
             check(refreshed.exitCode == 0) { "File has changed since the edit" }
             val unchanged = git(listOf("diff-files", "--quiet", "--no-ext-diff", "--no-textconv", "--", literalPath), env)
             check(unchanged.exitCode == 0) { "File has changed since the edit" }
-            checked(git(listOf("restore", "--source=$before", "--worktree", "--", literalPath), env))
+            if (!beforeExists && afterExists) {
+                check(afterIsRegularFile) { "Edit path is not a regular file" }
+                checked(command("rm", listOf("--", path)))
+            } else {
+                checked(git(listOf("restore", "--source=$before", "--worktree", "--", literalPath), env))
+            }
         } finally {
             withContext(NonCancellable) { checked(command("rm", listOf("-f", "--", index, "$index.lock"))) }
         }

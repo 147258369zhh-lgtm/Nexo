@@ -1,23 +1,34 @@
 package io.github.zhh_lgtm.nexo.ui.chat
 
-import android.net.Uri
+import java.net.URI
+import org.jsoup.Jsoup
 
 private val inlineCitation = Regex("""\[\[(\d+)]]\(<(https?://[^>\s]+)>\)""")
 private val listedCitation = Regex("""(?m)^- \[(\d+)] \[([^\]]*)]\(<(https?://[^>\s]+)>\)$""")
 
-fun searchReferences(content: String): List<ChatReference> {
+fun searchReferences(content: String, searchSuggestionsHtml: List<String> = emptyList()): List<ChatReference> {
     val found = mutableListOf<ChatReference>()
-    if ("[[" !in content && "- [" !in content) return emptyList()
-    val prose = citationProse(content)
+    val prose = if ("[[" in content || "- [" in content) citationProse(content) else ""
     inlineCitation.findAll(prose).forEach { match ->
         found += ChatReference("来源 ${match.groupValues[1]}", match.groupValues[2])
     }
     listedCitation.findAll(prose).forEach { match ->
         found += ChatReference(match.groupValues[2].ifBlank { "来源 ${match.groupValues[1]}" }, match.groupValues[3])
     }
+    searchSuggestionsHtml.forEach { html ->
+        Jsoup.parseBodyFragment(html).select("a[href]").forEach { link ->
+            val href = link.attr("href").trim()
+            found += ChatReference(link.text().ifBlank { href }, href)
+        }
+    }
     return found.filter { reference ->
-        val uri = Uri.parse(reference.url)
-        (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && !uri.host.isNullOrBlank()
+        val uri = try {
+            URI(reference.url)
+        } catch (_: java.net.URISyntaxException) {
+            return@filter false
+        }
+        (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null && uri.port <= 65535
     }.distinctBy { it.url }
 }
 

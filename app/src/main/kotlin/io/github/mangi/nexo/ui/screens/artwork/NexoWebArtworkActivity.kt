@@ -82,8 +82,17 @@ open class NexoWebArtworkActivity : ComponentActivity() {
             .getOrDefault(AppearanceSettings())
         lifecycleScope.launch {
             val bundle = withContext(Dispatchers.IO) { NexoWebArtworkStore.load(this@NexoWebArtworkActivity, intent.getStringExtra("bundle").orEmpty()) }
-            if (bundle == null) { NexoNotice.show(this@NexoWebArtworkActivity, "作品不可读取，请从消息重新打开", NexoNotice.SHORT); finish(); return@launch }
-            setContent { AgentAppTheme(appearance, applyInterfaceScale = true) { Artwork(bundle) } }
+            setContent {
+                AgentAppTheme(appearance, applyInterfaceScale = true) {
+                    if (bundle != null) Artwork(bundle) else Column(
+                        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("作品不可读取，请从消息重新打开")
+                        NexoCompactAction(text = "返回", onClick = { finish() })
+                    }
+                }
+            }
         }
     }
 

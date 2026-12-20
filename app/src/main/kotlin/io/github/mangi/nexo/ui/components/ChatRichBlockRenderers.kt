@@ -158,7 +158,6 @@ internal fun ChatRichBlockCard(
                     org.jsoup.Jsoup.parse(code).title().trim().ifBlank { kind.title }
                 } else kind.title
             },
-            version = "版本未提供",
             onOpen = {
                 scope.launch {
                     try {

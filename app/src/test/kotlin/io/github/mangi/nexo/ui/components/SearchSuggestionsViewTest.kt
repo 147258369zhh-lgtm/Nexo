@@ -12,6 +12,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class SearchSuggestionsViewTest {
+    @Test fun suggestionsWorkWithoutCitationsAndMergeBySafeAbsoluteUrl() {
+        val suggestions = listOf("""
+            <a href="https://search.example/a"><b>A</b> &amp; B</a>
+            <a href="file:///test">local</a><a href="javascript:alert(1)">script</a>
+            <a href="//example.org">relative</a><a href="https://user@example.org">credentials</a>
+            <a href="https:///missing">empty</a><a href="https://ex&#10;ample.org">control</a>
+            <script>window.open("https://example.com")</script>
+        """, """<a href="https://search.example/a">duplicate</a><a href="http://b.org">B</a>""")
+        assertEquals(listOf("A & B", "B"), searchReferences("", suggestions).map { it.title })
+        assertEquals(listOf("来源 1", "B"),
+            searchReferences("[[1]](<https://search.example/a>)", suggestions).map { it.title })
+    }
+
     @Test
     fun extractsFormattedCitationsAndDeduplicates() {
         val references = searchReferences("""

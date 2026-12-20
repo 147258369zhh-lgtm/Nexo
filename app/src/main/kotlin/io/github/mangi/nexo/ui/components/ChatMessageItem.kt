@@ -872,7 +872,7 @@ private fun AgentMessageBlock(
             }
         }
 
-        val references = if (message.isStreaming) emptyList() else remember(message.content) { searchReferences(message.content) }
+        val references = if (message.isStreaming) emptyList() else remember(message.content, message.searchSuggestionsHtml) { searchReferences(message.content, message.searchSuggestionsHtml) }
         val referenceContext = androidx.compose.ui.platform.LocalContext.current
         var referenceError by remember { mutableStateOf<String?>(null) }
         io.github.zhh_lgtm.nexo.ui.chat.ChatReferences(
