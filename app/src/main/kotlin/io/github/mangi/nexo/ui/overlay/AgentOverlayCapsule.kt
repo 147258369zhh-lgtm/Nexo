@@ -206,7 +206,7 @@ internal fun AgentOverlayCapsule(
             canPause = canPauseVirtualDisplay,
             onDragBy = onDragBy,
             onDragEnd = onDragEnd,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)
+            modifier = Modifier.fillMaxSize()
                 .graphicsLayer {
                     // Hide only while yielding to the Agent, not over the user's background.
                     val clearance = clearanceState.value

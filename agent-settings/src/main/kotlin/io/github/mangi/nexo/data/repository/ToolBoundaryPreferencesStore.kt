@@ -18,7 +18,6 @@ object ToolBoundaryPreferencesStore {
     private const val PREFS_NAME = "nexo_tool_boundary_preferences"
     private const val KEY_PROCESSING_SCOPE = "processing_scope"
     private const val KEY_LINK_OPEN_MODE = "link_open_mode"
-    private const val KEY_SILENT_AUDIO_EXPERIMENT = "silent_audio_experiment"
 
     fun processingScope(context: Context): ProcessingScope = enumPreference(
         prefs(context), KEY_PROCESSING_SCOPE, ProcessingScope.ALLOW_REMOTE,
@@ -33,12 +32,6 @@ object ToolBoundaryPreferencesStore {
 
     fun setLinkOpenMode(context: Context, value: LinkOpenMode): Boolean =
         prefs(context).edit().putString(KEY_LINK_OPEN_MODE, value.name).commit()
-
-    fun silentAudioExperimentEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SILENT_AUDIO_EXPERIMENT, false)
-
-    fun setSilentAudioExperimentEnabled(context: Context, enabled: Boolean): Boolean =
-        prefs(context).edit().putBoolean(KEY_SILENT_AUDIO_EXPERIMENT, enabled).commit()
 
     private inline fun <reified T : Enum<T>> enumPreference(
         prefs: SharedPreferences,

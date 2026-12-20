@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.fork.tasks
 
-import android.app.NotificationChannel
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -12,8 +12,8 @@ class ProactiveNotifications(
     private val launchIntent: (Context, String?) -> Intent,
 ) {
     private companion object {
-        const val HEADS_UP_CHANNEL_ID = "nexo-proactive-heads-up"
-        const val DIGEST_NOTIFICATION_CHANNEL_ID = "nexo-proactive-digest"
+        const val HEADS_UP_CHANNEL_ID = NexoNotificationChannels.BACKGROUND
+        const val DIGEST_NOTIFICATION_CHANNEL_ID = NexoNotificationChannels.BACKGROUND
     }
 
     fun postHeadsUp(
@@ -24,13 +24,7 @@ class ProactiveNotifications(
     ): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!manager.areNotificationsEnabled()) return false
-        manager.createNotificationChannel(
-            NotificationChannel(
-                HEADS_UP_CHANNEL_ID,
-                "主动助手重要提醒",
-                NotificationManager.IMPORTANCE_HIGH,
-            ),
-        )
+        NexoNotificationChannels.ensure(manager)
         if (manager.getNotificationChannel(HEADS_UP_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
             context,
@@ -62,13 +56,7 @@ class ProactiveNotifications(
     ): Boolean = tryProactiveSource {
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return false
         if (!manager.areNotificationsEnabled()) return false
-        manager.createNotificationChannel(
-            NotificationChannel(
-                DIGEST_NOTIFICATION_CHANNEL_ID,
-                DefaultProactiveDigestDelivery.DIGEST_CONVERSATION_TITLE,
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
+        NexoNotificationChannels.ensure(manager)
         if (manager.getNotificationChannel(DIGEST_NOTIFICATION_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val target = launchIntent(appContext, DefaultProactiveDigestDelivery.DIGEST_CONVERSATION_ID.takeIf { openDigestChat })
         val requestCode = ("digest-notif:${period.name}").hashCode()

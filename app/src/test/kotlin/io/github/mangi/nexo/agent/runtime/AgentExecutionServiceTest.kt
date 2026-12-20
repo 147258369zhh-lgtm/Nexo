@@ -29,6 +29,37 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33, 34], application = Application::class)
 class AgentExecutionServiceTest {
     @Test
+    @Config(sdk = [33, 36])
+    fun singlePrivateCardRedactsFreeFormToolDataAndExposesControls() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertTrue(AgentExecutionService.acquire(context, "test:private") {})
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            AgentExecutionService.updateRunStatus(context, AgentOverlayStatus.RunningTool("private-input"), 1,
+                RunProgressPresentation.GuiAction("test:private", false), progressCurrent = 3, modelName = "GLM-5.4")
+            shadowOf(Looper.getMainLooper()).idle()
+            val card = manager.activeNotifications.single().notification
+            assertEquals(Notification.VISIBILITY_PRIVATE, card.visibility)
+            assertTrue(card.extras.getString(Notification.EXTRA_TITLE)!!.startsWith("GLM-5.4 · "))
+            assertFalse(card.extras.toString().contains("private-input"))
+            assertFalse(card.publicVersion.extras.toString().contains("GLM-5.4"))
+            assertEquals("第 3 步", card.extras.getString(Notification.EXTRA_TEXT))
+            assertEquals(listOf(context.getString(R.string.overlay_pause), context.getString(R.string.execution_stop)),
+                card.actions.map { it.title.toString() })
+            assertTrue(card.getLargeIcon() == null)
+            val health = RunProgressPresentation.health(context)
+            assertEquals(Build.VERSION.SDK_INT >= 36, health != null)
+            assertEquals(1, manager.activeNotifications.size)
+        } finally {
+            AgentExecutionService.updateRunStatus(context, null, 0)
+            AgentExecutionService.release("test:private")
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.destroy()
+        }
+    }
+
+    @Test
     fun handoffWaitsForStartCommandAcknowledgement() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val leaseId = "test:handoff-ack"

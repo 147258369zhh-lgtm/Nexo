@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.gateway
 
 import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -112,9 +112,7 @@ internal class NexoGatewayForegroundService : Service() {
         if (intent?.action != START || launched) return START_NOT_STICKY
         launched = true
         try {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "Nexo 模型网关", NotificationManager.IMPORTANCE_LOW),
-            )
+            NexoNotificationChannels.ensure(getSystemService(NotificationManager::class.java))
             startForeground(NOTIFICATION_ID, notification("正在建立本机连接"))
         } catch (_: Exception) {
             stopGateway(serverStartId, "无法启动前台服务，请检查通知权限")
@@ -197,7 +195,7 @@ internal class NexoGatewayForegroundService : Service() {
     companion object {
         const val START = "io.github.zhh_lgtm.nexo.MODEL_GATEWAY_START"
         const val STOP = "io.github.zhh_lgtm.nexo.MODEL_GATEWAY_STOP"
-        private const val CHANNEL = "nexo_model_gateway"
+        private const val CHANNEL = NexoNotificationChannels.BACKGROUND
         private const val NOTIFICATION_ID = 3425
     }
 }

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.a2a
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
@@ -38,9 +38,7 @@ abstract class A2AInboundListenerService : Service() {
         destroyed = false
         foregroundActive = false
         foregroundStartRejected = false
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL, "A2A incoming endpoint", NotificationManager.IMPORTANCE_LOW),
-        )
+        getSystemService(NotificationManager::class.java)?.let(NexoNotificationChannels::ensure)
         startForegroundCompat("Starting private A2A endpoint")
     }
 
@@ -299,7 +297,7 @@ abstract class A2AInboundListenerService : Service() {
     }
 
     private companion object {
-        private const val CHANNEL = "nexo_a2a_inbound"
+        private const val CHANNEL = NexoNotificationChannels.BACKGROUND
         private const val NOTIFICATION_ID = 1113
         private const val MAX_PROBE_FAILURES = 2
     }

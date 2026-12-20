@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -11,12 +11,12 @@ import io.github.mangi.nexo.core.NexoUiContract
 
 internal object BackgroundCommandNotification {
     // Android persists notification preferences by channel ID across app upgrades.
-    private const val CHANNEL = "nexo_background_commands"
+    private const val CHANNEL = NexoNotificationChannels.BACKGROUND
     private const val NOTIFICATION_ID = 1124
 
     fun show(context: Context, task: DetachedTask) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "后台命令结果", NotificationManager.IMPORTANCE_DEFAULT))
+        NexoNotificationChannels.ensure(manager)
         val open = PendingIntent.getActivity(context, 0,
             NexoUiContract.launchIntent(context, NexoUiContract.ACTION_OPEN_TERMINAL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

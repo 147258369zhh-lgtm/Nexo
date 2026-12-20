@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -85,9 +85,7 @@ internal open class ReadAloudPlaybackService : Service() {
     }
 
     private fun notification(): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.read_aloud_channel), NotificationManager.IMPORTANCE_LOW),
-        )
+        NexoNotificationChannels.ensure(getSystemService(NotificationManager::class.java))
         val open = PendingIntent.getActivity(
             this, 0,
             NexoUiContract.launchIntent(this).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -112,7 +110,7 @@ internal open class ReadAloudPlaybackService : Service() {
 
     companion object {
         private const val ACTION_STOP = "io.github.mangi.nexo.action.STOP_READ_ALOUD"
-        private const val CHANNEL = "nexo_read_aloud"
+        private const val CHANNEL = NexoNotificationChannels.BACKGROUND
         private const val NOTIFICATION_ID = 4204
         private const val EXTRA_SESSION = "read_aloud_session"
         private const val START_TIMEOUT_MS = 5_000L

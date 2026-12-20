@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.approval
 
-import android.app.NotificationChannel
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -19,9 +19,7 @@ class PendingApprovalNotifications(
     private val smallIcon: Int,
     private val largeBadge: (Context, Boolean) -> Bitmap?,
 ) {
-    val CHANNEL_ID: String = "nexo_pending_approvals"
-    private val CHANNEL_NAME: String = "待你确认的操作"
-    private val CHANNEL_DESCRIPTION: String = "任务挂起等待你确认高风险或红线操作时发送提醒"
+    val CHANNEL_ID: String = NexoNotificationChannels.ALERT
     private val ACTION_OPEN_PENDING_APPROVAL_INBOX: String = "io.github.mangi.nexo.action.OPEN_PENDING_APPROVAL_INBOX"
     private val EXTRA_OPEN_PENDING_APPROVALS: String = "nexo.extra.open_pending_approvals"
     private val EXTRA_APPROVAL_ID: String = "nexo.extra.pending_approval_id"
@@ -31,17 +29,7 @@ class PendingApprovalNotifications(
 
     private fun ensureChannel(context: Context): NotificationManager? {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
-        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = CHANNEL_DESCRIPTION
-                enableVibration(true)
-            }
-            manager.createNotificationChannel(channel)
-        }
+        NexoNotificationChannels.ensure(manager)
         return manager
     }
 

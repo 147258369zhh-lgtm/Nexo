@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
-import android.app.NotificationChannel
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -56,13 +56,7 @@ internal class LocalModelDownloadWorker(
 ) : ModelDownloadWorker(context, parameters, LocalModelRepository, AndroidAgentLogger) {
     override fun createForegroundInfo(name: String, progress: Float?): ForegroundInfo {
         runCatching {
-            applicationContext.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    applicationContext.getString(R.string.local_models_notification_channel),
-                    NotificationManager.IMPORTANCE_LOW,
-                ),
-            )
+            applicationContext.getSystemService(NotificationManager::class.java)?.let(NexoNotificationChannels::ensure)
         }
         val intent = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
         val pending = intent?.let {
@@ -99,7 +93,7 @@ internal class LocalModelDownloadWorker(
     }
 
     companion object {
-        private const val CHANNEL_ID = "local-model-downloads"
+        private const val CHANNEL_ID = NexoNotificationChannels.TRANSFER
         private const val NOTIFICATION_ID = 8140
     }
 }

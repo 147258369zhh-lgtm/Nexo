@@ -535,11 +535,16 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val httpConstructor = Regex("""\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(""")
         val httpOwner = "agent-network/src/main/kotlin/io/github/mangi/nexo/agent/network/NexoHttpClient.kt"
         val transportViolations = mutableListOf<String>()
+        val channelFactory = "agent-android/src/main/kotlin/io/github/mangi/nexo/core/notification/NexoNotificationChannels.kt"
+        val channelCreation = Regex("""NotificationChannel\s*(?:\(|as)|::\s*NotificationChannel""")
         val platformPrompts = Regex("""\bAlertDialog\b|\bToast\s*\.\s*makeText\b""")
         for (file in mainKtFiles) {
             val path = file.relativeTo(repoRoot).invariantSeparatorsPath
             val text = file.readText()
             check(!legacyIcons.containsMatchIn(text)) { "$path: use NexoIcons from :ui-foundation" }
+            check(path == channelFactory || !channelCreation.containsMatchIn(text)) {
+                "$path: use NexoNotificationChannels.ensure instead of private notification channels"
+            }
             check(!platformPrompts.containsMatchIn(text)) { "$path: use NexoFloatingDialog / NexoNotice from :ui-foundation" }
             val chatStream = file.name in setOf("AgentChatBody.kt", "ChatMessageItem.kt", "SearchSuggestionsView.kt") ||
                 file.name.startsWith("ChatRichBlock") || (path.startsWith("ui-chat/") &&

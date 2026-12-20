@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -96,15 +96,13 @@ internal class SkillUpdateWorker(
 }
 
 private object SkillUpdateNotifications {
-    private const val CHANNEL = "skill-updates"
+    private const val CHANNEL = NexoNotificationChannels.BACKGROUND
     private const val NOTIFICATION_ID = 0x45544101
 
     fun show(context: Context, updates: List<SkillMarketItem>) {
         runCatching {
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Skill 更新", NotificationManager.IMPORTANCE_DEFAULT),
-            )
+            NexoNotificationChannels.ensure(manager)
             val intent = PendingIntent.getActivity(
                 context,
                 0,

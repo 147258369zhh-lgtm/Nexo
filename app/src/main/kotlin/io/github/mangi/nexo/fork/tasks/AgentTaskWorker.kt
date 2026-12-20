@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.fork.tasks
 
-import android.app.NotificationChannel
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -22,7 +22,7 @@ internal open class AgentTaskWorker(
     workerParams: WorkerParameters,
 ) : TaskDispatchWorker(appContext, workerParams, AgentTaskWorkScheduler, AutomationTriggers, AppTaskSchedulerDiagnostics) {
     companion object {
-        private const val CHANNEL_ID = "nexo-scheduled-tasks"
+        private const val CHANNEL_ID = NexoNotificationChannels.PROGRESS
         private const val NOTIFICATION_ID = 8142
     }
 
@@ -68,9 +68,7 @@ internal open class AgentTaskWorker(
 
     private fun createForegroundInfo(): ForegroundInfo {
         runCatching {
-            applicationContext.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "定时与自动任务", NotificationManager.IMPORTANCE_LOW),
-            )
+            applicationContext.getSystemService(NotificationManager::class.java)?.let(NexoNotificationChannels::ensure)
         }
         val launch = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
         val pending = launch?.let {

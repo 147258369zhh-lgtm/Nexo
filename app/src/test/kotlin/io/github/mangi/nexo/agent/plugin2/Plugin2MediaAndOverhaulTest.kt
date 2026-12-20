@@ -204,6 +204,13 @@ class Plugin2MediaAndOverhaulTest {
             // 6. notifications.notify respects NOTIFY permission
             val notifyRes = broker.dispatch(rec.id, "notifications.notify", JSONObject().put("title", "提醒").put("body", "识别完成"))
             assertTrue(notifyRes.getBoolean("posted"))
+            assertEquals(io.github.mangi.nexo.core.notification.NexoNotificationChannels.BACKGROUND, notifyRes.getString("channel"))
+            val customNotifyRes = broker.dispatch(
+                rec.id,
+                "notifications.notify",
+                JSONObject().put("body", "识别完成").put("channel", "custom"),
+            )
+            assertEquals(io.github.mangi.nexo.core.notification.NexoNotificationChannels.BACKGROUND, customNotifyRes.getString("channel"))
 
             // 7. Benign map tile GET after location.get does NOT trigger RL4 when coords aren't in query/body
             perms.setGrant(rec.id, MiniAppPermissions.NETWORK_FETCH, true)

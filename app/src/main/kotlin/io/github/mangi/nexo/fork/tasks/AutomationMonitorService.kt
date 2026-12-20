@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.tasks
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
@@ -19,10 +19,10 @@ internal open class AutomationMonitorService : AutomationEventMonitor(
 ) {
     override fun monitorNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("automation-monitor", "自动任务监听", NotificationManager.IMPORTANCE_LOW))
+        NexoNotificationChannels.ensure(manager)
         val open = PendingIntent.getActivity(this, 1762, NexoUiContract.launchIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 1763, Intent(this, io.github.mangi.nexo.fork.tasks.AutomationMonitorService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, "automation-monitor").setSmallIcon(R.drawable.ic_notification).setContentTitle("自动任务监听中")
+        return Notification.Builder(this, NexoNotificationChannels.BACKGROUND).setSmallIcon(R.drawable.ic_notification).setContentTitle("自动任务监听中")
             .setContentText("设备事件与已授权目录").setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "停止监听", stop).build()).build()
     }

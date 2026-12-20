@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.zhh_lgtm.nexo.ui.automation.ASSISTANT_EDGE_ARRIVAL_MS
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader

@@ -232,7 +232,7 @@ internal fun dispatchPermissionItemAction(
                 context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
         }
-        "notifications" -> {
+        "notifications", "live_updates" -> {
             context.startActivity(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),

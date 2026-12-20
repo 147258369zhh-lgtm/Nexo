@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.content.Context
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.pm.ServiceInfo
@@ -117,9 +117,7 @@ internal class AutoBackupWorker(context: Context, parameters: WorkerParameters) 
 
     private fun createForegroundInfo(): ForegroundInfo {
         runCatching {
-            applicationContext.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "自动备份", NotificationManager.IMPORTANCE_LOW),
-            )
+            applicationContext.getSystemService(NotificationManager::class.java)?.let(NexoNotificationChannels::ensure)
         }
         val launch = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
         val pending = launch?.let {
@@ -149,7 +147,7 @@ internal class AutoBackupWorker(context: Context, parameters: WorkerParameters) 
     }
 
     private companion object {
-        const val CHANNEL_ID = "nexo-auto-backup"
+        const val CHANNEL_ID = NexoNotificationChannels.TRANSFER
         const val NOTIFICATION_ID = 8141
     }
 

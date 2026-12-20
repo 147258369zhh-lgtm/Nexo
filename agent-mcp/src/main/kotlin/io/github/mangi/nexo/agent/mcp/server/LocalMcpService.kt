@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.mcp.server
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -54,9 +54,7 @@ abstract class LocalMcpService : Service() {
         if (launched) return START_NOT_STICKY
         launched = true
         try {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "本地 MCP", NotificationManager.IMPORTANCE_LOW),
-            )
+            NexoNotificationChannels.ensure(getSystemService(NotificationManager::class.java))
             startForeground(ID, notification("正在建立本地连接"))
         } catch (_: Exception) {
             stop(serverStartId, "无法启动前台服务，请检查通知权限")
@@ -122,7 +120,7 @@ abstract class LocalMcpService : Service() {
     companion object {
         internal const val START = "io.github.zhh_lgtm.nexo.LOCAL_MCP_START"
         internal const val STOP = "io.github.zhh_lgtm.nexo.LOCAL_MCP_STOP"
-        private const val CHANNEL = "nexo_local_mcp"
+        private const val CHANNEL = NexoNotificationChannels.BACKGROUND
         private const val ID = 8791
     }
 }

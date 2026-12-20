@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.fork.tasks
 
-import android.app.NotificationChannel
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal object TaskAttentionNotifications {
-    private const val CHANNEL = "nexo_task_attention"
+    private const val CHANNEL = NexoNotificationChannels.BACKGROUND
     private const val ACTION_RUN = "io.github.mangi.nexo.action.RUN_MISSED_TASK"
     private const val EXTRA_RUN_ID = "run_id"
     private const val EXTRA_ATTENTION_ID = "attention_id"
@@ -35,7 +35,7 @@ internal object TaskAttentionNotifications {
         val posted = previous.intersect(pending.map { it.id }.toSet()).toMutableSet()
         (previous - posted).forEach { manager.cancel(it, 0) }
         if (manager.areNotificationsEnabled() && pending.isNotEmpty()) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "任务等待处理", NotificationManager.IMPORTANCE_HIGH))
+            NexoNotificationChannels.ensure(manager)
             if (manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE) {
                 for (attention in pending) {
                     if (attention.id in posted) continue

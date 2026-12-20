@@ -57,7 +57,9 @@ internal class RuntimeVirtualDisplayOverlayActions(
                 if (ready != null && ready.ownerRunId == runId && ready.userPaused && !ready.accessibilityWaiting &&
                     currentSnapshot().lease == lease && currentSnapshot().canTryInput
                 ) {
-                    val controlling = withContext(Dispatchers.IO) { VirtualDisplayController.setUserControlling(true, lease) }
+                    val controlling = withContext(Dispatchers.IO) {
+                        VirtualDisplayController.expandForUser(manualTakeover = true, lease = lease)
+                    }
                     if (!controlling && !wasPaused && guiControl.state.value.ownerRunId == runId) onRequestResume()
                 } else if (guiControl.state.value.ownerRunId == runId) {
                     if (!wasPaused) guiControl.resumeForUser()
@@ -82,6 +84,8 @@ internal class RuntimeVirtualDisplayOverlayActions(
     /** Mode B: mark session expanded for user preview/takeover. */
     fun expandPreview(snapshot: VirtualDisplaySnapshot, manualTakeover: Boolean = false) {
         val lease = snapshot.lease ?: return
+        // A pending takeover expands atomically after the GUI pause has been acknowledged.
+        if (pendingTakeoverRunId.value == lease.ownerRunId) return
         serviceScope.launch(Dispatchers.IO) {
             VirtualDisplayController.expandForUser(manualTakeover = manualTakeover, lease = lease)
         }

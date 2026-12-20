@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -175,9 +175,7 @@ class MiniAppMediaCapabilities(
             .ifBlank { record.manifest.name.resolve() }
         val body = params.optString("body", "").ifBlank { params.optString("message", "") }.trim().take(500)
         require(body.isNotEmpty()) { "通知内容 body 不能为空" }
-        val rawChannel = params.optString("channel", "default").trim().lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9_-]"), "_").take(32).ifBlank { "default" }
-        val channelId = if (rawChannel == "default") DEFAULT_NOTIFY_CHANNEL_ID else "${DEFAULT_NOTIFY_CHANNEL_PREFIX}_$rawChannel"
+        val channelId = NexoNotificationChannels.BACKGROUND
 
         notifierOverride?.let { return it(record, title, body, channelId) }
 
@@ -192,12 +190,7 @@ class MiniAppMediaCapabilities(
         }
         val manager = appContext.getSystemService(NotificationManager::class.java)
             ?: return JSONObject().put("ok", false).put("posted", false).put("error", "系统通知服务不可用")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(channelId) == null) {
-            val chName = if (rawChannel == "default") "微应用通知" else "微应用通知 · $rawChannel"
-            manager.createNotificationChannel(
-                NotificationChannel(channelId, chName, NotificationManager.IMPORTANCE_DEFAULT),
-            )
-        }
+        NexoNotificationChannels.ensure(manager)
         val smallIcon = appContext.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
         val notificationId = ((record.id.hashCode() * 31) + (System.currentTimeMillis() and 0x7FFF).toInt()) and 0x7FFFFFFF
         val notification = NotificationCompat.Builder(appContext, channelId)
@@ -397,8 +390,7 @@ class MiniAppMediaCapabilities(
         const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
         const val MAX_CLIPBOARD_CHARS = 128 * 1024
         private const val MAX_SCREENSHOT_INDEX = 10
-        const val DEFAULT_NOTIFY_CHANNEL_ID = "nexo_plugin2_notifications"
-        private const val DEFAULT_NOTIFY_CHANNEL_PREFIX = "nexo_plugin2"
+        const val DEFAULT_NOTIFY_CHANNEL_ID = NexoNotificationChannels.BACKGROUND
 
         fun requiredMediaReadPermissions(): Array<String> = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(

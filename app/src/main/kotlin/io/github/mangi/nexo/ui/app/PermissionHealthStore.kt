@@ -209,6 +209,18 @@ private fun PermissionHealthSnapshot.buildPermissionHealthState(context: Context
             primaryActionLabel = if (notificationsEnabled) null else context.getString(R.string.state_ui_to_open_13ec17),
             requiredForCore = true,
         ),
+        io.github.mangi.nexo.agent.runtime.RunProgressPresentation.health(context)?.let { health ->
+            PermissionHealthItemUi(
+                id = "live_updates",
+                title = "实时进度 · Live Updates",
+                summary = (if (health.permitted) "系统已允许" else "系统未允许") +
+                    (if (health.eligible) " · 通知符合提升条件" else " · 通知未通过特征检查") +
+                    (if (health.promoted) " · 正在展示" else ""),
+                status = if (health.permitted && health.eligible) PermissionStatusUi.Available else PermissionStatusUi.Disabled,
+                primaryActionLabel = "通知设置",
+                requiredForCore = false,
+            )
+        },
         PermissionHealthItemUi(
             id = "exact_alarm",
             title = "精确闹钟",

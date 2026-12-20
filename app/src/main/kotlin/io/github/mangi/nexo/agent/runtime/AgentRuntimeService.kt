@@ -411,7 +411,7 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
     private fun suppressQuietProgressOverlay(run: RuntimeServiceRun?): Boolean {
         val control = guiControl.state.value
         return AgentRunProgressPolicy.hideAmbientOverlay(
-            quiet = run?.request?.quietProgress == true,
+            quiet = run?.request?.quietProgress == true || (run != null && AgentExecutionService.isPromoted(run.runId)),
             needsUserControl = control.userPaused || control.accessibilityWaiting || virtualDisplayState.value.visible ||
                 (control.ownerRunId == run?.runId && !AgentExecutionService.hasVisibleControlNotification()),
         )
@@ -510,10 +510,16 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
 
     private fun publishExecutionState() {
         val progress = controls.progress()
-        val status = if (progress.visiblePaused) AgentOverlayStatus.Paused else progress.visibleRun?.overlayState?.status
+        val run = progress.visibleRun
+        val paused = progress.visiblePaused || run?.session?.controller?.isPaused == true
+        val status = if (paused) AgentOverlayStatus.Paused else run?.overlayState?.status
+        val action = progress.quietRunId?.let { RunProgressPresentation.GuiAction(it, progress.userPaused) }
+            ?: run?.let { RunProgressPresentation.GuiAction(it.runId, paused) }
         AgentExecutionService.updateRunStatus(
             this, status, activeRunCount = progress.activeCount,
-            quietGuiControl = progress.quietRunId?.let { RunProgressPresentation.GuiAction(it, resume = progress.userPaused) },
+            quietGuiControl = action,
+            progressCurrent = run?.overlayState?.round ?: 0,
+            modelName = run?.request?.config?.let { it.modelDisplayName.ifBlank { it.model } }.orEmpty(),
         )
     }
 
@@ -572,7 +578,19 @@ internal open class AgentRuntimeService : Service(), LifecycleOwner, SavedStateR
 
         internal fun onQuietGuiAction(action: RunProgressPresentation.GuiAction) {
             val instance = activeInstance ?: return
-            if (!instance.controls.acceptsQuietAction(action.runId, action.resume)) return
+            if (!instance.controls.acceptsQuietAction(action.runId, action.resume)) {
+                val progress = instance.controls.progress()
+                val run = progress.visibleRun ?: return
+                if (progress.quietRunId != null || run.runId != action.runId || run.session.isTerminal) return
+                val controller = run.session.controller
+                if (instance.guiControl.state.value.ownerRunId != run.runId) {
+                    if (controller.isPaused != action.resume) return
+                    if (action.resume) controller.resume() else controller.pause()
+                    instance.publishExecutionState()
+                    return
+                }
+                if (progress.visiblePaused != action.resume) return
+            }
             if (action.resume) {
                 if (instance.overlayController.hasActiveVirtualOperation) return
                 val snapshot = instance.virtualDisplayState.value

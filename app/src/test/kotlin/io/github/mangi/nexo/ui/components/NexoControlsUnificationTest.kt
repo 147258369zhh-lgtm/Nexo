@@ -213,6 +213,25 @@ class NexoControlsUnificationTest {
         }
     }
 
+    @Test
+    fun assistantWakeCapsuleRendersWithinScreenAndReceivesSpeechUpdates() {
+        var finished = 0
+        var reads = 0
+        renderInTheme(AppearanceSettings(skin = AppearanceSkin.CLASSIC), capture = "assistant-wake",
+            inspect = { nodes ->
+                val bounds = findClickableButtonBounds(nodes, "正在聆听")
+                assertTrue(bounds.height >= 48 * 3f)
+                assertTrue(bounds.left > 0 && bounds.right < 390 * 3f)
+            }) {
+            io.github.zhh_lgtm.nexo.ui.automation.AssistantWakeSurface(
+                true, true, false, true, { 0.4f }, { reads++; floatArrayOf(0.3f, 0.8f, 0.2f) },
+                Color.Black, Color.White, Color.Gray, { finished++ }, {},
+            )
+        }
+        assertEquals(1, finished)
+        assertTrue(reads > 0)
+    }
+
     private fun renderInTheme(
         appearance: AppearanceSettings,
         capture: String? = null,
@@ -237,7 +256,7 @@ class NexoControlsUnificationTest {
             }
             activity.setContentView(view)
             var root: ViewRootForTest? = null
-            repeat(12) {
+            repeat(if (capture == "assistant-wake") 24 else 12) {
                 Snapshot.sendApplyNotifications()
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
                 clock.sendFrame(SystemClock.uptimeMillis() * 1_000_000L)

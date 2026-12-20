@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.overlay.toolDisplayName
 import io.github.mangi.nexo.agent.runtime.AgentBoundaryStore
-import io.github.mangi.nexo.agent.runtime.SilentAudioExperimentService
 import io.github.mangi.nexo.data.repository.ToolBoundaryPreferencesStore
 import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
@@ -198,8 +197,6 @@ internal class BoundaryToolsSectionState(
     val onProcessingScopeChange: (ToolBoundaryPreferencesStore.ProcessingScope) -> Unit,
     val linkOpenMode: ToolBoundaryPreferencesStore.LinkOpenMode,
     val onLinkOpenModeChange: (ToolBoundaryPreferencesStore.LinkOpenMode) -> Unit,
-    val silentAudioExperiment: Boolean,
-    val onSilentAudioExperimentChange: (Boolean) -> Unit,
     val filteredGroups: List<Pair<BoundaryToolCategory, List<Pair<String, String>>>>,
     val onToggleTool: (String, Boolean) -> Unit,
 ) {
@@ -223,7 +220,6 @@ internal fun rememberBoundaryToolsSectionState(
     var expandedCategories by remember { mutableStateOf(initialExpandedCategories) }
     var processingScope by remember { mutableStateOf(ToolBoundaryPreferencesStore.processingScope(context)) }
     var linkOpenMode by remember { mutableStateOf(ToolBoundaryPreferencesStore.linkOpenMode(context)) }
-    var silentAudioExperiment by remember { mutableStateOf(ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(context)) }
 
     val groupedTools = remember(context.resources) {
         val allNames = AgentToolRequirements.registeredNames()
@@ -316,15 +312,6 @@ internal fun rememberBoundaryToolsSectionState(
             linkOpenMode = next
             ToolBoundaryPreferencesStore.setLinkOpenMode(context, next)
         },
-        silentAudioExperiment = silentAudioExperiment,
-        onSilentAudioExperimentChange = { enabled ->
-            silentAudioExperiment = enabled
-            val started = SilentAudioExperimentService.setEnabled(context, enabled)
-            if (!started) {
-                silentAudioExperiment = ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(context)
-                status = "无法启动静音音频实验前台服务"
-            }
-        },
         filteredGroups = filteredGroups,
         onToggleTool = ::toggleTool,
     )
@@ -397,12 +384,6 @@ internal fun LazyListScope.customizableToolPermissionsContent(
                         else ToolBoundaryPreferencesStore.LinkOpenMode.IN_APP,
                     )
                 },
-            )
-            SwitchPreference(
-                title = "静音音频保活实验",
-                summary = "实验性后台保护，可能增加电量消耗",
-                checked = state.silentAudioExperiment,
-                onCheckedChange = state.onSilentAudioExperimentChange,
             )
             if (onOpenRuntimeLimits != null) {
                 ArrowPreference(

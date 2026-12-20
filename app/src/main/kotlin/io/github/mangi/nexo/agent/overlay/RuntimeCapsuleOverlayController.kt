@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
-import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -14,6 +13,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.*
 import android.view.WindowManager.LayoutParams
+import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.MutableState
@@ -72,7 +72,9 @@ internal class RuntimeCapsuleOverlayController(
     private var overlayDesired = false
     private var userCollapsedSessionId: String? = null
     private var windowManager: WindowManager? = null
-    private var glowView: View? = null
+    private var stageView: FrameLayout? = null
+    private var stageParams: LayoutParams? = null
+    private var touchProxy: View? = null
     private var capsuleView: View? = null
     private var resultCardView: View? = null
     private var capsuleParams: LayoutParams? = null
@@ -242,13 +244,11 @@ internal class RuntimeCapsuleOverlayController(
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(context)) return
         val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         windowManager = wm
+        val stage = FrameLayout(overlayContext()).apply { clipChildren = false }
         val glow = factory.createGlow(overlayContext(), owner) {
             RuntimeOverlayViewFactory.Glow(state.value, screenCornerRadii(), virtualDisplayState.value)
         }
-        runCatching { wm.addView(glow, glowLayoutParams()) }.onFailure { t ->
-            AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") { "Agent runtime glow addView failed: type=${t.safeLogType()}" }
-        }
-        glowView = glow
+        stage.addView(glow, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val capsule = factory.createCapsule(overlayContext(), owner, capsuleBindings()).apply {
             isFocusableInTouchMode = true
             keepScreenOn = this@RuntimeCapsuleOverlayController.keepScreenOn
@@ -260,11 +260,23 @@ internal class RuntimeCapsuleOverlayController(
             }
         }
         val capsuleLp = capsuleLayoutParams()
-        runCatching { wm.addView(capsule, capsuleLp) }.onFailure { t ->
-            AndroidAgentLogger.warnThrottled("runtime_capsule_add_view_failed") { "Agent runtime capsule addView failed: type=${t.safeLogType()}" }
+        stage.addView(capsule, FrameLayout.LayoutParams(capsuleLp.width, capsuleLp.height, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        positionCapsule(capsule, capsuleLp)
+        val stageLp = glowLayoutParams().apply { softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING }
+        runCatching { wm.addView(stage, stageLp) }.onFailure { t ->
+            AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") { "Agent runtime stage addView failed: type=${t.safeLogType()}" }
             return
         }
+        val proxy = RuntimeOverlayTouchProxy(overlayContext(), capsule)
+        runCatching { wm.addView(proxy, capsuleLp) }.onFailure { t ->
+            AndroidAgentLogger.warnThrottled("runtime_capsule_add_view_failed") { "Agent runtime capsule addView failed: type=${t.safeLogType()}" }
+            runCatching { wm.removeView(stage) }
+            return
+        }
+        stageView = stage; stageParams = stageLp; touchProxy = proxy
         capsuleView = capsule; capsuleParams = capsuleLp
+        applyCapsuleYielded(capsuleYielded.value)
+        applyCapsuleFocus()
         overlayHost.setActive(OverlaySurface.RUNNING_CAPSULE, true)
     }
 
@@ -274,9 +286,10 @@ internal class RuntimeCapsuleOverlayController(
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
-        capsuleView?.let { runCatching { windowManager?.removeView(it) } }
-        glowView?.let { runCatching { windowManager?.removeView(it) } }
-        capsuleView = null; glowView = null; capsuleParams = null
+        touchProxy?.let { runCatching { windowManager?.removeView(it) } }
+        stageView?.let { runCatching { windowManager?.removeView(it) } }
+        touchProxy = null; stageView = null; stageParams = null
+        capsuleView = null; capsuleParams = null
         overlayHost.setActive(OverlaySurface.RUNNING_CAPSULE, false)
         overlayHost.setYielded(OverlaySurface.RUNNING_CAPSULE, false)
     }
@@ -313,10 +326,17 @@ internal class RuntimeCapsuleOverlayController(
         }
     }
 
-    private fun applyCapsuleFocus() = updateCapsuleLayout("runtime_capsule_focus_update_failed", "focus update") { lp ->
+    private fun applyCapsuleFocus() {
+        val wm = windowManager ?: return
+        val stage = stageView ?: return
+        val lp = stageParams ?: return
         val next = if (capsuleSupplementFocusable.value || fullVirtualPreview.value) lp.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv()
         else lp.flags or LayoutParams.FLAG_NOT_FOCUSABLE
-        (lp.flags != next).also { if (it) lp.flags = next }
+        if (lp.flags == next) return
+        lp.flags = next
+        runCatching { wm.updateViewLayout(stage, lp) }.onFailure { t ->
+            AndroidAgentLogger.warnThrottled("runtime_capsule_focus_update_failed") { "Agent runtime capsule focus update failed: type=${t.safeLogType()}" }
+        }
     }
 
     private fun toggleCapsule() {
@@ -432,22 +452,21 @@ internal class RuntimeCapsuleOverlayController(
         val usableW = (((metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels) - (insets?.left ?: 0) - (insets?.right ?: 0)) / density).toInt().coerceAtLeast(1)
         val usableH = (((metrics?.bounds?.height() ?: context.resources.displayMetrics.heightPixels) - statusBarHeightPx() - (insets?.bottom ?: 0)) / density).toInt().coerceAtLeast(1)
         val full = fullVirtualPreview.value && vdVisible
+        if (full) {
+            return (metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels) to
+                (metrics?.bounds?.height() ?: context.resources.displayMetrics.heightPixels)
+        }
         val ratio = snapshot.aspectRatio
         val stage = vdVisible && (full || expanding && !focusable)
         val widthDp = when {
             focusable && vdVisible && !full -> CAPSULE_MICRO_WINDOW_WIDTH_DP
-            full -> (usableW - 12).coerceIn(1, 760)
             stage -> if (ratio > 1f) CAPSULE_LANDSCAPE_STAGE_WIDTH_DP else CAPSULE_PORTRAIT_STAGE_WIDTH_DP
             vdVisible -> CAPSULE_MICRO_WINDOW_WIDTH_DP
             else -> CAPSULE_WINDOW_WIDTH_DP
         }.coerceAtMost(usableW)
-        val stageChromeDp = 128 +
-            (if (snapshot.needsIntervention) 58 else 0) +
-            (if (snapshot.stepSummary.isNotBlank()) 14 else 0)
         val heightDp = when {
-            full -> (usableH - 8).coerceAtLeast(1)
             focusable -> CAPSULE_SUPPLEMENT_HEIGHT_DP
-            stage -> (((widthDp - 24).coerceAtLeast(1) / ratio).toInt() + stageChromeDp).coerceIn(204, CAPSULE_STAGE_HEIGHT_DP)
+            stage -> (((widthDp - 48).coerceAtLeast(1) / ratio).toInt()).coerceIn(1, CAPSULE_STAGE_HEIGHT_DP)
             expanding -> CAPSULE_CONTROLS_HEIGHT_DP
             else -> CAPSULE_COLLAPSED_HEIGHT_DP
         }.coerceAtMost(usableH)
@@ -460,7 +479,7 @@ internal class RuntimeCapsuleOverlayController(
         val (width, height) = computeCapsuleBoundsPx(expanding)
         val defaultY = statusBarHeightPx() + dpToPx(if (snapshot.visible && expanding) 8 else 0)
         val (targetX, targetY) = if (full) {
-            0 to statusBarHeightPx()
+            0 to 0
         } else {
             clampCapsulePosition(
                 desiredX = capsuleOffsetX,
@@ -480,11 +499,23 @@ internal class RuntimeCapsuleOverlayController(
     }
 
     private fun updateCapsuleLayout(logKey: String, action: String, mutate: (LayoutParams) -> Boolean) {
-        val wm = windowManager ?: return; val capsule = capsuleView ?: return; val lp = capsuleParams ?: return
+        val wm = windowManager ?: return; val capsule = capsuleView ?: return; val proxy = touchProxy ?: return; val lp = capsuleParams ?: return
         if (!mutate(lp)) return
-        runCatching { wm.updateViewLayout(capsule, lp) }.onFailure { t ->
+        positionCapsule(capsule, lp)
+        runCatching { wm.updateViewLayout(proxy, lp) }.onFailure { t ->
             AndroidAgentLogger.warnThrottled(logKey) { "Agent runtime capsule $action failed: type=${t.safeLogType()}" }
         }
+    }
+
+    private fun positionCapsule(capsule: View, lp: LayoutParams) {
+        val child = capsule.layoutParams as FrameLayout.LayoutParams
+        if (child.width != lp.width || child.height != lp.height) {
+            child.width = lp.width
+            child.height = lp.height
+            capsule.layoutParams = child
+        }
+        capsule.translationX = lp.x.toFloat()
+        capsule.translationY = lp.y.toFloat()
     }
 
     private fun setFullVirtualPreview(open: Boolean) {
@@ -588,7 +619,10 @@ internal class RuntimeCapsuleOverlayController(
             x = initX
             y = initY
             windowAnimations = 0
+            alpha = 0f // Receive input without adding obscuring opacity to the underlying app.
             softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
     }
 
@@ -599,12 +633,20 @@ internal class RuntimeCapsuleOverlayController(
 
     @Suppress("DEPRECATION")
     private fun glowLayoutParams(): LayoutParams {
-        val realHeight = runCatching { Point().also { windowManager?.defaultDisplay?.getRealSize(it) }.y }.getOrDefault(LayoutParams.MATCH_PARENT)
         return LayoutParams(
-            LayoutParams.MATCH_PARENT, realHeight, overlayType(),
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, overlayType(),
             LayoutParams.FLAG_HARDWARE_ACCELERATED or LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START; setFitInsetsTypes(0); layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            flags = flags or LayoutParams.FLAG_NOT_TOUCH_MODAL
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            if (type == LayoutParams.TYPE_APPLICATION_OVERLAY) {
+                alpha = context.getSystemService(android.hardware.input.InputManager::class.java)
+                    .maximumObscuringOpacityForTouch
+            }
+        }
     }
 
     private fun screenCornerRadii(): ScreenCornerRadii {

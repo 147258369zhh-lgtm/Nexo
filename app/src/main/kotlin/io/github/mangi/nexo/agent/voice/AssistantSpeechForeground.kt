@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -111,9 +111,7 @@ internal class AssistantSpeechForeground(
     }
 
     private fun start(type: Int, title: String) {
-        service.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "助手语音", NotificationManager.IMPORTANCE_LOW),
-        )
+        NexoNotificationChannels.ensure(service.getSystemService(NotificationManager::class.java))
         val stop = PendingIntent.getService(service, 0,
             Intent(service, io.github.mangi.nexo.agent.voice.NexoAssistantOverlayService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -134,7 +132,7 @@ internal class AssistantSpeechForeground(
 
     companion object {
         const val ACTION_STOP = "io.github.mangi.nexo.STOP_ASSISTANT_SPEECH"
-        private const val CHANNEL = "nexo_assistant_speech"
+        private const val CHANNEL = NexoNotificationChannels.BACKGROUND
         private const val NOTIFICATION_ID = 4203
         private const val DEMOTE_DELAY_MS = 400L
     }

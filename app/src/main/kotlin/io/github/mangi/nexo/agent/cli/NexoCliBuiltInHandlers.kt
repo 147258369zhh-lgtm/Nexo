@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.cli
 
+import io.github.mangi.nexo.core.notification.NexoNotificationChannels
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import io.github.mangi.nexo.R
@@ -88,9 +88,7 @@ internal object NexoCliBuiltInHandlers {
 
     private fun postLocalNotification(ctx: Context, title: String, body: String): Boolean {
         val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Nexo CLI 通知", NotificationManager.IMPORTANCE_DEFAULT),
-        )
+        NexoNotificationChannels.ensure(manager)
         if (!manager.areNotificationsEnabled()) return false
         val notification = Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -102,7 +100,7 @@ internal object NexoCliBuiltInHandlers {
         return true
     }
 
-    private const val CHANNEL_ID = "nexo_cli_notifications"
+    private const val CHANNEL_ID = NexoNotificationChannels.BACKGROUND
     private const val NOTIFICATION_ID = 1190
 }
 

@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import io.github.zhh_lgtm.nexo.ui.automation.AssistantWakeSurface
 import io.github.mangi.nexo.agent.voice.NexoSpeechState
 import io.github.mangi.nexo.agent.voice.NexoVoicePhase
 import io.github.mangi.nexo.agent.voice.NexoVoiceUiState
@@ -268,63 +269,27 @@ internal fun NexoVoicePanel(
                 ),
         )
 
-        NexoAssistantEdgeGlow(
-            active = (speech.active || speech.speaking || (!entranceComplete && recognitionEnabled == true)) && !exitRequested,
+        AssistantWakeSurface(
+            active = (speech.active || (speech.speaking && state.messages.isEmpty()) ||
+                (!entranceComplete && recognitionEnabled == true)) && !exitRequested,
+            glowActive = (speech.active || speech.speaking ||
+                (!entranceComplete && recognitionEnabled == true)) && !exitRequested,
+            speaking = speech.speaking,
+            listening = speech.active,
+            level = speechLevel,
+            waveform = speechWaveform,
+            background = colors.chipBackground,
+            foreground = colors.inputPrimary,
+            outline = colors.chipStroke,
             onEntranceFinished = onEntranceFinished,
+            onClick = {
+                when {
+                    speech.speaking -> onStopSpeaking()
+                    speech.active -> onFinishSpeech()
+                    else -> onMicrophone(false)
+                }
+            },
         )
-        val orbActive = (
-            speech.active ||
-                (speech.speaking && state.messages.isEmpty()) ||
-                (!entranceComplete && recognitionEnabled == true)
-            ) && !exitRequested
-        val orbAlpha by animateFloatAsState(
-            targetValue = if (orbActive) 1f else 0f,
-            animationSpec = tween(durationMillis = if (orbActive) 220 else 160, easing = FastOutSlowInEasing),
-            label = "assistant_orb_alpha",
-        )
-        val orbScale by animateFloatAsState(
-            targetValue = if (orbActive) 1f else 0.82f,
-            animationSpec = tween(durationMillis = if (orbActive) 240 else 160, easing = FastOutSlowInEasing),
-            label = "assistant_orb_scale",
-        )
-        if (orbAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
-                    .padding(bottom = 86.dp)
-                    .size(132.dp)
-                    .graphicsLayer {
-                        alpha = orbAlpha
-                        scaleX = orbScale
-                        scaleY = orbScale
-                    }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = orbActive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            when {
-                                speech.speaking -> onStopSpeaking()
-                                speech.active -> onFinishSpeech()
-                                else -> onMicrophone(false)
-                            }
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                NexoVoiceOrb(
-                    active = orbActive,
-                    speaking = speech.speaking,
-                    level = speechLevel,
-                    waveform = speechWaveform,
-                    polished = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
         if (contentVisible) BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
