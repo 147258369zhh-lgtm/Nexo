@@ -46,19 +46,18 @@ import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 import io.github.mangi.nexo.fork.a2a.A2AAccessPolicyStore
 import io.github.mangi.nexo.fork.a2a.A2AAgentEntity
-import io.github.mangi.nexo.fork.a2a.A2AAgentRepository
-import io.github.mangi.nexo.fork.a2a.A2AHttpClient
 import io.github.mangi.nexo.fork.a2a.A2AInboundApprovalRepository
 import io.github.mangi.nexo.fork.a2a.A2AInboundConfigStore
 import io.github.mangi.nexo.fork.a2a.A2AInboundService
 import io.github.mangi.nexo.fork.a2a.A2AInboundSnapshot
 import io.github.mangi.nexo.fork.a2a.A2APairingCode
-import io.github.mangi.nexo.fork.a2a.A2APeerPolicy
 import io.github.mangi.nexo.fork.a2a.A2AToolAccess
 import io.github.mangi.nexo.fork.a2a.A2AToolTier
 import io.github.mangi.nexo.fork.a2a.A2ATransportMode
-import io.github.mangi.nexo.fork.a2a.a2aPeerPolicyForManualEndpoint
-import io.github.mangi.nexo.fork.a2a.isLocalEndpointHost
+import io.github.mangi.nexo.fork.a2a.approvalPeerId
+import io.github.mangi.nexo.fork.a2a.credentialGrants
+import io.github.mangi.nexo.fork.a2a.isManualPeerEndpointAllowed
+import io.github.mangi.nexo.fork.a2a.peerConnections
 import io.github.mangi.nexo.ui.components.ListEmptyState
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
@@ -73,7 +72,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -92,12 +90,8 @@ internal fun A2ASettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repository = remember(context.applicationContext) {
-        A2AAgentRepository(
-            context = context.applicationContext,
-            client = A2AHttpClient(A2APeerPolicy(allowedHosts = emptySet())),
-        )
-    }
+    val connections = remember(context.applicationContext) { peerConnections(context.applicationContext) }
+    val repository = connections.repository
     val inboundStore = remember(context.applicationContext) { A2AInboundConfigStore(context.applicationContext) }
     val accessStore = remember(context.applicationContext) { A2AAccessPolicyStore(context.applicationContext) }
     val approvalRepository = remember(context.applicationContext) { A2AInboundApprovalRepository(context.applicationContext) }
@@ -108,15 +102,9 @@ internal fun A2ASettingsScreen(
     var tailscaleActive by remember { mutableStateOf(false) }
     var tailscaleIp by remember { mutableStateOf<String?>(null) }
     var tailscaleMagicDns by remember { mutableStateOf<String?>(null) }
-    val inboundCredentialId = inbound.token.takeIf(String::isNotBlank)?.let { A2AAccessPolicyStore.tokenPeerId(it) }
-    val currentCredentialTiers = inboundCredentialId?.let { id ->
-        mapOf(id to (peerTiers[id] ?: A2AToolTier.READ_ONLY))
-    }.orEmpty()
-    val activeCredentialIds = buildSet {
-        inboundCredentialId?.let(::add)
-        inbound.peerTokens.forEach { add(it.peerId) }
-    }
-    val inactiveAuthorizationCount = peerTiers.keys.count { it !in activeCredentialIds }
+    val grants = inbound.credentialGrants(peerTiers)
+    val currentCredentialTiers = grants.currentCredentialTiers
+    val inactiveAuthorizationCount = grants.inactiveAuthorizationCount
     var showCreatePeerTokenDialog by remember { mutableStateOf(false) }
     var newPeerTokenLabel by remember { mutableStateOf("") }
     var inboundLoaded by remember { mutableStateOf(false) }
@@ -218,8 +206,7 @@ internal fun A2ASettingsScreen(
             val label = newPeerTokenLabel.trim()
             if (label.isEmpty()) return@A2ACreatePeerTokenDialog
             changeInbound {
-                val (record, secret) = inboundStore.createPeerToken(label)
-                accessStore.observePeer(record.peerId)
+                val (record, secret) = accessStore.createPeerToken(inboundStore, label)
                 withContext(Dispatchers.Main) {
                     copyText(context, "对端 Token (${record.label})", secret, sensitive = true)
                     newPeerTokenLabel = ""
@@ -229,17 +216,7 @@ internal fun A2ASettingsScreen(
         },
     )
     val enableInbound: () -> Unit = {
-        changeInbound {
-            try {
-                // Persistence must finish before the separate :a2a process starts reading it.
-                inboundStore.setEnabled(true)
-                A2AInboundService.start(context.applicationContext)
-            } catch (failure: Exception) {
-                runCatching { inboundStore.setEnabled(false) }
-                runCatching { inboundStore.setLastError(failure.message ?: "无法启动 A2A 服务端") }
-                throw failure
-            }
-        }
+        changeInbound { A2AInboundService.enable(context.applicationContext, inboundStore) }
     }
     LaunchedEffect(inbound.token) {
         if (inbound.token.isNotBlank()) {
@@ -397,11 +374,7 @@ internal fun A2ASettingsScreen(
                 onDismiss = { showAddDialog = false },
                 onConfirm = {
                     if (busy) return@A2AAddPeerDialog
-                    val parsed = runCatching { cardUrl.toHttpUrl() }.getOrNull()
-                    if (parsed == null ||
-                        (parsed.scheme != "https" &&
-                            !(parsed.scheme == "http" && isLocalEndpointHost(parsed.host)))
-                    ) {
+                    if (!isManualPeerEndpointAllowed(cardUrl)) {
                         error = "请输入 HTTPS 地址，或使用局域网 / Tailscale 主机的 HTTP 地址"
                         return@A2AAddPeerDialog
                     }
@@ -409,21 +382,7 @@ internal fun A2ASettingsScreen(
                     error = null
                     scope.launch {
                         runCatching {
-                            A2AHttpClient(a2aPeerPolicyForManualEndpoint(cardUrl)).use { client ->
-                                val connectionRepository = A2AAgentRepository(context.applicationContext, client)
-                                val editing = editingAgent
-                                if (editing != null) connectionRepository.updateAgentConnection(
-                                    agentId = editing.id,
-                                    displayName = displayName,
-                                    endpointOverride = endpointOverride.takeIf(String::isNotBlank),
-                                    bearerToken = bearerToken.takeIf(String::isNotBlank),
-                                ) else connectionRepository.discoverAndAddAgent(
-                                    displayName = displayName,
-                                    cardUrl = cardUrl,
-                                    bearerToken = bearerToken.takeIf(String::isNotBlank),
-                                    endpointOverride = endpointOverride.takeIf(String::isNotBlank),
-                                )
-                            }
+                            connections.save(editingAgent, displayName, cardUrl, endpointOverride, bearerToken)
                         }.onSuccess {
                             showAddDialog = false
                             editingAgent = null
@@ -522,8 +481,7 @@ internal fun A2ASettingsScreen(
                                     }
                                 } else {
                                     changeInbound {
-                                        inboundStore.setEnabled(false)
-                                        A2AInboundService.stop(context.applicationContext)
+                                        A2AInboundService.disable(context.applicationContext, inboundStore)
                                     }
                                 }
                             },
@@ -543,8 +501,7 @@ internal fun A2ASettingsScreen(
                                 primary = transportMode == A2ATransportMode.DIRECT,
                                 onClick = {
                                     changeInbound {
-                                        inboundStore.setTransportMode(A2ATransportMode.DIRECT)
-                                        if (inbound.enabled) A2AInboundService.restart(context.applicationContext)
+                                        A2AInboundService.setTransport(context.applicationContext, inboundStore, A2ATransportMode.DIRECT) { inbound.enabled }
                                     }
                                 },
                             ),
@@ -553,8 +510,7 @@ internal fun A2ASettingsScreen(
                                 primary = transportMode == A2ATransportMode.TAILSCALE,
                                 onClick = {
                                     changeInbound {
-                                        inboundStore.setTransportMode(A2ATransportMode.TAILSCALE)
-                                        if (inbound.enabled) A2AInboundService.restart(context.applicationContext)
+                                        A2AInboundService.setTransport(context.applicationContext, inboundStore, A2ATransportMode.TAILSCALE) { inbound.enabled }
                                     }
                                 },
                             ),
@@ -587,10 +543,7 @@ internal fun A2ASettingsScreen(
                             onClick = {
                                 val endpoint = externalEndpoint.ifBlank { null }
                                 changeInbound(endpoint = true) {
-                                    inboundStore.setAdvertisedEndpoint(endpoint)
-                                    if (inbound.enabled) {
-                                        A2AInboundService.restart(context.applicationContext)
-                                    }
+                                    A2AInboundService.setEndpoint(context.applicationContext, inboundStore, endpoint) { inbound.enabled }
                                 }
                             },
                         )
@@ -713,11 +666,7 @@ internal fun A2ASettingsScreen(
             } else {
                 items(pendingApprovals, key = { "approval_${it.taskId}" }) { task ->
                     val peerLabel = remember(task.accessJson) {
-                        task.accessJson?.let { raw ->
-                            runCatching {
-                                kotlinx.serialization.json.Json.decodeFromString<A2AToolAccess>(raw).peerId
-                            }.getOrNull()
-                        } ?: "A2A peer"
+                        task.approvalPeerId() ?: "A2A peer"
                     }
                     val pageHorizontal = io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens.current.spacing.pageHorizontal
                     Card(Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp)) {
@@ -802,7 +751,7 @@ internal fun A2ASettingsScreen(
                                     text = "编辑具体工具权限",
                                     enabled = !inboundSaving,
                                     onClick = {
-                                        selectedAccessTools = accessStore.accessFor(peerId).allowedTools.intersect(A2AToolAccess.CONFIGURABLE_TOOLS)
+                                        selectedAccessTools = accessStore.editableTools(peerId)
                                         editingAccessPeer = peerId
                                     },
                                 ),
@@ -845,8 +794,7 @@ internal fun A2ASettingsScreen(
                             busy = inboundSaving,
                             onSetTier = { newTier -> changeInbound { accessStore.setTier(record.peerId, newTier) } },
                             onEditTools = {
-                                selectedAccessTools = accessStore.accessFor(record.peerId).allowedTools
-                                    .intersect(A2AToolAccess.CONFIGURABLE_TOOLS)
+                                selectedAccessTools = accessStore.editableTools(record.peerId)
                                 editingAccessPeer = record.peerId
                             },
                             onCopyToken = {
@@ -879,8 +827,7 @@ internal fun A2ASettingsScreen(
                             },
                             onRotate = {
                                 changeInbound {
-                                    val (rotated, secret) = inboundStore.rotatePeerToken(record.tokenId)
-                                    accessStore.observePeer(rotated.peerId)
+                                    val (rotated, secret) = accessStore.rotatePeerToken(inboundStore, record.tokenId)
                                     withContext(Dispatchers.Main) {
                                         copyText(context, "新对端 Token (${rotated.label})", secret, sensitive = true)
                                     }
@@ -934,9 +881,7 @@ internal fun A2ASettingsScreen(
                     onRefresh = {
                         scope.launch {
                             runCatching {
-                                A2AHttpClient(a2aPeerPolicyForManualEndpoint(agent.cardUrl)).use { client ->
-                                    A2AAgentRepository(context.applicationContext, client).refreshAgentCard(agent.id)
-                                }
+                                connections.refresh(agent)
                             }.onFailure { failure -> error = failure.message ?: "Agent Card 刷新失败" }
                         }
                     },

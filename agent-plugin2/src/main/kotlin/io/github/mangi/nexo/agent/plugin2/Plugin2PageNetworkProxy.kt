@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.browser.webViewAssetMimeType
 import android.webkit.WebResourceResponse
 import io.github.mangi.nexo.agent.web.WebHttpResponse
 import io.github.zhh_lgtm.nexo.kernel.api.PluginRuntimeFence
@@ -115,7 +116,7 @@ object Plugin2PageNetworkProxy {
                 }
                 val rawCt = resp.contentType?.trim().orEmpty()
                 val mime = rawCt.substringBefore(';').trim().ifBlank {
-                    Plugin2PageAssetServer.mimeTypeForName(currentUrl.substringBefore('?').substringAfterLast('/'))
+                    webViewAssetMimeType(currentUrl.substringBefore('?').substringAfterLast('/'))
                 }
                 val charset = rawCt.substringAfter("charset=", "").substringBefore(';').trim().ifBlank { "utf-8" }
                 val outHeaders = linkedMapOf(

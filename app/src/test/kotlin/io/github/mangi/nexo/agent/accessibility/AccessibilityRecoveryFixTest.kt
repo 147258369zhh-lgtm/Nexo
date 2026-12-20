@@ -2,7 +2,6 @@ package io.github.mangi.nexo.agent.accessibility
 
 import android.app.Application
 import android.content.Context
-import android.os.SystemClock
 import android.provider.Settings
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootAccessState
@@ -28,6 +27,12 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class AccessibilityRecoveryFixTest {
+    private fun clearUserAuthorizedForTesting(context: Context) {
+        context.getSharedPreferences("nexo_root_accessibility_recovery", Context.MODE_PRIVATE)
+            .edit().remove("user_authorized_accessibility").commit()
+        java.io.File(context.filesDir, "nexo_accessibility_user_authorized.flag").delete()
+    }
+
     private val target = "io.github.zhh_lgtm.nexo/io.github.mangi.nexo.agent.accessibility.AgentAccessibilityService"
 
     @Test
@@ -130,7 +135,7 @@ class AccessibilityRecoveryFixTest {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("nexo_root_accessibility_recovery", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
-        RootAccessibilityRecovery.clearUserAuthorizedForTesting(context)
+        clearUserAuthorizedForTesting(context)
         Settings.Secure.putInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
         Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
 
@@ -148,12 +153,21 @@ class AccessibilityRecoveryFixTest {
 
             // Control bundle exposes user_authorized=true to Root helper.
             val token = "11111111-2222-3333-4444-555555555555"
-            ReflectionHelpers.setStaticField(
-                RootAccessibilityRecovery::class.java,
-                "lease",
-                AccessibilityRecoveryLease(token, SystemClock.elapsedRealtime()),
-            )
-            val bundle = RootAccessibilityRecovery.control(context, token, "check")
+            simulateRecoveryLease(token)
+            val bundle = AgentAccessibilityHealthProvider().let { provider ->
+                provider.attachInfo(context, android.content.pm.ProviderInfo().apply {
+                    authority = AccessibilityProtectionProtocol.HEALTH_AUTHORITY
+                })
+                org.robolectric.shadows.ShadowBinder.setCallingUid(android.os.Process.ROOT_UID)
+                try {
+                    provider.call(AccessibilityRecoveryCommandMain.CONTROL_METHOD, token, android.os.Bundle().apply {
+                        putInt("version", 1)
+                        putString("phase", "check")
+                    })
+                } finally {
+                    org.robolectric.shadows.ShadowBinder.setCallingUid(android.os.Process.myUid())
+                }
+            }
             assertTrue(bundle.getBoolean("allowed"))
             assertTrue(bundle.getBoolean("user_authorized"))
 
@@ -162,10 +176,10 @@ class AccessibilityRecoveryFixTest {
             assertFalse(RootAccessibilityRecovery.isEnabled(context))
             assertFalse(RootAccessibilityRecovery.canRecover(context))
         } finally {
-            ReflectionHelpers.setStaticField(RootAccessibilityRecovery::class.java, "lease", null)
+            simulateRecoveryLease(null)
             stateField.value = previousRoot
             prefs.edit().clear().commit()
-            RootAccessibilityRecovery.clearUserAuthorizedForTesting(context)
+            clearUserAuthorizedForTesting(context)
         }
     }
 

@@ -28,6 +28,8 @@ data class MiniAppStorageSummary(
  * with SQL guardrails preventing `ATTACH DATABASE` or host DB escapes.
  */
 class MiniAppStorageEngine(private val dataRoot: File) {
+    private val directories = pluginWorkspaceDirectory()
+
     private val locks = ConcurrentHashMap<String, Any>()
     private val openDbs = ConcurrentHashMap<String, SQLiteDatabase>()
 
@@ -240,7 +242,7 @@ class MiniAppStorageEngine(private val dataRoot: File) {
         if (!target.isFile) {
             return@synchronized JSONObject().put("exists", false).put("base64", "")
         }
-        val bytes = WorkspaceDirectory.use(base, requireNotNull(target.parentFile), create = false) { dir ->
+        val bytes = directories.use(base, requireNotNull(target.parentFile), create = false) { dir ->
             val path = dir.toPath().resolve(target.name)
             require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { "非法私有文件路径：$relPath" }
             Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MAX_BINARY_FILE_BYTES + 1) }
@@ -258,7 +260,7 @@ class MiniAppStorageEngine(private val dataRoot: File) {
         }
         require(raw.size <= MAX_BINARY_FILE_BYTES) { "单文件写入上限 8MB" }
         val backend = LocalFileToolBackend(binaryLimits, base, confinedRoot = base)
-        WorkspaceDirectory.use(base, requireNotNull(target.parentFile), create = true) { directory ->
+        directories.use(base, requireNotNull(target.parentFile), create = true) { directory ->
             backend.writeChild(directory.toPath(), target.name, raw, append = false)
         }
         JSONObject().put("written", true).put("size", raw.size)

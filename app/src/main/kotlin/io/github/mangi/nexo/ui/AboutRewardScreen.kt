@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui
 
+import io.github.mangi.nexo.agent.device.deviceRuntime
 import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -66,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.device.DeviceRuntimeSnapshot
 import io.github.mangi.nexo.data.RewardImageSaver
 import io.github.mangi.nexo.data.update.AppLatestRelease
 import io.github.mangi.nexo.data.update.AppUpdateChecker
@@ -120,7 +120,7 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
     val runtimeInfo by produceState<DeviceRuntimeUi?>(initialValue = null, appContext) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val snapshot = DeviceRuntimeSnapshot.capture(appContext)
+                val snapshot = deviceRuntime.capture(appContext)
                 DeviceRuntimeUi(
                     androidVersion = appContext.getString(R.string.compat_os_version, snapshot.androidRelease, snapshot.sdkInt),
                     device = "${snapshot.manufacturer} · ${snapshot.model}",

@@ -32,7 +32,7 @@ class Plugin2DevelopmentVerificationTest {
             assertTrue(template, Plugin2Validator.validateDirectory(dir).ok)
             assertTrue("$template ${Plugin2Scaffold.starterMismatchPaths(dir)}", Plugin2Scaffold.isStarterOnly(dir))
             val failure = assertThrows(IllegalArgumentException::class.java) {
-                Plugin2AgentTool.prepareDevelopment(dir, "dev.renamed", null) { _, _, _ ->
+                Plugin2Development.prepareDevelopment(dir, "dev.renamed", null) { _, _, _ ->
                     error("The starter must fail before execution")
                 }
             }
@@ -70,7 +70,7 @@ class Plugin2DevelopmentVerificationTest {
     @Test fun anEditedHandlerDoesNotGetFunctionalProofFromStaticValidation() {
         val dir = authored()
         assertFalse(Plugin2Scaffold.isStarterOnly(dir))
-        val proof = Plugin2AgentTool.prepareDevelopment(dir, ID, null) { _, _, _ ->
+        val proof = Plugin2Development.prepareDevelopment(dir, ID, null) { _, _, _ ->
             error("No sample was provided")
         }
         assertEquals("static_validation_only", proof.verification)
@@ -84,13 +84,13 @@ class Plugin2DevelopmentVerificationTest {
         val toolId = manifest.getJSONObject("contributes").getJSONArray("tools").getJSONObject(0).getString("id")
         sample.put("tool", toolId)
         assertThrows(IllegalArgumentException::class.java) {
-            Plugin2AgentTool.prepareDevelopment(dir, ID, sample) { root, definition, fixture ->
+            Plugin2Development.prepareDevelopment(dir, ID, sample) { root, definition, fixture ->
                 verifyGitHubPluginSample(root, definition, fixture) { _, _, _ ->
                     JSONObject("""{"ok":true,"result":{"text":"unchanged"}}""")
                 }
             }
         }
-        val verified = Plugin2AgentTool.prepareDevelopment(dir, ID, sample) { root, definition, fixture ->
+        val verified = Plugin2Development.prepareDevelopment(dir, ID, sample) { root, definition, fixture ->
             verifyGitHubPluginSample(root, definition, fixture) { code, handler, args ->
                 assertEquals("tools.quickAction", handler)
                 assertTrue(code.contains("toUpperCase"))
@@ -106,7 +106,7 @@ class Plugin2DevelopmentVerificationTest {
         val store = Plugin2Store(RuntimeEnvironment.getApplication())
         val existing = runBlocking { store.installFromDirectory(dir) }
         val existingCode = File(existing.installDir, ENTRY).readText()
-        val proof = Plugin2AgentTool.prepareDevelopment(dir, ID, null) { _, _, _ -> error("unexpected sample") }
+        val proof = Plugin2Development.prepareDevelopment(dir, ID, null) { _, _, _ -> error("unexpected sample") }
         File(dir, ENTRY).appendText("\n// candidate changed after checking")
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { store.installVerifiedDevelopment(dir, proof.digest) {} }
@@ -119,18 +119,18 @@ class Plugin2DevelopmentVerificationTest {
     @Test fun enabledDoesNotMeanApprovedOrOperational() = runBlocking {
         val store = Plugin2Store(RuntimeEnvironment.getApplication())
         val waiting = store.installFromDirectory(authored())
-        val pending = Plugin2AgentTool.run { JSONObject().withInstallationStatus(waiting, safeMode = false) }
+        val pending = run { JSONObject().withInstallationStatus(waiting, safeMode = false) }
         assertTrue(pending.getBoolean("enabled"))
         assertFalse(pending.getBoolean("approved"))
         assertFalse(pending.getBoolean("operational"))
         assertEquals("installed_pending_approval", pending.getString("status"))
 
         val approved = waiting.copy(approved = true)
-        val safe = Plugin2AgentTool.run { JSONObject().withInstallationStatus(approved, safeMode = true) }
+        val safe = run { JSONObject().withInstallationStatus(approved, safeMode = true) }
         assertTrue(safe.getBoolean("approved"))
         assertFalse(safe.getBoolean("operational"))
         assertEquals("installed_safe_mode", safe.getString("status"))
-        assertTrue(Plugin2AgentTool.run { JSONObject().withInstallationStatus(approved, safeMode = false) }
+        assertTrue(run { JSONObject().withInstallationStatus(approved, safeMode = false) }
             .getBoolean("operational"))
     }
 

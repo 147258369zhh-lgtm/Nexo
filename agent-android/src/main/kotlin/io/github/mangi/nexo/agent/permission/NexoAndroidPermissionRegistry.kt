@@ -22,11 +22,21 @@ data class IndividualRuntimePermissionSpec(
     val summary: String,
 )
 
-object NexoAndroidPermissionRegistry {
+interface AndroidPermissionChecks {
+    val individualRuntimeSpecs: List<IndividualRuntimePermissionSpec>
+    val runtimePermissions: List<String>
+    fun isGranted(context: Context, permission: String): Boolean
+    fun isWriteSettingsGranted(context: Context): Boolean
+    fun isExactAlarmGranted(context: Context): Boolean
+    fun isAllFilesGranted(): Boolean
+    fun isNotificationPolicyGranted(context: Context): Boolean
+}
+
+object NexoAndroidPermissionRegistry : AndroidPermissionChecks {
     const val RUNTIME_EXTENDED_ID = "runtime_extended"
     const val INDIVIDUAL_PERMISSION_PREFIX = "perm:"
 
-    val individualRuntimeSpecs: List<IndividualRuntimePermissionSpec> = buildList {
+    override val individualRuntimeSpecs: List<IndividualRuntimePermissionSpec> = buildList {
         add(IndividualRuntimePermissionSpec(Manifest.permission.CAMERA, "相机拍摄", "允许拍照、扫码与视觉画面采集工具调用摄像头"))
         add(IndividualRuntimePermissionSpec(Manifest.permission.RECORD_AUDIO, "麦克风录音", "允许语音输入、语音速记与音频录制工具采集声音"))
         add(IndividualRuntimePermissionSpec(Manifest.permission.ACCESS_FINE_LOCATION, "精确位置 (GPS)", "允许获取高精度经纬度与电子围栏触发位置"))
@@ -72,7 +82,7 @@ object NexoAndroidPermissionRegistry {
     }.distinctBy { it.permission }
 
     /** Permissions which can be requested through ActivityResultContracts.RequestMultiplePermissions. */
-    val runtimePermissions: List<String> = individualRuntimeSpecs.map { it.permission }
+    override val runtimePermissions: List<String> = individualRuntimeSpecs.map { it.permission }
 
     /** Permissions that require a settings page, role, service binding, or AppOps instead of a dialog. */
     val specialAccessIds: List<String> = listOf(
@@ -84,17 +94,17 @@ object NexoAndroidPermissionRegistry {
 
     fun grantedCount(context: Context): Int = runtimePermissions.count { isGranted(context, it) }
 
-    fun isGranted(context: Context, permission: String): Boolean =
+    override fun isGranted(context: Context, permission: String): Boolean =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    fun isWriteSettingsGranted(context: Context): Boolean =
+    override fun isWriteSettingsGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(context)
 
-    fun isExactAlarmGranted(context: Context): Boolean =
+    override fun isExactAlarmGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
-    fun isAllFilesGranted(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    override fun isAllFilesGranted(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
 
     fun isOverlayGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -102,7 +112,7 @@ object NexoAndroidPermissionRegistry {
     fun isIgnoringBatteryOptimizations(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
-    fun isNotificationPolicyGranted(context: Context): Boolean =
+    override fun isNotificationPolicyGranted(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
 }

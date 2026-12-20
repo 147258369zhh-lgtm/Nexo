@@ -157,6 +157,39 @@ class ColorOsBreenoMemorySyncTest {
     }
 
     @Test
+    fun failedSecondPageAndMalformedRetryKeepLastCompletedCursor() = runBlocking(Dispatchers.IO) {
+        val requests = mutableListOf<Pair<Long, String>>()
+        val service = ColorOsBreenoMemorySyncService(
+            context = context,
+            source = BreenoIncrementalSource { since, id, _ ->
+                requests += since to id
+                when (requests.size) {
+                    1 -> """{"ok":true,"items":[{"memory_id":"a","sync_timestamp":42}],"has_more":true}"""
+                    2 -> error("source disconnected")
+                    else -> "invalid"
+                }
+            },
+            isHookEnabled = { true },
+            isMemoryEnabled = { true },
+            clock = { 5_000L },
+        )
+        val failed = service.syncNow()
+        assertEquals("fetch_failed", failed.status)
+        assertEquals("BREENO_FETCH_FAILED", failed.errorCode)
+        assertEquals("source disconnected", service.readState().lastError)
+        assertEquals(42L, failed.cursor.lastUpdatedTimeMs)
+        assertEquals("a", failed.cursor.lastMemoryId)
+        assertEquals(failed.cursor, service.readCursor())
+
+        val retry = service.syncNow()
+        assertEquals("source_unavailable", retry.status)
+        assertEquals("BREENO_SYNC_ERROR", service.readState().lastError)
+        assertEquals(failed.cursor, retry.cursor)
+        assertEquals(failed.cursor, service.readCursor())
+        assertEquals(listOf(0L to "", 42L to "a", 42L to "a"), requests)
+    }
+
+    @Test
     fun hookDisabledIsCleanZeroWriteNoOp() = runBlocking(Dispatchers.IO) {
         insertBreenoRow("m-10", "小布记忆正常内容测试", "日常", createdTime = 1_000L, updateTime = 1_000L)
         var fetchCalled = false

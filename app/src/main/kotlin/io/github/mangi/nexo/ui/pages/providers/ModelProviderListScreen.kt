@@ -1,5 +1,14 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.FallbackModelSelection
+import io.github.mangi.nexo.application.model.ModelRolePickerTarget
+import io.github.mangi.nexo.application.model.candidateModelRows
+import io.github.mangi.nexo.application.model.resolveCandidatePickerProviders
+import io.github.mangi.nexo.application.model.resolveUsableFallbackProviders
+import io.github.mangi.nexo.application.model.rolePickerChoices
+import io.github.mangi.nexo.application.model.selectedRole
+import io.github.mangi.nexo.application.model.textRoleChoices
+import io.github.mangi.nexo.application.model.collectUnavailableModels
 import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -43,23 +52,15 @@ import io.github.mangi.nexo.application.model.ModelRoleRouter
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
-import io.github.mangi.nexo.data.model.EntryTextModelRole
-import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.ModelRoleBinding
-import io.github.mangi.nexo.data.model.ModelSource
-import io.github.mangi.nexo.data.model.ProviderEndpoint
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
-import io.github.mangi.nexo.data.model.catalogCapabilities
-import io.github.mangi.nexo.data.model.isChatModel
-import io.github.mangi.nexo.data.model.modelCatalogSource
 import io.github.mangi.nexo.data.model.typeLabel
 import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
 import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository
-import io.github.mangi.nexo.data.repository.ModelHealthKey
 import io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore
 import io.github.mangi.nexo.data.repository.ProviderConnectionProbe
 import io.github.mangi.nexo.data.repository.ProviderHealthRecord
@@ -67,7 +68,6 @@ import io.github.mangi.nexo.data.repository.ProviderHealthState
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.maskGatewayDisplayUrl
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
-import io.github.mangi.nexo.data.repository.providerModelProbeTargets
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
@@ -75,8 +75,6 @@ import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsTabs
-import io.github.mangi.nexo.ui.model.modelCatalogDetails
-import io.github.mangi.nexo.ui.model.modelHealthLabel
 import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.ui.navigation.NewProviderType
@@ -194,33 +192,16 @@ internal fun ModelProviderListScreen(
         }
         batchProbeProgress = 0
         batchProbeJob = scope.launch {
-            var succeeded = 0
-            var failed = 0
-            var skipped = 0
             try {
-                val targets = withContext(Dispatchers.IO) { providerModelProbeTargets(ProviderRepository.allProviders()) }
-                if (targets.isEmpty()) {
+                val result = ProviderConnectionProbe.testRemoteModels(context) { progress, total ->
+                    batchProbeTotal = total
+                    batchProbeProgress = progress
+                }
+                if (result == null) {
                     Toast.makeText(context, "没有待检测的云端文本模型", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                batchProbeTotal = targets.size
-                targets.forEachIndexed { index, target ->
-                    batchProbeProgress = index + 1
-                    val currentProvider = withContext(Dispatchers.IO) {
-                        ProviderRepository.providerById(target.provider.id)
-                    }
-                    val currentModel = currentProvider?.models?.firstOrNull { it.id == target.model.id }
-                    if (currentProvider == null || currentModel == null || currentModel != target.model ||
-                        !currentProvider.isEnabled || !currentModel.isEnabled ||
-                        !currentModel.isChatModel() || currentModel.source == ModelSource.LOCAL ||
-                        ProviderEndpoint.isLocalOrPrivate(currentProvider.baseUrl)
-                    ) {
-                        skipped += 1
-                    } else {
-                        val result = ProviderConnectionProbe.test(context, currentProvider, currentModel)
-                        if (result.isSuccess) succeeded += 1 else failed += 1
-                    }
-                }
+                val (succeeded, failed, skipped) = result
                 Toast.makeText(
                     context,
                     "检测完成：通过 $succeeded，失败 $failed，跳过 $skipped",
@@ -259,42 +240,14 @@ internal fun ModelProviderListScreen(
     }
     val primary = catalogSnapshot.primaryChat?.let { FallbackModelSelection(it.provider, it.model) }
     val candidateRows = remember(candidateSettings.candidates, providers, providerCredentialState, candidateReliability, modelHealth) {
-        candidateSettings.candidates.map { binding ->
-            val provider = providers.firstOrNull { it.id == binding.providerId }
-            val model = provider?.models?.firstOrNull { it.id == binding.modelId }
-            val status = when {
-                provider == null || model == null -> "模型已移除"
-                !provider.isEnabled || !model.isEnabled || !binding.enabled -> "已停用"
-                providerCredentialState[provider.id] == false -> "连接未配置"
-                else -> null
-            }
-            val health = modelHealth[ModelHealthKey(binding.providerId, binding.modelId)]?.takeIf { it.wireModelId == model?.modelId }
-            CandidateModelRowUi(
-                binding = binding,
-                provider = provider,
-                model = model,
-                details = model?.let { modelCatalogDetails(requireNotNull(provider).modelCatalogSource(it), it.catalogCapabilities(), modelHealthLabel(health), status) }
-                    ?: status.orEmpty(),
-                stats = candidateReliability[AgentCandidateReliabilityKey(binding.providerId, binding.modelId)],
-            )
-        }
+        candidateModelRows(candidateSettings.candidates, providers, providerCredentialState, candidateReliability, modelHealth)
     }
     val candidatePickerProviders = remember(usableProviders, candidateSettings.candidates) {
         resolveCandidatePickerProviders(usableProviders, candidateSettings.candidates)
     }
     val textRoleProviders = remember(usableProviders) {
-        usableProviders.mapNotNull { choice ->
-            choice.models.filter { it.isChatModel() }.takeIf(List<Model>::isNotEmpty)
-                ?.let { FallbackProviderChoice(choice.provider, it) }
-        }
+        textRoleChoices(usableProviders)
     }
-    fun chooseRole(modelId: String?, providerId: String?): FallbackModelSelection? =
-        textRoleProviders.firstNotNullOfOrNull { choice ->
-            if (providerId != null && choice.provider.id != providerId) return@firstNotNullOfOrNull null
-            choice.models.firstOrNull { it.id == modelId }
-                ?.let { FallbackModelSelection(choice.provider, it) }
-        }
-
     EntryBackHandler(enabled = showLocalVoicePicker) { showLocalVoicePicker = false }
     if (showLocalVoicePicker) {
         val voiceModels = catalogSnapshot.localModels.filter(ModelRoleRouter::isLocalSpeechRecord)
@@ -362,18 +315,7 @@ internal fun ModelProviderListScreen(
     EntryBackHandler(enabled = rolePickerTarget != null) { rolePickerTarget = null }
     if (rolePickerTarget != null) {
         val target = rolePickerTarget ?: return
-        val entryRole = target.entryRole
-        val pickerProviders = when {
-            target.requiresVision -> textRoleProviders.mapNotNull { choice ->
-                choice.models.filter(Model::supportsVision).takeIf(List<Model>::isNotEmpty)
-                    ?.let { FallbackProviderChoice(choice.provider, it) }
-            }
-            entryRole != null -> textRoleProviders.mapNotNull { choice ->
-                choice.models.filter(entryRole::accepts).takeIf(List<Model>::isNotEmpty)
-                    ?.let { FallbackProviderChoice(choice.provider, it) }
-            }
-            else -> textRoleProviders
-        }
+        val pickerProviders = rolePickerChoices(target, textRoleProviders)
         fun updateBinding(binding: ModelRoleBinding?) {
             rolePickerTarget = null
             scope.launch {
@@ -388,17 +330,7 @@ internal fun ModelProviderListScreen(
         }
         FallbackModelPickerPage(
             providers = pickerProviders,
-            selected = when (target) {
-                ModelRolePickerTarget.AUXILIARY -> chooseRole(modelRoleSettings.auxiliaryModelId, modelRoleSettings.auxiliaryProviderId)
-                ModelRolePickerTarget.VISION_FALLBACK -> chooseRole(modelRoleSettings.visionFallbackModelId, modelRoleSettings.visionFallbackProviderId)
-                ModelRolePickerTarget.COMPACTION -> chooseRole(modelRoleSettings.compactionModelId, modelRoleSettings.compactionProviderId)
-                ModelRolePickerTarget.MEMORY -> chooseRole(modelRoleSettings.memoryModelId, modelRoleSettings.memoryProviderId)
-                ModelRolePickerTarget.LEARNING -> chooseRole(modelRoleSettings.learningModelId, modelRoleSettings.learningProviderId)
-                ModelRolePickerTarget.TRANSCRIPT -> chooseRole(modelRoleSettings.transcriptModelId, modelRoleSettings.transcriptProviderId)
-                ModelRolePickerTarget.NOTEBOOK -> modelRoleSettings.entryBinding(EntryTextModelRole.NOTEBOOK)?.let { chooseRole(it.modelId, it.providerId) }
-                ModelRolePickerTarget.APP_MANAGER -> modelRoleSettings.entryBinding(EntryTextModelRole.APP_MANAGER)?.let { chooseRole(it.modelId, it.providerId) }
-                ModelRolePickerTarget.FLOATING_ASSISTANT -> modelRoleSettings.entryBinding(EntryTextModelRole.FLOATING_ASSISTANT)?.let { chooseRole(it.modelId, it.providerId) }
-            },
+            selected = selectedRole(target, modelRoleSettings, textRoleProviders),
             clearTitle = when (target) {
                 ModelRolePickerTarget.AUXILIARY -> "清除后台轻量模型"
                 ModelRolePickerTarget.VISION_FALLBACK -> "清除视觉补位，自动取备用链"
@@ -759,7 +691,7 @@ internal fun ModelProviderListScreen(
                 deletingUnavailable = true
                 scope.launch {
                     try {
-                        val deleted = deleteUnavailableModels(context, unavailableModels)
+                        val deleted = NexoModelCatalog.deleteUnavailableModels(context, unavailableModels)
                         showDeleteUnavailableDialog = false
                         Toast.makeText(context, "已删除 $deleted 个不可用模型", Toast.LENGTH_SHORT).show()
                     } catch (cancelled: CancellationException) {

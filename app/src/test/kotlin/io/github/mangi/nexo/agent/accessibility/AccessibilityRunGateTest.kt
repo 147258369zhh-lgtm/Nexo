@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.accessibility
 
+import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRunCancelledException
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -36,6 +37,7 @@ class AccessibilityRunGateTest {
     private fun gate(recovery: () -> Unit = {}, budget: Long = 5_000,
                      now: () -> Long = { System.nanoTime() / 1_000_000L }) = AccessibilityRunGate(
         controller, gui, available::get, { recovery(); AccessibilityEnableResult.available(false) }, { events += it },
+        AgentToolRequirements::requiresAccessibility, AgentToolRequirements::requiresFreshObservation,
         totalWaitMs = budget, nowMs = now, pollMs = 10, minimumRecoveryBudgetMs = 0,
     )
 
@@ -58,6 +60,8 @@ class AccessibilityRunGateTest {
             serviceAvailable = { false },
             requestRecovery = { recoveryCalls++; AccessibilityEnableResult.available(false) },
             onEvent = { events += it },
+            requiresAccessibility = AgentToolRequirements::requiresAccessibility,
+            requiresFreshObservation = AgentToolRequirements::requiresFreshObservation,
             wirelessAdbFallbackAvailable = { it == "tap" },
         )
 
@@ -75,6 +79,8 @@ class AccessibilityRunGateTest {
             serviceAvailable = { false },
             requestRecovery = { recoveryCalls++; AccessibilityEnableResult.available(false) },
             onEvent = { events += it },
+            requiresAccessibility = AgentToolRequirements::requiresAccessibility,
+            requiresFreshObservation = AgentToolRequirements::requiresFreshObservation,
             privilegedFallbackAvailable = { it in setOf("observe_screen", "tap", "swipe", "press_key") },
         )
 
@@ -223,7 +229,9 @@ class AccessibilityRunGateTest {
                     recoveryRequested = true,
                 )
             },
-            { events += it }, totalWaitMs = 100, nowMs = clock::get, pollMs = 10, minimumRecoveryBudgetMs = 0,
+            { events += it },
+            AgentToolRequirements::requiresAccessibility, AgentToolRequirements::requiresFreshObservation,
+            totalWaitMs = 100, nowMs = clock::get, pollMs = 10, minimumRecoveryBudgetMs = 0,
         )
 
         val result = gate.prepare("tap") as ToolExecutionDecision.Reject

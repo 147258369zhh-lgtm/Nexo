@@ -6,7 +6,7 @@ import io.github.zhh_lgtm.nexo.toolpermissions.ToolAvailability
 import io.github.zhh_lgtm.nexo.toolpermissions.ToolCapabilityFacts
 import org.json.JSONArray
 
-/** Project a frozen set of device facts. The host owns capture and resolves speech lazily. */
+/** Project a frozen set of device facts. Speech availability is resolved only on demand. */
 interface PhoneToolCapabilities : ToolCapabilityFacts {
     val nfcAvailable: Boolean
     val nightLightAvailable: Boolean

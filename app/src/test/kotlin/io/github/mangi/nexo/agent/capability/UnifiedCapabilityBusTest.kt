@@ -7,7 +7,7 @@ import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.CloudDriveProvider
 import io.github.mangi.nexo.agent.connector.CloudDriveRunSnapshot
 import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
-import io.github.mangi.nexo.agent.connector.ConnectorTool
+import io.github.mangi.nexo.agent.connector.connectorTool
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.MailCheck
 import io.github.mangi.nexo.agent.connector.MailConnection
@@ -241,7 +241,7 @@ class UnifiedCapabilityBusTest {
     @Test
     fun mailAdapterEnforcesReadVsPrivateReadOnlyAndOptionBRl3Rl4InFullAccess() = runBlocking {
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
-        MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "secret-auth-code")
+        MailConnection(a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "secret-auth-code")
         val sentRequests = CopyOnWriteArrayList<MailSendRequest>()
         val snapshot = MailRunSnapshot.load(custodian)
         assertEquals(listOf("qq_mail"), snapshot.configuredPresetIds)
@@ -522,7 +522,7 @@ class UnifiedCapabilityBusTest {
         ApiConnectorStore(context).upsert(apiConnector)
         custodian.writeSecret("openapi:api-weather", "weather-token")
 
-        MailConnection(context, a2aSecrets).save(checkNotNull(MailDirectory.find("gmail")), "dev@gmail.com", MailLogin.APP_PASSWORD, "app-pass-1")
+        MailConnection(a2aSecrets).save(checkNotNull(MailDirectory.find("gmail")), "dev@gmail.com", MailLogin.APP_PASSWORD, "app-pass-1")
         val futureExpiry = maxOf(fixedNow, Instant.now()).plusSeconds(3600).toEpochMilli()
         custodian.writeSecret(
             "cloud:123",
@@ -587,7 +587,7 @@ class UnifiedCapabilityBusTest {
         assertEquals(HostKind.PLUGIN, registrations.first { it.kind == CapabilityBusKind.PLUGIN2 }.hostKind)
 
         // NexoCapabilityDirectory projects Mail, Cloud Drive, OpenAPI, and Connectors cleanly without conflicting with NexoRunHosts
-        val directory = NexoCapabilityDirectory.get(context)
+        val directory = appCapabilityDirectory(context)
         val mailListed = directory.list("mail", custodian)
         assertTrue(mailListed.any { it.id == MailCapabilityBusAdapter.TOOL_SEND && it.available })
         val driveListed = directory.list("drive", custodian)
@@ -651,7 +651,7 @@ class UnifiedCapabilityBusTest {
         assertEquals("saved-ws-1", custodian.connectorConfigStore().load().single().id)
         // Sanity-verify ConnectorTool accepts explicit custodian overload
         val badProtocol = runCatching {
-            ConnectorTool.execute(context, JSONObject().put("action", "probe").put("protocol", "unsupported"), custodian)
+            connectorTool(context, custodian).execute(JSONObject().put("action", "probe").put("protocol", "unsupported"))
         }.exceptionOrNull()
         assertTrue(badProtocol is IllegalArgumentException)
     }

@@ -23,7 +23,9 @@ class AgentImageToolsTest {
             .filter { it.name.startsWith("nexo-read-image-") }.toSet()
         val before = staged()
         BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = { error("Unexpected root execution") }).use { root ->
-            val tools = AgentImageTools(context, root, rootAvailable = { false })
+            val tools = AgentImageTools(context, rootAvailable = { false }) { command, timeoutMs, maxBytes ->
+                root.execute(command, timeoutMs, maxBytes).takeUnless { it.ok }?.exitCode
+            }
             val denied = tools.readImage(JSONObject().put("path", "content:///bad"))
             assertTrue(denied.sensitive)
             assertEquals("IMAGE_PATH_DENIED", JSONObject(denied.content).getString("code"))

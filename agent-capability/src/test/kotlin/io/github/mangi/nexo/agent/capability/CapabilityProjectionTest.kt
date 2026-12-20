@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.capability
 
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
-import io.github.mangi.nexo.agent.plugin2.Plugin2Record
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpTransportType
 import io.github.zhh_lgtm.nexo.kernel.api.UnifiedCapabilityRegistration
@@ -33,10 +32,9 @@ class CapabilityProjectionTest {
                 SavedConnectorConfig("w", "websocket", "websocket", "wss://host.org/private", vaultEntryId = "private"),
             )
         },
-        pluginInventoryProvider = { emptyList<Plugin2Record>() to false },
+        pluginInventoryProvider = { emptyList() },
         mailRegistrations = { emptyList() },
         driveRegistrations = { emptyList() },
-        pluginToolName = { _, _ -> error("unexpected plugin") },
         apiToolName = { _, _ -> error("unexpected tool") },
         apiCredentialAvailable = available,
         vaultMatches = { _, _ -> false },

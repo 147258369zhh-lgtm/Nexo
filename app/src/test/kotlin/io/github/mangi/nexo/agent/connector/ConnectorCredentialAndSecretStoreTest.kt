@@ -102,7 +102,7 @@ class ConnectorCredentialAndSecretStoreTest {
 
     @Test fun malformedSwitchOrRevisionCannotEnableOrOverwriteAStoredConnector() {
         val app = RuntimeEnvironment.getApplication()
-        val store = ConnectorConfigStore(app)
+        val store = connectorConfigStore(app)
         val prefs = app.getSharedPreferences("nexo_connector_configs", 0)
         val original = store.save(SavedConnectorConfig("good", "Good", "rest", "https://example.com", enabled = false))
         val raw = checkNotNull(prefs.getString("connections", null))

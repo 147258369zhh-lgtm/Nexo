@@ -1,12 +1,10 @@
 package io.github.mangi.nexo.agent.tool
 
-import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
-
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
+import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 import io.github.zhh_lgtm.nexo.run.RunCancellationHandle
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
-import io.github.mangi.nexo.agent.web.WebHttpTransport
 import io.github.mangi.nexo.data.repository.NexoArtifactMedia
 import io.github.mangi.nexo.data.repository.RunArtifactDirectory
 import io.github.mangi.nexo.data.repository.RuntimeLimitsProvider
@@ -25,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl
 import org.json.JSONObject
 
 /** Explicit, anonymous download. Never shares browser sessions, credentials, cookies or model HTTP clients. */
@@ -43,16 +42,17 @@ object MediaDownloadExecution {
         args: JSONObject,
         owner: VerifiedFileDelivery.Owner,
         controller: RunCancellationHandle,
+        validateUrl: (String) -> HttpUrl,
     ): AgentToolProtocol.ToolResult {
         controller.throwIfCancelled()
-        val startUrl = WebHttpTransport.validateUrl(args.getString("url"))
+        val startUrl = validateUrl(args.getString("url"))
         val maxMb = maxDownloadMb()
         val maxBytes = maxMb.toLong() * 1024L * 1024L
         val budget = args.optLong("max_bytes", 8L * 1024 * 1024)
         require(budget in 1..maxBytes) { "max_bytes 必须在 1 字节到 $maxMb MiB 之间" }
         val expectedHash = args.optString("expected_sha256").lowercase().takeIf(String::isNotBlank)
         require(expectedHash == null || expectedHash.matches(Regex("[a-f0-9]{64}"))) { "expected_sha256 无效" }
-        val root = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+        val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
         val outputs = RunArtifactDirectory(root, owner.run)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
         var publishStarted = false
@@ -71,7 +71,7 @@ object MediaDownloadExecution {
                             check(redirect < 4) { "DOWNLOAD_REDIRECT_LIMIT" }
                             val next = response.header("Location")?.let(url::resolve) ?: error("DOWNLOAD_REDIRECT_INVALID")
                             check(url.scheme != "https" || next.scheme == "https") { "DOWNLOAD_INSECURE_REDIRECT" }
-                            url = WebHttpTransport.validateUrl(next.toString())
+                            url = validateUrl(next.toString())
                             return@use
                         }
                         check(response.isSuccessful) { "DOWNLOAD_HTTP_${response.code}" }

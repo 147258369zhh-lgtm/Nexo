@@ -6,6 +6,7 @@ import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.fork.tasks.AttentionGovernanceEngine
 import io.github.mangi.nexo.fork.tasks.AttentionGovernancePrefs
 import io.github.mangi.nexo.fork.tasks.DefaultProactiveDigestDelivery
+import io.github.mangi.nexo.fork.tasks.digestDelivery
 import io.github.mangi.nexo.fork.tasks.DigestDeliveryChannel
 import io.github.mangi.nexo.fork.tasks.DigestTopicBriefing
 import io.github.mangi.nexo.fork.tasks.DigestTopicBriefingProvider
@@ -15,7 +16,7 @@ import io.github.mangi.nexo.fork.tasks.ProactiveContextWatcher
 import io.github.mangi.nexo.fork.tasks.ProactiveDeliveryMode
 import io.github.mangi.nexo.fork.tasks.ProactiveDigestDelivery
 import io.github.mangi.nexo.fork.tasks.ProactiveDigestPeriod
-import io.github.mangi.nexo.fork.tasks.ProactiveDigestWorker
+import io.github.mangi.nexo.fork.tasks.ProactiveDigestScan
 import io.github.mangi.nexo.fork.tasks.ProactiveGovernanceSettings
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
@@ -23,7 +24,6 @@ import io.github.mangi.nexo.fork.tasks.ProactiveProposalUrgency
 import io.github.mangi.nexo.fork.tasks.UpcomingBillItem
 import io.github.mangi.nexo.fork.tasks.UpcomingMeetingItem
 import io.github.mangi.nexo.fork.tasks.UpcomingTravelItem
-import io.github.mangi.nexo.fork.tasks.WebDigestTopicBriefingProvider
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -76,7 +76,7 @@ class ProactiveDigestUpgradeTest {
 
         assertEquals(
             ProactiveDigestPeriod.MORNING,
-            ProactiveDigestWorker.resolveDueDigestPeriod(
+            ProactiveDigestScan.resolveDueDigestPeriod(
                 settings = reloaded,
                 minuteOfDay = 6 * 60 + 50,
                 dayIso = "2026-12-06",
@@ -86,7 +86,7 @@ class ProactiveDigestUpgradeTest {
         )
         assertEquals(
             ProactiveDigestPeriod.EVENING,
-            ProactiveDigestWorker.resolveDueDigestPeriod(
+            ProactiveDigestScan.resolveDueDigestPeriod(
                 settings = reloaded,
                 minuteOfDay = 22 * 60 + 20,
                 dayIso = "2026-12-06",
@@ -230,7 +230,7 @@ class ProactiveDigestUpgradeTest {
         val eveningBody = JSONObject(evening!!.actionPayloadJson).getString("body")
         assertTrue(eveningBody.contains("晚安简报"))
         assertTrue(eveningBody.contains("云盘会员 ¥30"))
-        assertTrue(eveningBody.contains(WebDigestTopicBriefingProvider.OFFLINE_FALLBACK_NOTE))
+        assertTrue(eveningBody.contains(DigestTopicBriefing.OFFLINE_FALLBACK_NOTE))
     }
 
     @Test
@@ -238,7 +238,7 @@ class ProactiveDigestUpgradeTest {
         val now = epoch(2026, 12, 6, 8, 0)
         val governance = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
         val repo = ProactiveProposalRepository(context, clock = { now }, governance = governance, headsUpNotifier = { _, _, _, _ -> })
-        val realDelivery = DefaultProactiveDigestDelivery(context)
+        val realDelivery = digestDelivery(context)
 
         // Verify real DB append into dedicated "nexo_proactive_digest_feed" conversation
         val chatPosted = mutableListOf<String>()

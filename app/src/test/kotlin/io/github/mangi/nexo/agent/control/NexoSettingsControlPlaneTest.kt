@@ -214,6 +214,29 @@ class NexoSettingsControlPlaneTest {
         assertEquals("corrupt fixture", audit.readText())
     }
 
+    @Test fun localMemoryPolicyResetsDefaultsAndRemainsUndoable() = runBlocking {
+        val manager = runCatching { androidx.work.WorkManager.getInstance(context) }.getOrElse {
+            androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())
+            androidx.work.WorkManager.getInstance(context)
+        }
+        fun policy() = io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore.read(context)
+        val before = policy()
+        val custom = before.copy(idleEnabled = false, dailyLimit = 9, capturePreferences = false)
+        try {
+            val first = plane.applyLocalMemoryPolicy(custom)
+            assertEquals(custom, policy())
+            val defaults = io.github.mangi.nexo.agent.memory.MemoryAutomationSettings()
+            val second = plane.applyLocalMemoryPolicy(defaults)
+            assertEquals(defaults, policy())
+            plane.rollbackJson(second.getString("auditId"), SettingsActorKind.LOCAL_USER)
+            assertEquals(custom, policy())
+            plane.rollbackJson(first.getString("auditId"), SettingsActorKind.LOCAL_USER)
+            assertEquals(before, policy())
+        } finally {
+            manager.cancelAllWork()
+        }
+    }
+
     @Test fun memoryPolicyUsesExistingStoreAndRejectsInvalidValuesBeforeChangingIt() = runBlocking {
         val manager = runCatching { androidx.work.WorkManager.getInstance(context) }.getOrElse {
             androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())

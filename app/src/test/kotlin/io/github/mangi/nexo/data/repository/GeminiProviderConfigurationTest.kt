@@ -12,9 +12,9 @@ import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.ProviderTypes
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.provider.BuiltinProviders
-import io.github.mangi.nexo.ui.pages.providers.ProviderConfigDraft
-import io.github.mangi.nexo.ui.pages.providers.providerAccountAuthMode
-import io.github.mangi.nexo.ui.pages.providers.toProvider
+import io.github.mangi.nexo.application.model.ProviderConfigDraft
+import io.github.mangi.nexo.application.model.providerAccountAuthMode
+import io.github.mangi.nexo.application.model.toProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking

@@ -20,24 +20,6 @@ import io.github.mangi.nexo.data.model.enabledModel
 import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.model.selectedOrFirstModel
 
-enum class SubagentConfigSource(val wireValue: String) {
-    EXPLICIT("explicit"),
-    PROFILE("profile"),
-    GLOBAL("global"),
-    CANDIDATE("candidate"),
-    PRIMARY("primary"),
-}
-
-data class ResolvedSubagentConfig(
-    val config: ModelConfig,
-    val modelSource: SubagentConfigSource,
-    val reasoningSource: SubagentConfigSource,
-    val fallbackReason: String? = null,
-    val toolsOverride: List<String>? = null,
-    val disallowedTools: Set<String> = emptySet(),
-    val maxToolCalls: Int? = null,
-)
-
 fun RuntimeModelRouting.resolveSubagentRuntimeConfig(
     primaryConfig: ModelConfig,
     settings: SubagentSettings,

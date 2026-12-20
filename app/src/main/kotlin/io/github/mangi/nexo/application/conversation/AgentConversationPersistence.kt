@@ -3,7 +3,7 @@ package io.github.mangi.nexo.application.conversation
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -69,9 +69,9 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         }
 
     internal data class Content(
-        val title: String,
-        val updatedAt: Long,
-        val isPinned: Boolean,
+        override val title: String,
+        override val updatedAt: Long,
+        override val isPinned: Boolean,
         val reasoningEffort: ReasoningEffort,
         val appliedRuntimeRunIds: List<String>,
         val roleplay: RoleplayBinding?,
@@ -81,9 +81,9 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         val history: List<ConversationMessage>,
         val journal: List<ConversationMessage>,
         val queuedMessages: List<QueuedMessageUi>,
-        val isConversationLoaded: Boolean,
+        override val isConversationLoaded: Boolean,
         val messageStartIndex: Int,
-    ) {
+    ) : ConversationSaveState {
         constructor(
             state: AgentChatUiState,
             title: String,

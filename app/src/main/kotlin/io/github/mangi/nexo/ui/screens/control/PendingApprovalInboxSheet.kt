@@ -40,7 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.fork.a2a.A2AInboundApprovalRepository
 import io.github.mangi.nexo.fork.a2a.A2AInboundTaskEntity
-import io.github.mangi.nexo.fork.a2a.A2AToolAccess
+import io.github.mangi.nexo.fork.a2a.approvalPeerId
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
@@ -57,7 +57,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalItem
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -211,9 +210,7 @@ private fun A2AInboundApprovalInboxCard(
     val tokens = LocalNexoThemeTokens.current
     val buttonRadius = tokens.radius.sm
     val peerLabel = remember(task.accessJson) {
-        task.accessJson?.let { raw ->
-            runCatching { Json.decodeFromString<A2AToolAccess>(raw).peerId }.getOrNull()
-        }?.takeIf(String::isNotBlank) ?: "A2A 对端"
+        task.approvalPeerId()?.takeIf(String::isNotBlank) ?: "A2A 对端"
     }
 
     NexoSettingsCard(

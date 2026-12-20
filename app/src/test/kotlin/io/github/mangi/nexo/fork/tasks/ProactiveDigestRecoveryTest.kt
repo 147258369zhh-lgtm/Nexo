@@ -40,6 +40,81 @@ class ProactiveDigestRecoveryTest {
         DatabaseRegistry.deleteAllForTests(context)
     }
 
+    @Test fun contextFallbackKeepsCalendarAndBillQueriesBounded() = runBlocking {
+        val requests = mutableListOf<List<Any>>()
+        val sources = object : DefaultProactiveContextDataSource(
+            context, AutomationTriggers, { error("not reading conversations") }, "digest",
+        ) {
+            override fun queryDmpSource(sourceId: String, startMs: Long, endMs: Long, limit: Int): org.json.JSONArray {
+                requests.add(listOf(sourceId, startMs, endMs, limit))
+                return org.json.JSONArray().put(
+                    org.json.JSONObject().put("title", "meeting").put("time", now + 1).put("merchant", "market"),
+                )
+            }
+        }
+        assertEquals("meeting", sources.upcomingMeetings(now, 500).single().title)
+        assertEquals("market", sources.upcomingBills(now, 200).single().label)
+        assertEquals(listOf("calendar", now, now + 500, 10), requests[0])
+        assertEquals(listOf("bills", now - 200, now, 8), requests[1])
+    }
+
+    @Test fun routineCooldownSkipsRepositoryAndPreservesPreviousScanTime() = runBlocking {
+        val governance = AttentionGovernanceEngine(context)
+        governance.setEnabled(true)
+        governance.setRoutineInferenceEnabled(true)
+        val prefs = AttentionGovernancePrefs(context)
+        prefs.markRoutineScanAt(now - 1)
+        val proposals = ProactiveRoutineInference.analyzeAndSubmitIfDue(
+            context, AutomationTriggers, { error("cooldown must precede repository access") }, now,
+        )
+        assertTrue(proposals.isEmpty())
+        assertEquals(now - 1, prefs.lastRoutineScanAt())
+    }
+
+    @Test fun automaticReplaysAreIdempotentAndManualCopiesRemainDistinct() = runBlocking(Dispatchers.IO) {
+        val automatic = digestDelivery(context, automatic = true)
+        val manual = digestDelivery(context, automatic = false)
+        repeat(2) {
+            assertTrue(automatic.deliverToDedicatedChat(ProactiveDigestPeriod.MORNING, "title", "auto", now))
+            assertTrue(manual.deliverToDedicatedChat(ProactiveDigestPeriod.MORNING, "title", "manual", now))
+        }
+        val dao = NexoDatabase.get(context).conversationDao()
+        val id = DefaultProactiveDigestDelivery.DIGEST_CONVERSATION_ID
+        assertEquals(3, dao.messageCount(id))
+        assertTrue(dao.hasMessage(id, "digest-morning-$now"))
+    }
+
+    @Test fun inboxReschedulesAfterWritesAndCyclesFromTheDisplayedSnapshot() {
+        val governance = AttentionGovernanceEngine(context)
+        val snapshots = mutableListOf<ProactiveGovernanceSettings>()
+        val commands = ProactiveInboxSettings(governance) { snapshots.add(governance.settings()) }
+        commands.setEnabled(false)
+        commands.setDigestEnabled(ProactiveDigestPeriod.MORNING, false)
+        commands.setDigestTime(ProactiveDigestPeriod.EVENING, 1200)
+        assertEquals(3, snapshots.size)
+        assertEquals(false, snapshots[0].enabled)
+        assertEquals(true, snapshots[0].morningDigestEnabled)
+        assertEquals(false, snapshots[1].morningDigestEnabled)
+        assertEquals(1200, snapshots[2].eveningDigestMinute)
+        assertEquals(2, commands.cycleDailyCap(8))
+        assertEquals(2, commands.cycleDailyCap(7))
+        assertEquals(5, commands.cycleDailyCap(3))
+        assertEquals(5, governance.settings().dailyProactiveCap)
+        commands.cycleQuietHours(governance.settings().copy(quietHoursEnabled = false))
+        assertEquals(1380, governance.settings().quietStartMinute)
+        assertEquals(450, governance.settings().quietEndMinute)
+        commands.cycleQuietHours(governance.settings())
+        assertEquals(1320, governance.settings().quietStartMinute)
+        assertEquals(480, governance.settings().quietEndMinute)
+        commands.cycleQuietHours(governance.settings())
+        assertEquals(false, governance.settings().quietHoursEnabled)
+        assertEquals(3, snapshots.size)
+        assertEquals(
+            listOf(ProactiveProposalCategory.BILL, ProactiveProposalCategory.DIGEST),
+            governance.demotedCategoryList(linkedSetOf("BILL|one", "unknown", "DIGEST", "BILL|two")),
+        )
+    }
+
     private val source = object : ProactiveContextDataSource {
         override suspend fun upcomingMeetings(nowMs: Long, horizonMs: Long) = emptyList<UpcomingMeetingItem>()
         override suspend fun upcomingTravels(nowMs: Long, horizonMs: Long) = emptyList<UpcomingTravelItem>()
@@ -74,12 +149,12 @@ class ProactiveDigestRecoveryTest {
         governance.setDigestDeliveryChannel(DigestDeliveryChannel.CHAT_ONLY)
         val repository = ProactiveProposalRepository(context, clock = { now }, governance = governance)
         val prefs = AttentionGovernancePrefs(context)
-        val delivery = DefaultProactiveDigestDelivery(context)
+        val delivery = digestDelivery(context)
         val settings = governance.settings().copy(
             morningDigestMinute = 480, eveningDigestEnabled = false,
             upcomingContextEnabled = false, commitmentFollowUpEnabled = false, statusAlertEnabled = false,
         )
-        val emitters = ProactiveEngagementEmitters(context, repository, DefaultProactiveEngagementDataSource(context))
+        val emitters = ProactiveEngagementEmitters(context, repository, proactiveEngagementSource(context))
         val writes = mutableListOf<Pair<Long, String>>()
         val interrupted = object : ProactiveDigestDelivery by delivery {
             override suspend fun deliverToDedicatedChat(

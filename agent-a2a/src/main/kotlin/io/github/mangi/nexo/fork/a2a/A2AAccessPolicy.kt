@@ -137,6 +137,15 @@ class A2AAccessPolicyStore(context: Context) {
         }
     }
 
+    fun editableTools(peerId: String): Set<String> =
+        accessFor(peerId).allowedTools.intersect(A2AToolAccess.CONFIGURABLE_TOOLS)
+
+    fun createPeerToken(store: A2AInboundConfigStore, label: String): Pair<A2APeerTokenRecord, String> =
+        store.createPeerToken(label).also { (record, _) -> observePeer(record.peerId) }
+
+    fun rotatePeerToken(store: A2AInboundConfigStore, tokenId: String): Pair<A2APeerTokenRecord, String> =
+        store.rotatePeerToken(tokenId).also { (record, _) -> observePeer(record.peerId) }
+
     fun accessFor(peerId: String): A2AToolAccess {
         val values = store.readAll()
         val currentTier = peerTiersFrom(values)[safePeerId(peerId)] ?: A2AToolTier.READ_ONLY
@@ -181,4 +190,27 @@ class A2AAccessPolicyStore(context: Context) {
         private fun safePeerId(peerId: String): String =
             peerId.trim().take(120).ifBlank { "unknown" }
     }
+}
+
+class A2ACredentialGrants internal constructor(
+    val currentCredentialTiers: Map<String, String>,
+    val inactiveAuthorizationCount: Int,
+)
+
+fun A2AInboundSnapshot.credentialGrants(peerTiers: Map<String, String>): A2ACredentialGrants {
+    val inboundCredentialId = token.takeIf(String::isNotBlank)?.let(::a2aTokenPeerId)
+    val currentCredentialTiers = inboundCredentialId?.let { id ->
+        mapOf(id to (peerTiers[id] ?: A2AToolTier.READ_ONLY))
+    }.orEmpty()
+    val activeCredentialIds = buildSet {
+        inboundCredentialId?.let(::add)
+        peerTokens.forEach { add(it.peerId) }
+    }
+    val inactiveAuthorizationCount = peerTiers.keys.count { it !in activeCredentialIds }
+    return A2ACredentialGrants(currentCredentialTiers, inactiveAuthorizationCount)
+}
+
+/** Strict decoding for the two local approval displays. Never used to authorize a peer. */
+fun A2AInboundTaskEntity.approvalPeerId(): String? = accessJson?.let { raw ->
+    runCatching { kotlinx.serialization.json.Json.decodeFromString<A2AToolAccess>(raw).peerId }.getOrNull()
 }

@@ -31,11 +31,10 @@ android {
 }
 
 dependencies {
-    implementation(project(":agent-web"))
+    implementation(project(":agent-workspace"))
     implementation(libs.androidx.core)
-    implementation(project(":agent-terminal"))
     implementation(project(":media-store"))
-    api(project(":agent-model"))
+    implementation(project(":agent-model"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

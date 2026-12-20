@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.agent.connector.mailConnection
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -25,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.connector.MailAccountStatus
-import io.github.mangi.nexo.agent.connector.MailConnection
 import io.github.mangi.nexo.agent.connector.MailPreset
 import io.github.mangi.nexo.agent.connector.OutlookAuthorizationException
 import io.github.mangi.nexo.agent.connector.OutlookDeviceAuthorization
@@ -51,7 +51,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun MailSetupScreen(preset: MailPreset, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val isOutlook = preset.id == "outlook_mail"
-    val service = remember(context) { MailConnection(context) }
+    val service = remember(context) { mailConnection(context) }
     val scope = rememberCoroutineScope()
     var account by remember(preset.id) { mutableStateOf<MailAccountStatus?>(null) }
     var email by remember(preset.id) { mutableStateOf("") }

@@ -126,7 +126,7 @@ class OutlookDeviceAuthorizationTest {
         val preset = checkNotNull(MailDirectory.find("outlook_mail"))
         val wire = Wire(challenge(), token("fixture-refresh"), challenge(), token("fixture-refresh"))
         var checked = 0
-        val service = MailConnection(context, secrets, OutlookDeviceAuthorization(wire.client, { now }) { }) { _, email, credential ->
+        val service = MailConnection(secrets, OutlookDeviceAuthorization(wire.client, { now }) { }) { _, email, credential ->
             checked++
             assertEquals("fixture-access", credential)
             if (email != "correct@example.com") throw AuthenticationFailedException()

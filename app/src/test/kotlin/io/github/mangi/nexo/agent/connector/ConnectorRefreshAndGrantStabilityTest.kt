@@ -233,7 +233,6 @@ class ConnectorRefreshAndGrantStabilityTest {
         }.build()
 
         val connection = MailConnection(
-            context = context,
             secrets = a2aSecrets,
             outlook = OutlookDeviceAuthorization(http = fakeHttp, now = { currentNow.get() }) { },
             outlookInbox = { _, _, token ->
@@ -275,7 +274,7 @@ class ConnectorRefreshAndGrantStabilityTest {
     @Test
     fun changedRecipientBlocksAlreadyBoundMailAndCloudTools() = runBlocking {
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
-        MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "fixture")
+        MailConnection(a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "fixture")
         custodian.writeSecret(
             UnifiedSecretCustodian.cloudAlias(CloudDriveProvider.DRIVE_123),
             JSONObject().put("token", "fixture").put("expires", baseNow.plusSeconds(3600).toEpochMilli()).toString(),
@@ -318,7 +317,7 @@ class ConnectorRefreshAndGrantStabilityTest {
     @Test
     fun mailAndCloudDriveAdaptersRethrowCoroutineCancellationInsteadOfSwallowing() = runBlocking {
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
-        MailConnection(context, a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "auth-code")
+        MailConnection(a2aSecrets).save(preset, "owner@qq.com", MailLogin.CODE, "auth-code")
 
         val started = CompletableDeferred<Unit>()
         val mailBinding = MailCapabilityBusAdapter.binding(

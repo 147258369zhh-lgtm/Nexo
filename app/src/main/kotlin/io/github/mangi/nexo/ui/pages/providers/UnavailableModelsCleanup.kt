@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
-import android.content.Context
+import io.github.mangi.nexo.application.model.UnavailableModelRef
+import io.github.mangi.nexo.application.model.unavailableProvidersSummary
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,12 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mangi.nexo.application.model.NexoModelCatalog
-import io.github.mangi.nexo.data.model.ModelCandidateBinding
-import io.github.mangi.nexo.data.model.ProviderSetting
-import io.github.mangi.nexo.data.repository.ModelHealthKey
-import io.github.mangi.nexo.data.repository.ModelHealthRecord
-import io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
@@ -42,110 +37,9 @@ import io.github.mangi.nexo.ui.components.NexoSculptedIcon
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonCornerRadius
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonMinHeight
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoOverlayDialog as OverlayDialog
-
-internal data class UnavailableModelRef(
-    val providerId: String,
-    val providerName: String,
-    val modelId: String,
-    val displayName: String,
-    val wireModelId: String,
-    val failureMessage: String,
-)
-
-/**
- * Collects all models whose current health record matches [Model.modelId] (`wireModelId`) and
- * recorded a failed probe (`!verified`). Healthy, unchecked, or mismatched-wireId models are skipped.
- */
-internal fun collectUnavailableModels(
-    providers: List<ProviderSetting>,
-    modelHealth: Map<ModelHealthKey, ModelHealthRecord>,
-): List<UnavailableModelRef> = providers.flatMap { provider ->
-    provider.models.mapNotNull { model ->
-        val record = modelHealth[ModelHealthKey(provider.id, model.id)] ?: return@mapNotNull null
-        if (record.wireModelId != model.modelId || record.verified) return@mapNotNull null
-        UnavailableModelRef(
-            providerId = provider.id,
-            providerName = provider.name,
-            modelId = model.id,
-            displayName = model.displayName.ifBlank { model.modelId },
-            wireModelId = model.modelId,
-            failureMessage = record.message,
-        )
-    }
-}
-
-/**
- * Filters out deleted model refs and any orphaned/removed candidate bindings whose provider or model
- * no longer exists in [providers].
- */
-internal fun pruneUnavailableAndStaleCandidates(
-    candidates: List<ModelCandidateBinding>,
-    providers: List<ProviderSetting>,
-    removedRefs: Collection<UnavailableModelRef> = emptyList(),
-): List<ModelCandidateBinding> {
-    val removedKeys = removedRefs.mapTo(mutableSetOf()) { it.providerId to it.modelId }
-    val validKeys = providers.flatMap { provider ->
-        provider.models.map { model -> provider.id to model.id }
-    }.toHashSet()
-    return candidates.filter { binding ->
-        val key = binding.providerId to binding.modelId
-        key in validKeys && key !in removedKeys
-    }
-}
-
-internal fun countStaleCandidates(
-    candidates: List<ModelCandidateBinding>,
-    providers: List<ProviderSetting>,
-): Int {
-    val validKeys = providers.flatMap { provider ->
-        provider.models.map { model -> provider.id to model.id }
-    }.toHashSet()
-    return candidates.count { (it.providerId to it.modelId) !in validKeys }
-}
-
-internal fun unavailableProvidersSummary(refs: List<UnavailableModelRef>): String {
-    if (refs.isEmpty()) return ""
-    val grouped = refs.groupBy { it.providerName.ifBlank { it.providerId } }
-        .entries
-        .sortedByDescending { it.value.size }
-    val preview = grouped.take(3).joinToString("、") { (name, items) -> "$name(${items.size})" }
-    return if (grouped.size > 3) "$preview 等 ${grouped.size} 个服务商" else preview
-}
-
-/**
- * Deletes every failed model in [refs], clears its persisted health entry, and prunes any orphaned
- * or deleted bindings from the global fallback chain.
- */
-internal suspend fun deleteUnavailableModels(
-    context: Context,
-    refs: List<UnavailableModelRef>,
-): Int {
-    if (refs.isEmpty()) return 0
-    val appContext = context.applicationContext
-    var deletedCount = 0
-    refs.forEach { ref ->
-        NexoModelCatalog.deleteModel(ref.providerId, ref.modelId)
-        withContext(Dispatchers.IO) {
-            ProviderConnectionHealthStore.clearModel(appContext, ref.providerId, ref.modelId)
-        }
-        deletedCount += 1
-    }
-    val snapshot = NexoModelCatalog.snapshot.value
-    val prunedCandidates = pruneUnavailableAndStaleCandidates(
-        candidates = snapshot.candidateSettings.candidates,
-        providers = snapshot.providers,
-        removedRefs = refs,
-    )
-    if (prunedCandidates != snapshot.candidateSettings.candidates) {
-        NexoModelCatalog.updateFallbackChain(prunedCandidates)
-    }
-    return deletedCount
-}
 
 @Composable
 internal fun DestructiveCompactAction(

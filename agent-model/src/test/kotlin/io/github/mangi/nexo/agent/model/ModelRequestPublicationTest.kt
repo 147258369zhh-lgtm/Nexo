@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.agent.model
 
+import kotlinx.coroutines.runBlocking
+import io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection
+import io.github.mangi.nexo.agent.prompt.PromptRunScope
+import io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.ProviderTypes
 import org.json.JSONArray
@@ -56,5 +60,88 @@ class ModelRequestPublicationTest {
         record()
         assertFalse(publication.wasPublished("lookup"))
         assertTrue(traces.isEmpty())
+    }
+
+    @Test fun summaryIsMeteredOnceAndOnlySuccessfulRequestsConfirmUsage() = runBlocking {
+        var sent = 0
+        var confirmed = 0
+        var audited = 0
+        val control = SimpleModelCallControl()
+        val request = ProviderRequest(config, JSONArray().put(JSONObject().put("role", "user").put("content", "input")), JSONArray())
+        val delegate = object : SuspendingModelProvider<SimpleModelCallControl> {
+            override val id = "test"
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, false, false, false, false, false, false)
+            override suspend fun completeSummary(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse = error("Summary must not reserve a second time")
+
+            override fun complete(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse = throw IllegalStateException("transport failed")
+
+            override suspend fun completeSuspend(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                sent++
+                return ProviderResponse(JSONObject().put("content", "ok"))
+            }
+        }
+        val audit = PromptAssemblyAuditStore({ null }) { audited++; "test" to JSONObject() }
+        val provider = AuditedModelProvider(
+            delegate, ModelRequestPublication(1) { _, _ -> }, ResolvedPromptInjection(), PromptRunScope(),
+            "run", compactOnly = false, rewriteReply = false, thresholdPercent = { 70 }, audit = audit,
+            confirmUsage = { _, _ -> confirmed++ },
+        )
+        provider.completeSummary(request, control) {}
+        assertEquals(1, sent)
+        assertEquals(1, confirmed)
+        val failure = runCatching { provider.complete(request, control) }.exceptionOrNull()
+        assertEquals("transport failed", failure?.message)
+        assertEquals(2, audited)
+        assertEquals(1, confirmed)
+    }
+
+    @Test fun unpublishedCallsNeverReachTheLiveGateOrDiscovery() = runBlocking {
+        val publication = ModelRequestPublication(1) { _, _ -> }
+        val guarded = publication.guardedExecutor(
+            AgentToolProtocol.ToolExecutor { error("unexpected execution") },
+            { error("unexpected boundary query") }, { error("unexpected capability query") },
+            { error("unexpected catalog query") }, { _, _ -> error("unexpected discovery") },
+        )
+        val result = guarded.execute(AgentToolProtocol.ToolCall("id", "lookup", "invalid"))
+        assertEquals("TOOL_NOT_AVAILABLE", JSONObject(result.content).getString("code"))
+    }
+
+    @Test fun eachDispatchRechecksBoundaryThenDeviceThenCatalogBeforeExecution() = runBlocking {
+        val publication = ModelRequestPublication(1) { _, _ -> }
+        publication.recorder(ProviderRequest(config, JSONArray(), JSONArray().put(tool("lookup"))))()
+        val order = mutableListOf<String>()
+        var blocked = "boundary"
+        fun checkGate(name: String): JSONObject? {
+            order.add(name)
+            return if (blocked == name) JSONObject().put("code", name) else null
+        }
+        val guarded = publication.guardedExecutor(
+            AgentToolProtocol.ToolExecutor { order.add("execute"); AgentToolProtocol.ToolResult("done") },
+            { checkGate("boundary") }, { checkGate("device") }, { checkGate("catalog") },
+            { _, _ -> checkGate("discovery") },
+        )
+        val stages = listOf("boundary", "device", "catalog", "discovery", "execute")
+        val call = AgentToolProtocol.ToolCall("id", "lookup", "")
+        for ((index, stage) in stages.withIndex()) {
+            blocked = stage
+            order.clear()
+            val result = guarded.execute(call)
+            if (stage == "execute") assertEquals("done", result.content)
+            else assertEquals(stage, JSONObject(result.content).getString("code"))
+            assertEquals(stages.take(index + 1), order)
+        }
+    }
+
+    @Test fun absentCatalogDoesNotParseArgumentsAndDispatchSeesOriginalCall() = runBlocking {
+        val publication = ModelRequestPublication(1) { _, _ -> }
+        publication.recorder(ProviderRequest(config, JSONArray(), JSONArray().put(tool("lookup"))))()
+        val guarded = publication.guardedExecutor(
+            AgentToolProtocol.ToolExecutor { AgentToolProtocol.ToolResult(it.argumentsJson) },
+            { null }, { null }, null, null,
+        )
+        assertEquals("invalid", guarded.execute(AgentToolProtocol.ToolCall("id", "lookup", "invalid")).content)
     }
 }

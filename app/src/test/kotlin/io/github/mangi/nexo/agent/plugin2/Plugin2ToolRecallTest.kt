@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
+import io.github.mangi.nexo.agent.model.complete
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentProviderClient

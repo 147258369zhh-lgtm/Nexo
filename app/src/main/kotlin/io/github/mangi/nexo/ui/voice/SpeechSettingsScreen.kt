@@ -11,9 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.agent.voice.appSpeechSettingsEditor
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.TtsProvider
 import io.github.mangi.nexo.data.model.supportsLiveRecognition
@@ -28,8 +30,6 @@ import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 @Composable
 internal fun SpeechSettingsScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
@@ -45,14 +45,15 @@ internal fun rememberSpeechSettingsContent(
     val scope = rememberCoroutineScope()
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val settings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
-    val asrStatus by rememberSpeechReadiness(settings)
-    val ttsStatus by rememberSpeechReadiness(settings, synthesis = true)
-    val saveMutex = remember { Mutex() }
+    val context = LocalContext.current.applicationContext
+    val editor = remember(context) { appSpeechSettingsEditor(context) }
+    val asrStatus by rememberSpeechReadiness(settings, pageEditor = editor)
+    val ttsStatus by rememberSpeechReadiness(settings, synthesis = true, pageEditor = editor)
     var failure by remember { mutableStateOf<String?>(null) }
     val update: ((SpeechSettings) -> SpeechSettings) -> Unit = { transform ->
         scope.launch {
             try {
-                saveMutex.withLock { SpeechSettingsRepository.save(transform(SpeechSettingsRepository.settings())) }
+                editor.update(transform)
                 failure = null
             } catch (error: Exception) {
                 if (error is CancellationException) throw error

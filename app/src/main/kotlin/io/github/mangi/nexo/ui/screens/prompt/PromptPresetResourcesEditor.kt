@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.prompt.PromptPresetKind
 import io.github.mangi.nexo.agent.prompt.PromptPresetReference
 import io.github.mangi.nexo.agent.prompt.PromptPresetResources
-import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.application.prompt.promptPresetAccess
 import io.github.mangi.nexo.ui.components.NexoChoiceChip
 import io.github.mangi.nexo.ui.components.NexoGlassIconButton
 import io.github.mangi.nexo.ui.components.NexoSettingsCard
@@ -78,7 +78,7 @@ internal fun PromptPresetResourcesEditor(value: PromptPresetResources, onChange:
         if (uri == null) return
         scope.launch {
             try {
-                save(PromptPresetAccess.pick(context, picking, uri))
+                save(promptPresetAccess.pick(context, picking, uri))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

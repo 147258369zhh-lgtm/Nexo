@@ -7,7 +7,7 @@ import io.github.mangi.nexo.fork.tasks.ProactiveDeliveryMode
 import io.github.mangi.nexo.fork.tasks.ProactiveGovernanceSettings
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalEntity
-import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
+import io.github.mangi.nexo.fork.tasks.ProactiveActions
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalStatus
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalUrgency
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -86,7 +86,7 @@ class SwitchPhoneModuleLayoutTest {
             title = "取件码 7788",
             shortSummary = "菜鸟驿站",
             sourcePackage = "com.cainiao.wireless",
-            actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+            actionType = ProactiveActions.ACTION_COPY_CODE,
             actionPayloadJson = """{"code":"7788"}""",
             createdAt = 1_770_000_000_000L,
             expiresAt = 1_770_086_400_000L,

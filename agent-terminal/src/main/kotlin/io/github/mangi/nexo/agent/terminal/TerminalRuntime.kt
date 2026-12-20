@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.mangi.nexo.agent.device.RootAccess
@@ -19,9 +20,9 @@ interface TerminalHost {
 /** App 进程的终端运行条件；读取能力不会触发 su 授权。 */
 object TerminalRuntime {
     const val ROOT_WORKSPACE_PATH = "/data/local/tmp/nexo"
-    const val LINUX_WORKSPACE_PATH = "/workspace"
+    const val LINUX_WORKSPACE_PATH = WorkspaceLayout.LINUX_WORKSPACE_PATH
     /** 会话输入目录（App 私密工作区）在 Linux 中的固定入口。 */
-    const val LINUX_INPUTS_PATH = "/nexo-inputs"
+    const val LINUX_INPUTS_PATH = WorkspaceLayout.LINUX_INPUTS_PATH
 
     @Volatile private var appContext: Context? = null
     @Volatile internal var host: TerminalHost? = null
@@ -75,9 +76,7 @@ object TerminalRuntime {
     val publicStorageGranted: Boolean get() = appContext != null &&
         runCatching { android.os.Environment.isExternalStorageManager() }.getOrDefault(false)
     val nativeLibraryDir: File? get() = appContext?.applicationInfo?.nativeLibraryDir?.let(::File)
-    val userWorkspacePath: String get() = appContext?.let {
-        TerminalPrivateStorage.workspace(it.filesDir).absolutePath
-    } ?: File(System.getProperty("java.io.tmpdir"), "nexo-terminal-workspace").absolutePath
+    val userWorkspacePath: String get() = WorkspaceLayout.workspacePath(appContext?.filesDir)
     val temporaryDirectory: File get() = appContext?.let { File(it.cacheDir, "terminal/proot") }
         ?: File(System.getProperty("java.io.tmpdir"), "nexo-proot")
 
@@ -94,7 +93,7 @@ object TerminalRuntime {
         else -> "user"
     }
 
-    /** Root 与普通身份统一落在 App 私密工作区 `TerminalPrivateStorage.workspace(filesDir)`，不再分裂到 `/data/local/tmp/nexo`。 */
+    /** Root 与普通身份统一落在 App 私密工作区 `WorkspaceLayout.workspace(filesDir)`，不再分裂到 `/data/local/tmp/nexo`。 */
     fun workspace(identity: String): String = userWorkspacePath
 
     fun nativeExecutable(name: String): File? = nativeLibraryDir?.let { File(it, name) }

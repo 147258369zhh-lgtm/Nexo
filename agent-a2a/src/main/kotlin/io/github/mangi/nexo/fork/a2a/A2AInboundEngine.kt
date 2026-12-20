@@ -136,8 +136,7 @@ class A2AInboundEngine(
         runCatching { serverSocket?.close() }
         serverSocket = null
         recoveryDeferred = null
-        activeSockets.toList().forEach { it.closeQuietly() }
-        activeSockets.clear()
+        closeActiveSockets(activeSockets)
         engineScope.cancel()
         tasks.close()
     }
@@ -532,6 +531,13 @@ internal fun isAllowedClientAddress(address: InetAddress, allowLanClients: Boole
         address.isLinkLocalAddress ||
         address.isA2ALanAddress() ||
         address.isA2ATailnetAddress()
+}
+
+// Completion callbacks can remove the last socket between a size check and next().
+// The concurrent set's iterator is safe while they drain. Do not take a size-based copy.
+internal fun closeActiveSockets(sockets: MutableSet<Socket>) {
+    for (socket in sockets) socket.closeQuietly()
+    sockets.clear()
 }
 
 private fun Socket.closeQuietly() {

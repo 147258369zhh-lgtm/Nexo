@@ -189,6 +189,7 @@ class NexoAppControlRegistryTest {
             }
             assertEquals(id, result.getString("id"))
             assertTrue("$id did not return ok", result.getBoolean("ok"))
+            if (id == "state.local_models") assertNotNull(result.getJSONArray("speechRuntime"))
         }
     }
 }

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
+import io.github.mangi.nexo.agent.roleplay.RoleplayRunResolver
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.data.repository.CharacterMemoryRepository
@@ -52,7 +52,7 @@ class RoleplayMemoryIsolationTest {
 
     @Test
     fun inactiveRoleplayHasZeroOverheadAndCreatesNoRoleplayFiles() = runBlocking(Dispatchers.IO) {
-        val resolved = RoleplayRunContext.resolve(
+        val resolved = RoleplayRunResolver.resolve(
             context = context,
             conversationId = "normal-chat-without-roleplay",
             contextWindow = 32_000,

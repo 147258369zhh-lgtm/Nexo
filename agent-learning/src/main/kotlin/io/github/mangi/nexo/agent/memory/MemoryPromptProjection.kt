@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
+import io.github.mangi.nexo.agent.model.ConfirmedPromptUsage
+import io.github.mangi.nexo.agent.model.ProviderRequestPurpose
 import org.json.JSONArray
 
 /** Metadata only. Selection is not evidence of model delivery; only confirmed requests appear here. */
@@ -15,6 +17,49 @@ data class MemoryUsageReceipt(
 )
 
 object MemoryPromptProjection {
+    /**
+     * Call only after a successful provider completion on the exact request received by the provider;
+     * never from selection, retry preflight, or assistant output. Returns no receipts when the
+     * adapter can replace the message payload or short-circuit into a synthetic tool invocation.
+     */
+    fun recordConfirmedProviderRequest(
+        operationId: String,
+        request: ConfirmedPromptUsage,
+        memory: AgentMemoryContext,
+        persist: (receipts: List<MemoryUsageReceipt>, reviewedIds: List<String>, time: Long) -> Unit,
+    ) {
+        if (!memory.enabled || memory.selectedTrace.isEmpty() || operationId.isBlank() ||
+            request.purpose !in setOf(ProviderRequestPurpose.CHAT, ProviderRequestPurpose.FALLBACK)
+        ) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (request.embeddedLocalModel || request.hasCustomBody) {
+            val usedIds = memory.selectedTrace
+                .asSequence()
+                .filter { it.sourceKind == "reviewed" }
+                .map { it.id }
+                .distinct()
+                .toList()
+            persist(emptyList(), usedIds, now)
+            return
+        }
+        val receipts = project(
+            memory = memory,
+            messages = request.messages,
+            operationId = operationId.take(256),
+            model = request.model.take(160),
+            time = now,
+        )
+        if (receipts.isEmpty()) return
+        val includedIds = receipts.asSequence()
+            .filter { it.included && it.sourceKind == "reviewed" }
+            .map { it.entryId }
+            .distinct()
+            .toList()
+        persist(receipts, includedIds, now)
+    }
+
     fun project(
         memory: AgentMemoryContext,
         messages: JSONArray,

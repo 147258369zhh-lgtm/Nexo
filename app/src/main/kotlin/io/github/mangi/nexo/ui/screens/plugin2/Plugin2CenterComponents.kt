@@ -83,12 +83,6 @@ internal fun plugin2RuntimeIsolationBadge(record: Plugin2Record): String = when 
     else -> if (record.manifest.isMiniApp) "QuickJS 沙箱 · 独立 Origin 与隔离 SQLite" else "QuickJS 沙箱"
 }
 
-internal fun buildPlugin2ForgePrompt(
-    requirement: String,
-    forgeMode: Int,
-    recipeId: String? = null,
-): String = Plugin2ForgePromptBuilder.buildPrompt(requirement, forgeMode, recipeId)
-
 internal fun liveSpaceResidentBadge(info: Plugin2LiveSpaceInfo): Pair<String, Color>? {
     if (!info.isResident) return null
     return when (info.residentStatus?.state) {

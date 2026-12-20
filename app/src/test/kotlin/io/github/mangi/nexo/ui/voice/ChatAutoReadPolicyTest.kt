@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.mangi.nexo.application.conversation.chatNarration
 import io.github.mangi.nexo.ui.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,22 +15,22 @@ class ChatAutoReadPolicyTest {
                 return AgentMessageUi("tail", "reply", isStreaming = true)
             }
         }
-        assertEquals("tail", ChatAutoReadPolicy.streamingId(messages)); assertEquals(1, reads)
+        assertEquals("tail", chatNarration.streamingId(messages)); assertEquals(1, reads)
         val final = object : AbstractList<AgentChatMessageUi>() {
             override val size = 10_001
             override fun get(index: Int): AgentChatMessageUi { check(index == lastIndex); return AgentMessageUi("tail", "done") }
         }
-        assertEquals("done", ChatAutoReadPolicy.completed(final, "tail")?.content)
+        assertEquals("done", chatNarration.completed(final, "tail")?.content)
     }
     @Test fun interruptionOrAnotherUsersTurnNeverSpeaksOldOrUnwatchedContent() {
         val watched = AgentMessageUi("watched", "intermediate"); val answer = AgentMessageUi("final", "done")
         val user = UserMessageUi("user", "next")
-        assertEquals(answer, ChatAutoReadPolicy.completed(listOf(user, watched, answer), watched.id))
-        assertNull(ChatAutoReadPolicy.completed(listOf(watched, user, answer), watched.id))
+        assertEquals(answer, chatNarration.completed(listOf(user, watched, answer), watched.id))
+        assertNull(chatNarration.completed(listOf(watched, user, answer), watched.id))
         for (failure in listOf(SystemNoticeCode.Stopped, SystemNoticeCode.RuntimeFailed, SystemNoticeCode.Interrupted)) {
-            assertNull(ChatAutoReadPolicy.completed(listOf(watched, SystemNoticeMessageUi("s", failure)), watched.id))
+            assertNull(chatNarration.completed(listOf(watched, SystemNoticeMessageUi("s", failure)), watched.id))
         }
-        assertNull(ChatAutoReadPolicy.completed(listOf(user, answer), "different-conversation"))
-        assertNull(ChatAutoReadPolicy.streamingId(listOf(watched.copy(isStreaming = true), user)))
+        assertNull(chatNarration.completed(listOf(user, answer), "different-conversation"))
+        assertNull(chatNarration.streamingId(listOf(watched.copy(isStreaming = true), user)))
     }
 }

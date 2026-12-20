@@ -24,7 +24,7 @@ dependencies {
     api(project(":agent-device"))
     api(project(":agent-workspace"))
     api(project(":core-runtime"))
-    api(project(":agent-model"))
+    implementation(project(":agent-model"))
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation(libs.okhttp)

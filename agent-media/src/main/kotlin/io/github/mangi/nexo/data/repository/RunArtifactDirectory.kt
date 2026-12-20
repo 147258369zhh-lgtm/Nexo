@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -8,7 +9,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 class RunArtifactDirectory(workspace: File, runId: String) {
     private val workspaceRoot = workspace.canonicalFile
     private val artifacts = File(workspaceRoot, "artifacts")
-    private val run = File(artifacts, WorkspacePaths.relative(runId).substringAfter('/').take(24))
+    private val run = File(artifacts, WorkspaceLayout.outputRelative(runId).substringAfter('/').take(24))
 
     fun contains(file: File): Boolean {
         val path = file.canonicalFile.toPath()

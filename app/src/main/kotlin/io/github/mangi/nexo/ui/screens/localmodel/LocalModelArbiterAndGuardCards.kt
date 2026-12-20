@@ -24,7 +24,7 @@ import io.github.mangi.nexo.agent.model.LocalEngineKind
 import io.github.mangi.nexo.agent.model.LocalEnginePhase
 import io.github.mangi.nexo.agent.model.LocalEngineStatus
 import io.github.mangi.nexo.agent.model.NativeCrashGuardStatus
-import io.github.mangi.nexo.agent.model.supportsBuiltInRuntime
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchPolicy
 import io.github.mangi.nexo.data.repository.LocalDevicePerformanceSnapshot
 import io.github.mangi.nexo.data.repository.LocalModelRecord
 import io.github.mangi.nexo.data.repository.LocalModelRuntimeSettings
@@ -234,7 +234,7 @@ internal fun LocalRuntimePolicyCard(
     onSettings: (((LocalModelRuntimeSettings) -> LocalModelRuntimeSettings)) -> Unit,
 ) {
     val settings = record.runtimeSettings
-    val builtIn = record.format.supportsBuiltInRuntime()
+    val builtIn = LocalModelLaunchPolicy.supportsBuiltInRuntime(record.format)
     val idleChoices = listOf(5, 10, 15, 30, 60, 120)
         .let { choices -> (choices + settings.idleUnloadMinutes).distinct().sorted() }
     ProviderSection(title = stringResource(R.string.local_models_runtime_policy)) {

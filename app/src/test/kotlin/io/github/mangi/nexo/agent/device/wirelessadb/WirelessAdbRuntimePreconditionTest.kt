@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.device.wirelessadb
 
+import io.github.mangi.nexo.agent.device.deviceRuntime
 import android.app.Application
 import android.content.Context
-import io.github.mangi.nexo.agent.device.DeviceRuntimeSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -30,7 +30,7 @@ class WirelessAdbRuntimePreconditionTest {
 
     private fun assertUnavailable(context: Context, expected: WirelessAdbRuntime.ConnectionResult) {
         assertFalse(WirelessAdbRuntime.canAttemptConnection(context))
-        val snapshot = DeviceRuntimeSnapshot.capture(context).wirelessAdb
+        val snapshot = deviceRuntime.capture(context).wirelessAdb
         assertFalse(snapshot.connected)
         assertFalse(snapshot.canAttempt)
         assertEquals(expected, snapshot.unavailableReason)

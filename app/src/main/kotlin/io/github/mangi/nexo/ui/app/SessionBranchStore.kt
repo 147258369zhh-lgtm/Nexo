@@ -11,8 +11,8 @@ import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.CharacterMacros
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
 import io.github.mangi.nexo.application.conversation.ConversationBranchLink

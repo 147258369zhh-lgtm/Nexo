@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.cli
 
+import io.github.mangi.nexo.agent.capability.UnifiedCapabilityBusRegistry
+import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.zhh_lgtm.nexo.voice.pcmToWav
@@ -79,6 +81,7 @@ class NexoCliSuperpowersAndProxyTest {
         var capturedLlmReq: CliLlmCompletionRequest? = null
         registry.register(
             LlmCliBridgeHandler(
+                userMessage = AgentConversationCodec::userTextMessage,
                 completer = { req ->
                     capturedLlmReq = req
                     CliLlmCompletionResult(
@@ -129,6 +132,7 @@ class NexoCliSuperpowersAndProxyTest {
         registry.register(
             BusCliBridgeHandler(
                 registrationsProvider = { busRegs },
+                encodeList = UnifiedCapabilityBusRegistry.Companion::listToJson,
                 callExecutor = { regId, tool, args, _ ->
                     JSONObject().put("ok", true).put("registration_id", regId).put("tool", tool).put("echo", args.optString("folder_id"))
                 },
@@ -679,9 +683,9 @@ class NexoCliSuperpowersAndProxyTest {
             assertEquals("tool_calls", choice.getString("finish_reason"))
             assertEquals("get_weather", choice.getJSONObject("message").getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("name"))
 
-            // 6. NexoCliModelBridge.applyRequestParameters populates ModelConfig.customBody cleanly
+            // 6. CLI completion parameters populate ModelConfig.customBody cleanly
             val baseCfg = ModelConfig(baseUrl = "https://example.com", apiKey = "", model = "m1", systemPrompt = "")
-            val applied = NexoCliModelBridge.applyRequestParameters(baseCfg, capturedProxyReq!!)
+            val applied = capturedProxyReq!!.applyTo(baseCfg)
             val byKey = applied.customBody.associateBy { it.key }
             assertEquals(0.3, byKey["temperature"]!!.value.jsonPrimitive.doubleOrNull!!, 0.0001)
             assertEquals(0.85, byKey["top_p"]!!.value.jsonPrimitive.doubleOrNull!!, 0.0001)

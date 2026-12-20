@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
+import io.github.mangi.nexo.agent.browser.webViewAssetMimeType
 import android.content.Context
 import androidx.core.content.FileProvider
 import io.github.mangi.nexo.agent.artifact.ArtifactBusEndpointBridges
@@ -85,7 +86,7 @@ object WorkspaceLocalPreviewResolver {
             }
             if (bytes.isEmpty() || bytes.size > MAX_PREVIEW_BYTES) continue
             return BrowserLocalPreviewFile(
-                mimeType = BrowserLocalPreviewPolicy.mimeTypeForName(canonical.name),
+                mimeType = webViewAssetMimeType(canonical.name),
                 bytes = bytes,
             )
         }

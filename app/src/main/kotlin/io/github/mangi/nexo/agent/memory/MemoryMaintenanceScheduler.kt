@@ -59,6 +59,11 @@ internal object MemoryMaintenanceScheduler {
         }
     }
 
+    fun enqueueManual(context: Context) {
+        MemoryAutomationSettingsStore.status(context, "已触发手动整理…")
+        enqueue(context, manual = true)
+    }
+
     fun enqueue(context: Context, manual: Boolean = false) {
         val appContext = context.applicationContext
         val settings = MemoryAutomationSettingsStore.read(appContext)

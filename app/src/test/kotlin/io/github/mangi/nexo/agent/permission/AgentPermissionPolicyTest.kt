@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.permission
 
+import io.github.zhh_lgtm.nexo.approval.ApprovalRules
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import org.json.JSONObject
@@ -20,7 +21,7 @@ class AgentPermissionPolicyTest {
     fun fullAccessAllowsAuthorizedNonRedLineWorkAndStillEnforcesAllFourHardRedLines() {
         // Outside the 4 Hard Red Lines, FULL_ACCESS executes without confirmation dialogs.
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.HIGH_RISK,
                 "delete_file",
@@ -28,7 +29,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.HIGH_RISK,
                 "terminal",
@@ -38,7 +39,7 @@ class AgentPermissionPolicyTest {
         )
         // Generic substrings (budget/price/amount/currency/credits/预算/费用/金额) NEVER trigger RL1!
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.REVERSIBLE_WRITE,
                 "write_file",
@@ -47,7 +48,7 @@ class AgentPermissionPolicyTest {
         )
         // Hard Red Line 1 (real payment/transfer capability or payment app/button) ALWAYS prompts even in FULL_ACCESS!
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.EXTERNAL_SIDE_EFFECT,
                 "bank_transfer",
@@ -55,7 +56,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.GUI_ACTION,
                 "tap_element",
@@ -64,7 +65,7 @@ class AgentPermissionPolicyTest {
         )
         // Hard Red Line 2 (mass destruction) ALWAYS prompts even in FULL_ACCESS!
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.HIGH_RISK,
                 "terminal",
@@ -73,7 +74,7 @@ class AgentPermissionPolicyTest {
         )
         // Hard Red Line 3 (unsolicited social send) ALWAYS prompts even in FULL_ACCESS!
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.FULL_ACCESS,
                 EffectClass.EXTERNAL_SIDE_EFFECT,
                 "send_sms",
@@ -86,7 +87,7 @@ class AgentPermissionPolicyTest {
     @Test
     fun smartModeAutomatesStandardWritesButPromptsHighRiskDestructiveExternalAndProtectedRoot() {
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.SMART_APPROVAL,
                 EffectClass.IDEMPOTENT_WRITE,
                 "write_file",
@@ -94,7 +95,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.SMART_APPROVAL,
                 EffectClass.GUI_ACTION,
                 "tap",
@@ -102,7 +103,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.SMART_APPROVAL,
                 EffectClass.NON_IDEMPOTENT_WRITE,
                 "move_file",
@@ -110,7 +111,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.SMART_APPROVAL,
                 EffectClass.HIGH_RISK,
                 "terminal",
@@ -119,7 +120,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertTrue(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.SMART_APPROVAL,
                 EffectClass.EXTERNAL_SIDE_EFFECT,
                 "publish",
@@ -131,7 +132,7 @@ class AgentPermissionPolicyTest {
     @Test
     fun manualModeAllowsOnlyReadsAndPromptsAllWritesHighRiskAndExternalWork() {
         assertFalse(
-            AgentPermissionPolicy.requiresManualApproval(
+            ApprovalRules.requiresManualApproval(
                 AgentPermissionMode.MANUAL_APPROVAL,
                 EffectClass.READ,
                 "read_file",
@@ -149,7 +150,7 @@ class AgentPermissionPolicyTest {
         ).forEach { effect ->
             assertTrue(
                 "MANUAL_APPROVAL must prompt for $effect",
-                AgentPermissionPolicy.requiresManualApproval(
+                ApprovalRules.requiresManualApproval(
                     AgentPermissionMode.MANUAL_APPROVAL,
                     effect,
                     "operation",
@@ -162,7 +163,7 @@ class AgentPermissionPolicyTest {
     @Test
     fun appControlBudgetSettingIsNotFalselyFlaggedAsFinancialRedLine() {
         assertFalse(
-            AgentPermissionPolicy.requiresManualAppControl(
+            ApprovalRules.requiresManualAppControl(
                 mode = AgentPermissionMode.FULL_ACCESS,
                 isWrite = true,
                 isConfirm = false,
@@ -171,7 +172,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertFalse(
-            AgentPermissionPolicy.requiresManualAppControl(
+            ApprovalRules.requiresManualAppControl(
                 mode = AgentPermissionMode.SMART_APPROVAL,
                 isWrite = true,
                 isConfirm = false,
@@ -180,7 +181,7 @@ class AgentPermissionPolicyTest {
             ),
         )
         assertTrue(
-            AgentPermissionPolicy.requiresManualAppControl(
+            ApprovalRules.requiresManualAppControl(
                 mode = AgentPermissionMode.MANUAL_APPROVAL,
                 isWrite = true,
                 isConfirm = false,
@@ -197,19 +198,19 @@ class AgentPermissionPolicyTest {
             val arguments = JSONObject().put("path", "/data/local/tmp/fixture.txt")
             assertTrue(
                 "SMART $tool as root",
-                AgentPermissionPolicy.requiresManualApproval(
+                ApprovalRules.requiresManualApproval(
                     AgentPermissionMode.SMART_APPROVAL, EffectClass.REVERSIBLE_WRITE, tool, arguments, protectedRootRequest = true,
                 ),
             )
             assertFalse(
                 "SMART $tool as user",
-                AgentPermissionPolicy.requiresManualApproval(
+                ApprovalRules.requiresManualApproval(
                     AgentPermissionMode.SMART_APPROVAL, EffectClass.REVERSIBLE_WRITE, tool, arguments, protectedRootRequest = false,
                 ),
             )
             assertTrue(
                 "MANUAL $tool as user",
-                AgentPermissionPolicy.requiresManualApproval(
+                ApprovalRules.requiresManualApproval(
                     AgentPermissionMode.MANUAL_APPROVAL, EffectClass.REVERSIBLE_WRITE, tool, arguments, protectedRootRequest = false,
                 ),
             )
@@ -220,7 +221,7 @@ class AgentPermissionPolicyTest {
     fun confirmOnlyCapabilitiesCannotSkipSmartOrManualApproval() {
         listOf(AgentPermissionMode.SMART_APPROVAL, AgentPermissionMode.MANUAL_APPROVAL).forEach { mode ->
             assertTrue(
-                AgentPermissionPolicy.requiresManualAppControl(
+                ApprovalRules.requiresManualAppControl(
                     mode, isWrite = false, isConfirm = true,
                     capabilityId = "settings.memory.clear", arguments = JSONObject(),
                 ),

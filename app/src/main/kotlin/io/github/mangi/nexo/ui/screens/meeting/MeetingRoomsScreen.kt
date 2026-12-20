@@ -47,8 +47,8 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.fork.meeting.MeetingModelOption
 import io.github.mangi.nexo.data.repository.ModelHealthKey
 import io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore
-import io.github.mangi.nexo.ui.model.modelCatalogDetails
-import io.github.mangi.nexo.ui.model.modelHealthLabel
+import io.github.mangi.nexo.application.model.modelCatalogDetails
+import io.github.mangi.nexo.application.model.modelHealthLabel
 import io.github.mangi.nexo.fork.meeting.MeetingHostOverride
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 import io.github.mangi.nexo.agent.subagent.SubagentProfileCatalog

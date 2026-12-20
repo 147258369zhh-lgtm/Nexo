@@ -36,14 +36,24 @@ class PromptInjectionRuntimeTest {
         val request = io.github.mangi.nexo.agent.model.ProviderRequest(modelConfig().copy(apiKey = "credential-never-store"),
             JSONArray().put(org.json.JSONObject().put("role", "system").put("content", resolved.prefixText))
                 .put(org.json.JSONObject().put("role", "user").put("content", "input-never-store")), JSONArray())
-        PromptAssemblyAuditStore.record("audit-run", scope, request, resolved)
-        val record = PromptAssemblyAuditStore.recent().single()
+        promptAssemblyAuditStore.record("audit-run", scope, request, resolved)
+        val record = promptAssemblyAuditStore.recent().single()
         assertTrue(record.optString("operation_id") == "audit-run")
         assertTrue(record.optJSONArray("fragments")!!.getJSONObject(0).optString("status") == "已注入")
         val stored = record.toString()
         assertFalse(stored.contains("private-body-never-store"))
         assertFalse(stored.contains("credential-never-store"))
         assertFalse(stored.contains("input-never-store"))
+    }
+
+    @Test
+    fun auditKeepsEightDistinctOperationsAndUpdatesTheExistingSlot() {
+        val request = io.github.mangi.nexo.agent.model.ProviderRequest(modelConfig(), JSONArray(), JSONArray())
+        for (i in (0..8).toList() + 4) {
+            promptAssemblyAuditStore.record("op-$i", PromptRunScope(), request, ResolvedPromptInjection())
+        }
+        val rows = promptAssemblyAuditStore.recent().map { it.getString("operation_id") }
+        org.junit.Assert.assertEquals(listOf(4, 8, 7, 6, 5, 3, 2, 1).map { "op-$it" }, rows)
     }
 
     @Test

@@ -1,6 +1,10 @@
 package io.github.mangi.nexo.agent.runtime
 
-import io.github.zhh_lgtm.nexo.run.workflow.WorkflowStepRecovery
+import io.github.mangi.nexo.agent.skill.SkillRunSelection
+import io.github.mangi.nexo.fork.a2a.A2ADatabase
+import io.github.mangi.nexo.agent.capability.ApiConnectorService
+import io.github.mangi.nexo.agent.capability.appSecretCustodian
+import io.github.mangi.nexo.agent.mcp.mcpRuntime
 import android.content.Context
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
@@ -10,6 +14,7 @@ import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
+import io.github.mangi.nexo.agent.memory.MemoryCaptureEngine
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.MemoryExtractionApplier
 import io.github.mangi.nexo.agent.memory.MemorySearchTool
@@ -17,16 +22,13 @@ import io.github.mangi.nexo.agent.memory.createMemorySearchTool
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
 import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
 import io.github.mangi.nexo.agent.model.AgentHttpClient
-import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.agent.roleplay.CharacterMemoryTools
 import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
+import io.github.mangi.nexo.agent.roleplay.RoleplayRunResolver
 import io.github.mangi.nexo.agent.skill.PublicGitHubSkillSource
-import io.github.mangi.nexo.agent.skill.SelectedSkillResolver
-import io.github.mangi.nexo.agent.skill.SkillCompatibilityChecker
 import io.github.mangi.nexo.agent.skill.SkillContext
-import io.github.mangi.nexo.agent.skill.SkillCoordination
 import io.github.mangi.nexo.agent.skill.SkillCoordinationPlan
 import io.github.mangi.nexo.agent.skill.SkillEvolution
 import io.github.mangi.nexo.agent.skill.SkillIndexService
@@ -42,9 +44,7 @@ import io.github.mangi.nexo.agent.workflow.AgentWorkflowAutoEscalationStore
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicy
 import io.github.mangi.nexo.agent.workflow.WorkflowRunPolicyEngine
-import io.github.mangi.nexo.agent.workflow.WorkflowIntent
 import io.github.mangi.nexo.application.diagnostics.WorkflowTrace
-import io.github.mangi.nexo.agent.workflow.goalRevisionKey
 import io.github.mangi.nexo.application.model.BackgroundLightSubtask
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.core.AndroidAgentLogger
@@ -109,7 +109,7 @@ internal class PreparedRunEnvironment(
     val personalMemoryAllowed: Boolean,
     val memoryScopes: List<AgentMemoryScope>,
     val explicitMemoryCommand: Boolean,
-    val explicitMemoryReceipt: MemoryAutomationCapture.ExplicitReceipt?,
+    val explicitMemoryReceipt: MemoryCaptureEngine.ExplicitReceipt?,
     val memoryContext: AgentMemoryContext,
     val memorySearch: MemorySearchTool,
     val pendingSkillConflict: PendingSkillConflictCapability?,
@@ -136,50 +136,15 @@ internal object RunEnvironmentPreparer {
         onMemoryConversationResolved: (String?) -> Unit,
         onBeginExecution: suspend () -> Unit,
     ): PreparedRunEnvironment {
-        val currentRequestIds = chatHandoff?.promptSourcePluginRequestIds.orEmpty()
-        PluginChatAudit.linkRun(appContext, canonicalRun.runId.value, currentRequestIds, "prompt")
-        PluginChatAudit.linkRun(
-            appContext, canonicalRun.runId.value,
-            request.history.flatMapTo(linkedSetOf()) { it.sourcePluginRequestIds } - currentRequestIds, "history",
-        )
-        var recoveredInput: RecoveredRunInputStore.Prepared? = null
-        if (request.operation == AgentRuntimeWire.OP_RESUME_INPUT) {
-            recoveredInput = RecoveredRunInputStore(appContext).use { it.claimExecution(appContext, request.prompt, request.runId) }
-            runController.dataBoundary.recordTranscript(recoveredInput.messages)
-            runController.recordSourcePlugins(recoveredInput.messages.flatMapTo(linkedSetOf()) { it.sourcePluginIds })
-            PluginChatAudit.linkRun(
-                appContext, canonicalRun.runId.value,
-                recoveredInput.messages.flatMapTo(linkedSetOf()) { it.sourcePluginRequestIds }, "recovered_input",
-            )
-            if (recoveredInput.onDeviceOnly) runController.requireOnDeviceProcessing()
-            recoveredInput.takeIf { it.exact }?.let { recovery ->
-                require(recovery.providerId == request.config.providerId && recovery.model == request.config.model) {
-                    "原工具结果恢复需要原模型绑定；当前模型已变化，本轮未启动模型请求或重放工具"
-                }
-            }
-        }
-        if (runController.isOnDeviceOnly) RecoveredRunInputStore(appContext).use {
-            it.requireLocalProcessing(canonicalRun.runId.value)
-        }
-
-        val approvalStore = ApprovalLearningStore(appContext)
-        val approvalPolicy = approvalStore.activatePolicy(
-            runId = canonicalRun.runId.value,
-            requested = request.toolPolicy,
-            boundary = AgentBoundaryStore.load(),
-            permissions = SettingsDataStore.agentPermissionState(),
-            recoveredRunId = recoveredInput?.originalRunId,
-            resumed = request.resumedFromRunId != null,
-        )
-
-        val approvalSession = RunApprovalSession(
-            ApprovalLearningStore(appContext),
-            recoveredInput?.messages?.lastOrNull { it.role == "user" }?.content ?: request.prompt,
-            canonicalRun.projectId ?: "conversation:${AgentConversationIdentity.fromHandoff(request.handoff, request.runId)}",
-        )
-        val currentModel = AtomicReference(request.config)
-        // Deterministic PolicyEngine replaces retired LLM IndependentApprovalReviewer.
-        runController.bindApprovalPolicy(approvalPolicy, session = approvalSession)
+        val input = RuntimeInputAdmission(
+            appContext = appContext,
+            inputs = { RecoveredRunInputStore(appContext) },
+            approvals = { ApprovalLearningStore(appContext) },
+            linkRun = { id, requests, entry -> PluginChatAudit.linkRun(appContext, id, requests, entry) },
+            boundary = AgentBoundaryStore::load,
+            permissions = { SettingsDataStore.agentPermissionState() },
+        ).bind(request, canonicalRun, runController, chatHandoff)
+        val recoveredInput = input.recoveredInput
         MemoryAutomationSettingsStore.touch(appContext)
         runController.throwIfCancelled()
         onBeginExecution()
@@ -196,9 +161,7 @@ internal object RunEnvironmentPreparer {
         val skillResourceReader = SkillRuntime.createResourceReader(appContext)
         val skillPackageInstaller = SkillRuntime.createPackageInstaller(appContext)
         val githubSkillSource = PublicGitHubSkillSource(cacheRoot = appContext.cacheDir, baseClient = AgentHttpClient.client)
-        var skillContext = SkillContext(
-            installedSkills = skillIndexService.listInstalledSkills().filter { SkillCompatibilityChecker.evaluate(it).available },
-        )
+        val skills = SkillRunSelection(skillIndexService.listInstalledSkills())
 
         val memoryEnabled = AgentMemoryRepository.isEnabled()
         val uiPayload = request.handoff?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
@@ -210,86 +173,15 @@ internal object RunEnvironmentPreparer {
         val taskId = request.handoff?.takeIf { it.source == "scheduled_task" }?.payload?.trim()?.takeIf { it.isNotBlank() }
         val workflowScopeId = conversationId ?: meetingId ?: taskId
 
-        val exactWorkflowInput = recoveredInput?.takeIf { it.exact && it.uncertainTools.isEmpty() && it.workflowMode != null }
-        if (exactWorkflowInput != null) check(exactWorkflowInput.workflowMode == canonicalRun.mode.name) {
-            "WORKFLOW_MODE_CHANGED_DURING_INPUT_RECOVERY"
-        }
-        val safeInputReplay = exactWorkflowInput != null && if (canonicalRun.mode == RunMode.GOAL) {
-            val scope = checkNotNull(conversationId) { "GOAL_SCOPE_MISMATCH" }
-            val saved = GoalPlanNotepadStore.get(appContext).executionSnapshot(scope)
-            exactWorkflowInput.workflowGoalRevision?.let {
-                check(it == goalRevisionKey(saved.goal)) { "GOAL_CHANGED_DURING_INPUT_RECOVERY" }
-                true
-            } ?: false
-        } else true
-        val command = uiPayload?.workflowCommand
-        val approvalResume = request.resumeFromApproval || !request.resumedFromRunId.isNullOrBlank()
-        val explicitWorkflowResume = command != null || (WorkflowContinuationCheck.isExplicit(request.prompt) &&
-            conversationId != null && WorkflowContinuationCheck.continuationMode(request.prompt,
-                GoalPlanNotepadStore.get(appContext).executionSnapshot(conversationId)) == canonicalRun.mode &&
-            canonicalRun.mode in setOf(RunMode.PLAN, RunMode.GOAL))
-        val workflowReviewOnly = recoveredInput?.workflowReviewOnly == true ||
-            uiPayload?.reviewRequested == true || WorkflowIntent.reviewOnly(request.prompt)
-        val workflowPolicy = conversationId?.takeIf { request.operation == AgentRuntimeWire.OP_CHAT || safeInputReplay }
-            ?.let { scope ->
-                val store = GoalPlanNotepadStore.get(appContext)
-                if (command != null && !approvalResume && !safeInputReplay &&
-                    (canonicalRun.mode != command.mode || !command.matches(store.executionSnapshot(scope)))) {
-                    throw io.github.mangi.nexo.agent.model.AgentModelFailure("WORKFLOW_VERSION_CHANGED", false,
-                        "任务已经更新，请确认当前版本后再继续。")
-                }
-                if (WorkflowContinuationCheck.requiresLedger(canonicalRun.mode, explicitWorkflowResume, workflowReviewOnly, recoveredInput != null || approvalResume) {
-                        store.executionSnapshot(scope)
-                    }) {
-                    WorkflowContinuationCheck.verify {
-                        val state = store.executionSnapshot(scope)
-                        val plan = if (canonicalRun.mode == RunMode.GOAL) state.plan else state.checklist
-                        val receipts = WorkflowStepRecovery.requiredReceipts(plan)
-                        val ledger = NexoExecutionStore.get(appContext)
-                        val sessionId = NexoRunMapper.canonicalSessionId(scope)
-                        plan?.executionRunId?.let(NexoRunMapper::canonicalRunId)?.takeUnless { it == canonicalRun.runId }
-                            ?.let { ledger.closeSettledWorkflowOrphan(sessionId, it, canonicalRun.runId, System.currentTimeMillis()) }
-                        ledger.requireGoalEditSettled(sessionId, emptyList(), excludingRoot = canonicalRun.runId, requiredToolReceipts = receipts)
-                    }
-                }
-                val autoEscalate = canonicalRun.mode == RunMode.CHAT && AgentWorkflowAutoEscalationStore.isEnabled(appContext)
-                WorkflowRunPolicy(
-                    mode = canonicalRun.mode, runId = canonicalRun.runId.value, scope = scope,
-                    reviewOnly = workflowReviewOnly,
-                    resumeAllowed = recoveredInput != null || explicitWorkflowResume || approvalResume,
-                    requirePlanReview = workflowReviewOnly || (canonicalRun.mode == RunMode.PLAN &&
-                        !explicitWorkflowResume && !approvalResume && !safeInputReplay),
-                    allowAutoEscalation = autoEscalate,
-                ) { store.executionSnapshot(scope) }.also { policy ->
-                    if (policy.mode in setOf(RunMode.PLAN, RunMode.GOAL) && safeInputReplay) {
-                        store.resumeChecklistInput(policy, NexoRunMapper.canonicalRunId(requireNotNull(recoveredInput).originalRunId).value)
-                    } else if (policy.mode in setOf(RunMode.PLAN, RunMode.GOAL) && approvalResume) {
-                        val previousRunIds = buildSet {
-                            request.resumedFromRunId?.takeIf(String::isNotBlank)?.let {
-                                add(it)
-                                add(NexoRunMapper.canonicalRunId(it).value)
-                            }
-                            if (request.runId.contains("-resume-")) {
-                                val immediateParent = request.runId.substringBeforeLast("-resume-")
-                                if (immediateParent.isNotBlank()) {
-                                    add(immediateParent)
-                                    add(NexoRunMapper.canonicalRunId(immediateParent).value)
-                                }
-                            }
-                        }
-                        if (previousRunIds.isNotEmpty()) {
-                            store.resumeApprovalCheckpoint(policy, previousRunIds)
-                        }
-                    }
-                }
-            }
-        runController.workflowPolicy = workflowPolicy
-        if (workflowPolicy != null && workflowPolicy.mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) {
-            io.github.mangi.nexo.agent.workflow.WorkflowCoordinator(appContext, runController, workflowPolicy,
-                request.prompt, request.config.supportsTools, WorkflowTrace::record).prepare(command, safeInputReplay || approvalResume)
-        }
-        val simpleChatMode = canonicalRun.mode == RunMode.SIMPLE
-        val workflowModeInstruction = buildWorkflowInstruction(simpleChatMode, uiPayload, meetingId, recoveredInput, safeInputReplay, workflowPolicy)
+        val workflow = RuntimeWorkflowAdmission(
+            appContext = appContext,
+            workflow = { GoalPlanNotepadStore.get(appContext) },
+            ledger = { NexoExecutionStore.get(appContext) },
+            autoEscalation = { AgentWorkflowAutoEscalationStore.isEnabled(appContext) },
+            policyFactory = ::WorkflowRunPolicy,
+            recordTrace = WorkflowTrace::record,
+        ).bind(request, canonicalRun, runController, uiPayload, meetingId, recoveredInput)
+        val workflowPolicy = workflow.workflowPolicy
 
         val taskMemorySubject = taskId?.let { id ->
             withContext(Dispatchers.IO) {
@@ -303,7 +195,7 @@ internal object RunEnvironmentPreparer {
             meetingId = meetingId ?: taskMemorySubject?.takeIf { it.type.path == "meeting" }?.id,
             taskId = taskId,
         )
-        val roleplayContext = conversationId?.let { id -> RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
+        val roleplayContext = conversationId?.let { id -> RoleplayRunResolver.resolve(appContext, id, contextWindow, memoryEnabled) }
         val trustedMemoryTurn = uiPayload != null && recoveredInput == null && roleplayContext == null &&
             baseSubjectMemory.subject != null && taskId == null && request.operation == AgentRuntimeWire.OP_CHAT &&
             (workflowPolicy == null || workflowPolicy.mode in setOf(RunMode.SIMPLE, RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) &&
@@ -349,22 +241,17 @@ internal object RunEnvironmentPreparer {
             subjectMemory.readable.filter { personalMemoryAllowed || it != AgentMemoryScope.GLOBAL }
         } else emptyList()
         val explicitMemoryCommand = trustedMemoryTurn && SubjectMemory.isCommand(request.prompt)
-        var explicitMemoryReceipt: MemoryAutomationCapture.ExplicitReceipt? = null
+        var explicitMemoryReceipt: MemoryCaptureEngine.ExplicitReceipt? = null
         if (projectReceipt == null && !skillDraftCommand && trustedMemoryTurn) {
             try {
                 runController.throwIfCancelled()
                 explicitMemoryReceipt = withContext(Dispatchers.IO) {
                     val turn = checkNotNull(uiPayload)
                     val messageId = turn.promptMessageId(request.runId)
-                    val recentContext = buildRecentMemoryContext(request.history)
-                    MemoryAutomationCapture.capture(
+                    MemoryAutomationCapture.captureTurn(
                         appContext, if (turn.promptSupplement == null) request.runId else messageId,
                         "${runMemoryScope.key}/message:$messageId", request.prompt, memoryScopes,
-                        humanTurn = request.prompt,
-                        confirmedConclusion = request.history.lastOrNull()?.takeIf {
-                            it.role == "assistant" && !it.contextSummary && it.toolCallsJson.isBlank() && it.contentJson.isBlank()
-                        }?.content,
-                        recentContext = recentContext,
+                        history = request.history,
                     )
                 }
             } catch (failure: Exception) {
@@ -375,27 +262,17 @@ internal object RunEnvironmentPreparer {
 
         val readableSkillScopes = memoryScopes.mapTo(mutableSetOf()) { it.key }
         val ownerWorkflowChat = personalMemoryAllowed && roleplayContext == null
-        skillContext = skillContext.copy(
-            installedSkills = skillContext.installedSkills.filter { skill ->
-                !skill.id.startsWith("auto-") || SkillEvolution.visibleForRun(
-                    appContext, skill.id, readableSkillScopes, ownerWorkflowChat, runController.isOnDeviceOnly,
-                )
+        val selection = skills.resolve(
+            request.prompt, uiPayload?.selectedSkillIds.orEmpty(),
+            visibleRecipe = { id ->
+                SkillEvolution.visibleForRun(appContext, id, readableSkillScopes, ownerWorkflowChat, runController.isOnDeviceOnly)
             },
-        )
-        val requestedSkillIds = uiPayload?.selectedSkillIds.orEmpty()
-        val selectedSkills = SelectedSkillResolver.resolve(skillContext.installedSkills, requestedSkillIds)
-        require(selectedSkills.error == null) {
-            when (selectedSkills.error) {
-                "SELECTED_SKILL_SELECTION_INVALID" -> appContext.getString(R.string.chat_skill_selection_invalid)
-                else -> appContext.getString(R.string.chat_skill_unavailable)
-            }
-        }
-        if (requestedSkillIds.isNotEmpty()) {
-            skillContext = skillContext.copy(installedSkills = selectedSkills.skills, selectedSkillIds = selectedSkills.skills.map { it.id })
-        }
-        val skillCoordination = SkillCoordination.plan(skillContext.installedSkills, request.prompt, explicitlySelectedIds = skillContext.selectedSkillIds)
-        require(!skillContext.selectedSkillIds.isNotEmpty() || !skillCoordination.requiresConfirmation) {
-            appContext.getString(R.string.chat_skill_conflict)
+        ) { failure ->
+            appContext.getString(when (failure) {
+                SkillRunSelection.Failure.INVALID_SELECTION -> R.string.chat_skill_selection_invalid
+                SkillRunSelection.Failure.UNAVAILABLE -> R.string.chat_skill_unavailable
+                SkillRunSelection.Failure.CONFLICT -> R.string.chat_skill_conflict
+            })
         }
 
         val memoryContext = if (roleplayContext != null || memoryScopes.isEmpty()) AgentMemoryContext.DISABLED else {
@@ -420,7 +297,17 @@ internal object RunEnvironmentPreparer {
             if (!settled) AndroidAgentLogger.info("Root probe still running; continuing with current capabilities")
         }
         val pendingSkillConflict = PendingSkillConflictCapabilityParser.parse(request.history)
-        val toolSnapshots = RuntimeToolSnapshots.load(appContext, runController)
+        val toolSnapshots = RuntimeToolCatalog(
+            bindMcp = mcpRuntime::bindings,
+            currentController = RuntimeInvocationScope::controller,
+            recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
+            apiService = { ApiConnectorService(it) },
+            dao = { A2ADatabase.get(it).dao() },
+            custodian = ::appSecretCustodian,
+            warn = { key, message -> AndroidAgentLogger.warnThrottled(key, message = message) },
+        ).load(appContext, runController) {
+            RuntimeInvocationScope.withControllerSuspend(runController) { mcpRuntime.load() }
+        }
         val executionSelection = RuntimeInvocationScope.withControllerSuspend(runController) {
             withContext(Dispatchers.IO) {
                 runController.throwIfCancelled()
@@ -431,15 +318,15 @@ internal object RunEnvironmentPreparer {
         val compactionConfig = resolveCompactionConfig(appContext, request)
 
         return PreparedRunEnvironment(
-            canonicalRun = canonicalRun, approvalStore = approvalStore, approvalPolicy = approvalPolicy,
-            approvalSession = approvalSession, currentModel = currentModel,
+            canonicalRun = canonicalRun, approvalStore = input.approvalStore, approvalPolicy = input.approvalPolicy,
+            approvalSession = input.approvalSession, currentModel = input.currentModel,
             skillIndexService = skillIndexService, skillLoader = skillLoader,
             skillResourceReader = skillResourceReader, skillPackageInstaller = skillPackageInstaller,
-            githubSkillSource = githubSkillSource, skillContext = skillContext, skillCoordination = skillCoordination,
+            githubSkillSource = githubSkillSource, skillContext = selection.context, skillCoordination = selection.coordination,
             memoryEnabled = memoryEnabled, uiPayload = uiPayload, conversationId = conversationId,
             meetingId = meetingId, taskId = taskId, workflowScopeId = workflowScopeId,
-            recoveredInput = recoveredInput, safeInputReplay = safeInputReplay, workflowPolicy = workflowPolicy,
-            simpleChatMode = simpleChatMode, workflowModeInstruction = workflowModeInstruction,
+            recoveredInput = recoveredInput, safeInputReplay = workflow.safeInputReplay, workflowPolicy = workflowPolicy,
+            simpleChatMode = workflow.simpleChatMode, workflowModeInstruction = workflow.workflowModeInstruction,
             roleplayContext = roleplayContext, trustedMemoryTurn = trustedMemoryTurn,
             projectReceipt = projectReceipt, subjectMemory = subjectMemory, runMemoryScope = runMemoryScope,
             personaStyle = personaStyle, skillDraftCommand = skillDraftCommand, learningIsolation = learningIsolation,
@@ -450,23 +337,6 @@ internal object RunEnvironmentPreparer {
             toolSnapshots = toolSnapshots, executionSelection = executionSelection,
             subagentParallelism = subagentParallelism, compactionConfig = compactionConfig,
         )
-    }
-
-    private fun buildRecentMemoryContext(history: List<ConversationMessage>): String? {
-        if (history.isEmpty()) return null
-        val recent = history.asReversed()
-            .asSequence()
-            .filter { !it.contextSummary && it.role in setOf("user", "assistant") && it.toolCallsJson.isBlank() && it.contentJson.isBlank() }
-            .mapNotNull { msg ->
-                val clean = msg.content.trim()
-                if (clean.isEmpty()) return@mapNotNull null
-                val label = if (msg.role == "user") "用户" else "助手"
-                "$label：${clean.take(280)}"
-            }
-            .take(2)
-            .toList()
-            .asReversed()
-        return recent.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     private suspend fun resolveCompactionConfig(
@@ -481,20 +351,5 @@ internal object RunEnvironmentPreparer {
             ?: conversationId?.let { ConversationExtensionRepository.compactionBinding(appContext, it) }
         NexoModelCatalog.resolveBackgroundLightConfig(BackgroundLightSubtask.COMPACTION, null, scopedBinding)
             ?: RuntimeConfigRepository.compactionRuntimeConfig(request.config, scopedBinding)
-    }
-
-    private fun buildWorkflowInstruction(
-        simpleChatMode: Boolean,
-        uiPayload: AgentUiHandoffPayload?,
-        meetingId: String?,
-        recoveredInput: RecoveredRunInputStore.Prepared?,
-        safeInputReplay: Boolean,
-        workflowPolicy: WorkflowRunPolicyEngine?,
-    ): String? {
-        if (simpleChatMode) return null
-        if (recoveredInput != null && !safeInputReplay) return "旧记录无法可靠恢复，仅核对现有结果，不重做之前的操作。"
-        return workflowPolicy?.instruction()
-            ?: "缺少必要的用户决定时单独调用 request_user_input，普通回答不能作为权限审批。"
-                .takeIf { uiPayload != null || meetingId != null }
     }
 }

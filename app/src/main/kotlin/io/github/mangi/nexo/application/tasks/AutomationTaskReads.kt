@@ -11,7 +11,9 @@ internal val AutomationTaskReads = AutomationQueries(
     storage = ::openAutomationStore,
     trace = TaskExecutionTrace,
     wakeupPlan = ::currentTaskWakeupPlan,
-    subjects = { ProjectRepository.fileSubjectOptions(it) },
+    subjects = { context ->
+        ProjectRepository.fileSubjectOptions(context).map { AutomationQueries.MemoryOption(it.type, it.id, it.title) }
+    },
     skills = { context ->
         SkillRuntime.createIndexService(context).listInstalledSkills()
             .filter { it.enabled }.map { AutomationQueries.SkillOption(it.id, it.name) }

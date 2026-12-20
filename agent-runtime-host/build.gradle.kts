@@ -32,10 +32,10 @@ android {
 
 dependencies {
     implementation(libs.androidx.core)
-    api(project(":agent-control"))
+    implementation(project(":agent-control"))
     implementation(project(":agent-media"))
     implementation(project(":backup-store"))
-    api(project(":agent-runtime-core"))
+    implementation(project(":agent-runtime-core"))
     implementation(project(":core-runtime"))
     implementation(project(":data-database"))
     testImplementation(libs.junit)

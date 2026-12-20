@@ -20,10 +20,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+interface ApprovalAuditSink {
+    fun append(value: JSONObject, legacyAudit: String?)
+    fun discardForRestore()
+}
+
 /** Separate from model-writable learning_feedback and from settings grants. */
 class ApprovalLearningStore(
     context: Context,
-    private val audit: ApprovalAuditJournal<*>,
+    private val audit: ApprovalAuditSink,
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("nexo_execution_approval_v1", Context.MODE_PRIVATE)

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.mangi.nexo.agent.plugin2.Plugin2ForgePromptBuilder
 import android.app.Application
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
@@ -68,15 +69,15 @@ class Plugin2CenterSandboxUiTest {
 
     @Test
     fun forgePromptBuilderEncodesRequestedModeAndRequirement() {
-        val miniAppPrompt = buildPlugin2ForgePrompt("账单看板", forgeMode = 1)
+        val miniAppPrompt = Plugin2ForgePromptBuilder.buildPrompt("账单看板", forgeMode = 1)
         assertTrue(miniAppPrompt.contains("template=\"mini-app\""))
         assertTrue(miniAppPrompt.contains("账单看板"))
 
-        val toolPrompt = buildPlugin2ForgePrompt("CSV 清洗工具", forgeMode = 2)
+        val toolPrompt = Plugin2ForgePromptBuilder.buildPrompt("CSV 清洗工具", forgeMode = 2)
         assertTrue(toolPrompt.contains("template=\"tool-only\""))
         assertTrue(toolPrompt.contains("CSV 清洗工具"))
 
-        val autoPrompt = buildPlugin2ForgePrompt("每日简报", forgeMode = 0)
+        val autoPrompt = Plugin2ForgePromptBuilder.buildPrompt("每日简报", forgeMode = 0)
         assertTrue(autoPrompt.contains("先判断需求"))
         assertTrue(autoPrompt.contains("每日简报"))
     }

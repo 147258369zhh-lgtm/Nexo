@@ -7,6 +7,7 @@ import org.json.JSONObject
 
 class LocalModelsControlProvider(
     private val models: LocalModelStore,
+    private val speechRuntime: () -> JSONArray,
 ) : NexoControlProvider {
     override val providerId = "local_models"
 
@@ -63,12 +64,7 @@ class LocalModelsControlProvider(
                 )
                 .put("textScheduling", io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.snapshot())
                 .put("embeddingRuntime", io.github.mangi.nexo.agent.model.LocalEmbeddingRuntime.state.value.json())
-                .put("speechRuntime", JSONArray(io.github.mangi.nexo.agent.voice.LocalSpeechRuntime.states.value.values.map { speech ->
-                    JSONObject().put("kind", speech.kind.name).put("recordId", speech.recordId ?: JSONObject.NULL)
-                        .put("phase", speech.phase.name).put("requestedBackend", speech.requestedBackend)
-                        .put("activeBackend", speech.activeBackend).put("updatedAt", speech.updatedAt)
-                        .put("metrics", speech.metrics?.json() ?: JSONObject.NULL)
-                }))
+                .put("speechRuntime", speechRuntime())
         }
     }
 }

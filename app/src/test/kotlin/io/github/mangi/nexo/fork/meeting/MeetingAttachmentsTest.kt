@@ -11,7 +11,6 @@ import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.ui.model.PendingFileReferenceUi
 import io.github.mangi.nexo.ui.model.PendingImageUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
-import io.github.mangi.nexo.ui.screens.meeting.MeetingMarkdownExporter
 import io.github.mangi.nexo.ui.screens.meeting.conversationTimeline
 import java.io.File
 import kotlinx.coroutines.*

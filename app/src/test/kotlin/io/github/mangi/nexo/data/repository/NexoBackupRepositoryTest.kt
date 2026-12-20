@@ -17,9 +17,9 @@ import io.github.mangi.nexo.data.provider.BuiltinProviders
 import io.github.mangi.nexo.data.provider.OfficialModelCatalog
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
-import io.github.mangi.nexo.agent.roleplay.RoleplayReplyRevision
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayReplyRevision
 import io.github.mangi.nexo.agent.roleplay.UserPersona
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json

@@ -1,6 +1,13 @@
 package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
+import io.github.mangi.nexo.agent.artifact.ArtifactBusEndpointBridges
+import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
+import io.github.mangi.nexo.agent.terminal.OnDeviceWorkspaceRead
+import io.github.mangi.nexo.data.repository.RunArtifactCapture
+import io.github.mangi.nexo.data.repository.VerifiedFileDelivery
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
+import io.github.mangi.nexo.data.repository.SubjectFilesRepository
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.terminal.DetachedTaskSupervisor
 import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentPaths
@@ -71,15 +78,55 @@ internal class AgentRunTerminal(
         ),
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
     )
-    val dispatcher = AgentTerminalFileToolDispatcher(
+    private val currentIdentity = { RuntimeInvocationScope.controller?.executionIdentity }
+    private val projectTools = ProjectWorkspaceTools(projectWorkspace) { currentIdentity()?.runId?.value }
+    private val artifacts = RunWorkspaceArtifacts(
         context = context,
-        enabled = terminalToolsEnabled,
-        terminalController = terminalController,
-        terminalContext = terminalExecutionContext,
-        projectWorkspace = projectWorkspace,
+        identity = currentIdentity,
         artifactSubjectType = artifactSubjectType,
         artifactSubjectId = artifactSubjectId,
+        mountedPath = terminalExecutionContext.linuxHostWorkspacePath,
+        linuxRootfs = { if (terminalExecutionContext.linuxReady) terminalExecutionContext.linuxRootfsPath else null },
+        bus = { NexoArtifactBus.shared },
+        capture = RunArtifactCapture,
+        endpoints = ArtifactBusEndpointBridges,
+    )
+    private val receipts = TerminalArtifactReceipts(
+        run = artifacts,
+        projectPath = projectWorkspace?.binding?.hostPath,
+        attachedAndroidPaths = terminalExecutionContext.attachedAndroidPaths,
+        subjectFiles = { SubjectFilesRepository },
+    )
+    private val delivery = WorkspaceFileDelivery(
+        run = artifacts,
+        delivery = VerifiedFileDelivery,
+        computeGuestPath = projectTools::computeGuestPath,
+        requiredPath = { it.requiredText("path") },
+    )
+    val dispatcher = AgentTerminalFileToolDispatcher(
+        enabled = terminalToolsEnabled,
         checkRoot = ::checkRoot,
+        prepareProject = { projectWorkspace?.ensurePrepared() },
+        projectTool = { call, args -> projectTools.execute(call.name, call.id, args) },
+        download = { call, args ->
+            AgentMediaDownloadTool.execute(context, call, args, artifactSubjectType, artifactSubjectId)
+        },
+        projectArtifacts = receipts::ensureSubjectArtifactsProjected,
+        deliverFile = delivery::deliverFile,
+        captureTerminal = receipts::execute,
+        captureFile = delivery::execute,
+        executeTool = terminalController::executeTool,
+        fileTool = terminalController::fileTool,
+        onDeviceRead = {
+            val owner = RuntimeInvocationScope.controller
+            if (owner?.isOnDeviceOnly == true) {
+                { name, args ->
+                    OnDeviceWorkspaceRead.execute(
+                        context.filesDir, projectWorkspace?.binding?.hostPath, name, args, owner::throwIfCancelled,
+                    )
+                }
+            } else null
+        },
     )
 
     fun linuxHost(directory: CapabilityDirectory) = LinuxRunHost.binding(

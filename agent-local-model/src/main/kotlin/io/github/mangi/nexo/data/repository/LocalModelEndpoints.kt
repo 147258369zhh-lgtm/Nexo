@@ -36,3 +36,15 @@ internal fun requireMatchingProvider(endpoint: String, provider: ProviderSetting
     val expected = localServiceEndpoint(endpoint).removeSuffix("/chat/completions").trimEnd('/')
     require(base.toHttpUrlOrNull() == expected.toHttpUrlOrNull()) { "本地服务地址与已绑定服务商不一致" }
 }
+
+fun endpointRequiresLocalNetworkPermission(endpoint: String): Boolean {
+    if (!ProviderEndpoint.isLocalOrPrivate(endpoint)) return false
+    val host = runCatching { URI(endpoint.trim()).host }
+        .getOrNull()
+        ?.removeSurrounding("[", "]")
+        ?.lowercase()
+        ?: return false
+    return host != "localhost" &&
+        host != "::1" &&
+        !host.startsWith("127.")
+}

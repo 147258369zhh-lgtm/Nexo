@@ -9,7 +9,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.core.AndroidAgentLogger
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,17 +46,7 @@ class AccessibilityWatchdogWorker(
         val app = applicationContext
         runCatching {
             RootAccess.initialize(app)
-            RootAccessibilityRecovery.initialize(app)
-            if (AgentAccessibilityBridge.isAvailable(app)) {
-                RootAccessibilityRecovery.markUserAuthorized(app)
-                return@runCatching
-            }
-            if (!RootAccessibilityRecovery.canRecover(app)) return@runCatching
-            RootAccessibilityRecovery.ensureRiskCloseExemptionBlocking(app)
-            val outcome = RootAccessibilityRecovery.recoverBlocking(app)
-            AndroidAgentLogger.info(
-                "Agent accessibility watchdog_tick available=${outcome.available} code=${outcome.code}",
-            )
+            RootAccessibilityRecovery.watchdogTick(app)
         }
         Result.success()
     }

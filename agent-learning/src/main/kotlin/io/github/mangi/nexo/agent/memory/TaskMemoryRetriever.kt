@@ -14,7 +14,33 @@ class TaskMemoryRetriever(
     private val repository: MemoryReviewStore,
     private val onSourceFailure: (String, Exception) -> Unit,
 ) {
-    suspend fun route(
+    suspend fun loadContext(
+        allowed: List<AgentMemoryScope>,
+        query: String,
+        contextWindow: Int?,
+        includeCrossProject: Boolean,
+        now: Long,
+        semanticScorer: suspend () -> MemorySemanticScorer<MemoryEntry>?,
+    ): AgentMemoryContext {
+        val routed = route(allowed, query, contextWindow, includeCrossProject, now, semanticScorer)
+        return AgentMemoryContext(
+            enabled = true,
+            revision = "",
+            byteSize = 0,
+            coreContent = routed.boundedEntries.joinToString("\n\n") { it.renderedText },
+            coreTruncated = routed.boundedEntries.size < routed.selected.size,
+            headingIndex = routed.boundedHeadingIndex,
+            composedHeadingIndex = routed.headingIndex,
+            coreBudgetChars = routed.coreBudgetChars,
+            selectedEntries = routed.selected.map { it.renderedText },
+            selectedTrace = routed.selected.map { item ->
+                val e = item.candidate.entry
+                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString(), item.candidate.pinned)
+            },
+        )
+    }
+
+    private suspend fun route(
         allowed: List<AgentMemoryScope>,
         query: String,
         contextWindow: Int?,

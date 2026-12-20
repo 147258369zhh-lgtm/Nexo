@@ -25,7 +25,7 @@ class ConnectorCredentialAliasesTest {
     @Test fun mailReadsExistingAccountsAndWritesOnlyTheCurrentAlias() = runBlocking {
         val secrets = store()
         val preset = checkNotNull(MailDirectory.find("qq_mail"))
-        val mail = MailConnection(context, secrets)
+        val mail = MailConnection(secrets)
         val legacy = JSONObject().put("email", "original@example.com").put("login", MailLogin.CODE.name)
             .put("credential", "fixture-old").toString()
         secrets.save("eta-mail.qq_mail", legacy)
@@ -34,7 +34,7 @@ class ConnectorCredentialAliasesTest {
         assertNull(secrets.load("nexo-mail.qq_mail"))
 
         mail.save(preset, "new@example.com", MailLogin.CODE, "fixture-new")
-        assertEquals("new@example.com", MailConnection(context, store()).account(preset)?.email)
+        assertEquals("new@example.com", MailConnection(store()).account(preset)?.email)
         assertEquals("fixture-new", JSONObject(checkNotNull(secrets.load("nexo-mail.qq_mail"))).getString("credential"))
         assertNull(secrets.load("eta-mail.qq_mail"))
 

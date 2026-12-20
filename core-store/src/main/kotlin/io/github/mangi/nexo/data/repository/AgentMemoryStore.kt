@@ -5,7 +5,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
-import kotlin.io.path.deleteRecursively
 
 /** 单一 MEMORY.md 的有界、原子文件存储。 */
 class AgentMemoryStore(
@@ -64,17 +63,14 @@ class AgentMemoryStore(
         AgentMemoryWriteResult.Success(snapshotOf(content))
     }
 
-    internal fun mergeBackup(incoming: String, merge: (String, String) -> String) = synchronized(lock) {
+    fun mergeBackup(incoming: String, merge: (String, String) -> String) = synchronized(lock) {
         val existing = snapshotLocked().content.trim()
         val merged = merge(existing, incoming)
         if (merged != existing) writeLocked(merged)
     }
 
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
-    internal fun discardParent(root: File) = synchronized(lock) {
-        require(memoryDir == File(root, DIRECTORY_NAME))
-        root.toPath().deleteRecursively()
-    }
+    /** Coordinate owner-managed cleanup with reads and revision-checked writes to this store. */
+    fun withExclusiveAccess(cleanup: () -> Unit) = synchronized(lock) { cleanup() }
 
     private fun checkMemoryFiles() {
         if (Files.isSymbolicLink(memoryDir.toPath()) ||

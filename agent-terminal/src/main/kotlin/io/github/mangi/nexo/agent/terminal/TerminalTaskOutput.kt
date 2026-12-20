@@ -1,12 +1,12 @@
 package io.github.mangi.nexo.agent.terminal
 
-import io.github.mangi.nexo.data.repository.WorkspacePaths
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 
 /** 仅标记本轮命令的交付目录，不改变 cwd 或用户指定的目标路径。 */
 object TerminalTaskOutput {
-    const val ROOT = WorkspacePaths.ROOT
+    const val ROOT = WorkspaceLayout.OUTPUT_ROOT
 
-    fun relative(runId: String): String = WorkspacePaths.relative(runId)
+    fun relative(runId: String): String = WorkspaceLayout.outputRelative(runId)
 
     fun command(command: String, runId: String?, workspace: String): String {
         if (command.isBlank()) return command

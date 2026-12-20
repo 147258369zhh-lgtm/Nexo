@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.mangi.nexo.agent.plugin2.Plugin2PageBlock
+import io.github.mangi.nexo.agent.plugin2.plugin2PageBlock
+import io.github.mangi.nexo.agent.plugin2.capturePluginWindowBounded
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageBridgePolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageRequest
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageRequestSequence

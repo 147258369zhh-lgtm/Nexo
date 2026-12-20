@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.mangi.nexo.application.localmodel.isPresetRecommendedForDevice
 import io.github.mangi.nexo.data.repository.LocalModelFormat
 import io.github.mangi.nexo.data.repository.LocalModelPreset
 import io.github.mangi.nexo.data.repository.LocalModelRecord

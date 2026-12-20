@@ -47,6 +47,7 @@ import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.fork.meeting.MeetingAuthorType
 import io.github.mangi.nexo.fork.meeting.MeetingComposerState
 import io.github.mangi.nexo.fork.meeting.MeetingDirectMedia
+import io.github.mangi.nexo.fork.meeting.MeetingMarkdownExporter
 import io.github.mangi.nexo.fork.meeting.MeetingMentionRouter
 import io.github.mangi.nexo.fork.meeting.MeetingParticipantEntity
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
@@ -55,8 +56,7 @@ import io.github.mangi.nexo.fork.meeting.MeetingRoutingDecision
 import io.github.mangi.nexo.fork.meeting.MeetingRunCoordinator
 import io.github.mangi.nexo.fork.meeting.MeetingSettingsStore
 import io.github.mangi.nexo.fork.meeting.MeetingTaskStatus
-import io.github.mangi.nexo.fork.meeting.MeetingWorkflowTemplate
-import io.github.mangi.nexo.fork.meeting.MeetingTimelineWindow
+import io.github.mangi.nexo.fork.meeting.workflowTemplate
 import io.github.mangi.nexo.fork.tasks.MeetingTaskHandoff
 import io.github.mangi.nexo.fork.tasks.MeetingTaskSource
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
@@ -116,7 +116,7 @@ internal fun MeetingRoomScreen(
     val context = LocalContext.current
     var before by remember(roomId) { mutableStateOf<Int?>(null) }
     val snapshot by remember(context, roomId, before) {
-        MeetingTimelineWindow.observe(context, roomId, before)
+        MeetingRepository.timelineWindow.observe(context, roomId, before)
     }.collectAsStateWithLifecycle(initialValue = null)
     val state = snapshot?.takeIf { it.room.id == roomId }
     var topBarEditNonce by rememberSaveable(roomId) { mutableIntStateOf(0) }
@@ -185,7 +185,7 @@ internal fun MeetingRoomConversationStage(
     val context = LocalContext.current
     var before by remember(roomId) { mutableStateOf<Int?>(null) }
     val snapshot by remember(context, roomId, before) {
-        MeetingTimelineWindow.observe(context, roomId, before)
+        MeetingRepository.timelineWindow.observe(context, roomId, before)
     }.collectAsStateWithLifecycle(initialValue = null)
     val state = snapshot?.takeIf { it.room.id == roomId }
     if (state == null) {
@@ -247,9 +247,7 @@ private fun MeetingRoomContent(
         if (editTriggerNonce > 0) editRoomOpen = true
     }
     val activeWorkflow = remember(state.room.workflowSnapshotJson) {
-        state.room.workflowSnapshotJson
-            ?.takeIf(String::isNotBlank)
-            ?.let { raw -> runCatching { MeetingWorkflowTemplate.decode(raw) }.getOrNull() }
+        state.workflowTemplate()
     }
     var exportTitle by rememberSaveable(state.room.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

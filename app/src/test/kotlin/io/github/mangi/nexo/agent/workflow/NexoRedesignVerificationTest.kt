@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
+import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
+import io.github.mangi.nexo.agent.capability.UnifiedCapabilityBusRegistry
 import io.github.mangi.nexo.agent.capability.CapabilitySearch
 import io.github.mangi.nexo.agent.capability.NexoCapabilityPolicyAdapter
 import io.github.mangi.nexo.agent.capability.ToolEffectResolver
@@ -221,10 +224,10 @@ class NexoRedesignVerificationTest {
         ))
         registry.register(AutomationCliBridgeHandler(runner = { args -> JSONObject().put("ok", true).put("action", args.optString("action")) }))
         registry.register(PersonalCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
-        registry.register(MailCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
-        registry.register(DriveCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
-        registry.register(DeviceCliBridgeHandler(structuredRunner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
-        registry.register(BusCliBridgeHandler(callExecutor = { id, tool, _, _ -> JSONObject().put("ok", true).put("id", id).put("tool", tool) }))
+        registry.register(MailCliBridgeHandler(MailCapabilityBusAdapter.TOOL_LIST_ACCOUNTS, MailCapabilityBusAdapter.TOOL_CHECK_INBOX, runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
+        registry.register(DriveCliBridgeHandler(CloudDriveCapabilityBusAdapter.TOOL_STATUS, CloudDriveCapabilityBusAdapter.TOOL_LIST_FOLDER, runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))
+        registry.register(DeviceCliBridgeHandler(structuredRunner = { tool, _, _ -> JSONObject().put("ok", true).put("tool", tool) }))
+        registry.register(BusCliBridgeHandler({ emptyList() }, UnifiedCapabilityBusRegistry.Companion::listToJson, callExecutor = { id, tool, _, _ -> JSONObject().put("ok", true).put("id", id).put("tool", tool) }))
 
         // Verify PRIVATE_READ_ONLY sensitivity tagging across personal/note/calendar/mail/logcat
         val allCommands = registry.listCommands()

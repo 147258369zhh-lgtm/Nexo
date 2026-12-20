@@ -6,29 +6,18 @@ import io.github.mangi.nexo.agent.device.LauncherAppInfo
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLaunchResult
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
-import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplaySnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Resolves an app launch request and coordinates its route through host-owned Android state. */
 class AgentLaunchAppHandler(private val host: Host) {
-    interface Host {
-        fun selectRequestedSessionError(args: JSONObject): String?
-        fun additionalSessionAvailable(): Boolean
+    interface Host : DisplayLaunchHost {
         fun findAppByPackage(packageName: String): LauncherAppInfo?
         fun findAppsByName(query: String, includeSystem: Boolean): List<LauncherAppInfo>
         fun candidatesJson(apps: List<LauncherAppInfo>): JSONArray
-        fun requireLaunchContext(): Context
         fun launchIntent(context: Context, packageName: String): Intent?
-        fun planDisplayLaunch(requested: CanvasRoutingPolicy.RequestedDisplay, targetPackage: String, virtualSessionRequested: Boolean): CanvasRoutingPolicy.LaunchPlan
-        fun hasActiveVirtualDisplay(): Boolean
-        fun reacquireActiveDisplayLease(): VirtualDisplayLease?
         fun launchOnVirtualDisplay(context: Context, app: LauncherAppInfo, intent: Intent, lease: VirtualDisplayLease?, newSession: Boolean): VirtualDisplayLaunchResult
-        fun finishVirtualLaunch(result: VirtualDisplayLaunchResult, previous: VirtualDisplayLease?): VirtualDisplaySnapshot?
-        fun virtualLaunchError(code: String, snapshot: VirtualDisplaySnapshot? = null): String
-        fun startOnMainDisplay(context: Context, intent: Intent): Int
-        fun addDisplaySessions(result: JSONObject): JSONObject
-        fun logStarted(canvas: String, displayId: Int)
+        fun logAppStarted(canvas: String, displayId: Int)
     }
 
     fun execute(args: JSONObject): String {
@@ -77,7 +66,7 @@ class AgentLaunchAppHandler(private val host: Host) {
         val canvas = if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
             CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
         } else CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        host.logStarted(canvas, displayId)
+        host.logAppStarted(canvas, displayId)
         val response = JSONObject()
             .put("ok", true)
             .put("tool", "launch_app")

@@ -39,7 +39,7 @@ internal object AgentToolCatalog {
         hooks = ModelToolCatalogHooks(
             device = AgentDeviceToolCatalog::appendTo,
             plugin = Plugin2ToolCatalog::appendTo,
-            connector = ConnectorToolCatalog::appendTo,
+            connector = ConnectorToolCatalog(AgentToolSchema::function)::appendTo,
             automation = { tools -> tools.put(AgentAutomationTools.schema()) },
             file = AgentFileToolCatalog::appendTo,
         ),

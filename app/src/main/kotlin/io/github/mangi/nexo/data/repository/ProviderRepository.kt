@@ -12,7 +12,7 @@ internal object ProviderRepository : ProviderStore<ProviderRepository.SettingsCa
     openDao = { NexoDatabase.get(it).providerDao() },
     initializeCredentials = ProviderCredentialRepository::init,
     clearCredentials = ProviderCredentialRepository::forget,
-    cancelDiscovery = { ProviderSettingsService.cancelDiscovery(it) },
+    cancelDiscovery = { providerDiscovery.cancelDiscovery(it) },
     catalog = { providers, resolve -> ProviderRepository.SettingsCatalog(providers, resolve) },
 ) {
     /** Display state excludes keys and all custom request values, including model overrides. */

@@ -1,11 +1,12 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.capability.ApiConnectorService
 import io.github.mangi.nexo.agent.capability.appSecretCustodian
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.ApiConnectorSnapshot
 import io.github.mangi.nexo.agent.capability.ApiToolExecutor
 import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
-import io.github.mangi.nexo.agent.connector.ConnectorTool
+import io.github.mangi.nexo.agent.connector.connectorTool
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.mcp.McpServerManager
 import io.github.mangi.nexo.agent.memory.LocalEmbeddingMemoryProvider
@@ -28,7 +29,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
-import org.json.JSONObject
 
 internal object MiniAppBrokerExtensionDefaults {
     private const val MAX_AUDIO_BYTES = 16 * 1024 * 1024
@@ -124,76 +124,31 @@ internal object MiniAppBrokerExtensionDefaults {
     }
 
     internal fun defaultBusToolExecutor(appContext: Context): MiniAppBusToolExecutor =
-        MiniAppBusToolExecutor { registration, toolId, args ->
-            when (registration.kind) {
-                CapabilityBusKind.MCP_HTTP, CapabilityBusKind.MCP_STDIO -> {
-                    val serverId = registration.metadata["server_id"]
-                        ?.takeIf(String::isNotBlank)
-                        ?: registration.registrationId.removePrefix("mcp:")
-                    McpServerManager.callTool(serverId, toolId, args)
-                }
-                CapabilityBusKind.OPENAPI -> {
-                    val snapshot = ApiConnectorSnapshot.load(appContext)
-                    ApiToolExecutor(appContext, snapshot).use { executor ->
-                        if (!executor.contains(toolId)) {
-                            throw Plugin2InvocationDenied("OpenAPI 工具未激活：$toolId", "PLUGIN2_BUS_TARGET_UNAPPROVED")
-                        }
-                        val call = AgentToolProtocol.ToolCall(
-                            id = "p2bus-${UUID.randomUUID()}",
-                            name = toolId,
-                            argumentsJson = args.toString(),
-                        )
-                        val res = executor.execute(call)
-                        runCatching { JSONObject(res.content) }.getOrElse {
-                            JSONObject().put("text", res.content)
-                        }
+        MiniAppBusDispatch(
+            mcp = { server, tool, args -> McpServerManager.callTool(server, tool, args) },
+            connector = { connectorTool(appContext).execute(it) },
+            executeBound = { kind, toolId, args ->
+                val executor = when (kind) {
+                    CapabilityBusKind.OPENAPI -> {
+                        val snapshot = ApiConnectorSnapshot.load(ApiConnectorService(appContext))
+                        ApiToolExecutor(appContext, snapshot)
                     }
+                    CapabilityBusKind.MAIL -> MailCapabilityBusAdapter.binding(
+                        appContext, appSecretCustodian(appContext), RuntimeInvocationScope::isEgressRecipientCurrent,
+                    ).executor
+                    CapabilityBusKind.CLOUD_DRIVE -> CloudDriveCapabilityBusAdapter.binding(
+                        appSecretCustodian(appContext), RuntimeInvocationScope::isEgressRecipientCurrent,
+                    ).executor
+                    else -> error("Unexpected bound capability: $kind")
                 }
-                CapabilityBusKind.MAIL -> {
-                    val merged = JSONObject(args.toString())
-                    if (!merged.has("account_id")) registration.metadata["preset_id"]?.let { merged.put("account_id", it) }
-                    val binding = MailCapabilityBusAdapter.binding(appContext, appSecretCustodian(appContext), RuntimeInvocationScope::isEgressRecipientCurrent)
-                    try {
-                        val res = binding.executor.execute(
-                            AgentToolProtocol.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
-                        )
-                        runCatching { JSONObject(res.content) }.getOrElse { JSONObject().put("text", res.content) }
-                    } finally {
-                        binding.executor.close()
+                executor.use {
+                    if (kind == CapabilityBusKind.OPENAPI && !it.contains(toolId)) {
+                        throw Plugin2InvocationDenied("OpenAPI 工具未激活：$toolId", "PLUGIN2_BUS_TARGET_UNAPPROVED")
                     }
+                    it.execute(AgentToolProtocol.ToolCall("p2bus-${UUID.randomUUID()}", toolId, args.toString())).content
                 }
-                CapabilityBusKind.CLOUD_DRIVE -> {
-                    val merged = JSONObject(args.toString())
-                    if (!merged.has("provider")) registration.metadata["provider"]?.let { merged.put("provider", it) }
-                    val binding = CloudDriveCapabilityBusAdapter.binding(appSecretCustodian(appContext), RuntimeInvocationScope::isEgressRecipientCurrent)
-                    try {
-                        val res = binding.executor.execute(
-                            AgentToolProtocol.ToolCall("p2bus-${UUID.randomUUID()}", toolId, merged.toString()),
-                        )
-                        runCatching { JSONObject(res.content) }.getOrElse { JSONObject().put("text", res.content) }
-                    } finally {
-                        binding.executor.close()
-                    }
-                }
-                CapabilityBusKind.GENERIC_CONNECTOR -> {
-                    val connId = registration.metadata["connector_id"]
-                        ?.takeIf(String::isNotBlank)
-                        ?: registration.registrationId.removePrefix("connector:")
-                    ConnectorTool.execute(
-                        appContext,
-                        JSONObject()
-                            .put("connection_id", connId)
-                            .put("action", "invoke")
-                            .put("capability", toolId)
-                            .put("arguments", args),
-                    )
-                }
-                else -> throw Plugin2InvocationDenied(
-                    "暂不支持插件直接调用该能力类型：${registration.kind.wireValue}",
-                    "PLUGIN2_BUS_KIND_UNSUPPORTED",
-                )
-            }
-        }
+            },
+        )
 
     private fun isWavContainer(bytes: ByteArray): Boolean =
         bytes.size >= 12 &&

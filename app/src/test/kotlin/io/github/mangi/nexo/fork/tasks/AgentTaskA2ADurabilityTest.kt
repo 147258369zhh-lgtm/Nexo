@@ -47,6 +47,33 @@ class AgentTaskA2ADurabilityTest {
     }
 
     @Test
+    fun cancellationUsesTheBoundPeerAndResolvesRemoteToLocalIdentity() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val server = JsonRpcPeer { method, request ->
+            requests += method + ":" + request.getJSONObject("params").getString("id")
+            a2aTask("remote", "ctx", "TASK_STATE_CANCELED")
+        }
+        try {
+            val agent = seedPeer(server.port, "owner")
+            val other = seedPeer(server.port, "other")
+            val dao = A2ADatabase.get(context).dao()
+            dao.upsertTask(io.github.mangi.nexo.fork.a2a.A2ATaskEntity(
+                localId = "local", agentId = agent.id, remoteTaskId = "remote", remoteContextId = "ctx",
+                state = "WORKING", cancelRequestedAt = null, cancelUnconfirmed = false, lastEventKey = null,
+                errorCode = null, errorMessage = null, createdAt = 1, updatedAt = 1,
+            ))
+            cancelRemoteA2ATask(context, other.id, "remote")
+            cancelRemoteA2ATask(context, agent.id, "local")
+            assertTrue(requests.isEmpty())
+            cancelRemoteA2ATask(context, agent.id, "remote")
+            assertEquals(listOf("CancelTask:remote"), requests.toList())
+            assertEquals("CANCELED", dao.task("local")?.state)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun remoteTaskBindingSurvivesRestartAndPollsOriginalTaskWithoutResendingPrompt() = runBlocking {
         val sends = AtomicInteger()
         val gets = AtomicInteger()
@@ -656,4 +683,3 @@ class AgentTaskA2ADurabilityTest {
         fun stop() = server.stop(0)
     }
 }
-

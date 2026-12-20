@@ -77,4 +77,38 @@ class MeetingDirectMediaTest {
         assertTrue(AgentRuntimeResultStore.list(app).isEmpty())
         assertTrue(AgentRunCheckpointStore.list(app, NexoToolDescriptors::replayVerdict).isEmpty())
     }
+
+    @Test fun activeRoomRejectsDuplicateSubmissionAndStopReleasesOwnership() = runBlocking {
+        val subject = ConversationSubject.meeting("room-cancel")
+        val media = RuntimeDirectMediaActions
+        val request = media.request(RuntimeDirectMediaActions.Action.Status(true, "video-task"), "", subject)
+        val started = kotlinx.coroutines.CompletableDeferred<io.github.mangi.nexo.agent.runtime.RunLifecycle>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val runs = object : MeetingMediaRuns(
+            store = MeetingRepository,
+            controllerForRun = { io.github.mangi.nexo.agent.runtime.RunLifecycle() },
+            checkpointsFor = { error("submission must not scan checkpoints") },
+            execute = { _, _, control ->
+                calls.incrementAndGet()
+                started.complete(control)
+                release.await()
+                throw kotlinx.coroutines.CancellationException("stop")
+            },
+            sessionIdFor = { error("submission must not reconcile") },
+            media = media,
+            logger = io.github.mangi.nexo.core.AndroidAgentLogger,
+        ) {}
+        try {
+            assertTrue(runs.start(app, subject, request))
+            val control = kotlinx.coroutines.withTimeout(5_000) { started.await() }
+            assertFalse(runs.start(app, subject, request))
+            runs.stop(subject.id)
+            assertTrue(control.isCancelled)
+        } finally {
+            release.complete(Unit)
+            kotlinx.coroutines.withTimeout(5_000) { runs.runningRooms.first { it.isEmpty() } }
+        }
+        assertEquals(1, calls.get())
+    }
 }

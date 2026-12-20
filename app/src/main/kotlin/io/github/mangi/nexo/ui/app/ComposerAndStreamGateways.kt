@@ -16,7 +16,7 @@ import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
 import io.github.mangi.nexo.application.prompt.PreparedPromptPreset
-import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.application.prompt.promptPresetAccess
 import io.github.mangi.nexo.data.repository.DraftPreset
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.runtime.AgentExternalArchivePayload
@@ -223,7 +223,7 @@ internal class AndroidComposerDraftGateway(
     override fun bindNewConversationDefault(conversationId: String): Boolean =
         PromptInjectionStore.bindNewConversationDefault(conversationId)
 
-    override suspend fun preparePreset(preset: DraftPreset, text: String) = PromptPresetAccess.prepare(appContext, preset, text)
+    override suspend fun preparePreset(preset: DraftPreset, text: String) = promptPresetAccess.prepare(appContext, preset, text)
 
     override fun bindPreset(template: PromptTemplate, conversationId: String) =
         PromptInjectionStore.bindForSubmission(template, conversationId)

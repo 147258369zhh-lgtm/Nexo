@@ -43,14 +43,14 @@ class AgentTaskDeadlineWorkerTest {
             .result.get(5, TimeUnit.SECONDS)
 
         // A timezone change restores a missing wake without changing the rule's pinned zone.
-        AutomationTriggers.rescheduleAfterClockChange(context, wallClockChanged = false)
+        AgentTaskWorkScheduler.rescheduleAfterClockChange(context, wallClockChanged = false)
         val before = pendingDeadline(manager)
         assertTrue(shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.any { it.triggerAtMs == dueAt })
-        AutomationTriggers.rescheduleAfterClockChange(context, wallClockChanged = false)
+        AgentTaskWorkScheduler.rescheduleAfterClockChange(context, wallClockChanged = false)
         assertEquals(before.id, pendingDeadline(manager).id)
 
         // A wall-clock change rebuilds the relative delay even when the stored epoch is unchanged.
-        AutomationTriggers.rescheduleAfterClockChange(context, wallClockChanged = true)
+        AgentTaskWorkScheduler.rescheduleAfterClockChange(context, wallClockChanged = true)
         assertNotEquals(before.id, pendingDeadline(manager).id)
         assertEquals(schedule, dao.schedule(schedule.id))
         assertTrue(dao.runsForDefinition(schedule.definitionId).isEmpty())
@@ -76,7 +76,7 @@ class AgentTaskDeadlineWorkerTest {
         val events = dao.events(runId)
 
         for (wallClockChanged in listOf(true, false)) {
-            AutomationTriggers.rescheduleAfterClockChange(context, wallClockChanged)
+            AgentTaskWorkScheduler.rescheduleAfterClockChange(context, wallClockChanged)
             assertEquals(before.id, pendingDeadline(manager).id)
             assertEquals(run, dao.run(runId))
             assertEquals(lease, dao.lease(runId))

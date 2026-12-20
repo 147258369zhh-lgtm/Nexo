@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.fork.tasks
 
+import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
+
 fun isTransientRuntimeFailure(code: String, message: String): Boolean {
     if (code == "RUNTIME_STOPPED" || code == RUNTIME_RESULT_UNCONFIRMED) return false
     if (code in setOf("TRANSIENT_NETWORK", "NETWORK_ERROR", "RATE_LIMITED", "SERVICE_UNAVAILABLE", "GATEWAY_TIMEOUT")) {
@@ -27,3 +29,24 @@ fun AgentTaskExecutionRequest.resumePrompt(): String =
     continuationInput?.takeIf(String::isNotBlank)?.let { input ->
         "$prompt\n\n<user_continuation>\n${input.take(12_000)}\n</user_continuation>"
     } ?: prompt
+
+/** The workflow already included the continuation in its input. Never replay it on each step. */
+fun AgentTaskExecutionRequest.forAgentStep(
+    stepRunId: String,
+    step: WorkflowStep,
+    context: String,
+    spec: AutomationSpec,
+    skillPrompt: String,
+    policy: AgentToolPolicy?,
+): AgentTaskExecutionRequest {
+    val scoped = if (policy == null) spec else spec.copy(
+        allowedTools = policy.allowedTools, disallowedTools = policy.disallowedTools,
+    )
+    return copy(
+        runtimeRunId = stepRunId,
+        targetId = step.target,
+        prompt = context + skillPrompt,
+        policyJson = scoped.json(),
+        continuationInput = null,
+    )
+}

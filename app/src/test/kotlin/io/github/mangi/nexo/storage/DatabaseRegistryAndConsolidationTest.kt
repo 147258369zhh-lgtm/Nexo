@@ -9,7 +9,6 @@ import io.github.mangi.nexo.AppProcessPolicy
 import org.robolectric.shadows.ShadowApplication
 import io.github.mangi.nexo.agent.memory.MemoryPromptUsage
 import io.github.mangi.nexo.agent.runtime.RecoveredRunInputStore
-import io.github.mangi.nexo.agent.workflow.NotebookDatabase
 import io.github.mangi.nexo.data.db.BranchSetupReceiptEntity
 import io.github.mangi.nexo.data.db.ConversationEntity
 import io.github.mangi.nexo.data.repository.CredentialVaultKind
@@ -73,7 +72,7 @@ class DatabaseRegistryAndConsolidationTest {
         ConversationExtensionDatabase.get(context).conversationExtensionDao().extensions()
         ProjectDatabase.get(context).projectDao().allBindings()
         LearningDatabase.get(context).memoryDao().entries()
-        NotebookDatabase.get(context).notebook().allNotes()
+        NexoCoreDatabase.get(context).notebook().allNotes()
         MemoryPromptUsage.recent(context)
 
         NexoRunDatabase.get(context).runtimeRunDao().runtimeResults()

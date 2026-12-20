@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.model
 
+import io.github.mangi.nexo.application.model.modelHealthLabel
 import io.github.mangi.nexo.data.model.CustomProviderSetting
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.CatalogCapability

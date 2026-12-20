@@ -1,11 +1,11 @@
 package io.github.mangi.nexo.agent.skill
 
+import io.github.mangi.nexo.agent.device.toolCapabilities
 import android.content.Context
 import io.github.mangi.nexo.agent.terminal.DebianEnvironmentInstaller
 import io.github.mangi.nexo.agent.terminal.DebianEnvironmentState
 import io.github.mangi.nexo.agent.terminal.LinuxDistribution
 import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentPaths
-import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import java.io.File
 
@@ -34,7 +34,7 @@ internal data class SkillReadinessEnvironment(
 internal object SkillReadinessInspector {
     fun capture(context: Context): SkillReadinessEnvironment {
         val appContext = context.applicationContext
-        val capabilities = AgentToolCapabilities.capture(appContext)
+        val capabilities = toolCapabilities.capture(appContext)
         val linux = DebianEnvironmentInstaller(appContext).status().state
         val rootfs = LinuxEnvironmentPaths.rootfsDir(appContext, LinuxDistribution.DEBIAN)
         return SkillReadinessEnvironment(

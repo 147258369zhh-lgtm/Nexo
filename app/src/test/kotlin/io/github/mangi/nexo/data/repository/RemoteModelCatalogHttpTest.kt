@@ -97,7 +97,7 @@ class RemoteModelCatalogHttpTest {
             apiKey = "api-fixture",
             allowInsecureHttp = true,
         )
-        val noOAuth = object : RemoteModelFetcher.Credentials {
+        val noOAuth = object : CatalogCredentials<AgentRunController> {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("unexpected OAuth binding")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("unexpected OAuth state")
             override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =
@@ -150,7 +150,7 @@ class RemoteModelCatalogHttpTest {
 
     @Test
     fun apiKeyCatalogDoesNotReadOAuthAccountOrReplaceItsCredential() = runBlocking {
-        val noOAuth = object : RemoteModelFetcher.Credentials {
+        val noOAuth = object : CatalogCredentials<AgentRunController> {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("不应读取 OAuth 账号")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("不应读取 OAuth 账号")
             override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =
@@ -166,7 +166,7 @@ class RemoteModelCatalogHttpTest {
         }
     }
 
-    private class FixtureCredentials(providerId: String, authMode: String) : RemoteModelFetcher.Credentials {
+    private class FixtureCredentials(providerId: String, authMode: String) : CatalogCredentials<AgentRunController> {
         val binding = ProviderCredentialBinding(providerId, authMode, 7)
         @Volatile var current = true
         val rejectedTokens = mutableListOf<String?>()

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.connector
 
 import android.content.Context
-import io.github.mangi.nexo.fork.a2a.A2ASecretStore
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import java.util.UUID
 import java.security.MessageDigest
 import org.json.JSONArray
@@ -36,7 +36,7 @@ data class SavedConnectorConfig(
     }
 }
 
-class ConnectorConfigStore(context: Context, private val secrets: A2ASecretStore = A2ASecretStore(context)) {
+class ConnectorConfigStore(context: Context, private val secrets: AliasCredentialStore) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
@@ -161,7 +161,7 @@ class ConnectorConfigStore(context: Context, private val secrets: A2ASecretStore
     private fun changeSecret(alias: String, value: String?, encoded: String?) {
         val previous = secrets.encryptedSnapshot(alias)
         try {
-            if (value.isNullOrEmpty()) secrets.delete(alias) else secrets.save(alias, value)
+            if (value.isNullOrEmpty()) secrets.deleteAliases(alias) else secrets.saveReplacing(alias, value, null)
             if (encoded != null) persist(encoded)
         } catch (failure: Exception) {
             runCatching { secrets.restoreEncryptedSnapshot(alias, previous) }
@@ -228,7 +228,7 @@ class ConnectorConfigStore(context: Context, private val secrets: A2ASecretStore
         }
         secrets.encryptedSnapshot(legacy)?.let { encrypted ->
             secrets.restoreEncryptedSnapshot(current, encrypted)
-            secrets.delete(legacy)
+            secrets.deleteAliases(legacy)
         }
         return current
     }

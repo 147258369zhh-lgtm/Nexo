@@ -33,6 +33,8 @@ class MiniAppWorkspaceTools(
     private val artifactBusProvider: () -> ArtifactBus,
     internal val mimeTypeForName: (String) -> String,
 ) {
+    private val directories = pluginWorkspaceDirectory()
+
     suspend fun execute(method: String, params: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         when (method) {
             "workspace.list" -> listWorkspace(params)
@@ -60,7 +62,7 @@ class MiniAppWorkspaceTools(
         }
         val entries = JSONArray()
         val root = ensureWorkspaceRoot()
-        WorkspaceDirectory.use(root, target, create = false) { directory ->
+        directories.use(root, target, create = false) { directory ->
             directory.listFiles()
                 ?.filter { child -> child.canonicalFile.toPath().startsWith(root.toPath()) }
                 ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
@@ -205,7 +207,7 @@ class MiniAppWorkspaceTools(
         }
         val backend = LocalFileToolBackend(limits, root, confinedRoot = root)
         try {
-            return WorkspaceDirectory.use(root, requireNotNull(target.parentFile), create = true) { directory ->
+            return directories.use(root, requireNotNull(target.parentFile), create = true) { directory ->
                 backend.writeChild(directory.toPath(), target.name, bytes, append).stat.sizeBytes
             }
         } catch (failure: FileToolException) {
@@ -219,7 +221,7 @@ class MiniAppWorkspaceTools(
 
     internal fun readBounded(target: File, limit: Int, guestPath: String): ByteArray {
         val root = ensureWorkspaceRoot()
-        val bytes = WorkspaceDirectory.use(root, requireNotNull(target.parentFile), create = false) { directory ->
+        val bytes = directories.use(root, requireNotNull(target.parentFile), create = false) { directory ->
             val path = directory.toPath().resolve(target.name)
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                 throw Plugin2InvocationDenied("工作区文件不可读：$guestPath", "PLUGIN2_WORKSPACE_FILE_UNREADABLE")

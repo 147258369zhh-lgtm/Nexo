@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.a2a
 
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -11,7 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Stores bearer tokens as AES-GCM ciphertext backed by an Android Keystore key. */
-class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> SecretKey)? = null) {
+class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> SecretKey)? = null) : AliasCredentialStore {
     private val appContext = context.applicationContext ?: context
     // Rotation and revocation happen in the UI process; the isolated :a2a endpoint process
     // always reloads fresh ciphertext directly from the cross-process atomic snapshot.
@@ -20,7 +21,7 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
     fun save(alias: String, secret: String): String = saveReplacing(alias, secret, null)
 
     /** Encrypt first, then publish the replacement and remove the superseded alias in one edit. */
-    fun saveReplacing(alias: String, secret: String, retiredAlias: String?): String {
+    override fun saveReplacing(alias: String, secret: String, retiredAlias: String?): String {
         requireValidAlias(alias)
         retiredAlias?.let(::requireValidAlias)
         require(retiredAlias != alias)
@@ -37,7 +38,7 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
         return alias
     }
 
-    fun load(alias: String?): String? {
+    override fun load(alias: String?): String? {
         if (alias == null) return null
         requireValidAlias(alias)
         val payload = store.getString(alias, null)?.let {
@@ -60,13 +61,13 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
     }
 
     /** Remove both aliases together so a revoked credential cannot be restored by fallback. */
-    fun deleteAliases(vararg aliases: String) {
+    override fun deleteAliases(vararg aliases: String) {
         aliases.forEach(::requireValidAlias)
         check(store.mutate { aliases.forEach(::remove) }) { "连接凭据未删除" }
     }
 
-    fun encryptedSnapshot(alias: String): String? { requireValidAlias(alias); return store.getString(alias, null) }
-    fun restoreEncryptedSnapshot(alias: String, value: String?) {
+    override fun encryptedSnapshot(alias: String): String? { requireValidAlias(alias); return store.getString(alias, null) }
+    override fun restoreEncryptedSnapshot(alias: String, value: String?) {
         requireValidAlias(alias)
         check(store.mutate { putString(alias, value) }) { "连接凭据恢复失败" }
     }

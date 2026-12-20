@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.capability.MediaSettingsOptions
+import io.github.mangi.nexo.application.capability.ProviderGuideState
+import io.github.mangi.nexo.application.capability.providerGuide
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,21 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
-import io.github.mangi.nexo.agent.cloud.OnlineMusicGeneration
-import io.github.mangi.nexo.agent.cloud.OnlineVideoGeneration
-import io.github.mangi.nexo.application.capability.ConfiguredCapabilities
 import io.github.mangi.nexo.data.model.CloudCapabilities
-import io.github.mangi.nexo.data.model.ProviderAuthModes
-import io.github.mangi.nexo.data.model.ProviderModel
 import io.github.mangi.nexo.data.model.ProviderSetting
-import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.repository.CloudToolsSettingsRepository
-import io.github.mangi.nexo.data.repository.ProviderCredentialRepository
 import io.github.mangi.nexo.data.repository.RelayCapabilityOverrideStore
-import io.github.mangi.nexo.data.repository.RelayProviderCapabilities
 import io.github.mangi.nexo.data.repository.ServiceConnectionsRepository
-import io.github.mangi.nexo.data.repository.SpeechCredentialsUnavailable
 import io.github.mangi.nexo.data.repository.SpeechSettingsRepository
 import io.github.mangi.nexo.data.repository.WebToolsSettingsRepository
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
@@ -86,7 +79,6 @@ import io.github.mangi.nexo.ui.screens.tools.cloudProviders
 import io.github.mangi.nexo.ui.screens.tools.cloudToolProviderLabel
 import io.github.mangi.nexo.ui.voice.rememberSpeechSettingsContent
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -114,15 +106,7 @@ internal fun CapabilitySettingsScreen(
     val relayRevision by RelayCapabilityOverrideStore.changes.collectAsStateWithLifecycle()
     val media = if (tab == CapabilityTab.MEDIA) {
         val options by rememberProviderConfiguration(MediaSettingsOptions(), relayRevision) { providers ->
-            val relayOverrides = RelayCapabilityOverrideStore.loadAll(context)
-            fun List<ProviderModel>.display() = map { ModelSettingsOption(it.provider.id, it.provider.name, it.model) }
-            MediaSettingsOptions(
-                OnlineImageGeneration.candidates(providers, relayOverrides = relayOverrides).filter(OnlineImageGeneration::candidateValid).display(),
-                OnlineImageGeneration.candidates(providers, edit = true, relayOverrides = relayOverrides).filter(OnlineImageGeneration::candidateValid).display(),
-                OnlineVideoGeneration.candidates(providers, fromImage = false, relayOverrides = relayOverrides).display(),
-                OnlineVideoGeneration.candidates(providers, fromImage = true, relayOverrides = relayOverrides).display(),
-                OnlineMusicGeneration.candidates(providers, relayOverrides = relayOverrides).display(),
-            )
+            providerGuide.media(context, providers)
         }
         options
     } else MediaSettingsOptions()
@@ -337,31 +321,6 @@ private fun CloudRoutingSettings(
     }
 }
 
-internal data class ModelSettingsOption(val providerId: String, val providerName: String, val modelId: String, val modelName: String) {
-    constructor(providerId: String, providerName: String, model: io.github.mangi.nexo.data.model.Model) :
-        this(providerId, providerName, model.id, model.displayName)
-}
-
-private data class MediaSettingsOptions(
-    val image: List<ModelSettingsOption> = emptyList(),
-    val imageEdit: List<ModelSettingsOption> = emptyList(),
-    val textVideo: List<ModelSettingsOption> = emptyList(),
-    val imageVideo: List<ModelSettingsOption> = emptyList(),
-    val music: List<ModelSettingsOption> = emptyList(),
-)
-
-private data class UnlockedProviderItem(
-    val account: ConfiguredCapabilities.Account,
-    val provider: ProviderSetting?,
-)
-
-private data class ProviderGuideState(
-    val unlocked: List<UnlockedProviderItem>,
-    val unlockable: List<ConfiguredCapabilities.UnlockableProvider>,
-    val relayProviders: List<ProviderSetting>,
-    val relayOverrides: Map<String, RelayProviderCapabilities>,
-)
-
 @Composable
 private fun ConnectedCapabilitiesDialog(
     onClose: () -> Unit,
@@ -378,40 +337,7 @@ private fun ConnectedCapabilitiesDialog(
         val cloudSettings = cloud ?: return@rememberProviderConfiguration null
         val speechSettings = speech ?: return@rememberProviderConfiguration null
         val webSettings = web ?: return@rememberProviderConfiguration null
-        try {
-            val credentials = try { SpeechSettingsRepository.credentials(context) }
-                catch (_: SpeechCredentialsUnavailable) { null }
-            val asr = ConfiguredCapabilities.speechChoices(speechSettings, credentials, rows, null, false, false)
-            val tts = ConfiguredCapabilities.speechChoices(speechSettings, credentials, rows, null, true, false)
-            val isConnected: (ProviderSetting) -> Boolean = { provider ->
-                if (ProviderAuthModes.isOAuth(provider.authMode)) {
-                    runCatching { ProviderCredentialRepository.account(provider.id, provider.authMode) }
-                        .getOrNull()?.let { !it.needsReauthentication && it.planEnabled } == true
-                } else provider.hasUsableConnection() && provider.apiKey.isNotBlank()
-            }
-            val relayOverrides = RelayCapabilityOverrideStore.loadAll(context)
-            val providerMap = rows.associateBy { it.id }
-            val unlocked = ConfiguredCapabilities.accountOverview(
-                providers = rows,
-                cloud = cloudSettings,
-                web = webSettings,
-                asr = asr,
-                tts = tts,
-                relayOverrides = relayOverrides,
-                connected = isConnected,
-            ).map { UnlockedProviderItem(it, providerMap[it.id]) }
-            val unlockable = ConfiguredCapabilities.unlockableProviders(rows, isConnected)
-            val relayProviders = rows.distinctBy { it.id }.filter { it.isEnabled && RelayCapabilityOverrideStore.isRelayCandidate(it) }
-            Result.success(
-                ProviderGuideState(
-                    unlocked = unlocked,
-                    unlockable = unlockable,
-                    relayProviders = relayProviders,
-                    relayOverrides = relayOverrides,
-                ),
-            )
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { Result.failure(failure) }
+        providerGuide.overview(context, rows, cloudSettings, speechSettings, webSettings)
     }
     NexoWindowDialog(show = true, title = "厂家能力指南", onDismissRequest = onClose) {
         val state = guide?.getOrNull()

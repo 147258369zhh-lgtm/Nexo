@@ -44,7 +44,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntimePhase
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntimeSnapshot
 import io.github.mangi.nexo.agent.model.NativeCrashGuardStatus
-import io.github.mangi.nexo.agent.model.supportsBuiltInRuntime
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchPolicy
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntimePhase
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntimeSnapshot
 import io.github.mangi.nexo.application.localmodel.LocalModelCatalogService
@@ -200,7 +200,7 @@ internal fun LocalModelRecordCard(
     onBenchmark: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val builtIn = record.format.supportsBuiltInRuntime()
+    val builtIn = LocalModelLaunchPolicy.supportsBuiltInRuntime(record.format)
     val modelType = localModelType(record)
     val chatCapable = modelType == LocalModelTypeFilter.TEXT || modelType == LocalModelTypeFilter.VISION
     val speechRunning = speechRuntime?.recordId == record.id &&

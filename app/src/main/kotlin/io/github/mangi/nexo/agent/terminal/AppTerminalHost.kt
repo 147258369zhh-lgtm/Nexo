@@ -38,9 +38,7 @@ internal object AppTerminalHost : TerminalHost {
         io.github.mangi.nexo.agent.subagent.SubagentProfileCatalog.defaultAgentsDirProvider = {
             File(TerminalRuntime.userWorkspacePath, "agents")
         }
-        NexoArtifactBus.shared.attachPersistenceFile(
-            File(context.applicationContext.filesDir, NexoArtifactBus.PERSISTENCE_FILE_NAME),
-        )
+        NexoArtifactBus.shared.attachStorage(context.applicationContext.filesDir)
     }
 
     private var backgroundJobs: BackgroundTerminalJobs? = null

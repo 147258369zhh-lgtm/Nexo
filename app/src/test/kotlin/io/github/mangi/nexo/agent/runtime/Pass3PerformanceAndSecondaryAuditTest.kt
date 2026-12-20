@@ -1,7 +1,12 @@
 package io.github.mangi.nexo.agent.runtime
 
-import android.app.Application
 import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
+import io.github.mangi.nexo.agent.capability.CloudCapabilityCache
+import io.github.mangi.nexo.agent.capability.appSecretCustodian
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
+import android.app.Application
+import io.github.mangi.nexo.agent.capability.cloudCapabilityCache
 import io.github.mangi.nexo.agent.memory.AgentMemoryContext
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
@@ -204,42 +209,67 @@ class Pass3PerformanceAndSecondaryAuditTest {
     }
 
     @Test
+    fun directoryLoadsCloudConfigOnlyOnceAndOnlyForMatchingTools() {
+        val app = RuntimeEnvironment.getApplication()
+        var loads = 0
+        val directory = NexoCapabilityDirectory(
+            tools = NexoToolDescriptors,
+            custodian = { appSecretCustodian(app) },
+            registrations = { emptyList() },
+            captureAvailability = { { _ -> null } },
+            cloud = CloudCapabilityCache({ 1L }, { null }) {
+                loads++
+                null
+            },
+        )
+        assertTrue(directory.list("read_file").any { it.id == "read_file" })
+        assertEquals(0, loads)
+        val tools = directory.list("cloud").associateBy { it.id }
+        assertFalse(tools.getValue("cloud_media").available)
+        assertFalse(tools.getValue("cloud_document").available)
+        assertEquals(1, loads)
+    }
+
+    @Test
     fun capabilityDirectoryCloudConfigCacheHonorsTtlAndImmediateGenerationInvalidation(): Unit {
-        val directory = NexoCapabilityDirectory.get(RuntimeEnvironment.getApplication())
-        directory.invalidateCloudConfigCache()
+        val app = RuntimeEnvironment.getApplication()
+        val directory = appCapabilityDirectory(app)
+        assertSame(directory, appCapabilityDirectory(app.applicationContext))
+        val cache = cloudCapabilityCache(app)
+        cache.invalidate()
         val loads = AtomicInteger(0)
         val loader = {
             loads.incrementAndGet()
             CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true), CloudToolsCredentials())
         }
 
-        val first = directory.currentCloudConfig(nowNanos = 1_000_000_000L, loader = loader)
-        val second = directory.currentCloudConfig(nowNanos = 2_000_000_000L, loader = loader)
+        val first = cache.current(nowNanos = 1_000_000_000L, loader = loader)
+        val second = cache.current(nowNanos = 2_000_000_000L, loader = loader)
         assertSame(first, second)
         assertEquals(1, loads.get())
 
         // Settings/credential mutation bumps generation -> immediate cache miss even within TTL
         CloudToolsSettingsRepository.bumpCacheGeneration()
-        val afterMutation = directory.currentCloudConfig(nowNanos = 2_500_000_000L, loader = loader)
+        val afterMutation = cache.current(nowNanos = 2_500_000_000L, loader = loader)
         assertNotSame(first, afterMutation)
         assertEquals(2, loads.get())
 
         // Advancing beyond 3s TTL -> refreshes
-        val afterTtl = directory.currentCloudConfig(nowNanos = 6_000_000_000L, loader = loader)
+        val afterTtl = cache.current(nowNanos = 6_000_000_000L, loader = loader)
         assertNotSame(afterMutation, afterTtl)
         assertEquals(3, loads.get())
 
         // Transient failure must not poison cache and CancellationException must propagate
-        directory.invalidateCloudConfigCache()
-        val failed = directory.currentCloudConfig(nowNanos = 7_000_000_000L, loader = { throw IllegalStateException("transient") })
+        cache.invalidate()
+        val failed = cache.current(nowNanos = 7_000_000_000L, loader = { throw IllegalStateException("transient") })
         assertEquals(null, failed)
-        val recovered = directory.currentCloudConfig(nowNanos = 7_100_000_000L, loader = loader)
+        val recovered = cache.current(nowNanos = 7_100_000_000L, loader = loader)
         assertTrue(recovered != null)
         assertEquals(4, loads.get())
 
-        directory.invalidateCloudConfigCache()
+        cache.invalidate()
         try {
-            directory.currentCloudConfig(nowNanos = 8_000_000_000L, loader = { throw CancellationException("cancelled") })
+            cache.current(nowNanos = 8_000_000_000L, loader = { throw CancellationException("cancelled") })
             fail("Expected CancellationException to propagate")
         } catch (_: CancellationException) {
             // expected

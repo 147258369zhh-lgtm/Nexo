@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.model
 
+import io.github.mangi.nexo.application.model.modelHealthLabel
+import io.github.mangi.nexo.application.model.modelCatalogDetails
 import io.github.zhh_lgtm.nexo.ui.foundation.ModelSearchQuery
 import androidx.compose.runtime.Immutable
 import io.github.mangi.nexo.data.model.Model

@@ -5,7 +5,7 @@ import io.github.mangi.nexo.agent.prompt.PromptPresetResources
 import io.github.mangi.nexo.agent.prompt.PromptScopeBinding
 import io.github.mangi.nexo.agent.prompt.PromptTarget
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
-import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.application.prompt.PreparedPromptPreset
 import io.github.mangi.nexo.data.repository.DraftPreset
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.mangi.nexo.data.model.ConversationSubject
@@ -319,10 +319,11 @@ class ComposerDraftStoreTest {
         override fun bindNewConversationDefault(conversationId: String): Boolean = true
         var prepareGate = CompletableDeferred(Unit)
         var bound: PromptScopeBinding? = null
-        override suspend fun preparePreset(preset: DraftPreset, text: String): io.github.mangi.nexo.application.prompt.PreparedPromptPreset {
+        override suspend fun preparePreset(preset: DraftPreset, text: String): PreparedPromptPreset {
             prepareGate.await()
-            return PromptPresetAccess.resolve(PromptTemplate(id = preset.id, name = preset.name,
-                preset = PromptPresetResources(requirements = "按周整理")), text) { null }
+            val template = PromptTemplate(id = preset.id, name = preset.name,
+                preset = PromptPresetResources(requirements = "按周整理"))
+            return PreparedPromptPreset(template, template.preset.request(text, null), emptyList())
         }
         override fun bindPreset(template: PromptTemplate, conversationId: String): PromptTemplateStore.SubmissionBinding {
             val next = PromptScopeBinding(template.id, PromptTarget.conversation(conversationId))

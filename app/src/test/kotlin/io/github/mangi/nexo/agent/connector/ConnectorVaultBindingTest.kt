@@ -49,17 +49,17 @@ class ConnectorVaultBindingTest {
             ))
             login("one", "sid=one")
             login("two", "sid=two")
-            createNetworkConnector("rest", url, null, security, vault, "one").use {
+            connectorNetwork(vault).open("rest", url, null, security, "one").use {
                 assertTrue(it.invoke(request).success)
                 login("one", "sid=replaced")
                 assertEquals("VAULT_CREDENTIAL_MISSING", runCatching { it.invoke(request) }.exceptionOrNull()?.message)
             }
-            createNetworkConnector("rest", url, "other", security, vault, "one").use {
+            connectorNetwork(vault).open("rest", url, "other", security, "one").use {
                 assertTrue(vault.delete("one"))
                 assertEquals("VAULT_CREDENTIAL_MISSING", runCatching { it.invoke(request) }.exceptionOrNull()?.message)
             }
             assertEquals(listOf("sid=one"), received)
-            createNetworkConnector("rest", url, null, security, vault, null).use {
+            connectorNetwork(vault).open("rest", url, null, security, null).use {
                 assertTrue(it.invoke(request).success)
             }
             assertEquals(listOf("sid=one", "sid=two"), received)
@@ -84,18 +84,18 @@ class ConnectorVaultBindingTest {
                 Triple(url, id, vault), Triple(url, id, wrongKey),
             )) {
                 val failure = runCatching {
-                    createNetworkConnector("rest", host, null, security, repo, entry).use { it.invoke(request) }
+                    connectorNetwork(repo).open("rest", host, null, security, entry).use { it.invoke(request) }
                 }.exceptionOrNull()
                 assertEquals("VAULT_CREDENTIAL_MISSING", failure?.message)
             }
-            val saved = ConnectorConfigStore(app).save(SavedConnectorConfig(
+            val saved = connectorConfigStore(app).save(SavedConnectorConfig(
                 id = "saved", name = "Saved", protocol = "rest", endpoint = url, vaultEntryId = "missing",
             ))
             assertEquals("VAULT_CREDENTIAL_MISSING", runCatching {
-                createSavedConnector(app, saved, null, security).use { it.probe() }
+                connectorTransports(app).saved(saved, null, security).use { it.probe() }
             }.exceptionOrNull()?.message)
             assertEquals("VAULT_CREDENTIAL_MISSING", runCatching {
-                ConnectorTool.execute(app, JSONObject().put("action", "probe").put("protocol", "rest")
+                connectorTool(app).execute(JSONObject().put("action", "probe").put("protocol", "rest")
                     .put("endpoint", url).put("vault_entry_id", "missing"))
             }.exceptionOrNull()?.message)
         } finally {

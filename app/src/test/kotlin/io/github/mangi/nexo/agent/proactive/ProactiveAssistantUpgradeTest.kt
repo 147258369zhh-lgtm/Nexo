@@ -6,6 +6,7 @@ import org.robolectric.RuntimeEnvironment
 import io.github.mangi.nexo.fork.tasks.AttentionGovernanceEngine
 import io.github.mangi.nexo.fork.tasks.AttentionGovernancePrefs
 import io.github.mangi.nexo.fork.tasks.AutomationEventIngress
+import io.github.mangi.nexo.fork.tasks.AutomationTriggers
 import io.github.mangi.nexo.fork.tasks.CommitmentItem
 import io.github.mangi.nexo.fork.tasks.ProactiveContextDataSource
 import io.github.mangi.nexo.fork.tasks.ProactiveContextWatcher
@@ -17,6 +18,7 @@ import io.github.mangi.nexo.fork.tasks.ProactiveExecutionResult
 import io.github.mangi.nexo.fork.tasks.ProactiveNotificationClassifier
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalDraft
+import io.github.mangi.nexo.fork.tasks.ProactiveActions
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalUrgency
 import io.github.mangi.nexo.fork.tasks.ProactiveRoutineInference
@@ -140,10 +142,14 @@ class ProactiveAssistantUpgradeTest {
             urgency = ProactiveProposalUrgency.LOW,
             title = "高频习惯",
             shortSummary = "09:00 · 可建任务",
-            actionType = ProactiveProposalRepository.ACTION_CREATE_ROUTINE_TASK,
+            actionType = ProactiveActions.ACTION_CREATE_ROUTINE_TASK,
         )
         assertEquals(ProactiveDeliveryMode.SUPPRESSED, repo.submit(routineDraft).deliveryMode)
-        assertTrue(ProactiveRoutineInference.analyzeAndSubmitIfDue(context, nowMs = now).isEmpty())
+        assertTrue(
+            ProactiveRoutineInference.analyzeAndSubmitIfDue(
+                context, AutomationTriggers, ProactiveProposalRepository.Companion::forContext, nowMs = now,
+            ).isEmpty(),
+        )
 
         // 4. dailyProactiveCap (set to 2) caps non-digest nudges, while DIGEST still emits
         NexoAutomationDatabase.get(context).proactiveProposalDao().deleteAll()
@@ -156,7 +162,7 @@ class ProactiveAssistantUpgradeTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "账单 $i",
                     shortSummary = "核对",
-                    actionType = ProactiveProposalRepository.ACTION_REVIEW_BILL,
+                    actionType = ProactiveActions.ACTION_REVIEW_BILL,
                 ),
             )
             assertNotNull("Nudge #$i should succeed under cap=2", res.proposal)
@@ -168,7 +174,7 @@ class ProactiveAssistantUpgradeTest {
                 urgency = ProactiveProposalUrgency.NORMAL,
                 title = "账单 3",
                 shortSummary = "核对",
-                actionType = ProactiveProposalRepository.ACTION_REVIEW_BILL,
+                actionType = ProactiveActions.ACTION_REVIEW_BILL,
             ),
         )
         assertNull(capped.proposal)

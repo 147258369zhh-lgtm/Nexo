@@ -2,7 +2,6 @@ package io.github.mangi.nexo.agent.model
 
 import android.content.Context
 import io.github.mangi.nexo.agent.device.LocalNetworkFailureInterceptor
-import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager
 import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
@@ -17,13 +16,13 @@ import java.util.concurrent.TimeUnit
  */
 object AgentHttpClient {
 
-    private data class NetworkContext(val app: Context, val permissionMessage: Int)
+    private data class NetworkContext(val denied: () -> Boolean, val message: () -> String)
 
     @Volatile private var networkContext: NetworkContext? = null
 
-    fun initialize(context: Context, permissionMessage: Int) {
+    fun initialize(context: Context, permissionMessage: Int, accessDenied: (Context) -> Boolean) {
         val app = context.applicationContext
-        networkContext = NetworkContext(app, permissionMessage)
+        networkContext = NetworkContext({ accessDenied(app) }, { app.getString(permissionMessage) })
         runCatching { NexoGlobalTailscaleManager.initializeAsync(app) }
     }
 
@@ -101,8 +100,8 @@ object AgentHttpClient {
         OkHttpClient.Builder()
             .proxySelector(NexoNetworkProxyProvider.proxySelector(TailscaleTrafficScope.GENERAL))
             .addInterceptor(LocalNetworkFailureInterceptor(
-                accessDenied = { networkContext?.app?.let(LocalNetworkPermission::accessState) == LocalNetworkPermission.AccessState.DENIED },
-                permissionMessage = { checkNotNull(networkContext).let { it.app.getString(it.permissionMessage) } },
+                accessDenied = { networkContext?.denied?.invoke() == true },
+                permissionMessage = { checkNotNull(networkContext).message() },
             ))
             .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.mangi.nexo.application.capability.providerGuide
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
@@ -9,9 +10,6 @@ import io.github.mangi.nexo.agent.voice.LocalSpeechKind
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.repository.*
 import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import io.github.mangi.nexo.agent.voice.localSpeechKind
 
 @Composable
@@ -27,19 +25,7 @@ internal fun ConfiguredSpeechPreference(settings: SpeechSettings, synthesis: Boo
     } }
     val choices by produceState<List<ConfiguredCapabilities.SpeechChoice>>(emptyList(), settings, synthesis, providers, cloud, revision, hasLocal, includeSetup) {
         value = emptyList()
-        value = withContext(Dispatchers.IO) {
-            try {
-                val speech = try { SpeechSettingsRepository.credentials(context) }
-                    catch (_: SpeechCredentialsUnavailable) { null }
-                val cloudConnection = cloud?.let { config ->
-                    try { config to CloudToolsSettingsRepository.credentials(context) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { null }
-                }
-                ConfiguredCapabilities.speechChoices(settings, speech, providers, cloudConnection, synthesis, hasLocal, includeSetup = includeSetup)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { emptyList() }
-        }
+        value = providerGuide.choices(context, settings, providers, cloud, synthesis, hasLocal, includeSetup)
     }
     val labels = choices.map { option ->
         val service = option.asr?.label() ?: option.tts?.label().orEmpty()

@@ -1,7 +1,10 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.mangi.nexo.agent.model.ConversationMessage
-import io.github.mangi.nexo.agent.roleplay.*
+import io.github.mangi.nexo.data.model.RoleplayBinding
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayReplyRevision
 import io.github.mangi.nexo.data.db.ConversationBranchEntity
 import io.github.mangi.nexo.ui.model.*
 import org.json.JSONArray

@@ -3,7 +3,6 @@ package io.github.mangi.nexo.application.tasks
 import android.content.Context
 import io.github.mangi.nexo.fork.tasks.AutomationEventStore
 import io.github.mangi.nexo.fork.tasks.TaskExecutionHistory
-import io.github.mangi.nexo.fork.projects.ProjectSubjectOption
 import io.github.mangi.nexo.fork.tasks.AutomationTrigger
 import io.github.mangi.nexo.fork.tasks.AgentTaskAttentionEntity
 import io.github.mangi.nexo.fork.tasks.AgentTaskDefinitionEntity
@@ -20,7 +19,7 @@ class AutomationQueries(
     private val storage: (Context) -> AutomationEventStore,
     private val trace: TaskExecutionHistory<*>,
     private val wakeupPlan: (Context) -> TaskWakeupPlan,
-    private val subjects: suspend (Context) -> List<ProjectSubjectOption>,
+    private val subjects: suspend (Context) -> List<MemoryOption>,
     private val skills: (Context) -> List<SkillOption>,
     private val groups: () -> Map<String, List<String>>,
 ) {
@@ -53,7 +52,7 @@ class AutomationQueries(
     }
 
     suspend fun memoryOptions(context: Context): List<MemoryOption> =
-        subjects(context).map { MemoryOption(it.type, it.id, it.title) }
+        subjects(context)
 
     fun enabledSkills(context: Context): List<SkillOption> = skills(context)
 

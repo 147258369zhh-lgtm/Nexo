@@ -207,8 +207,7 @@ object MailCapabilityBusAdapter {
         inboxChecker: (suspend (MailPreset) -> MailCheck)? = null,
         mailSender: (suspend (MailPreset, StoredMailCredential, MailSendRequest) -> Unit)? = null,
     ): RunHostBinding {
-        val appContext = context.applicationContext
-        val connection = MailConnection(appContext, custodian.a2aSecretStore())
+        val connection = MailConnection(custodian.a2aSecretStore())
         val resolvedChecker: suspend (MailPreset) -> MailCheck = inboxChecker ?: { preset -> connection.check(preset) }
         val resolvedSender: suspend (MailPreset, StoredMailCredential, MailSendRequest) -> Unit =
             mailSender ?: ::sendViaSmtp

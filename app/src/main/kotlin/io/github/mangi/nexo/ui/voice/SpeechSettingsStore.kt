@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.voice.SpeechCredentialPolicy
+import io.github.mangi.nexo.agent.voice.appSpeechSettingsEditor
 import io.github.mangi.nexo.agent.voice.SpeechFailure
 import io.github.mangi.nexo.agent.voice.SpeechInputController
 import io.github.mangi.nexo.agent.voice.SpeechPlaybackController
@@ -13,7 +13,6 @@ import io.github.mangi.nexo.data.model.SpeechCredentialField
 import io.github.mangi.nexo.data.model.SpeechCredentials
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.repository.SpeechCredentialsUnavailable
-import io.github.mangi.nexo.data.repository.SpeechSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -36,7 +35,7 @@ internal class SpeechSettingsStore(
         private set
     var credentialsAvailable by mutableStateOf(false)
         private set
-    private val credentialChanges = mutableMapOf<SpeechCredentialField, String>()
+    val editor = appSpeechSettingsEditor(context)
     var message by mutableStateOf<String?>(null)
         private set
     var messageIsError by mutableStateOf(false)
@@ -51,14 +50,14 @@ internal class SpeechSettingsStore(
     init {
         scope.launch {
             io.github.mangi.nexo.data.repository.ServiceConnectionsRepository.changes.collect {
-                if (loaded && !saving && credentialChanges.isEmpty()) retryCredentials()
+                if (loaded && !saving && !editor.hasCredentialChanges) retryCredentials()
             }
         }
         scope.launch {
             try {
-                settings = SpeechSettingsRepository.settings()
+                settings = editor.loadSettings()
                 try {
-                    credentials = SpeechSettingsRepository.credentials(context)
+                    credentials = editor.loadCredentials()
                     credentialsAvailable = true
                 } catch (_: SpeechCredentialsUnavailable) {
                     message = context.getString(R.string.speech_credentials_lost)
@@ -88,8 +87,7 @@ internal class SpeechSettingsStore(
         }
         stop()
         recognitionTestResult = null
-        credentials = credentials.withValue(field, value)
-        credentialChanges[field] = value
+        credentials = editor.changeCredential(credentials, field, value)
         message = null
     }
 
@@ -97,7 +95,7 @@ internal class SpeechSettingsStore(
         if (saving || !loaded) return
         scope.launch {
             try {
-                credentials = SpeechSettingsRepository.credentials(context)
+                credentials = editor.loadCredentials()
                 credentialsAvailable = true
                 message = null
             } catch (error: Exception) {
@@ -124,22 +122,12 @@ internal class SpeechSettingsStore(
         if (!loaded || saving) return
         val config = settings
         val secrets = credentials
-        val changes = credentialChanges.toMap()
+        val saveDraft = editor.prepareSave(config, secrets, synthesis)
         stop()
         saving = true
         scope.launch {
             try {
-                if (synthesis != null && (!synthesis || config.tts != io.github.mangi.nexo.data.model.TtsProvider.NONE)) {
-                    val effective = SpeechCredentialPolicy.resolve(context, config, secrets, synthesis)
-                    io.github.mangi.nexo.agent.voice.validateSpeechSettings(config, effective, synthesis)
-                }
-                if (changes.isNotEmpty()) {
-                    SpeechSettingsRepository.updateCredentials(context, changes)
-                    changes.forEach { (field, value) ->
-                        if (credentialChanges[field] == value) credentialChanges.remove(field)
-                    }
-                }
-                SpeechSettingsRepository.save(config)
+                saveDraft()
                 message = context.getString(
                     if (settings === config && credentials === secrets) {
                         R.string.speech_saved

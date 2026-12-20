@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.ProviderHeaderDraft
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.webkit.MimeTypeMap
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
@@ -45,17 +46,17 @@ object VerifiedFileDelivery {
                 .put("delivery_verified", false).put("subject_verified", false)
         }
         try {
-            val workspace = WorkspacePaths.workspace(context.filesDir).canonicalFile
+            val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
             val original = inRoot(workspace, source) ?: return@locked failed("DELIVERY_OUTSIDE_WORKSPACE")
             val relative = original.relativeTo(workspace).invariantSeparatorsPath
             if (relative.length > 1024 || relative.startsWith("artifacts/delivered/")) {
                 return@locked failed("DELIVERY_PATH_INVALID")
             }
             val outputKey = relative.split('/').let { parts ->
-                val index = parts.indexOf(WorkspacePaths.ROOT)
+                val index = parts.indexOf(WorkspaceLayout.OUTPUT_ROOT)
                 if (index < 0) null else parts.getOrNull(index + 1)
             }
-            if (outputKey != null && outputKey != WorkspacePaths.relative(owner.run).substringAfter('/')) {
+            if (outputKey != null && outputKey != WorkspaceLayout.outputRelative(owner.run).substringAfter('/')) {
                 return@locked failed("DELIVERY_SUBJECT_MISMATCH")
             }
             val size = original.length()

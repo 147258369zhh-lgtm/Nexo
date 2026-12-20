@@ -1,23 +1,16 @@
 package io.github.mangi.nexo.ui.app
 
-import android.Manifest
+import io.github.mangi.nexo.agent.permission.normalizePairingCode
+import io.github.mangi.nexo.agent.permission.permissionHealthMonitor
+import io.github.mangi.nexo.agent.permission.PermissionHealthSnapshot
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityHealth
-import io.github.mangi.nexo.agent.accessibility.RootAccessibilityRecovery
 import io.github.mangi.nexo.agent.accessibility.RootAccessibilityRecoveryStatus
 import io.github.mangi.nexo.agent.device.DeviceLocationProvider
-import io.github.mangi.nexo.agent.device.DeviceRuntimeSnapshot
-import io.github.mangi.nexo.agent.device.privileged.NexoPrivilegedServerClient
 import io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime
-import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.permission.NexoAndroidPermissionRegistry
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedServerHealth
@@ -29,12 +22,7 @@ import io.github.mangi.nexo.ui.model.PermissionHealthItemUi
 import io.github.mangi.nexo.ui.model.PermissionHealthUiState
 import io.github.mangi.nexo.ui.model.PermissionStatusUi
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** 权限健康检查；Root 授权状态变化时自动刷新。 */
 internal class PermissionHealthStore(
@@ -46,55 +34,26 @@ internal class PermissionHealthStore(
     var permissionHealthState by mutableStateOf(PermissionHealthUiState(emptyList()))
         private set
 
-    private var permissionRefreshJob: Job? = null
-    private var permissionMode = AgentPermissionMode.SMART_APPROVAL
     private var wirelessAdbBusy = false
     private var wirelessAdbMessage = ""
-
-    init {
-        scope.launch {
-            RootAccess.state.collectLatest { refreshPermissionHealth() }
-        }
-        scope.launch {
-            WirelessAdbRuntime.connectionChanges.collectLatest { refreshPermissionHealth() }
-        }
-        scope.launch {
-            AgentAccessibilityHealth.observeChanges(appContext).collectLatest { refreshPermissionHealth() }
-        }
-        scope.launch {
-            RootAccessibilityRecovery.state.collectLatest { refreshPermissionHealth() }
-        }
-        scope.launch {
-            AgentPermissionPolicy.modeFlow().collectLatest { mode ->
-                permissionMode = mode
-                refreshPermissionHealth()
-            }
-        }
-        scope.launch {
-            NexoPrivilegedServerClient.default().health.collectLatest {
-                refreshPermissionHealth()
-            }
-        }
-    }
-
-    fun refreshPermissionHealth() {
-        permissionRefreshJob?.cancel()
-        permissionRefreshJob = scope.launch(Dispatchers.IO) {
-            // Root, recovery, permission mode and accessibility emit together on resume.
-            // Coalesce the burst before starting non-cancellable PackageManager/Binder work.
-            delay(80)
-            val runtime = DeviceRuntimeSnapshot.capture(appContext)
-            val refreshed = buildPermissionHealthState(appContext, permissionMode, runtime).copy(
-                wirelessAdb = wirelessAdbState(runtime.wirelessAdb),
+    private val monitor = permissionHealthMonitor(
+        appContext, scope,
+        project = { snapshot ->
+            snapshot.buildPermissionHealthState(appContext).copy(
+                wirelessAdb = wirelessAdbState(snapshot.runtime.wirelessAdb),
             )
-            withContext(Dispatchers.Main) { permissionHealthState = refreshed }
-        }
-    }
+        },
+        publish = { permissionHealthState = it },
+    )
+
+    init { monitor.observe() }
+
+    fun refreshPermissionHealth() = monitor.refresh()
 
     fun pairWirelessAdb(code: String) {
         if (wirelessAdbBusy) return
-        val normalized = code.filter(Char::isDigit).take(6)
-        if (normalized.length != 6) {
+        val normalized = normalizePairingCode(code)
+        if (normalized == null) {
             wirelessAdbMessage = "请输入系统配对页显示的 6 位配对码"
             refreshPermissionHealth()
             return
@@ -102,9 +61,8 @@ internal class PermissionHealthStore(
         wirelessAdbBusy = true
         wirelessAdbMessage = "正在发现本机配对服务"
         refreshPermissionHealth()
-        scope.launch(Dispatchers.IO) {
-            val secret = normalized.toCharArray()
-            val result = io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.pair(appContext, secret)
+        scope.launch {
+            val result = monitor.pair(normalized)
             val message = when (result) {
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbPairClient.PairResult.Paired -> "已配对并启用"
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbPairClient.PairResult.PairingServiceNotFound -> "未发现本机配对服务，请打开系统的无线调试配对码页面后重试"
@@ -118,21 +76,17 @@ internal class PermissionHealthStore(
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbPairClient.PairResult.LocalNetworkPermissionRequired -> "请先在系统权限中允许 Nexo 访问本地网络"
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbPairClient.PairResult.ProtocolFailure -> "无线调试配对协议响应无效"
             }
-            withContext(Dispatchers.Main) {
-                wirelessAdbBusy = false
-                wirelessAdbMessage = message
-                refreshPermissionHealth()
-            }
+            wirelessAdbBusy = false
+            wirelessAdbMessage = message
+            refreshPermissionHealth()
         }
     }
 
     fun setWirelessAdbEnabled(enabled: Boolean) {
-        scope.launch(Dispatchers.IO) {
-            io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.setEnabled(appContext, enabled)
-            withContext(Dispatchers.Main) {
-                wirelessAdbMessage = if (enabled) "无线 ADB 控制已启用" else "无线 ADB 控制已停用"
-                refreshPermissionHealth()
-            }
+        scope.launch {
+            monitor.enableWirelessAdb(enabled)
+            wirelessAdbMessage = if (enabled) "无线 ADB 控制已启用" else "无线 ADB 控制已停用"
+            refreshPermissionHealth()
         }
     }
 
@@ -140,8 +94,8 @@ internal class PermissionHealthStore(
         if (wirelessAdbBusy) return
         wirelessAdbBusy = true
         refreshPermissionHealth()
-        scope.launch(Dispatchers.IO) {
-            val result = io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.checkConnection(appContext)
+        scope.launch {
+            val result = monitor.checkWirelessAdb()
             val message = when (result) {
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.ConnectionResult.Connected -> "无线调试连接正常"
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.ConnectionResult.Revoked,
@@ -152,21 +106,17 @@ internal class PermissionHealthStore(
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.ConnectionResult.NotDiscovered -> "未发现无线调试连接服务，请确认系统无线调试已开启"
                 io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.ConnectionResult.ConnectionFailed -> "无线调试连接失败，请确认系统授权仍有效"
             }
-            withContext(Dispatchers.Main) {
-                wirelessAdbBusy = false
-                wirelessAdbMessage = message
-                refreshPermissionHealth()
-            }
+            wirelessAdbBusy = false
+            wirelessAdbMessage = message
+            refreshPermissionHealth()
         }
     }
 
     fun forgetWirelessAdb() {
-        scope.launch(Dispatchers.IO) {
-            val removed = io.github.mangi.nexo.agent.device.wirelessadb.WirelessAdbRuntime.forget(appContext)
-            withContext(Dispatchers.Main) {
-                wirelessAdbMessage = if (removed) "已移除本机配对身份" else "配对身份清理未完成，请重试"
-                refreshPermissionHealth()
-            }
+        scope.launch {
+            val removed = monitor.forgetWirelessAdb()
+            wirelessAdbMessage = if (removed) "已移除本机配对身份" else "配对身份清理未完成，请重试"
+            refreshPermissionHealth()
         }
     }
 
@@ -181,32 +131,22 @@ internal class PermissionHealthStore(
     }
 
     fun setRootAccessibilityRecovery(enabled: Boolean) {
-        scope.launch(Dispatchers.IO) {
-            RootAccessibilityRecovery.setEnabled(appContext, enabled)
-            withContext(Dispatchers.Main) { refreshPermissionHealth() }
+        scope.launch {
+            monitor.enableRecovery(enabled)
+            refreshPermissionHealth()
         }
     }
 
     fun retryRootAccessibilityRecovery(): Boolean {
-        return RootAccessibilityRecovery.retry(appContext)
+        return monitor.retryRecovery()
     }
 
     fun setAgentPermissionMode(mode: AgentPermissionMode) {
-        scope.launch(Dispatchers.IO) {
-            AgentPermissionPolicy.setMode(mode)
+        scope.launch {
+            monitor.updateMode(mode)
         }
     }
 }
-
-/** Runtime permissions already represented by dedicated top-level capability items. */
-internal val DEDUPED_RUNTIME_PERMISSIONS: Set<String> = setOf(
-    Manifest.permission.RECORD_AUDIO,
-    Manifest.permission.ACCESS_FINE_LOCATION,
-    Manifest.permission.ACCESS_COARSE_LOCATION,
-    Manifest.permission.READ_CALENDAR,
-    Manifest.permission.WRITE_CALENDAR,
-    Manifest.permission.POST_NOTIFICATIONS,
-)
 
 private fun PermissionStatusUi.sortPriority(): Int = when (this) {
     PermissionStatusUi.Missing -> 0
@@ -220,24 +160,8 @@ internal fun List<PermissionHealthItemUi>.sortedByActionPriority(): List<Permiss
         .sortedWith(compareBy<IndexedValue<PermissionHealthItemUi>>({ it.value.status.sortPriority() }, { it.index }))
         .map { it.value }
 
-private fun buildPermissionHealthState(
-    context: Context, permissionMode: AgentPermissionMode, runtime: DeviceRuntimeSnapshot,
-): PermissionHealthUiState {
-    val backgroundRunningEnabled = isIgnoringBatteryOptimizations(context)
-    val overlayEnabled = Settings.canDrawOverlays(context)
-    val appListEnabled = hasAppListAccess(context)
-    val microphoneEnabled = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    val rootEnabled = runtime.root.isGranted
-    val notificationsEnabled = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
-    val calendarGranted = io.github.mangi.nexo.agent.device.CalendarPermissions.granted(context, true)
-    val locationAccess = DeviceLocationProvider.accessState(context)
-    val notificationHistoryEnabled = io.github.mangi.nexo.agent.device.AgentNotificationHistoryService.isEnabled(context)
-    val usageAccessEnabled = io.github.mangi.nexo.agent.tool.AgentPersonalContextTools.hasUsageAccess(context)
-    val exactAlarmGranted = NexoAndroidPermissionRegistry.isExactAlarmGranted(context)
-    val writeSettingsGranted = NexoAndroidPermissionRegistry.isWriteSettingsGranted(context)
-    val allFilesGranted = NexoAndroidPermissionRegistry.isAllFilesGranted()
-    val recovery = RootAccessibilityRecovery.state.value
-    val accessibilityItem = accessibilityPermissionHealthItem(context).let { raw ->
+private fun PermissionHealthSnapshot.buildPermissionHealthState(context: Context): PermissionHealthUiState {
+    val accessibilityItem = accessibilityPermissionHealthItem(context, accessibility).let { raw ->
         raw.copy(
             summary = when (raw.status) {
                 PermissionStatusUi.Warning -> "服务已断开"
@@ -246,18 +170,17 @@ private fun buildPermissionHealthState(
             requiredForCore = true,
         )
     }
-    val localNetworkItem = localNetworkPermissionHealthItem(context)?.copy(
+    val localNetworkItem = localNetworkPermissionHealthItem(context, localNetwork)?.copy(
         summary = "",
         requiredForCore = true,
     )
-    val privilegedClient = NexoPrivilegedServerClient.default()
     val privilegedControl = buildPrivilegedControlUi(
         health = runtime.privilegedServer,
-        activeTier = privilegedClient.activeTier(context),
+        activeTier = activeTier,
         rootGranted = rootEnabled,
-        rootRevoked = privilegedClient.isTierRevoked(PrivilegedTier.TIER_1_ROOT),
+        rootRevoked = rootRevoked,
         wirelessAdbReady = runtime.wirelessAdb.paired && runtime.wirelessAdb.enabled,
-        wirelessAdbRevoked = privilegedClient.isTierRevoked(PrivilegedTier.TIER_2_WIRELESS_ADB),
+        wirelessAdbRevoked = wirelessAdbRevoked,
         accessibilityAvailable = accessibilityItem.status == PermissionStatusUi.Available,
     )
 
@@ -369,10 +292,7 @@ private fun buildPermissionHealthState(
             primaryActionLabel = if (appListEnabled) null else context.getString(R.string.state_ui_to_open_13ec17),
             requiredForCore = false,
         ),
-        notificationPolicyPermissionHealthItem(
-            context.getSystemService(android.app.NotificationManager::class.java)
-                ?.isNotificationPolicyAccessGranted == true,
-        ),
+        notificationPolicyPermissionHealthItem(notificationPolicyGranted),
         PermissionHealthItemUi(
             id = "write_settings",
             title = "修改系统设置",
@@ -383,10 +303,8 @@ private fun buildPermissionHealthState(
         ),
     ).sortedByActionPriority()
 
-    val advancedRuntimeItems = NexoAndroidPermissionRegistry.individualRuntimeSpecs
-        .filterNot { it.permission in DEDUPED_RUNTIME_PERMISSIONS }
-        .map { spec ->
-            val granted = NexoAndroidPermissionRegistry.isGranted(context, spec.permission)
+    val advancedRuntimeItems = individualGrants
+        .map { (spec, granted) ->
             PermissionHealthItemUi(
                 id = "${NexoAndroidPermissionRegistry.INDIVIDUAL_PERMISSION_PREFIX}${spec.permission}",
                 title = spec.title,
@@ -403,11 +321,8 @@ private fun buildPermissionHealthState(
         privilegedControl = privilegedControl,
         rootAccessibilityRecovery = RootAccessibilityRecoveryUi(
             enabled = recovery.enabled,
-            canToggle = rootEnabled || recovery.enabled,
-            canRetry = recovery.enabled && rootEnabled && recovery.status in setOf(
-                RootAccessibilityRecoveryStatus.FAILED, RootAccessibilityRecoveryStatus.EXHAUSTED,
-                RootAccessibilityRecoveryStatus.WAITING,
-            ),
+            canToggle = canToggleRecovery,
+            canRetry = canRetryRecovery,
             summary = context.getString(when {
                 !rootEnabled -> R.string.recovery_root_required
                 else -> when (recovery.status) {
@@ -469,18 +384,3 @@ internal fun notificationPolicyPermissionHealthItem(granted: Boolean) = Permissi
     primaryActionLabel = if (granted) null else "设置",
     requiredForCore = false,
 )
-
-private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    return powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
-}
-
-private fun hasAppListAccess(context: Context): Boolean {
-    return try {
-        val pm = context.packageManager
-        val packages = pm.getInstalledPackages(0)
-        packages.size > 10
-    } catch (e: Exception) {
-        false
-    }
-}

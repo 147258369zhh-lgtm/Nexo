@@ -32,10 +32,10 @@ android {
 }
 
 dependencies {
-    api(project(":agent-settings"))
-    api(project(":agent-automation"))
-    api(project(":agent-runtime-core"))
-    api(project(":agent-subagent"))
+    implementation(project(":agent-settings"))
+    implementation(project(":agent-automation"))
+    implementation(project(":agent-runtime-core"))
+    implementation(project(":agent-subagent"))
     implementation(project(":agent-media"))
     testImplementation(libs.junit)
     testImplementation(libs.json)

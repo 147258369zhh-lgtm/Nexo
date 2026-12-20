@@ -37,30 +37,17 @@ internal object TaskMemoryContextLoader {
         val db = LearningDatabase.get(context)
         val now = System.currentTimeMillis()
         val repository = MemoryReviewRepository(db) { now }
-        val routed = TaskMemoryRetriever(repository) { name, failure ->
+        val memory = TaskMemoryRetriever(repository) { name, failure ->
             AndroidAgentLogger.warn("Memory $name source unavailable: type=${failure.safeLogType()}")
-        }.route(allowed, query, contextWindow, includeCrossProject, now) {
+        }.loadContext(allowed, query, contextWindow, includeCrossProject, now) {
             SqliteEmbeddingSemanticScorer.ifAvailable(context)
         }
 
         val app = context.applicationContext
-        val memory = AgentMemoryContext(
-            enabled = true,
-            revision = "",
-            byteSize = 0,
-            coreContent = routed.boundedEntries.joinToString("\n\n") { it.renderedText },
-            coreTruncated = routed.boundedEntries.size < routed.selected.size,
-            headingIndex = routed.boundedHeadingIndex,
-            composedHeadingIndex = routed.headingIndex,
-            coreBudgetChars = routed.coreBudgetChars,
-            selectedEntries = routed.selected.map { it.renderedText },
-            selectedTrace = routed.selected.map { item ->
-                val e = item.candidate.entry
-                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString(), item.candidate.pinned)
-            },
-        )
         return memory.copy(recordConfirmedUsage = { operationId, request ->
-            MemoryPromptUsage.recordConfirmedProviderRequest(app, operationId, request, memory)
+            MemoryPromptProjection.recordConfirmedProviderRequest(operationId, request, memory) { receipts, ids, time ->
+                MemoryPromptUsage.record(app, receipts, ids, time)
+            }
         })
     }
 }

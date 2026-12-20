@@ -32,11 +32,10 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.memory.LocalEmbeddingMemoryProvider
 import io.github.mangi.nexo.agent.model.LocalEmbeddingRuntimePhase
 import io.github.mangi.nexo.agent.model.LocalModelApplicationService
-import io.github.mangi.nexo.agent.model.LocalModelLaunchDecision
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchDecision
 import io.github.mangi.nexo.agent.model.LocalModelNativeCrashGuard
 import io.github.mangi.nexo.agent.model.NativeCrashGuardStatus
-import io.github.mangi.nexo.agent.model.localModelLaunchDecision
-import io.github.mangi.nexo.agent.model.supportsBuiltInRuntime
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchPolicy
 import io.github.mangi.nexo.agent.runtime.LocalModelMetricsStore
 import io.github.mangi.nexo.agent.voice.LocalSpeechKind
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntimePhase
@@ -83,12 +82,6 @@ private const val TAB_MODELS = 1
 private const val TAB_RUNTIME = 2
 private const val TAB_TOOLS = 3
 private const val NOTICE_AUTO_DISMISS_MS = 3_500L
-
-internal val LocalServicePresets = listOf(
-    "Ollama" to "http://127.0.0.1:11434/v1",
-    "LM Studio" to "http://127.0.0.1:1234/v1",
-    "llama.cpp" to "http://127.0.0.1:8080/v1",
-)
 
 @Composable
 internal fun LocalModelsScreen(
@@ -299,7 +292,7 @@ internal fun LocalModelsScreen(
     suspend fun finishImport(record: LocalModelRecord) {
         LocalModelCatalogService.refresh()
         selectedRuntimeId = record.id
-        when (localModelLaunchDecision(
+        when (LocalModelLaunchPolicy.decide(
             startAfterDownload = false,
             format = record.format,
             settings = record.runtimeSettings,
@@ -350,7 +343,7 @@ internal fun LocalModelsScreen(
         if (current == null || models.none { it.id == current }) {
             selectedRuntimeId = runtime.recordId?.takeIf { id -> models.any { it.id == id } }
                 ?: models.firstOrNull { it.sourceUrl == LocalModelPreset.Qwen3DynamicInt4.url }?.id
-                ?: models.firstOrNull { it.format.supportsBuiltInRuntime() }?.id
+                ?: models.firstOrNull { LocalModelLaunchPolicy.supportsBuiltInRuntime(it.format) }?.id
                 ?: models.firstOrNull()?.id
         }
     }
@@ -365,7 +358,7 @@ internal fun LocalModelsScreen(
                     selectedRuntimeId = completed.id
                     if (startAfterRecommendationDownload && localSpeechKind(completed) != null) {
                         startRecord(completed)
-                    } else when (localModelLaunchDecision(
+                    } else when (LocalModelLaunchPolicy.decide(
                         startAfterDownload = startAfterRecommendationDownload,
                         format = completed.format,
                         settings = completed.runtimeSettings,
@@ -911,7 +904,7 @@ internal fun LocalModelsScreen(
                 }
             }
             TAB_TOOLS -> {
-                val records = parameterModels.filter { it.supportsTools && it.format.supportsBuiltInRuntime() &&
+                val records = parameterModels.filter { it.supportsTools && LocalModelLaunchPolicy.supportsBuiltInRuntime(it.format) &&
                     it.runtime.name.startsWith("BUILT_IN_") && localSpeechKind(it) == null }
                 if (records.isEmpty()) {
                     item(key = "tools_empty") {
@@ -1009,45 +1002,4 @@ internal fun LocalModelsScreen(
             )
         }
     }
-}
-
-internal suspend fun discoverAndBindLocalService(
-    record: LocalModelRecord,
-    contextWindow: Int,
-): String {
-    var lastFailure: Exception? = null
-    for ((label, endpoint) in LocalServicePresets) {
-        try {
-            val discovery = LocalModelPerformanceMonitor.discoverModels(endpoint)
-            if (discovery.modelIds.isEmpty()) continue
-            val serverModelId = chooseLocalServerModelId(discovery.modelIds, record.displayName)
-            LocalModelCatalogService.bindToProvider(
-                recordId = record.id,
-                endpoint = endpoint,
-                serverModelId = serverModelId,
-                contextWindow = contextWindow,
-                supportsTools = record.supportsTools,
-                supportsVision = record.supportsVision,
-            )
-            return "$label · $serverModelId"
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            lastFailure = failure
-        }
-    }
-    throw lastFailure ?: IllegalStateException("local service unavailable")
-}
-
-internal fun chooseLocalServerModelId(modelIds: List<String>, displayName: String): String {
-    if (modelIds.isEmpty()) return ""
-    val tokens = displayName.lowercase()
-        .split(Regex("[^a-z0-9]+"))
-        .filter { it.length >= 3 }
-    val scores = modelIds.associateWith { id ->
-        val lower = id.lowercase()
-        tokens.count { token -> lower.contains(token) }
-    }
-    val best = scores.maxByOrNull { it.value }
-    return if (best != null && best.value > 0) best.key else modelIds.first()
 }

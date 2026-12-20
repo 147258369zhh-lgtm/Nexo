@@ -3,7 +3,7 @@ package io.github.mangi.nexo.application.conversation
 import androidx.compose.runtime.Immutable
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.kernel.api.ContentPart

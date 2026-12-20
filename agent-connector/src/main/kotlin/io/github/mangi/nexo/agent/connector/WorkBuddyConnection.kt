@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.connector
 
-import android.content.Context
-import io.github.mangi.nexo.fork.a2a.A2ASecretStore
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -17,9 +16,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 class WorkBuddyConnection(
-    context: Context,
     origin: String,
-    private val secrets: A2ASecretStore = A2ASecretStore(context.applicationContext),
+    private val secrets: AliasCredentialStore,
     private val client: OkHttpClient = cloudDriveHttpClient,
 ) {
     private val base = origin.toHttpUrl().also {
@@ -56,7 +54,7 @@ class WorkBuddyConnection(
         }
         val grant = checkNotNull(session)
         val tasks = readTasks(grant)
-        withContext(Dispatchers.IO) { synchronized(sessionLock) { secrets.save(alias, grant) } }
+        withContext(Dispatchers.IO) { synchronized(sessionLock) { secrets.saveReplacing(alias, grant, null) } }
         tasks
     }
 
@@ -71,7 +69,7 @@ class WorkBuddyConnection(
         val revoked = session()
         check(request("disconnect", JSONObject().put("disconnect", true), revoked).opt("ok") == true) { "WORKBUDDY_DISCONNECT_UNCONFIRMED" }
         withContext(Dispatchers.IO) { synchronized(sessionLock) {
-            if (secrets.load(alias) == revoked) secrets.delete(alias)
+            if (secrets.load(alias) == revoked) secrets.deleteAliases(alias)
         } }
     }
     private suspend fun session() = withContext(Dispatchers.IO) { token(checkNotNull(secrets.load(alias))) }

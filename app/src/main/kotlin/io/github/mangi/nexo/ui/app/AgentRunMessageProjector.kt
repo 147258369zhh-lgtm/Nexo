@@ -1,8 +1,24 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.runtime.RecordedToolOutcome
+import io.github.mangi.nexo.agent.runtime.RunEventReplay
+import io.github.mangi.nexo.agent.runtime.RunMessageTiming
+import io.github.mangi.nexo.agent.runtime.artifactMessageId
+import io.github.mangi.nexo.agent.runtime.assistantMessageId
+import io.github.mangi.nexo.agent.runtime.assistantRound
+import io.github.mangi.nexo.agent.runtime.confirmedArtifacts
+import io.github.mangi.nexo.agent.runtime.isAssistantMessageForRound
+import io.github.mangi.nexo.agent.runtime.isAssistantMessageForRun
+import io.github.mangi.nexo.agent.runtime.isThinkingMessageForRound
+import io.github.mangi.nexo.agent.runtime.recordedOutcome
+import io.github.mangi.nexo.agent.runtime.replayArtifactMessageIds
+import io.github.mangi.nexo.agent.runtime.replayRunEvents
+import io.github.mangi.nexo.agent.runtime.supplementMessageId
+import io.github.mangi.nexo.agent.runtime.thinkingFallbackMessageId
+import io.github.mangi.nexo.agent.runtime.thinkingMessageId
+import io.github.mangi.nexo.agent.runtime.toolActivityMessageId
 import android.os.SystemClock
 import io.github.mangi.nexo.agent.runtime.AgentEvent
-import io.github.mangi.nexo.agent.runtime.AgentRunEventCoalescer
 import io.github.mangi.nexo.agent.runtime.AgentUiHandoffPayload
 import io.github.mangi.nexo.agent.runtime.SearchSuggestionsBudget
 import io.github.mangi.nexo.agent.subagent.SubagentActivitySnapshot
@@ -25,7 +41,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.MarkdownPart
 import io.github.zhh_lgtm.nexo.kernel.api.TextPart
 
 internal class AgentRunMessageProjector(
-    private val nowElapsedRealtime: () -> Long = {
+    nowElapsedRealtime: () -> Long = {
         try {
             SystemClock.elapsedRealtime()
         } catch (_: RuntimeException) {
@@ -33,56 +49,23 @@ internal class AgentRunMessageProjector(
         }
     },
 ) {
-    private val thinkingStartedAt = mutableMapOf<String, Long>()
-    private val runStartedAt = mutableMapOf<String, Long>()
-    private val roundStartedAt = mutableMapOf<String, Long>()
-    private val blockFirstTextAt = mutableMapOf<String, Long>()
-    private val roundUpstreamRoute = mutableMapOf<String, String>()
-
-    data class ReplayProjection(val messages: List<AgentChatMessageUi>, val updateTimestamp: Boolean)
+    private val timing = RunMessageTiming(nowElapsedRealtime)
 
     /** Rebuild into local immutable lists and publish once; adjacent deltas share one projection. */
-    fun replay(runId: String, events: List<AgentEvent>, previous: List<AgentChatMessageUi>): ReplayProjection {
-        val replayArtifactIds = buildSet {
-            events.forEach { event ->
-                val baseId: String
-                val artifacts: List<RunArtifactReference>
-                when (event) {
-                    is AgentEvent.ToolFinished -> {
-                        if (event.success != true || event.effectUnknown) return@forEach
-                        baseId = "artifact-$runId-${event.round}-${event.toolCallId}"
-                        artifacts = event.artifactReferences()
-                    }
-                    is AgentEvent.AssistantReceived -> {
-                        baseId = "artifact-$runId-${event.round}-model"
-                        artifacts = event.artifacts
-                    }
-                    else -> return@forEach
-                }
-                artifacts.distinctBy { it.id }.forEachIndexed { index, artifact ->
-                    add(artifactMessageId(baseId, index, artifact.id))
-                }
-            }
-        }
+    fun replay(runId: String, events: List<AgentEvent>, previous: List<AgentChatMessageUi>): RunEventReplay<AgentChatMessageUi> {
+        val replayArtifactIds = replayArtifactMessageIds(runId, events)
         // Rebuild only attachments whose events are present, so partial legacy handoffs keep
         // their files while complete replays preserve the original tool/attachment order.
         val replayBase = previous.filterNot { it is AgentMessageUi && it.id in replayArtifactIds }
-        var messages = resetForReplay(runId, replayBase, events.filterIsInstance<AgentEvent.UserSupplementReceived>()
+        val initial = resetForReplay(runId, replayBase, events.filterIsInstance<AgentEvent.UserSupplementReceived>()
             .mapTo(mutableSetOf()) { it.index })
-        var updateTimestamp = false
-        fun apply(event: AgentEvent) {
-            val next = if (event is AgentEvent.UserSupplementReceived) {
+        return replayRunEvents(runId, events, initial) { event, messages ->
+            if (event is AgentEvent.UserSupplementReceived) {
                 AgentPendingResultRecovery.mergeSupplements(runId, listOf(AgentUiHandoffPayload.Supplement(
                     index = event.index, text = event.text, createdAt = System.currentTimeMillis(),
                 )), messages)
             } else applyEvent(runId, event, messages)
-            if (next !== messages && event !is AgentEvent.AssistantBlockDelta && event !is AgentEvent.SubagentProgress) {
-                updateTimestamp = true
-            }
-            messages = next
         }
-        AgentRunEventCoalescer.replay(runId, events, ::apply)
-        return ReplayProjection(messages, updateTimestamp)
     }
 
     /**
@@ -161,25 +144,19 @@ internal class AgentRunMessageProjector(
         }
         is AgentEvent.RunFinished -> finalizeText(runId, finalizeThinking(runId, finishAccessibilityWaiting(runId, messages)))
         is AgentEvent.RunStarted -> {
-            runStartedAt.putIfAbsent(runId, nowElapsedRealtime())
+            timing.startRun(runId)
             messages
         }
         is AgentEvent.RoundStarted -> {
-            val now = nowElapsedRealtime()
-            runStartedAt.putIfAbsent(runId, now)
-            roundStartedAt.putIfAbsent("$runId:${event.round}", now)
+            timing.startRound(runId, event.round)
             messages
         }
         is AgentEvent.ProviderRequestStarted -> {
-            val now = nowElapsedRealtime()
-            runStartedAt.putIfAbsent(runId, now)
-            roundStartedAt["$runId:${event.round}"] = now
+            timing.startRequest(runId, event.round)
             messages
         }
         is AgentEvent.ProviderResponseStarted -> {
-            event.formatUpstreamRouteLabel()?.let { label ->
-                roundUpstreamRoute["$runId:${event.round}"] = label
-            }
+            timing.response(runId, event)
             messages
         }
         is AgentEvent.UserSupplementReceived,
@@ -236,7 +213,7 @@ internal class AgentRunMessageProjector(
         if (runId.isBlank()) return messages
         clearRun(runId)
         val replaySupplementIds = replaySupplementIndexes.mapTo(mutableSetOf()) { index ->
-            AgentPendingResultRecovery.supplementMessageId(runId, index)
+            supplementMessageId(runId, index)
         }
         return messages.filterNot { message ->
             when (message) {
@@ -303,11 +280,7 @@ internal class AgentRunMessageProjector(
         if (delta.isEmpty()) return messages
 
         val assistantId = assistantMessageId(runId, round, index)
-        val now = nowElapsedRealtime()
-        runStartedAt.putIfAbsent(runId, now)
-        roundStartedAt.putIfAbsent("$runId:$round", now)
-        blockFirstTextAt.putIfAbsent(assistantId, now)
-        val route = roundUpstreamRoute["$runId:$round"]
+        val route = timing.recordText(runId, round, assistantId)
         return appendVisibleDelta(runId, round, index, AgentEvent.AssistantBlockKind.TEXT, messages,
             newMessage = {
                 AgentMessageUi(
@@ -340,7 +313,7 @@ internal class AgentRunMessageProjector(
         if (delta.isEmpty()) return messages
 
         val thinkingId = thinkingMessageId(runId, round, index)
-        val elapsedSeconds = elapsedSeconds(thinkingId)
+        val elapsedSeconds = timing.elapsedSeconds(thinkingId)
         return appendVisibleDelta(runId, round, index, AgentEvent.AssistantBlockKind.THINKING, messages,
             newMessage = { ThinkingMessageUi(thinkingId, delta, isStreaming = true, elapsedSeconds = elapsedSeconds, collapsed = false) },
         ) { message ->
@@ -402,7 +375,7 @@ internal class AgentRunMessageProjector(
                 id = thinkingId,
                 content = content,
                 isStreaming = false,
-                elapsedSeconds = elapsedSeconds(thinkingId),
+                elapsedSeconds = timing.elapsedSeconds(thinkingId),
                 collapsed = true,
             )
         )
@@ -532,15 +505,10 @@ internal class AgentRunMessageProjector(
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
         val targetId = toolActivityMessageId(runId, event.round, event.toolCallId)
-        // success 字段优先；旧版本 Runtime/归档事件缺省时回退到摘要文本判断
-        val status = when {
-            event.effectUnknown -> ToolActivityStatusUi.Unknown
-            event.success == true -> ToolActivityStatusUi.Success
-            event.success == false -> ToolActivityStatusUi.Failed
-            event.resultSummary.contains("ok=false", ignoreCase = true) -> ToolActivityStatusUi.Failed
-            event.resultSummary.contains("未确认") || event.resultSummary.contains("待核对") ->
-                ToolActivityStatusUi.Unknown
-            else -> ToolActivityStatusUi.Success
+        val status = when (event.recordedOutcome()) {
+            RecordedToolOutcome.UNKNOWN -> ToolActivityStatusUi.Unknown
+            RecordedToolOutcome.SUCCESS -> ToolActivityStatusUi.Success
+            RecordedToolOutcome.FAILED -> ToolActivityStatusUi.Failed
         }
         val targetIndex = messages.indexOfLast { it is ToolActivityMessageUi && it.id == targetId }
         val updated = if (targetIndex < 0) {
@@ -566,13 +534,8 @@ internal class AgentRunMessageProjector(
                 message
             }
         }
-        if (status != ToolActivityStatusUi.Success || event.success != true) return updated
-        val artifacts = event.artifactReferences()
+        val artifacts = event.confirmedArtifacts()
         return appendArtifacts("artifact-$runId-${event.round}-${event.toolCallId}", artifacts, updated)
-    }
-
-    private fun AgentEvent.ToolFinished.artifactReferences(): List<RunArtifactReference> = artifacts.ifEmpty {
-        artifactId?.let { listOf(RunArtifactReference(it, artifactName?.takeIf(String::isNotBlank) ?: "文件")) }.orEmpty()
     }
 
     fun updateSubagentProgress(
@@ -697,13 +660,7 @@ internal class AgentRunMessageProjector(
             }
         }
 
-    fun clearRun(runId: String) {
-        thinkingStartedAt.keys.removeAll { it.startsWith("$runId-thinking-") }
-        runStartedAt.remove(runId)
-        roundStartedAt.keys.removeAll { it.startsWith("$runId:") }
-        blockFirstTextAt.keys.removeAll { isAssistantMessageForRun(it, runId) }
-        roundUpstreamRoute.keys.removeAll { it.startsWith("$runId:") }
-    }
+    fun clearRun(runId: String) = timing.clearRun(runId)
 
     private fun AgentMessageUi.finalizeWithTiming(runId: String, body: String): AgentMessageUi {
         val trimmed = body.trimEnd()
@@ -711,13 +668,7 @@ internal class AgentRunMessageProjector(
         val (computedDuration, computedFirstText) = if (durationMs != null) {
             durationMs to firstTextMs
         } else {
-            val started = round?.let { roundStartedAt["$runId:$it"] } ?: runStartedAt[runId] ?: blockFirstTextAt[id]
-            val now = nowElapsedRealtime()
-            val dur = started?.let { (now - it).takeIf { elapsed -> elapsed > 0L } }
-            val ttft = if (started != null && dur != null) {
-                blockFirstTextAt[id]?.let { first -> (first - started).takeIf { offset -> offset in 1L until dur } }
-            } else null
-            dur to ttft
+            timing.elapsedText(runId, id, round)
         }
         return copy(
             content = trimmed,
@@ -726,7 +677,7 @@ internal class AgentRunMessageProjector(
             renderMarkdown = true,
             durationMs = computedDuration,
             firstTextMs = computedFirstText,
-            upstreamRoute = upstreamRoute ?: round?.let { roundUpstreamRoute["$runId:$it"] },
+            upstreamRoute = upstreamRoute ?: round?.let { timing.route(runId, it) },
         )
     }
 
@@ -734,16 +685,9 @@ internal class AgentRunMessageProjector(
         copy(
             content = authoritativeContent ?: content,
             isStreaming = false,
-            elapsedSeconds = thinkingStartedAt[id]?.let { startedAt ->
-                ((nowElapsedRealtime() - startedAt) / 1000).toInt().coerceAtLeast(0)
-            } ?: elapsedSeconds,
+            elapsedSeconds = timing.finishedThinkingSeconds(id) ?: elapsedSeconds,
             collapsed = true,
         )
-
-    private fun elapsedSeconds(thinkingId: String): Int {
-        val startedAt = thinkingStartedAt.getOrPut(thinkingId, nowElapsedRealtime)
-        return ((nowElapsedRealtime() - startedAt) / 1000).toInt().coerceAtLeast(0)
-    }
 
     private fun transitionVisibleBlock(
         runId: String,
@@ -796,28 +740,6 @@ internal class AgentRunMessageProjector(
         }
     }
 
-    private fun assistantMessageId(runId: String, round: Int, index: Int): String =
-        "${assistantMessagePrefix(runId)}$round-$index"
-
-    private fun thinkingMessageId(runId: String, round: Int, index: Int): String =
-        "$runId-thinking-$round-$index"
-
-    private fun thinkingFallbackMessageId(runId: String, round: Int): String =
-        "$runId-thinking-$round-fallback"
-
-    private fun isAssistantMessageForRound(messageId: String, runId: String, round: Int): Boolean {
-        val legacyId = "${assistantMessagePrefix(runId)}$round"
-        return messageId == legacyId || messageId.startsWith("$legacyId-")
-    }
-
-    private fun isThinkingMessageForRound(messageId: String, runId: String, round: Int): Boolean {
-        val prefix = "$runId-thinking-$round"
-        return messageId == prefix || messageId.startsWith("$prefix-")
-    }
-
-    private fun toolActivityMessageId(runId: String, round: Int, toolCallId: String): String =
-        "$runId-tool-$round-${toolCallId.ifBlank { "unknown" }}"
-
     companion object {
         fun applyDirectMediaArtifacts(runId: String, result: AgentRuntimeWire.RunResult,
             messages: List<AgentChatMessageUi>): List<AgentChatMessageUi> {
@@ -835,9 +757,6 @@ internal class AgentRunMessageProjector(
             }
             return if (additions.isEmpty()) messages else messages + additions
         }
-
-        private fun artifactMessageId(baseId: String, index: Int, artifactId: String): String =
-            if (index == 0) baseId else "$baseId:$artifactId"
 
         /**
          * 手动压缩 run 的结果与压缩事件共用同一条时间线标记：事件标记已携带压缩前后的
@@ -947,12 +866,6 @@ internal class AgentRunMessageProjector(
             return visibleMessages.mapIndexed { index, message -> if (index == targetIndex) replacement else message }
         }
 
-        private fun String.assistantRound(runId: String): Int? =
-            removePrefix(assistantMessagePrefix(runId))
-                .takeIf { it != this }
-                ?.substringBefore('-')
-                ?.toIntOrNull()
-
         private fun List<ContentPart>.withBody(messageId: String, body: String): List<ContentPart> =
             NexoContentParts.text(messageId, body) + filterNot { it is MarkdownPart || it is TextPart }
 
@@ -961,13 +874,6 @@ internal class AgentRunMessageProjector(
                 it is SystemNoticeMessageUi && it.code == SystemNoticeCode.ModelRetry &&
                     it.id.startsWith("assistant-$runId-retry-")
             }
-
-        private fun assistantMessagePrefix(runId: String): String =
-            "assistant-$runId-"
-
-        private fun isAssistantMessageForRun(messageId: String, runId: String): Boolean =
-            messageId == "assistant-$runId" ||
-                messageId.startsWith(assistantMessagePrefix(runId))
     }
 
 }

@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.resolveUsableFallbackProviders
+import io.github.mangi.nexo.application.model.resolveCandidatePickerProviders
 import io.github.mangi.nexo.application.model.ModelCatalogProjector
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding

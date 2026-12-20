@@ -15,7 +15,7 @@ android {
 }
 
 dependencies {
-    api(project(":agent-model"))
+    implementation(project(":agent-model"))
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.json)

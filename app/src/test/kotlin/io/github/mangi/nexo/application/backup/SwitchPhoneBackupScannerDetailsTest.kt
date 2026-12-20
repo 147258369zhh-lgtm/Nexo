@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.application.backup
 
+import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import android.content.ComponentName
 import android.content.Context
-import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.repository.McpSecretStore
@@ -67,7 +67,7 @@ class SwitchPhoneBackupScannerDetailsTest {
         assertTrue(BackupModuleId.SKILLS_AND_MCP.summary.contains("115/123"))
         assertTrue(BackupModuleId.SKILLS_AND_MCP.summary.contains("OAuth"))
 
-        ConnectorConfigStore(context).save(
+        connectorConfigStore(context).save(
             SavedConnectorConfig(
                 id = "conn-1",
                 name = "Internal REST",

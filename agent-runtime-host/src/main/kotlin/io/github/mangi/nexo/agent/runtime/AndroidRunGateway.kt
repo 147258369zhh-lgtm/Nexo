@@ -43,7 +43,7 @@ class AndroidRunGateway(
     private val service: LiveService,
     private val resolveRuntimeConfig: suspend (String?) -> ModelConfig?,
     val approvals: RuntimeApprovalSuspensions = service.approvals,
-) : RunGateway {
+) : RunGateway, RuntimeRunEvents {
     /** Only the process service owns live runs. Unavailable operations use the existing IPC path. */
     interface LiveService {
         val approvals: RuntimeApprovalSuspensions
@@ -265,7 +265,7 @@ class AndroidRunGateway(
 
     override suspend fun activeRuns(): List<RunStatusSnapshot> = _activeRuns.value
 
-    fun onLiveEvent(runId: RunId, state: RunState, eventType: RunEventType, payloadJson: String = "{}") {
+    override fun onLiveEvent(runId: RunId, state: RunState, eventType: RunEventType, payloadJson: String) {
         val canonical = canonicalId(runId)
         val env = eventBus.publish(runId = canonical, type = eventType, state = state, payloadJson = payloadJson)
         val terminal = state in TERMINAL_STATES
@@ -281,7 +281,7 @@ class AndroidRunGateway(
         }
     }
 
-    fun onAgentEvent(runId: RunId, event: AgentEvent) {
+    override fun onAgentEvent(runId: RunId, event: AgentEvent) {
         val canonical = canonicalId(runId)
         when (event) {
             is AgentEvent.AssistantBlockDelta -> {
@@ -332,7 +332,7 @@ class AndroidRunGateway(
         }
     }
 
-    fun onApprovalSuspended(runId: RunId, request: PendingApprovalRequest) {
+    override fun onApprovalSuspended(runId: RunId, request: PendingApprovalRequest) {
         val canonical = canonicalId(runId)
         val env = eventBus.publish(
             runId = canonical,

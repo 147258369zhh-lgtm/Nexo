@@ -42,6 +42,21 @@ class A2AInboundTaskCoordinatorTest {
         database.close()
     }
 
+    @Test fun missingOrMalformedGrantCannotReachTheApprovalHandler() = runBlocking {
+        val dao = database.dao()
+        val approvals = A2AInboundApprovalRepository(
+            dao = dao,
+            currentAccess = { error("No trusted peer identity") },
+            createHandler = { error("Invalid grants cannot be decided") },
+        )
+        assertFalse(approvals.decide("missing", approve = true))
+        dao.insertInboundTask(A2AInboundTaskEntity(
+            "waiting", "message", "context", "prompt", "AUTH_REQUIRED", null, null, 1, 2, accessJson = "{",
+        ))
+        assertFalse(approvals.decide("waiting", approve = true))
+        assertEquals("AUTH_REQUIRED", dao.inboundTask("waiting")?.state)
+    }
+
     @Test fun canceledTaskCannotPublishAnAnswerOrRevealAnOrphanArtifact() = runBlocking {
         val dao = database.dao()
         val task = A2AInboundTaskEntity("canceled", "m", "context", "prompt", "CANCELED", null, null, 1, 2)

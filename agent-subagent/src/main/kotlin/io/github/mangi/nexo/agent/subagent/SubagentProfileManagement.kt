@@ -133,13 +133,13 @@ fun executeSubagentProfileManagement(toolCall: AgentToolProtocol.ToolCall): Agen
     }
 }
 
-private fun JSONArray?.toStringList(): List<String> {
+internal fun JSONArray?.toStringList(): List<String> {
     if (this == null) return emptyList()
     return (0 until length())
         .mapNotNull { optString(it)?.trim()?.takeIf(String::isNotEmpty) }
 }
 
-private fun errorResult(code: String, message: String): AgentToolProtocol.ToolResult =
+internal fun errorResult(code: String, message: String): AgentToolProtocol.ToolResult =
     AgentToolProtocol.ToolResult(
         content = JSONObject()
             .put("ok", false)
@@ -147,4 +147,3 @@ private fun errorResult(code: String, message: String): AgentToolProtocol.ToolRe
             .put("message", message)
             .toString(),
     )
-

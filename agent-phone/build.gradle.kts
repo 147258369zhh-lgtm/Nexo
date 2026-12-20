@@ -42,7 +42,7 @@ dependencies {
     implementation(project(":core-runtime"))
     implementation(project(":agent-runtime-core"))
     implementation(project(":agent-device"))
-    api(project(":agent-context"))
+    implementation(project(":agent-context"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -20,10 +20,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.ArtifactBus
 import io.github.zhh_lgtm.nexo.voice.pcmToWav
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +30,11 @@ import org.json.JSONObject
 internal class CliMediaHost(
     private val ctx: Context,
     private val artifactBus: ArtifactBus,
+    private val paths: CliWorkspacePaths,
+    private val complete: suspend (CliLlmCompletionRequest) -> CliLlmCompletionResult,
 ) {
     suspend fun runHostAsr(audioPath: String, mode: String, language: String?): JSONObject = withContext(Dispatchers.IO) {
-        val file = NexoCliWorkspacePathResolver.resolveExistingWorkspaceFile(ctx, audioPath)
+        val file = paths.resolveExistingWorkspaceFile(audioPath)
             ?: error("Workspace audio file not found: $audioPath")
         val maxAudioMb = io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.current()
             .fileAttachmentMaxMb.coerceAtLeast(32)
@@ -61,7 +59,7 @@ internal class CliMediaHost(
         }
         JSONObject()
             .put("mode", if (useLocal) "local" else "cloud")
-            .put("audio_path", NexoCliWorkspacePathResolver.toGuestPath(ctx, file) ?: audioPath)
+            .put("audio_path", paths.toGuestPath(file) ?: audioPath)
             .put("bytes", rawBytes.size)
             .put("text", text)
     }
@@ -74,7 +72,7 @@ internal class CliMediaHost(
         localOnly: Boolean,
         runId: String?,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val target = NexoCliWorkspacePathResolver.resolveWritableWorkspaceTarget(ctx, outPath)
+        val target = paths.resolveWritableWorkspaceTarget(outPath)
             ?: error("输出路径必须位于 /workspace 内：$outPath")
         target.parentFile?.mkdirs()
         val wavBytes: ByteArray
@@ -107,7 +105,7 @@ internal class CliMediaHost(
             usedVoice = synthesized.optString("voice")
         }
         writeCliSpeechOutput(target, wavBytes)
-        val guestPath = NexoCliWorkspacePathResolver.toGuestPath(ctx, target) ?: outPath
+        val guestPath = paths.toGuestPath(target) ?: outPath
         val handle = ArtifactBusEndpointBridges.registerWorkspaceFile(
             bus = artifactBus,
             hostPath = target.absolutePath,
@@ -117,7 +115,7 @@ internal class CliMediaHost(
             mimeType = "audio/wav",
             sizeBytes = target.length(),
             metadata = mapOf("source" to "nexo_cli_speech_tts", "provider" to providerLabel),
-            workspaceRoot = NexoCliWorkspacePathResolver.workspaceRoot(ctx).absolutePath,
+            workspaceRoot = paths.root.absolutePath,
         )
         JSONObject()
             .put("path", guestPath)
@@ -131,7 +129,7 @@ internal class CliMediaHost(
     }
 
     suspend fun runHostOcr(imagePath: String, localOnly: Boolean, modelId: String?): JSONObject = withContext(Dispatchers.IO) {
-        val file = NexoCliWorkspacePathResolver.resolveExistingWorkspaceFile(ctx, imagePath)
+        val file = paths.resolveExistingWorkspaceFile(imagePath)
             ?: error("Workspace image file not found: $imagePath")
         if (!localOnly && modelId.isNullOrBlank()) {
             val cloudCfg = cliResult { CloudToolsSettingsRepository.resolveRuntimeConfig(ctx) }.getOrNull()
@@ -158,7 +156,7 @@ internal class CliMediaHost(
                 if (ocrRes.optBoolean("ok", false)) {
                     return@withContext JSONObject()
                         .put("backend", "cloud:${ocrRes.optString("provider", "ocr")}")
-                        .put("image_path", NexoCliWorkspacePathResolver.toGuestPath(ctx, file) ?: imagePath)
+                        .put("image_path", paths.toGuestPath(file) ?: imagePath)
                         .put("text", ocrRes.optString("text"))
                 }
             }
@@ -181,13 +179,12 @@ internal class CliMediaHost(
         localOnly: Boolean,
         modelId: String?,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val file = NexoCliWorkspacePathResolver.resolveExistingWorkspaceFile(ctx, imagePath)
+        val file = paths.resolveExistingWorkspaceFile(imagePath)
             ?: error("Workspace image file not found: $imagePath")
         val image = AgentImageCodec.fromToolFile(file, source = "nexo_cli_vision")
             ?: error("无法解码图片文件：$imagePath")
         val messages = JSONArray().put(AgentConversationCodec.userMessage(prompt, listOf(image)))
-        val result = NexoCliModelBridge.complete(
-            ctx,
+        val result = complete(
             CliLlmCompletionRequest(
                 messages = messages,
                 modelId = modelId,
@@ -198,23 +195,9 @@ internal class CliMediaHost(
         JSONObject()
             .put("model", result.model)
             .put("local", result.isLocal)
-            .put("image_path", NexoCliWorkspacePathResolver.toGuestPath(ctx, file) ?: imagePath)
+            .put("image_path", paths.toGuestPath(file) ?: imagePath)
             .put("content", result.content)
     }
 }
 
 // Serialize the atomic rename only. Concurrent replacements of an open destination can fail on Windows.
-private val speechPublicationLock = Any()
-
-internal fun writeCliSpeechOutput(target: File, wavBytes: ByteArray) {
-    val destination = target.toPath()
-    val tmp = Files.createTempFile(requireNotNull(destination.parent), ".tts-", ".tmp")
-    try {
-        Files.write(tmp, wavBytes, LinkOption.NOFOLLOW_LINKS, StandardOpenOption.WRITE)
-        synchronized(speechPublicationLock) {
-            Files.move(tmp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        }
-    } finally {
-        Files.deleteIfExists(tmp)
-    }
-}

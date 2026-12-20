@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.tool
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityClient
 import io.github.mangi.nexo.agent.accessibility.UiNode as AccessibilityUiNode
 import io.github.mangi.nexo.agent.device.RootShellDeviceController
@@ -15,12 +17,18 @@ object GuiTargetInspector {
         val elements: RootShellDeviceController.ElementObservation? = null,
     )
 
-    data class LiveGuiContext(
-        val foregroundPackage: String? = null,
-        val targetNodeLabel: String? = null,
-        val targetNodePackage: String? = null,
-        val targetNodeViewId: String? = null,
-    )
+    suspend fun inspectForApproval(
+        client: () -> AgentAccessibilityClient?,
+        arguments: JSONObject,
+        observation: (() -> Observation)?,
+    ): LiveGuiContext? {
+        return withContext(Dispatchers.IO) {
+            val published = observation?.invoke() ?: Observation(
+                arguments.optInt("display_id", -1).takeIf { it >= 0 } ?: android.view.Display.DEFAULT_DISPLAY,
+            )
+            inspect(client(), arguments, published)
+        }
+    }
 
     fun inspect(
         client: AgentAccessibilityClient?,

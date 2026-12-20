@@ -43,7 +43,7 @@ internal class DirectMediaRunExecutor(
     suspend fun execute(
         session: AgentRuntimeSession,
         request: AgentRuntimeWire.RunRequest,
-    ): AgentRuntimeRunExecutor.Outcome {
+    ): RuntimeExecutionOutcome<EntrySurfaceGuard> {
         val controller = session.controller
         val canonical = session.executionRequest ?: NexoRunMapper.fromLegacy(request).request
         var link: DirectMediaApproval? = null
@@ -173,7 +173,7 @@ internal class DirectMediaRunExecutor(
             val gateway = runtimeGateway(appContext)
             gateway.onApprovalSuspended(canonical.runId, suspended.request)
             link?.suspendAgain(gateway, suspended.request)
-            return AgentRuntimeRunExecutor.Outcome(
+            return RuntimeExecutionOutcome(
                 result = suspendedResult, entrySurfaceGuard = null, shouldUpdateHost = false, suspendedForApproval = true,
             )
         } catch (failure: Exception) {
@@ -225,6 +225,6 @@ internal class DirectMediaRunExecutor(
         val gateway = runtimeGateway(appContext)
         gateway.onLiveEvent(canonical.runId, finalState, finalType)
         link?.finish(gateway, finalState, finalType, settlement.result.failureCode)
-        return AgentRuntimeRunExecutor.Outcome(settlement.result, null, settlement.completedRequest, settlement.response, settlement.shouldUpdateHost)
+        return RuntimeExecutionOutcome(settlement.result, null, settlement.completedRequest, settlement.response, settlement.shouldUpdateHost)
     }
 }

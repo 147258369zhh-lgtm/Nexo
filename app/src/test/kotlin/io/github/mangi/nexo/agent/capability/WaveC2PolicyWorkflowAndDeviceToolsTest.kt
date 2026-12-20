@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.tool.LiveGuiContext
+import io.github.mangi.nexo.agent.permission.setProtectedPackagesProviderForTests
 import android.app.Application
 import android.graphics.Rect
 import io.github.mangi.nexo.agent.accessibility.UiNode as AccessibilityUiNode
@@ -86,18 +88,16 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
     @Before
     fun setUp() {
         SettingsDataStore.init(context)
-        NexoExecutionGate.guiContextInspectorForTests = null
         MiniAppPolicyAdapter.approvalPromptForTests = null
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+        setProtectedPackagesProviderForTests(null)
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
     }
 
     @After
     fun tearDown() = runBlocking {
-        NexoExecutionGate.guiContextInspectorForTests = null
         MiniAppPolicyAdapter.approvalPromptForTests = null
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+        setProtectedPackagesProviderForTests(null)
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
@@ -167,10 +167,9 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt: String,
             toolName: String,
             args: JSONObject,
-            guiContext: GuiTargetInspector.LiveGuiContext,
+            guiContext: LiveGuiContext,
             expectedRedLine: HardRedLine,
         ) {
-            NexoExecutionGate.guiContextInspectorForTests = { _, _, _ -> guiContext }
             val req = legacyRequest(runId, prompt)
             val controller = AgentRunController().apply {
                 bindApprovalPolicy(
@@ -179,7 +178,10 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
                 )
             }
             val execution = async(Dispatchers.Default) {
-                NexoExecutionGate.authorize(context, req, toolName, args, controller, System.currentTimeMillis() + 60_000)
+                NexoExecutionGate.authorize(
+                    context, req, toolName, args, controller, System.currentTimeMillis() + 60_000,
+                    inspectGui = { _, _ -> guiContext },
+                )
             }
             try {
                 val pending = withTimeout(3_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
@@ -200,7 +202,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt = "帮我看一下订单页面",
             toolName = "tap",
             args = JSONObject().put("x", 500).put("y", 1880).put("coordinate_space", "screen"),
-            guiContext = GuiTargetInspector.LiveGuiContext(
+            guiContext = LiveGuiContext(
                 foregroundPackage = "com.eg.android.AlipayGphone",
                 targetNodeLabel = "立即支付",
                 targetNodePackage = "com.eg.android.AlipayGphone",
@@ -209,20 +211,20 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         )
 
         // RL1 via user-configured protectedPackages even for a custom non-built-in app package
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests { setOf("com.custom.broker") }
+        setProtectedPackagesProviderForTests { setOf("com.custom.broker") }
         assertGuiPromptsRedLine(
             runId = "gui-rl1-protected",
             prompt = "点一下这个按钮",
             toolName = "tap_element",
             args = JSONObject().put("index", 2).put("observation_id", "obs-1"),
-            guiContext = GuiTargetInspector.LiveGuiContext(
+            guiContext = LiveGuiContext(
                 foregroundPackage = "com.custom.broker",
                 targetNodeLabel = "提交",
                 targetNodePackage = "com.custom.broker",
             ),
             expectedRedLine = HardRedLine.FINANCIAL_TRANSACTION,
         )
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+        setProtectedPackagesProviderForTests(null)
 
         // RL3 via live WeChat + "发送" button even when prompt contains negated "不要回复"
         assertGuiPromptsRedLine(
@@ -230,7 +232,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             prompt = "帮我总结微信群聊记录，不要回复",
             toolName = "tap_element",
             args = JSONObject().put("index", 7).put("observation_id", "obs-2"),
-            guiContext = GuiTargetInspector.LiveGuiContext(
+            guiContext = LiveGuiContext(
                 foregroundPackage = "com.tencent.mm",
                 targetNodeLabel = "发送",
                 targetNodePackage = "com.tencent.mm",
@@ -303,7 +305,7 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
 
         // 3. Protected packages wired into MiniAppPolicyAdapter trigger RL1 even in FULL_ACCESS
         AgentPermissionPolicy.setMode(AgentPermissionMode.FULL_ACCESS)
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests { setOf("com.custom.vault") }
+        setProtectedPackagesProviderForTests { setOf("com.custom.vault") }
         allowNext = false
         val rl1Err = runCatching {
             MiniAppPolicyAdapter.checkAndEnforce(
@@ -603,6 +605,17 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
         assertEquals("UNSUPPORTED_CAPABILITY_EXECUTION", (mismatch.result as AgentTaskExecutionResult.Failed).code)
         assertEquals(1, dispatched.size)
         assertEquals(3, closed)
+
+        val conflicting = DeterministicStepExecutor(
+            context = context,
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS },
+            capabilityRegistrationsProvider = { listOf(reg) },
+            runHostBindingsProvider = { listOf(binding, binding) },
+        )
+        val failure = runCatching { conflicting.execute(okStep, "conflict") }.exceptionOrNull()
+        assertEquals("HOST_BINDING_CONFLICT", failure?.message)
+        assertEquals(4, closed)
+        assertEquals(1, dispatched.size)
     }
 
     @Test

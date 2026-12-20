@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.tool
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
+import io.github.mangi.nexo.agent.web.WebHttpTransport
 import io.github.mangi.nexo.data.repository.VerifiedFileDelivery
 import org.json.JSONObject
 
@@ -19,6 +20,6 @@ internal object AgentMediaDownloadTool {
         val owner = VerifiedFileDelivery.Owner(
             identity.runId.value, identity.projectId, subjectType.takeIf { subjectId != null }, subjectId,
         )
-        return MediaDownloadExecution.execute(context, call, args, owner, controller)
+        return MediaDownloadExecution.execute(context, call, args, owner, controller, WebHttpTransport.Companion::validateUrl)
     }
 }

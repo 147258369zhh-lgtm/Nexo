@@ -198,6 +198,49 @@ class PendingApprovalInboxTest {
         }
     }
 
+    @Test fun acceptedReplyFromDifferentRunCannotGrantEitherOwner() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val item = pending("mismatched-reply").copy(allowForThisRunOption = true)
+        PendingApprovalInboxRepository(context) { 200L }.enqueue(item)
+        val different = RunId("other-run")
+        PendingApprovalInboxService.bindRunGatewayProvider {
+            object : RunGateway by fakeGateway {
+                override suspend fun command(runId: RunId, command: RunCommand) =
+                    RunCommandResult(true, different, state = RunState.RUNNING)
+            }
+        }
+        val result = PendingApprovalInboxService.approve(context, item.approvalId, ApprovalGrantScope.FOR_THIS_RUN)
+        assertFalse(result.accepted)
+        assertEquals("RESUME_UNAVAILABLE", result.code)
+        assertEquals(different, result.gatewayResult?.runId)
+        for (id in listOf(item.runId, different.value)) {
+            assertFalse(RunSessionApprovalGrants.isGrantedForRun(id, item.toolName))
+            assertFalse(RunSessionApprovalGrants.consumeOnce(id, item.toolName, item.argumentsDigest))
+        }
+    }
+
+    @Test fun cancellationAfterDurableAutomationDecisionDoesNotReissueIt() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val item = pending("auto-appr-stop").copy(origin = PolicyOrigin.AUTOMATION_TASK)
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(item)
+        var calls = 0
+        PendingApprovalInboxService.setAutomationTaskResumerForTests { _, run, approved, ticket, _ ->
+            calls++
+            assertEquals(item.runId, run)
+            assertTrue(approved)
+            assertEquals(item.approvalId, ticket)
+            throw kotlinx.coroutines.CancellationException("stop")
+        }
+        val failure = runCatching { PendingApprovalInboxService.approve(context, item.approvalId) }.exceptionOrNull()
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        assertEquals(PendingApprovalStatus.APPROVED_ONCE, repo.find(item.approvalId)?.status)
+        assertEquals("APPROVAL_ALREADY_RESOLVED", PendingApprovalInboxService.approve(context, item.approvalId).code)
+        assertEquals(1, calls)
+        assertTrue(dispatchedCommands.isEmpty())
+        assertFalse(RunSessionApprovalGrants.consumeOnce(item.runId, item.toolName, item.argumentsDigest))
+    }
+
     @Test fun staleParentLinkAndStaleApprovalCannotOverwriteEachOther() = runBlocking {
         val repo = PendingApprovalInboxRepository(context) { 200L }
         repo.enqueue(pending("link"))

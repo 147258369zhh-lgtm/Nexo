@@ -7,9 +7,9 @@ import io.github.mangi.nexo.data.db.toEntity
 import io.github.mangi.nexo.data.model.CustomHeader
 import io.github.mangi.nexo.data.model.GeminiEndpointMode
 import io.github.mangi.nexo.data.model.GeminiProviderSetting
-import io.github.mangi.nexo.ui.pages.providers.ProviderConfigDraft
-import io.github.mangi.nexo.ui.pages.providers.toProvider
-import io.github.mangi.nexo.ui.pages.providers.withGeminiMode
+import io.github.mangi.nexo.application.model.ProviderConfigDraft
+import io.github.mangi.nexo.application.model.toProvider
+import io.github.mangi.nexo.application.model.withGeminiMode
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.mangi.nexo.agent.prompt.inspectPromptImportUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,7 +55,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.prompt.ModelPatternMatcher
 import io.github.mangi.nexo.agent.prompt.PromptImportPreview
 import io.github.mangi.nexo.agent.prompt.PromptImportResult
-import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
+import io.github.mangi.nexo.agent.prompt.duplicateTemplate
 import io.github.mangi.nexo.agent.prompt.PromptInjectionStore
 import io.github.mangi.nexo.agent.prompt.PromptScopeType
 import io.github.mangi.nexo.agent.prompt.PromptTarget
@@ -84,7 +85,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.UUID
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
@@ -905,24 +905,4 @@ private fun PromptTemplateCard(
             }
         }
     }
-}
-
-private fun duplicateTemplate(template: PromptTemplate, existing: List<PromptTemplate>): PromptTemplate {
-    val baseName = template.name.ifBlank { "Prompt template" }
-    var index = 1
-    var candidate = "$baseName (copy)"
-    val names = existing.mapTo(hashSetOf(), PromptTemplate::name)
-    while (candidate in names) {
-        index += 1
-        candidate = "$baseName (copy $index)"
-    }
-    val now = System.currentTimeMillis()
-    return template.copy(
-        id = UUID.randomUUID().toString(),
-        name = candidate.take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS),
-        createdAt = now,
-        updatedAt = now,
-        source = "duplicate",
-        blocks = template.blocks.map { block -> block.copy(id = UUID.randomUUID().toString()) },
-    )
 }

@@ -23,7 +23,7 @@ data class AgentUiHandoffPayload(
         get() = (listOfNotNull(promptSupplement?.index) + supplements.map { it.index }).maxOrNull() ?: 0
 
     fun promptMessageId(runId: String): String =
-        promptSupplement?.let { "user-$runId-supplement-${it.index}" } ?: "user-$runId"
+        promptSupplement?.let { supplementMessageId(runId, it.index) } ?: "user-$runId"
 
     data class Supplement(
         val index: Int,

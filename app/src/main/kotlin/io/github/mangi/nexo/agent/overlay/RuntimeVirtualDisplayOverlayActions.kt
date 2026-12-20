@@ -9,6 +9,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.runtime.GuiControlCoordinator
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayGestureTarget
+import io.github.mangi.nexo.agent.virtualdisplay.matches
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

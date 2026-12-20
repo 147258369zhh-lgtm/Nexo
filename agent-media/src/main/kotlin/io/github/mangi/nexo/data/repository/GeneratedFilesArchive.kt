@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -7,8 +8,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import io.github.mangi.nexo.fork.projects.ProjectDocument
-import io.github.mangi.nexo.fork.projects.SafProjectTree
-import io.github.mangi.nexo.fork.projects.SafProjectTree.Companion.validateName
+import io.github.mangi.nexo.fork.projects.SafDocumentTree
+import io.github.mangi.nexo.fork.projects.SafDocumentTree.Companion.validateName
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
 import io.github.zhh_lgtm.nexo.application.api.ArtifactStatus
 import java.io.File
@@ -187,7 +188,7 @@ object GeneratedFilesArchive {
         if (!settings.enabled || !settings.configured || !settings.allowsCategory(subjectType)) return null
         require(expectedBytes == null || expectedBytes > 0) { "GENERATED_FILE_SIZE_INVALID" }
         checkActive()
-        val tree = SafProjectTree(context.applicationContext, Uri.parse(settings.tree))
+        val tree = archiveTree(context, Uri.parse(settings.tree))
         tree.ensureAccess(write = true)
         val resolver = context.applicationContext.contentResolver
         val publishedDirectories = mutableListOf<String>()
@@ -319,7 +320,7 @@ object GeneratedFilesArchive {
         }
         val source = when (artifact.location) {
             "workspace" -> {
-                val root = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+                val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
                 root.resolve(artifact.path).canonicalFile.takeIf { it.toPath().startsWith(root.toPath()) } ?: return null
             }
             "device" -> File(artifact.path).also {
@@ -390,7 +391,7 @@ object GeneratedFilesArchive {
         return listOfNotNull(category, subjectId?.let { GeneratedFilesArchivePlan.safeName(it, "未命名") })
     }
 
-    private fun ensureDirectory(tree: SafProjectTree, parentId: String, requestedName: String): ProjectDocument {
+    private fun ensureDirectory(tree: SafDocumentTree, parentId: String, requestedName: String): ProjectDocument {
         val children = tree.children(parentId, requireComplete = true)
         val matching = children.filter { it.directory && it.name == requestedName }
         check(matching.size <= 1) { "GENERATED_FILE_DIRECTORY_AMBIGUOUS" }
@@ -453,7 +454,7 @@ object GeneratedFilesPublicationStore {
         tree: Uri,
         journal: GeneratedFilePublicationJournal,
     ): GeneratedFilesArchive.Published? {
-        val archive = SafProjectTree(context.applicationContext, tree)
+        val archive = archiveTree(context, tree)
         journal.read()?.let { entry ->
             when (entry.phase) {
                 ArchivePhase.WRITING -> {
@@ -615,9 +616,15 @@ class GeneratedFilePublicationJournal(context: Context, artifactId: String, tree
 private class ArchiveOutcomeUncertain(cause: Throwable? = null) : IOException("GENERATED_FILE_ARCHIVE_UNCERTAIN", cause)
 private class ArchivePreviouslyPublished : IOException("GENERATED_FILE_ARCHIVE_REMOVED_OR_MOVED")
 
-private fun SafProjectTree.uriFor(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(uri, id)
+private fun archiveTree(context: Context, uri: Uri) = SafDocumentTree(
+    context.applicationContext, uri,
+    checkCancelled = { RunExecutionScope.current()?.throwIfCancelled() },
+    bindCancellation = { RunExecutionScope.current()?.registerCancel(it) },
+)
 
-private fun SafProjectTree.reconcile(entry: ArchiveTransfer): GeneratedFilesArchive.Published? {
+private fun SafDocumentTree.uriFor(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(uri, id)
+
+private fun SafDocumentTree.reconcile(entry: ArchiveTransfer): GeneratedFilesArchive.Published? {
     val id = entry.renamedId ?: entry.stagingId ?: return null
     val expected = entry.fingerprint ?: return null
     val actual = children(entry.parentId, requireComplete = true)
@@ -626,7 +633,7 @@ private fun SafProjectTree.reconcile(entry: ArchiveTransfer): GeneratedFilesArch
     return GeneratedFilesArchive.Published(uriFor(id).toString(), entry.relativePath)
 }
 
-private fun SafProjectTree.readCommitted(id: String, path: String): GeneratedFilesArchive.Published {
+private fun SafDocumentTree.readCommitted(id: String, path: String): GeneratedFilesArchive.Published {
     try {
         read(id).close()
         return GeneratedFilesArchive.Published(uriFor(id).toString(), path)
@@ -645,7 +652,7 @@ private fun SafProjectTree.readCommitted(id: String, path: String): GeneratedFil
     throw IOException("GENERATED_FILE_TEMPORARILY_UNREADABLE")
 }
 
-private fun SafProjectTree.matchesContent(id: String, expected: ArchiveFingerprint): Boolean = try {
+private fun SafDocumentTree.matchesContent(id: String, expected: ArchiveFingerprint): Boolean = try {
     read(id).use { fingerprint(it, expected.size) == expected }
 } catch (_: ArchiveSizeLimit) {
     false
@@ -691,7 +698,7 @@ internal object GeneratedFilesArchivePlan {
         return normalized
     }
 
-    fun uniqueFileName(desired: String, existing: List<io.github.mangi.nexo.fork.projects.ProjectDocument>): String {
+    fun uniqueFileName(desired: String, existing: List<ProjectDocument>): String {
         validateName(desired)
         val names = existing.mapTo(hashSetOf()) { it.name.lowercase() }
         if (desired.lowercase() !in names) return desired

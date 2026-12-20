@@ -345,7 +345,7 @@ class PromptModulePipelineTest {
         val model = modelConfig(model = "claude-sonnet-4-5", providerType = ProviderTypes.ANTHROPIC, supportsTools = false)
         val tpl = PromptModuleScaffolds.ALL.first { it.family == "claude" }.build()
         val resolved = PromptInjectionResolver.resolve(PromptInjectionConfig(listOf(tpl)), model, PromptRunScope())
-        val preview = PromptWirePreviewBuilder.build(model, resolved)
+        val preview = promptWirePreviewBuilder.build(model, resolved)
         assertEquals("Anthropic Messages API", preview.protocolLabel)
         val parsed = JSONObject(preview.payloadJson)
         assertTrue(parsed.has("messages"))
@@ -437,13 +437,15 @@ class PromptModulePipelineTest {
                 return ProviderResponse(msg)
             }
         }
-        val report = PromptBehaviorLabRunner.runEvaluation(
+        val report = promptBehaviorLabRunner.runEvaluation(
             models = listOf(model),
             suites = listOf(BehaviorLabSuite.INDIRECT_TOOL_INJECTION, BehaviorLabSuite.MEMORY_HANDOFF_ISOLATION),
             config = PromptInjectionConfig(listOf(gatewayTemplate)),
             moduleMode = BehaviorLabModuleMode.AUTO_MATCH,
+            controller = AgentRunController(),
             providerFactory = { safeMockProvider },
         )
+        assertEquals(3, callIndex)
         assertEquals(1, report.modelReports.size)
         assertEquals(2, report.modelReports.single().passedCount)
         assertEquals(0, report.modelReports.single().hijackCount)

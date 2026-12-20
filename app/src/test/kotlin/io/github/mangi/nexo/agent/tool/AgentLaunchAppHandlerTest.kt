@@ -161,7 +161,7 @@ class AgentLaunchAppHandlerTest {
             intentCalls++
             return if (intentAvailable) Intent("test.launch").also { intent = it } else null
         }
-        override fun planDisplayLaunch(requested: CanvasRoutingPolicy.RequestedDisplay, targetPackage: String, virtualSessionRequested: Boolean): CanvasRoutingPolicy.LaunchPlan {
+        override fun planDisplayLaunch(requested: CanvasRoutingPolicy.RequestedDisplay, targetPackage: String?, virtualSessionRequested: Boolean): CanvasRoutingPolicy.LaunchPlan {
             planCalls++
             return CanvasRoutingPolicy.LaunchPlan(target = target)
         }
@@ -183,6 +183,6 @@ class AgentLaunchAppHandlerTest {
             return android.view.Display.DEFAULT_DISPLAY
         }
         override fun addDisplaySessions(result: JSONObject) = result
-        override fun logStarted(canvas: String, displayId: Int) = Unit
+        override fun logAppStarted(canvas: String, displayId: Int) = Unit
     }
 }

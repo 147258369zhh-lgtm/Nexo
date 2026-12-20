@@ -6,6 +6,8 @@ import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.application.model.ModelCatalogStore
 import io.github.mangi.nexo.application.model.ModelCatalogWriter
 import io.github.mangi.nexo.application.model.NexoModelCatalog
+import io.github.mangi.nexo.application.model.overrideForTesting
+import io.github.mangi.nexo.application.model.resetForTesting
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding

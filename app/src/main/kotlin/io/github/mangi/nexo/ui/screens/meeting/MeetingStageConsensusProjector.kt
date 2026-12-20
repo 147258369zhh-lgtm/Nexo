@@ -2,13 +2,11 @@ package io.github.mangi.nexo.ui.screens.meeting
 
 import androidx.compose.runtime.Immutable
 import io.github.mangi.nexo.fork.meeting.MeetingAuthorType
-import io.github.mangi.nexo.fork.meeting.MeetingEventEntity
 import io.github.mangi.nexo.fork.meeting.MeetingRoomStatus
 import io.github.mangi.nexo.fork.meeting.MeetingRoomUiState
 import io.github.mangi.nexo.fork.meeting.MeetingTaskStatus
-import io.github.mangi.nexo.fork.meeting.MeetingWorkflowTemplate
+import io.github.mangi.nexo.fork.meeting.workflowProgress
 import io.github.mangi.nexo.ui.components.MeetingSpeechDigestExtractor
-import org.json.JSONObject
 
 internal enum class MeetingStageTone { Idle, Active, Completed, Failed }
 
@@ -53,71 +51,26 @@ internal data class MeetingStageConsensusModel(
  * stage progress & distilled consensus card for small mobile viewports.
  */
 internal object MeetingStageConsensusProjector {
-    private const val CHECKPOINT_PREFIX = "workflow_checkpoint:"
-    private val COMPLETED_STATES = setOf(
-        "committed",
-        "completed",
-        "done",
-        "skipped",
-        "skipped_not_needed",
-        "passed",
-    )
-    private val SKIPPED_STATES = setOf("skipped", "skipped_not_needed")
-    private val FAILED_STATES = setOf(
-        "failed",
-        "interrupted",
-        "cancelled",
-        "blocked",
-        "blocked_missing_input",
-        "blocked_dependency",
-        "blocked_invalid_graph",
-    )
-
     fun project(state: MeetingRoomUiState): MeetingStageConsensusModel {
-        val workflow = state.room.workflowSnapshotJson
-            ?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { MeetingWorkflowTemplate.decode(raw) }.getOrNull() }
-        val resetBarrierId = state.timelineEvents
-            .asSequence()
-            .filter { it.roomId == state.room.id && it.type in setOf("workflow_template_changed", "workflow_round_reset") }
-            .maxOfOrNull { it.id } ?: Long.MIN_VALUE
-        val checkpoints = parseLatestRunCheckpoints(state.timelineEvents, state.room.id, afterEventId = resetBarrierId)
+        val progress = state.workflowProgress()
         val completedTasks = state.latestRoundTasks.count { it.status == MeetingTaskStatus.COMPLETED }
         val totalTasks = state.latestRoundTasks.size
 
         val activeSpeakers = deriveActiveSpeakers(state)
         val (consensusHeadline, consensusBullets) = deriveConsensus(state)
 
-        if (workflow != null && workflow.stages.isNotEmpty()) {
+        if (progress != null) {
+            val workflow = progress.workflow
+            val activeStage = progress.activeStage
+            val completedStageIds = progress.completedStageIds
+            val skippedStageIds = progress.skippedStageIds
+            val failedStageIds = progress.failedStageIds
+            val allCompleted = progress.allCompleted
             val totalStages = workflow.stages.size
-            val validStageIds = workflow.stages.mapTo(hashSetOf()) { it.id }
-            val completedStageIds = checkpoints
-                .filter { it.stageId in validStageIds && it.state in COMPLETED_STATES }
-                .mapTo(linkedSetOf()) { it.stageId }
-            val skippedStageIds = checkpoints
-                .filter { it.stageId in validStageIds && it.state in SKIPPED_STATES }
-                .mapTo(linkedSetOf()) { it.stageId }
-            val failedStageIds = checkpoints
-                .filter { it.stageId in validStageIds && it.state in FAILED_STATES }
-                .mapTo(linkedSetOf()) { it.stageId }
-            val latestStageCheckpoint = checkpoints.lastOrNull { cp ->
-                cp.stageId in validStageIds
-            }
-            val failedCheckpoint = checkpoints.lastOrNull {
-                it.state in FAILED_STATES
-            }
-            val runFinishedCompleted = checkpoints.any { it.stageId == "run" && it.state == "completed" }
-            val runDelivered = checkpoints.any { it.stageId == "run" && it.state in setOf("completed", "partial") }
-            val activeStage = latestStageCheckpoint?.let { cp ->
-                workflow.stages.firstOrNull { it.id == cp.stageId }
-            } ?: workflow.stages.firstOrNull { it.id !in completedStageIds } ?: workflow.stages.last()
             val stageIdx = (workflow.stages.indexOfFirst { it.id == activeStage.id }.coerceAtLeast(0)) + 1
 
-            val allCompleted = completedStageIds.size >= totalStages ||
-                runFinishedCompleted ||
-                (state.latestSummary != null && !state.isRunning && !state.isFailed && failedCheckpoint == null && checkpoints.isNotEmpty())
             val tone = when {
-                state.isFailed || (failedCheckpoint != null && !state.isRunning) -> MeetingStageTone.Failed
+                state.isFailed || (progress.hasFailure && !state.isRunning) -> MeetingStageTone.Failed
                 state.isRunning -> MeetingStageTone.Active
                 allCompleted || state.latestSummary != null -> MeetingStageTone.Completed
                 else -> MeetingStageTone.Idle
@@ -153,7 +106,7 @@ internal object MeetingStageConsensusProjector {
                 consensusBullets = consensusBullets,
                 hasSummaryMessage = state.latestSummary != null,
                 stages = stageSteps,
-                workflowCompleted = !state.isRunning && (allCompleted || runDelivered),
+                workflowCompleted = progress.workflowCompleted,
             )
         }
 
@@ -193,35 +146,6 @@ internal object MeetingStageConsensusProjector {
             consensusBullets = consensusBullets,
             hasSummaryMessage = state.latestSummary != null,
         )
-    }
-
-    private data class WorkflowCheckpoint(
-        val runId: String,
-        val stageId: String,
-        val state: String,
-    )
-
-    private fun parseLatestRunCheckpoints(
-        events: List<MeetingEventEntity>,
-        roomId: String,
-        afterEventId: Long = Long.MIN_VALUE,
-    ): List<WorkflowCheckpoint> {
-        val parsed = events
-            .asSequence()
-            .filter { it.roomId == roomId && it.id > afterEventId && it.type.startsWith(CHECKPOINT_PREFIX) }
-            .sortedBy { it.id }
-            .mapNotNull { event ->
-                val payload = runCatching { JSONObject(event.payloadJson) }.getOrNull()
-                val parts = event.type.removePrefix(CHECKPOINT_PREFIX).split(':')
-                val runId = payload?.optString("run_id").orEmpty().ifBlank { parts.getOrNull(0).orEmpty() }
-                val stageId = payload?.optString("stage_id").orEmpty().ifBlank { parts.getOrNull(1).orEmpty() }
-                val state = payload?.optString("state").orEmpty().ifBlank { parts.getOrNull(3).orEmpty() }
-                if (runId.isBlank() || stageId.isBlank()) null
-                else WorkflowCheckpoint(runId = runId, stageId = stageId, state = state.lowercase())
-            }
-            .toList()
-        val latestRunId = parsed.lastOrNull()?.runId ?: return emptyList()
-        return parsed.filter { it.runId == latestRunId }
     }
 
     private fun deriveActiveSpeakers(state: MeetingRoomUiState): List<MeetingActiveSpeakerUi> {

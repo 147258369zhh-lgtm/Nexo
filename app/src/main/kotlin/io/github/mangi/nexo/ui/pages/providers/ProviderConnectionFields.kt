@@ -2,6 +2,13 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.ProviderConfigDraft
+import io.github.mangi.nexo.application.model.isLocalModelServiceUrl
+import io.github.mangi.nexo.application.model.providerAccountAuthMode
+import io.github.mangi.nexo.application.model.requiresExplicitHttpOptIn
+import io.github.mangi.nexo.application.model.withAuthMode
+import io.github.mangi.nexo.application.model.withGeminiMode
+import io.github.mangi.nexo.data.repository.ProviderLoginState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth

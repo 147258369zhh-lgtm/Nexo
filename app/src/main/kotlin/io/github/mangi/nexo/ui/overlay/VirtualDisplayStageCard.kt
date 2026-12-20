@@ -36,6 +36,7 @@ import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayPreviewSource
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayFlagProfile
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayFocusObservation
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayGestureTarget
+import io.github.mangi.nexo.agent.virtualdisplay.from
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayInputOutcome
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLifecycle
 import io.github.zhh_lgtm.nexo.kernel.api.VirtualDisplayInterventionReason

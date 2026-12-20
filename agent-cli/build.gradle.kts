@@ -20,7 +20,9 @@ android {
 }
 
 dependencies {
-    api(project(":agent-memory"))
+    implementation(project(":agent-approval"))
+    implementation(project(":agent-run"))
+    implementation(project(":agent-memory"))
     implementation(project(":agent-media"))
     api(project(":kernel-api"))
     implementation(libs.kotlinx.coroutines.core)

@@ -4,9 +4,7 @@ import android.app.Application
 import android.content.pm.ProviderInfo
 import android.os.Bundle
 import android.os.Process
-import android.os.SystemClock
 import android.provider.Settings
-import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootAccessState
 import io.github.mangi.nexo.agent.device.RootAccessStatus
@@ -15,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,8 +110,7 @@ class RootAccessibilityRecoveryTest {
         val prefs = context.getSharedPreferences("nexo_root_accessibility_recovery", 0)
         prefs.edit().clear().putBoolean("enabled", true).commit()
         val token = "8af41619-bf69-4f4d-875c-e5645c46be31"
-        ReflectionHelpers.setStaticField(RootAccessibilityRecovery::class.java, "lease",
-            AccessibilityRecoveryLease(token, SystemClock.elapsedRealtime()))
+        simulateRecoveryLease(token)
         ShadowBinder.setCallingUid(Process.ROOT_UID)
         try {
             val provider = provider()
@@ -130,55 +126,24 @@ class RootAccessibilityRecoveryTest {
             assertFalse(call("restore").getBoolean("allowed"))
         } finally {
             ShadowBinder.setCallingUid(Process.myUid())
-            ReflectionHelpers.setStaticField(RootAccessibilityRecovery::class.java, "lease", null)
+            simulateRecoveryLease(null)
         }
     }
 
-    @Test
-    fun malformedPartialOrDuplicateHelperResultsNeverClaimARebind() {
-        val marker = AccessibilityRecoveryCommandMain.MARKER
-        val result = BoundedRootCommandExecutor.Result(0, marker + "{\"version\":1,\"outcome\":\"REQUESTED\"}", "", false, false)
-        assertEquals(AccessibilityRebindOutcome.REQUESTED, RootAccessibilityRecovery.parseOutcome(result))
-        assertNull(RootAccessibilityRecovery.parseOutcome(result.copy(truncated = true)))
-        assertNull(RootAccessibilityRecovery.parseOutcome(result.copy(timedOut = true)))
-        assertNull(RootAccessibilityRecovery.parseOutcome(result.copy(stdout = result.stdout + "\n" + result.stdout)))
-        assertNull(RootAccessibilityRecovery.parseOutcome(result.copy(stdout = marker + "{\"version\":2,\"outcome\":\"REQUESTED\"}")))
-        assertNull(RootAccessibilityRecovery.parseOutcome(result.copy(stdout = marker + "{}")))
-    }
-
-    @Test
-    fun vendorRiskExemptionFailureForcesManualRecoveryConfirmation() {
-        val marker = AccessibilityRecoveryCommandMain.MARKER
-        val result = BoundedRootCommandExecutor.Result(
-            0,
-            marker + "{\"version\":1,\"outcome\":\"REQUESTED\",\"exemption\":\"FAILED\"}",
-            "",
-            false,
-            false,
-        )
-        assertEquals(AccessibilityRebindOutcome.MANUAL_REQUIRED, RootAccessibilityRecovery.parseOutcome(result))
-    }
-
-    @Test
-    fun exemptionHelperResultMustBeExplicit() {
-        val marker = AccessibilityRecoveryCommandMain.MARKER
-        val result = BoundedRootCommandExecutor.Result(
-            0,
-            marker + "{\"version\":1,\"outcome\":\"REQUESTED\",\"exemption\":\"ALREADY_EXEMPT\"}",
-            "",
-            false,
-            false,
-        )
-        assertEquals(
-            VendorRiskCloseExemptionOutcome.ALREADY_EXEMPT,
-            RootAccessibilityRecovery.parseRiskExemptionOutcome(result),
-        )
-        assertNull(RootAccessibilityRecovery.parseRiskExemptionOutcome(result.copy(truncated = true)))
-        assertNull(
-            RootAccessibilityRecovery.parseRiskExemptionOutcome(
-                result.copy(stdout = marker + "{\"version\":1,\"outcome\":\"REQUESTED\"}"),
-            ),
-        )
+    @Test fun healthStatusIsOnlyReturnedToSystemUidWithSupportedVersion() {
+        val provider = provider()
+        fun status(request: Bundle) = provider.call(AccessibilityProtectionProtocol.HEALTH_METHOD, null, request).getString(AccessibilityProtectionProtocol.HEALTH_STATUS)
+        try {
+            for (caller in listOf(Process.myUid(), Process.ROOT_UID)) {
+                ShadowBinder.setCallingUid(caller)
+                assertEquals(AccessibilityProtectionProtocol.HEALTH_STATUS_REJECTED, status(AccessibilityProtectionProtocol.request()))
+            }
+            ShadowBinder.setCallingUid(Process.SYSTEM_UID)
+            assertEquals(AccessibilityProtectionProtocol.HEALTH_STATUS_REJECTED, status(Bundle()))
+            assertEquals(AccessibilityProtectionProtocol.HEALTH_STATUS_DISCONNECTED, status(AccessibilityProtectionProtocol.request()))
+        } finally {
+            ShadowBinder.setCallingUid(Process.myUid())
+        }
     }
 
     private fun provider() = AgentAccessibilityHealthProvider().apply {

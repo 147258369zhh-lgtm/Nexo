@@ -52,6 +52,8 @@ class AgentAppStateStoreDelegationTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         shadowOf(RuntimeEnvironment.getApplication()).declareActionUnbindable(AgentRuntimeWire.ACTION_BIND)
+        // Android does not dispatch a disconnect for the caller's own unbind after a rejected bind.
+        shadowOf(RuntimeEnvironment.getApplication()).setUnbindServiceCallsOnServiceDisconnected(false)
         shadowOf(RuntimeEnvironment.getApplication()).declareComponentUnbindable(
             ComponentName(context, "androidx.room.MultiInstanceInvalidationService"),
         )

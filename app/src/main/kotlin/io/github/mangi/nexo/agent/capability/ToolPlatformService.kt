@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.device.toolCapabilities
 import android.content.Context
 import io.github.mangi.nexo.agent.terminal.*
-import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +16,7 @@ internal data class ToolPlatformSnapshot(val tools: List<PlatformTool>, val linu
 internal class ToolPlatformService(context: Context) {
     private val context = context.applicationContext
     suspend fun snapshot(): ToolPlatformSnapshot = withContext(Dispatchers.IO) {
-        val capabilities = AgentToolCapabilities.capture(context)
+        val capabilities = toolCapabilities.capture(context)
         val tools = NexoToolDescriptors.byId.values.map { PlatformTool(it, capabilities.unavailableCode(it.id)) }
         val selection = LinuxEnvironmentSettingsRepository.executionSelection(context)
         val rootfs = LinuxEnvironmentPaths.rootfsDir(context, selection.distribution, selection.backend)

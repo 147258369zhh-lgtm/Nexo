@@ -5,6 +5,7 @@ import io.github.mangi.nexo.application.model.CatalogLoadState
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.mangi.nexo.fork.a2a.A2ADatabase
+import io.github.mangi.nexo.fork.a2a.A2AAgentEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -27,7 +28,7 @@ internal object MeetingRoomCreationBridge : MeetingRoomCreation(MeetingRepositor
             .candidates
         buildCreationOptions(
             providers = catalogSnapshot.providers,
-            remoteAgents = agents.filter { it.enabled },
+            remoteProfiles = remoteProfiles(agents),
             settings = settings,
             meetingDefaultHostProfileId = meetingSettings.defaultHostProfileId,
             poolCandidates = poolCandidates,
@@ -36,7 +37,7 @@ internal object MeetingRoomCreationBridge : MeetingRoomCreation(MeetingRepositor
 
     override suspend fun loadOptions(context: Context): MeetingRoomCreationOptions = withContext(Dispatchers.IO) {
         val snapshot = NexoModelCatalog.ensureLoadedSnapshot()
-        val remoteAgents = A2ADatabase.get(context).dao().observeAgents().first().filter { it.enabled }
+        val remoteAgents = A2ADatabase.get(context).dao().observeAgents().first()
         val settings = RuntimeConfigRepository.subagentSettings()
         val meetingSettings = MeetingSettingsStore.get(context.applicationContext).current
         val poolCandidates = io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -44,10 +45,20 @@ internal object MeetingRoomCreationBridge : MeetingRoomCreation(MeetingRepositor
             .candidates
         buildCreationOptions(
             providers = snapshot.providers,
-            remoteAgents = remoteAgents,
+            remoteProfiles = remoteProfiles(remoteAgents),
             settings = settings,
             meetingDefaultHostProfileId = meetingSettings.defaultHostProfileId,
             poolCandidates = poolCandidates,
         )
     }
+
+    private fun remoteProfiles(agents: List<A2AAgentEntity>): List<MeetingProfileOption> =
+        agents.filter { it.enabled }.map { agent ->
+            MeetingProfileOption(
+                name = "${agent.displayName} · A2A",
+                summary = agent.endpointUrl,
+                builtIn = false,
+                remoteAgentId = agent.id,
+            )
+        }
 }

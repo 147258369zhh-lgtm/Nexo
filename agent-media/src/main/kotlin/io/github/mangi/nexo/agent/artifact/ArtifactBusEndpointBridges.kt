@@ -1,8 +1,7 @@
 package io.github.mangi.nexo.agent.artifact
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
-import io.github.mangi.nexo.agent.terminal.TerminalRuntime
 import io.github.mangi.nexo.data.repository.NexoArtifactLedger
 import io.github.mangi.nexo.data.repository.SubjectFileStore
 import io.github.mangi.nexo.data.repository.verifiedLocalArtifact
@@ -22,6 +21,9 @@ import java.security.MessageDigest
  * Android 附件统一投影到 [ArtifactBus]，不向 `data/` 反向引入 `agent/` 依赖。
  */
 object ArtifactBusEndpointBridges {
+    private fun workspacePath(bus: ArtifactBus): String =
+        (bus as? NexoArtifactBus ?: NexoArtifactBus.shared).workspacePath()
+
     private val URL_LOOPBACK_REGEX = Regex(
         """https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]|\[::\]):(\d{2,5})(/[^\s'"`<>)]*)?""",
         RegexOption.IGNORE_CASE,
@@ -42,7 +44,7 @@ object ArtifactBusEndpointBridges {
         mimeType: String? = null,
         sizeBytes: Long? = null,
         metadata: Map<String, String> = emptyMap(),
-        workspaceRoot: String = TerminalRuntime.userWorkspacePath,
+        workspaceRoot: String = workspacePath(bus),
     ): ArtifactHandle {
         val resolvedGuest = guestPath ?: mapHostToWorkspaceGuestPath(hostPath, workspaceRoot)
         val file = File(hostPath)
@@ -74,7 +76,7 @@ object ArtifactBusEndpointBridges {
         subjectId: String? = null,
         mimeType: String? = null,
         sizeBytes: Long? = null,
-        userWorkspaceRoot: String = TerminalRuntime.userWorkspacePath,
+        userWorkspaceRoot: String = workspacePath(bus),
     ): ArtifactHandle {
         val guestPath = mapHostToInputsGuestPath(hostPath, userWorkspaceRoot)
         val handle = ArtifactHandle(
@@ -102,7 +104,7 @@ object ArtifactBusEndpointBridges {
         subjectType: String? = null,
         subjectId: String? = null,
         bus: ArtifactBus = NexoArtifactBus.shared,
-        userWorkspaceRoot: String = TerminalRuntime.userWorkspacePath,
+        userWorkspaceRoot: String = workspacePath(bus),
     ): List<ArtifactHandle> = attachedPaths
         .map(String::trim)
         .filter { it.isNotEmpty() && !it.contains("://") }
@@ -143,7 +145,7 @@ object ArtifactBusEndpointBridges {
             if (failure is RunStopSignal || failure is CancellationException || failure is InterruptedException) throw failure
             null
         } ?: return null
-        val workspaceRoot = TerminalPrivateStorage.workspace(ctx.filesDir).canonicalFile
+        val workspaceRoot = WorkspaceLayout.workspace(ctx.filesDir).canonicalFile
         val hostFile = verifiedLocalArtifact(record, workspaceRoot) ?: return null
         return registerWorkspaceFile(
             bus = bus,
@@ -236,7 +238,7 @@ object ArtifactBusEndpointBridges {
         mimeType: String? = null,
         sizeBytes: Long? = null,
         runId: String? = null,
-        workspaceRoot: String = TerminalRuntime.userWorkspacePath,
+        workspaceRoot: String = workspacePath(bus),
     ): ArtifactHandle = registerWorkspaceFile(
         bus = bus,
         hostPath = hostPath,
@@ -279,7 +281,7 @@ object ArtifactBusEndpointBridges {
         runId: String? = null,
     ): List<ArtifactHandle> {
         val items = store.files(context, subjectType, subjectId)
-        val workspaceRoot = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+        val workspaceRoot = WorkspaceLayout.workspace(context.filesDir).canonicalFile
         return items.filter { it.readable && !it.directory }.mapNotNull { item ->
             val record = item.artifact
             val path = when (record.location) {
@@ -316,10 +318,10 @@ object ArtifactBusEndpointBridges {
     }
 
     private fun mapHostToWorkspaceGuestPath(hostPath: String, workspaceRoot: String): String? =
-        guestPath(hostPath, workspaceRoot, TerminalRuntime.LINUX_WORKSPACE_PATH)
+        guestPath(hostPath, workspaceRoot, WorkspaceLayout.LINUX_WORKSPACE_PATH)
 
     internal fun mapHostToInputsGuestPath(hostPath: String, workspaceRoot: String): String? =
-        guestPath(hostPath, workspaceRoot, TerminalRuntime.LINUX_INPUTS_PATH)
+        guestPath(hostPath, workspaceRoot, WorkspaceLayout.LINUX_INPUTS_PATH)
 
     private fun guestPath(hostPath: String, workspaceRoot: String, guestRoot: String): String? {
         val root = runCatching { File(workspaceRoot).canonicalFile }.getOrNull() ?: return null

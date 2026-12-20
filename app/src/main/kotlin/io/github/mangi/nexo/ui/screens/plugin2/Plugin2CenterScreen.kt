@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.mangi.nexo.agent.plugin2.Plugin2PageBlock
+import io.github.mangi.nexo.agent.plugin2.plugin2PageBlock
+import io.github.mangi.nexo.agent.plugin2.Plugin2ForgePromptBuilder
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -676,7 +679,7 @@ internal fun Plugin2CenterScreen(
                     confirmEnabled = requirement.isNotBlank(),
                     onCancel = { showForgeSheet = false },
                     onConfirm = {
-                        val prompt = buildPlugin2ForgePrompt(requirement, forgeMode, selectedRecipeId)
+                        val prompt = Plugin2ForgePromptBuilder.buildPrompt(requirement, forgeMode, selectedRecipeId)
                         showForgeSheet = false
                         if (onLaunchForgePrompt != null) {
                             onLaunchForgePrompt.invoke(prompt)

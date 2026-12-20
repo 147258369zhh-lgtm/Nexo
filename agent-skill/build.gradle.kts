@@ -19,7 +19,7 @@ dependencies {
     implementation(project(":agent-learning"))
     implementation(project(":agent-runtime-core"))
     implementation(project(":core-runtime"))
-    api(project(":agent-model"))
+    implementation(project(":agent-model"))
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

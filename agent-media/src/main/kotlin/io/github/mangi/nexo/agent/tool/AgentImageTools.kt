@@ -2,10 +2,8 @@ package io.github.mangi.nexo.agent.tool
 
 import android.content.Context
 import android.net.Uri
-import io.github.mangi.nexo.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.nexo.agent.device.BoundedFileCopy
 import io.github.mangi.nexo.agent.device.DeviceToolContract
-import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.media.AgentImageCodec
 import io.github.mangi.nexo.agent.media.MAX_AGENT_IMAGE_BYTES
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
@@ -17,8 +15,8 @@ import org.json.JSONObject
 /** 读取用户已明确指定的单张图片，并以临时视觉附件交给当前模型回合。 */
 class AgentImageTools(
     private val context: Context,
-    private val root: BoundedRootCommandExecutor,
-    private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
+    private val rootAvailable: () -> Boolean,
+    private val copyFailureCode: (command: String, timeoutMs: Long, maxBytes: Int) -> Int?,
 ) {
     fun readImage(args: JSONObject): AgentToolProtocol.ToolResult {
         val source = ToolImageSource.parse(args.opt("path"))
@@ -34,12 +32,8 @@ class AgentImageTools(
                 if (!rootAvailable()) {
                     return sensitive(error("IMAGE_ACCESS_DENIED", "Nexo 无法读取此图片；请先通过文件选择器导入或授予读取权限"))
                 }
-                val copyResult = root.execute(
-                    source.copyCommand(temporaryFile),
-                    timeoutMillis = READ_TIMEOUT_MS,
-                    maxOutputBytes = 8 * 1024,
-                )
-                if (!copyResult.ok) return sensitive(copyFailure(copyResult))
+                val failure = copyFailureCode(source.copyCommand(temporaryFile), READ_TIMEOUT_MS, 8 * 1024)
+                if (failure != null) return sensitive(copyFailure(failure))
             }
             val image = AgentImageCodec.fromToolFile(
                 file = temporaryFile,
@@ -92,7 +86,7 @@ class AgentImageTools(
             ?.takeIf { it.isDirectory || it.mkdirs() }
             ?: context.cacheDir
 
-    private fun copyFailure(result: BoundedRootCommandExecutor.Result): String = when (result.exitCode) {
+    private fun copyFailure(exitCode: Int): String = when (exitCode) {
         21 -> error("IMAGE_SOURCE_UNAVAILABLE", "图片源文件不存在或当前不可读")
         22 -> error("IMAGE_TOO_LARGE", "图片超过大小限制")
         23 -> error("IMAGE_STAGE_FAILED", "Root 无法将图片复制到 Nexo 临时缓存")

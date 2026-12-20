@@ -398,7 +398,7 @@ class MiniAppRuntimeAndBrokerTest {
             """.trimIndent(),
         )
         assertFalse(Plugin2Scaffold.isStarterOnly(toolDir))
-        val proof = Plugin2AgentTool.prepareDevelopment(
+        val proof = Plugin2Development.prepareDevelopment(
             toolDir,
             "dev.csv_parser",
             JSONObject()

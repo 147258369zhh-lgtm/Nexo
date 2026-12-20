@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.prompt.PromptTemplate
-import io.github.mangi.nexo.application.prompt.PromptPresetAccess
+import io.github.mangi.nexo.application.prompt.promptPresetAccess
 import io.github.mangi.nexo.data.repository.DraftPreset
 import io.github.mangi.nexo.ui.screens.prompt.presetTitle
 import kotlinx.coroutines.CancellationException
@@ -73,7 +73,7 @@ internal fun PromptPresetButton(
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
-            templates = PromptPresetAccess.templates()
+            templates = promptPresetAccess.templates()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

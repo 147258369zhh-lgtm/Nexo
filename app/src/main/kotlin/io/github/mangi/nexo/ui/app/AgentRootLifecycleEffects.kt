@@ -28,6 +28,7 @@ import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeService
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
+import io.github.mangi.nexo.fork.meeting.MeetingMarkdownExporter
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRoomEntity
 import io.github.mangi.nexo.fork.meeting.MeetingRoomStatus
@@ -36,7 +37,6 @@ import io.github.mangi.nexo.ui.IncomingShareRequest
 import io.github.mangi.nexo.ui.model.ConversationSummaryUi
 import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.mangi.nexo.ui.screens.control.appControlRoute
-import io.github.mangi.nexo.ui.screens.meeting.MeetingMarkdownExporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

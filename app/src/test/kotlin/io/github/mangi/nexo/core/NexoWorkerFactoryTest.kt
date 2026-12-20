@@ -1,6 +1,16 @@
 package io.github.mangi.nexo.core
 
 import android.app.Application
+import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.workDataOf
+import com.sun.net.httpserver.HttpServer
+import io.github.mangi.nexo.data.repository.LocalModelDownloadStage
+import io.github.mangi.nexo.data.repository.LocalModelDownloadWorker
+import io.github.mangi.nexo.data.repository.LocalModelRepository
+import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
+import org.robolectric.shadows.ShadowStatFs
 import androidx.work.Data
 import androidx.work.DefaultWorkerFactory
 import androidx.work.ForegroundUpdater
@@ -37,7 +47,10 @@ class NexoWorkerFactoryTest {
         override fun addListener(listener: Runnable, executor: Executor) = executor.execute(listener)
     }
 
-    private fun parameters(): WorkerParameters {
+    private fun parameters(
+        input: Data = Data.EMPTY,
+        attempt: Int = 0,
+    ): WorkerParameters {
         val taskExecutor = WorkManagerTaskExecutor(executor)
         val progressUpdater = ProgressUpdater { _, _, _ -> completedVoidFuture() }
         val foregroundUpdater = ForegroundUpdater { _, _, _ -> completedVoidFuture() }
@@ -45,10 +58,10 @@ class NexoWorkerFactoryTest {
         val args = ctor.parameterTypes.map { type ->
             when (type) {
                 UUID::class.java -> UUID.randomUUID()
-                Data::class.java -> Data.EMPTY
+                Data::class.java -> input
                 Collection::class.java -> emptyList<String>()
                 WorkerParameters.RuntimeExtras::class.java -> WorkerParameters.RuntimeExtras()
-                Int::class.javaPrimitiveType, Int::class.java -> 0
+                Int::class.javaPrimitiveType, Int::class.java -> attempt
                 Executor::class.java -> executor
                 CoroutineContext::class.java -> Dispatchers.Default
                 TaskExecutor::class.java -> taskExecutor
@@ -59,6 +72,79 @@ class NexoWorkerFactoryTest {
             }
         }.toTypedArray()
         return ctor.newInstance(*args) as WorkerParameters
+    }
+
+    private fun restoredDownload(input: Data, attempt: Int = 0): LocalModelDownloadWorker {
+        val app = RuntimeEnvironment.getApplication()
+        val params = parameters(input, attempt)
+        app.getSharedPreferences("nexo_local_models", Context.MODE_PRIVATE).edit()
+            .putString("download_id", "fixture")
+            .putString("download_stage", "QUEUED")
+            .putString("download_owner", params.id.toString())
+            .putLong("download_updated_at", System.currentTimeMillis())
+            .commit()
+        ShadowStatFs.registerStats(app.filesDir.absolutePath, 1024 * 1024, 512 * 1024, 512 * 1024)
+        return factory.createWorkerWithDefaultFallback(
+            app, "io.github.mangi.nexo.data.repository.LocalModelDownloadWorker", params,
+        ) as LocalModelDownloadWorker
+    }
+
+    @Test fun restoredDownloadTriesTheMirrorAndPublishesItsSource() = runBlocking {
+        val bytes = "LITERTLMfixture".encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val hits = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.createContext("/primary.litertlm") { exchange ->
+            hits.add("primary")
+            exchange.sendResponseHeaders(404, -1)
+            exchange.close()
+        }
+        server.createContext("/mirror.litertlm") { exchange ->
+            hits.add("mirror")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val mirror = "$base/mirror.litertlm"
+            val worker = restoredDownload(workDataOf(
+                "id" to "fixture", "url" to "$base/primary.litertlm",
+                "expectedSize" to bytes.size.toLong(), "fallbackUrls" to arrayOf(mirror),
+            ))
+            assertEquals(ListenableWorker.Result.success(workDataOf("recordId" to "fixture")), worker.doWork())
+            assertEquals(listOf("primary", "mirror"), hits.toList())
+            val state = LocalModelRepository.download.value
+            assertEquals(LocalModelDownloadStage.COMPLETED, state.stage)
+            assertEquals(mirror, state.sourceUrl)
+            assertEquals(bytes.size.toLong(), state.bytesDownloaded)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private suspend fun retryableDownload(attempt: Int): ListenableWorker.Result {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/model.litertlm") { exchange ->
+            exchange.sendResponseHeaders(500, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/model.litertlm"
+            return restoredDownload(workDataOf("id" to "fixture", "url" to url), attempt).doWork()
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun transientFailureQueuesBeforeTheLastAttempt() = runBlocking {
+        assertEquals(ListenableWorker.Result.retry(), retryableDownload(2))
+        assertEquals(LocalModelDownloadStage.QUEUED, LocalModelRepository.download.value.stage)
+    }
+
+    @Test fun transientFailureStopsAtTheExistingRetryLimit() = runBlocking {
+        assertEquals(ListenableWorker.Result.failure(), retryableDownload(3))
+        assertEquals(LocalModelDownloadStage.FAILED, LocalModelRepository.download.value.stage)
     }
 
     @Test fun currentWorkersResolveInTheIndependentPackage() {

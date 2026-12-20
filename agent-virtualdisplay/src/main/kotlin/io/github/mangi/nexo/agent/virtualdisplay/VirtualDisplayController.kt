@@ -34,7 +34,7 @@ fun VirtualDisplayBridgeReply?.inputOutcome(): VirtualDisplayBridgeInput = when 
  * Multi-session virtual display facade routing session-scoped operations, leases,
  * Mode A/Mode B transitions, and explicit intervention states to the owning [VirtualDisplaySessionController].
  */
-object VirtualDisplayController {
+object VirtualDisplayController : RunDisplaySessions {
     interface Host {
         fun enabled(): Boolean
         fun accessibilityAvailable(context: Context?): Boolean
@@ -183,20 +183,20 @@ object VirtualDisplayController {
         if (controller.snapshots.value.active) registry.register(controller)
     }
 
-    fun snapshotFor(lease: VirtualDisplayLease?): VirtualDisplaySnapshot? =
+    override fun snapshotFor(lease: VirtualDisplayLease?): VirtualDisplaySnapshot? =
         lease?.let { registry.resolve(it) ?: primary.takeIf { controller -> controller.validate(it) } }?.snapshots?.value
 
-    fun refreshLaunchObservation(lease: VirtualDisplayLease?): VirtualDisplaySnapshot? =
+    override fun refreshLaunchObservation(lease: VirtualDisplayLease?): VirtualDisplaySnapshot? =
         lease?.let { controllerFor(it)?.refreshLaunchObservation(it) }
 
-    fun snapshotForRun(runId: String): VirtualDisplaySnapshot? =
+    override fun snapshotForRun(runId: String): VirtualDisplaySnapshot? =
         runControllers[runId]?.snapshots?.value?.takeIf { it.ownerRunId == runId || it.previewOwnerRunId == runId }
             ?: registry.sessionsForOwner(runId).lastOrNull()?.snapshots?.value
 
-    fun snapshotsForRun(ownerRunId: String): List<VirtualDisplaySnapshot> =
+    override fun snapshotsForRun(ownerRunId: String): List<VirtualDisplaySnapshot> =
         registry.sessionsForOwner(ownerRunId).map { it.snapshots.value }
 
-    fun chooseSession(ownerRunId: String, sessionId: String): VirtualDisplayLease? = synchronized(allocationLock) {
+    override fun chooseSession(ownerRunId: String, sessionId: String): VirtualDisplayLease? = synchronized(allocationLock) {
         if (ownerRunId.isBlank()) return null
         val controller = registry.resolve(sessionId)?.takeIf {
             it.snapshots.value.ownerRunId == ownerRunId ||
@@ -265,10 +265,10 @@ object VirtualDisplayController {
 
     fun currentLease() = selectedController.currentLease()
 
-    fun currentLease(ownerRunId: String) = snapshotForRun(ownerRunId)?.lease
+    override fun currentLease(ownerRunId: String) = snapshotForRun(ownerRunId)?.lease
         ?: primary.currentLease()?.takeIf { it.ownerRunId == ownerRunId }
 
-    fun validate(lease: VirtualDisplayLease?) = if (lease == null) false else
+    override fun validate(lease: VirtualDisplayLease?) = if (lease == null) false else
         (registry.resolve(lease) ?: primary.takeIf { it.validate(lease) })?.validate(lease) == true
 
     /** Explicit 6-state dual-mode transitions. */
@@ -380,7 +380,7 @@ object VirtualDisplayController {
         return lease
     }
 
-    fun releaseLease(lease: VirtualDisplayLease?): Boolean {
+    override fun releaseLease(lease: VirtualDisplayLease?): Boolean {
         if (lease == null) return false
         val controller = registry.resolve(lease) ?: primary.takeIf { it.validate(lease) } ?: return false
         return controller.releaseLease(lease)

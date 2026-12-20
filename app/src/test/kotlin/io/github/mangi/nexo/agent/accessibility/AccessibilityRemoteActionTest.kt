@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.accessibility
 
+import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
 import android.app.Application
 import android.content.pm.ProviderInfo
 import android.os.Binder
@@ -27,7 +28,7 @@ import org.robolectric.shadows.ShadowContentResolver
 @Config(sdk = [34], application = Application::class)
 class AccessibilityRemoteActionTest {
     private val context get() = RuntimeEnvironment.getApplication()
-    private val client get() = RemoteAccessibilityClient(context)
+    private val client get() = AgentAccessibilityBridge.remoteClient(context)
     private val calls = mutableListOf<String>()
 
     @After fun cleanUp() = AgentAccessibilityBridge.clearCachedBinder()
@@ -36,7 +37,7 @@ class AccessibilityRemoteActionTest {
         AgentAccessibilityBridge.clearCachedBinder()
         val fakeBinder = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-                data.enforceInterface(AgentAccessibilityBridge.DESCRIPTOR)
+                data.enforceInterface(AccessibilityConnection.DESCRIPTOR)
                 calls += JSONObject(requireNotNull(data.readString())).getString("op")
                 reply?.writeNoException()
                 reply?.writeString(respond?.invoke())
@@ -45,7 +46,7 @@ class AccessibilityRemoteActionTest {
         }
         val provider = object : AgentAccessibilityBridgeProvider() {
             override fun call(method: String, arg: String?, extras: Bundle?): Bundle =
-                Bundle().apply { if (respond != null) putBinder(AgentAccessibilityBridge.KEY_BINDER, fakeBinder) }
+                Bundle().apply { if (respond != null) putBinder(AccessibilityConnection.KEY_BINDER, fakeBinder) }
         }
         val authority = AgentAccessibilityBridge.authority(context)
         provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
@@ -56,6 +57,14 @@ class AccessibilityRemoteActionTest {
         install()
         assertEquals("ACCESSIBILITY_DISCONNECTED", client.inputTextFocused("a").code)
         assertEquals("GESTURE_NOT_DISPATCHED", client.gestureTap(4f, 5f).code)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun staleLeaseRejectsBeforeRemoteActionDispatch() {
+        install { error("no IPC is permitted") }
+        val lease = VirtualDisplayLease("owner", "stale", 7)
+        val result = client.gestureTap(4f, 5f, displayId = 9, expectedLease = lease)
+        assertEquals("DISPLAY_LEASE_EXPIRED", result.code)
         assertTrue(calls.isEmpty())
     }
 

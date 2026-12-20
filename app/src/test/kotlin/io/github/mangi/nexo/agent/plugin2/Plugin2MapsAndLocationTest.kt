@@ -7,7 +7,6 @@ import android.util.Base64
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.web.WebHttpResponse
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
-import io.github.mangi.nexo.ui.screens.plugin2.Plugin2ForgePromptBuilder
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.HardRedLine
 import io.github.zhh_lgtm.nexo.kernel.api.PluginAuditSeverity

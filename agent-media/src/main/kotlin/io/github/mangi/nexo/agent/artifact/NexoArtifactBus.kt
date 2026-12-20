@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.artifact
 
-import io.github.mangi.nexo.agent.terminal.TerminalRuntime
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactBus
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactFilter
 import io.github.zhh_lgtm.nexo.kernel.api.ArtifactHandle
@@ -31,7 +31,7 @@ import org.json.JSONObject
 class NexoArtifactBus(
     private val maxEntries: Int = MAX_ENTRIES,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val userWorkspaceProvider: () -> String = { TerminalRuntime.userWorkspacePath },
+    private val userWorkspaceProvider: () -> String = { WorkspaceLayout.workspacePath(null) },
     private val persistenceFileProvider: () -> File? = { null },
     private val persistDebounceMs: Long = DEFAULT_PERSIST_DEBOUNCE_MS,
 ) : ArtifactBus {
@@ -53,10 +53,21 @@ class NexoArtifactBus(
         if (pruned) schedulePersist()
     }
 
+    @Volatile private var workspaceFilesDir: File? = null
+
+    /** Host supplies only its application files directory, independent of the terminal lifecycle. */
+    fun attachStorage(filesDir: File) {
+        workspaceFilesDir = filesDir
+        attachPersistenceFile(File(filesDir, PERSISTENCE_FILE_NAME))
+    }
+
+    internal fun workspacePath(): String = workspaceFilesDir?.let(WorkspaceLayout::workspacePath)
+        ?: userWorkspaceProvider()
+
     /** Attaches or switches the JSON persistence backing file (reloading valid handles and pruning missing files). */
     fun attachPersistenceFile(file: File) {
         val canonical = runCatching { file.canonicalFile }.getOrDefault(file)
-        val pruned = synchronized(persistWriteLock) {
+        val needsPersist = synchronized(persistWriteLock) {
             synchronized(lock) {
                 if (loadedPersistenceFile == canonical) return
                 if (loadedPersistenceFile != null) {
@@ -68,11 +79,12 @@ class NexoArtifactBus(
                 }
                 overridePersistenceFile = canonical
                 loadedPersistenceFile = canonical
-                loadFromFileLocked(canonical)
+                // A registration during host startup may have had no backing file to schedule against.
+                loadFromFileLocked(canonical) || dirty
             }
         }
         revision.update { it + 1L }
-        if (pruned) schedulePersist()
+        if (needsPersist) schedulePersist()
     }
 
     /** Flushes any pending debounced write synchronously and atomically to disk. */
@@ -319,7 +331,7 @@ class NexoArtifactBus(
 
     private fun mapHostToInputsGuestPath(hostPath: String?): String? {
         if (hostPath.isNullOrBlank()) return null
-        val workspaceRoot = runCatching { userWorkspaceProvider() }.getOrNull() ?: return null
+        val workspaceRoot = runCatching { workspacePath() }.getOrNull() ?: return null
         return ArtifactBusEndpointBridges.mapHostToInputsGuestPath(hostPath, workspaceRoot)
     }
 
@@ -430,13 +442,7 @@ class NexoArtifactBus(
             Thread(runnable, "nexo-artifact-bus-persist").apply { isDaemon = true }
         }
 
-        val shared: NexoArtifactBus by lazy {
-            NexoArtifactBus(
-                persistenceFileProvider = {
-                    TerminalRuntime.applicationContextOrNull?.filesDir?.let { File(it, PERSISTENCE_FILE_NAME) }
-                },
-            )
-        }
+        val shared: NexoArtifactBus by lazy { NexoArtifactBus() }
 
         fun fromJson(json: JSONObject): ArtifactHandle? = runCatching {
             val id = json.optString("id").trim()

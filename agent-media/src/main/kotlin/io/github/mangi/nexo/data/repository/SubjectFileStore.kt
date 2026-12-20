@@ -1,10 +1,10 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
 import android.util.Base64
-import io.github.mangi.nexo.agent.device.AgentFileReferenceGateway
 import io.github.mangi.nexo.agent.model.AgentFileReference
 import io.github.mangi.nexo.agent.model.AgentFileReferenceKind
 import io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec
@@ -36,6 +36,7 @@ data class SubjectInsightFile(
 
 /** Files are admitted through explicit imports/attachments or the verified artifact ledger. */
 abstract class SubjectFileStore(
+    private val importDocument: (Context, Uri) -> AgentFileReference?,
     private val conversationDao: (Context) -> ConversationDao,
     private val meetingAttachments: (Context, String) -> Flow<Map<String, ConversationAttachments>>,
 ) {
@@ -55,13 +56,10 @@ abstract class SubjectFileStore(
         var imported = 0
         uris.forEach { uri ->
             currentCoroutineContext().ensureActive()
-            when (val result = AgentFileReferenceGateway.importDocumentUri(context, uri)) {
-                is AgentFileReferenceGateway.Resolution.Success -> {
-                    persistReferences(context, type, id, listOf(result.reference))
-                    imported++
-                }
-                is AgentFileReferenceGateway.Resolution.Failure -> error("无法导入所选文件；已成功导入 $imported 个文件")
-            }
+            val reference = importDocument(context, uri)
+                ?: error("无法导入所选文件；已成功导入 $imported 个文件")
+            persistReferences(context, type, id, listOf(reference))
+            imported++
         }
         imported
     }
@@ -136,7 +134,7 @@ abstract class SubjectFileStore(
             when (record.location) {
                 "content" -> context.contentResolver.openInputStream(Uri.parse(record.path))?.use { it.read(); true } ?: false
                 "workspace" -> {
-                    val root = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+                    val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
                     val file = File(root, record.path).canonicalFile
                     file.toPath().startsWith(root.toPath()) && file.isFile && file.canRead()
                 }
@@ -155,7 +153,7 @@ abstract class SubjectFileStore(
     private fun admit(context: Context, type: String, id: String, path: String, name: String): String? {
         val uri = Uri.parse(path)
         val actualPath = if (uri.scheme == "file") uri.path ?: return null else path
-        val workspace = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+        val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
         val local = if (uri.scheme == "content") null else File(actualPath).canonicalFile
         val location = when {
             uri.scheme == "content" -> "content"

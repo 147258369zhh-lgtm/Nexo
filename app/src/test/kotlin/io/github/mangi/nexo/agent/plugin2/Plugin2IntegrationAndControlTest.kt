@@ -83,19 +83,19 @@ class Plugin2IntegrationAndControlTest {
             trippedReason = null,
             manifest = manifest,
         )
-        assertNull(Plugin2ControlProvider.launchBlockReason(base, safeMode = false))
-        assertEquals("PLUGIN2_SAFE_MODE", Plugin2ControlProvider.launchBlockReason(base, safeMode = true)?.first)
+        assertNull(pluginDirectory.launchBlockReason(base, safeMode = false))
+        assertEquals("PLUGIN2_SAFE_MODE", pluginDirectory.launchBlockReason(base, safeMode = true)?.first)
         assertEquals(
             "PLUGIN2_APPROVAL_REQUIRED",
-            Plugin2ControlProvider.launchBlockReason(base.copy(approved = false), safeMode = false)?.first,
+            pluginDirectory.launchBlockReason(base.copy(approved = false), safeMode = false)?.first,
         )
         assertEquals(
             "PLUGIN2_TRIPPED",
-            Plugin2ControlProvider.launchBlockReason(base.copy(trippedReason = "crash"), safeMode = false)?.first,
+            pluginDirectory.launchBlockReason(base.copy(trippedReason = "crash"), safeMode = false)?.first,
         )
         assertEquals(
             "PLUGIN2_DISABLED",
-            Plugin2ControlProvider.launchBlockReason(base.copy(enabled = false), safeMode = false)?.first,
+            pluginDirectory.launchBlockReason(base.copy(enabled = false), safeMode = false)?.first,
         )
     }
 

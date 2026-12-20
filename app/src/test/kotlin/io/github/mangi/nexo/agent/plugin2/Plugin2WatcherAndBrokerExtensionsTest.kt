@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.runtime.RunInvocationContext
 import android.app.Application
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -126,7 +127,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
             var invokeCount = 0
 
             val engine = Plugin2WatcherEngine(
-                appContext = app,
+                invocationScope = { RunInvocationContext.currentOrEmpty() },
                 store = store,
                 snapshotFile = snapFile,
                 handlerInvoker = { _, handler, _ ->
@@ -168,7 +169,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
 
             // 3. Snapshot persists cleanly across engine restart
             val reloaded = Plugin2WatcherEngine(
-                appContext = app,
+                invocationScope = { RunInvocationContext.currentOrEmpty() },
                 store = store,
                 snapshotFile = snapFile,
                 handlerInvoker = { _, _, _ -> JSONObject() },
@@ -183,7 +184,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
 
             // 4. Eligibility gate defers execution when device is busy / low battery
             val gated = Plugin2WatcherEngine(
-                appContext = app,
+                invocationScope = { RunInvocationContext.currentOrEmpty() },
                 store = store,
                 snapshotFile = snapFile,
                 handlerInvoker = { _, _, _ -> error("must not invoke when gated") },
@@ -402,7 +403,7 @@ class Plugin2WatcherAndBrokerExtensionsTest {
         val app = RuntimeEnvironment.getApplication()
         val owner = AgentRunController().apply { requireOnDeviceProcessing() }
         val engine = Plugin2WatcherEngine(
-            appContext = app,
+            invocationScope = { RunInvocationContext.currentOrEmpty() },
             store = Plugin2Store(app),
             snapshotFile = File(temp.root, "watchers.json"),
             handlerInvoker = { _, _, _ -> error("on-device scope must block invocation") },

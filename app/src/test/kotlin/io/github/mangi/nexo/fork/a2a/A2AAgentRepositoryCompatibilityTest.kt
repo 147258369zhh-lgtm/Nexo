@@ -435,6 +435,34 @@ class A2AAgentRepositoryCompatibilityTest {
         } finally { release.countDown(); server.shutdown() }
     }
 
+    @Test fun settingsSaveAndRefreshRetainPeerIdentityAndBlankCredentialEdits() = runBlocking {
+        val server = server()
+        val root = "http://127.0.0.1:${server.address.port}"
+        val card = "$root/card"
+        val endpoint = "$root/a2a"
+        val dao = A2ADatabase.get(context).dao()
+        val secrets = A2ASecretStore(context) { SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES") }
+        server.createContext("/card") { exchange ->
+            val bytes = fixtureCard(endpoint).toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val peers = A2APeerConnections { client -> A2AAgentRepository(context, client, dao, secrets) }
+            val saved = peers.save(null, "Work", card, "", "fixture-token")
+            val edited = peers.save(saved, "Office", card, " ", " ")
+            val refreshed = peers.refresh(edited)
+            assertEquals(saved.id, refreshed.id)
+            assertEquals("Office", refreshed.displayName)
+            assertEquals(saved.authSecretAlias, refreshed.authSecretAlias)
+            assertEquals("fixture-token", secrets.load(refreshed.authSecretAlias))
+            assertEquals(endpoint, refreshed.endpointUrl)
+        } finally {
+            server.shutdown()
+        }
+    }
+
     private fun fixtureCard(endpoint: String) =
         """{"name":"Remote","description":"fixture","version":"1.0","supportedInterfaces":[{"url":"$endpoint","protocolBinding":"JSONRPC","protocolVersion":"1.0"}],"defaultInputModes":["text/plain"],"defaultOutputModes":["text/plain"],"skills":[]}"""
 

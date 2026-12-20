@@ -30,18 +30,14 @@ import io.github.mangi.nexo.agent.skill.SkillEvolution
 import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
 import io.github.mangi.nexo.application.memory.MemoryWorkspaceFacade
 import io.github.mangi.nexo.data.model.ModelRoleSettings
-import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
-import io.github.zhh_lgtm.nexo.application.api.SettingsActorKind
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import org.json.JSONObject
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
@@ -65,7 +61,6 @@ internal fun MemoryAutomationSettingsPanel(
     val context = LocalContext.current.applicationContext
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val scope = rememberCoroutineScope()
-    val codec = remember { Json { encodeDefaults = true } }
     val workspaceFacade = remember(context) { MemoryWorkspaceFacade(context) }
     val masterOn = memoryEnabled != false
     var settings by remember(context) { mutableStateOf(MemoryAutomationSettingsStore.read(context)) }
@@ -78,7 +73,9 @@ internal fun MemoryAutomationSettingsPanel(
     val providers by remember(context) { ProviderRepository.providersFlow() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val extractionModelLabel by produceState("检测中…", modelRoles, providers) {
-        value = withContext(Dispatchers.IO) { resolveMemoryExtractionModelLabel(modelRoles, providers) }
+        value = withContext(Dispatchers.IO) {
+            resolveMemoryExtractionModelLabel(modelRoles, providers) { MemoryMaintenanceWorker.resolveBackgroundLightModelConfig() }
+        }
     }
     var skillEnabled by remember(context) { mutableStateOf(SkillEvolution.enabled(context)) }
     var episodicEnabled by remember(context) { mutableStateOf(EpisodicCapsuleSettingsStore.isEnabled(context)) }
@@ -119,12 +116,7 @@ internal fun MemoryAutomationSettingsPanel(
 
     fun updateSettings(next: MemoryAutomationSettings) {
         persist("记忆提取设置未能应用，请重试。") {
-            NexoSettingsControlPlane.get(context).applyJson(
-                "settings.memory.automation",
-                JSONObject().put("value", JSONObject(codec.encodeToString(next))),
-                SettingsActorKind.LOCAL_USER,
-                "memory_policy",
-            )
+            NexoSettingsControlPlane.get(context).applyLocalMemoryPolicy(next)
         }
     }
 
@@ -350,8 +342,7 @@ internal fun MemoryAutomationSettingsPanel(
                         text = "立即整理与提取",
                         enabled = !busy && masterOn && settings.extractMemory,
                         onClick = {
-                            MemoryAutomationSettingsStore.status(context, "已触发手动整理…")
-                            MemoryMaintenanceScheduler.enqueue(context, manual = true)
+                            MemoryMaintenanceScheduler.enqueueManual(context)
                         },
                     )
                 }
@@ -371,23 +362,6 @@ internal fun MemoryAutomationSettingsPanel(
     }
 }
 
-private suspend fun resolveMemoryExtractionModelLabel(
-    roles: ModelRoleSettings,
-    providers: List<ProviderSetting>,
-): String {
-    val config = runCatching { MemoryMaintenanceWorker.resolveBackgroundLightModelConfig() }.getOrNull()
-        ?: return "未配置"
-    val provider = providers.firstOrNull { it.id == config.providerId }
-    val model = provider?.models?.firstOrNull { it.modelId == config.model || it.id == config.model }
-    val modelName = model?.displayName?.ifBlank { model.modelId } ?: config.model.ifBlank { "默认模型" }
-    val roleHint = when {
-        !roles.memoryModelId.isNullOrBlank() -> "专属"
-        !roles.auxiliaryModelId.isNullOrBlank() -> "辅助"
-        else -> "主模型"
-    }
-    return "$modelName · $roleHint"
-}
-
 internal class MemoryAutomationSettingsPanelState(
     val error: String?,
     val listState: LazyListState,
@@ -400,7 +374,6 @@ internal fun rememberMemoryAutomationSettingsPanel(): MemoryAutomationSettingsPa
     val context = LocalContext.current.applicationContext
     var settings by remember { mutableStateOf(MemoryAutomationSettingsStore.read(context)) }
     val scope = rememberCoroutineScope()
-    val codec = remember { Json { encodeDefaults = true } }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -415,9 +388,7 @@ internal fun rememberMemoryAutomationSettingsPanel(): MemoryAutomationSettingsPa
             error = null
             try {
                 withContext(Dispatchers.IO) {
-                    NexoSettingsControlPlane.get(context).applyJson("settings.memory.automation",
-                        JSONObject().put("value", JSONObject(codec.encodeToString(value))),
-                        SettingsActorKind.LOCAL_USER, "memory_policy")
+                    NexoSettingsControlPlane.get(context).applyLocalMemoryPolicy(value)
                 }
                 settings = MemoryAutomationSettingsStore.read(context)
             } catch (cancelled: CancellationException) { throw cancelled

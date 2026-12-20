@@ -21,7 +21,7 @@ internal class MemoryReviewRepository private constructor(
     override suspend fun memoryEnabled() = AgentMemoryRepository.isEnabled()
 
     override suspend fun backfillEmbeddings() {
-        SqliteEmbeddingSemanticScorer.backfillMissingEmbeddingsIfAvailable(dao)
+        SqliteEmbeddingSemanticScorer.backfillMissingEmbeddingsIfAvailable(dao, MemoryEmbeddingRegistry.provider)
     }
 
     companion object {

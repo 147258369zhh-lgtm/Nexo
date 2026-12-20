@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import android.os.Messenger
 import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalRequest
@@ -23,6 +24,7 @@ class AgentRuntimeSession(
     inputRecorder: (List<ConversationMessage>, String, Int) -> Unit = { _, _, _ -> },
     executionRequest: RunRequest? = null,
     approvalSuspensionRecorder: ((PendingApprovalRequest, List<ConversationMessage>, AgentContextSnapshot?) -> Unit)? = null,
+    internal val approvalReply: Messenger? = null,
 ) : RuntimeExecutionSession<AgentRunController>(
     runId = runId,
     controller = controller,

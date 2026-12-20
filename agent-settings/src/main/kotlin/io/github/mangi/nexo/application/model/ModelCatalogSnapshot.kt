@@ -9,6 +9,7 @@ import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.ModelFallbackSettings
 import io.github.mangi.nexo.data.model.ModelRoleSettings
 import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
+import io.github.mangi.nexo.data.model.ProviderModel
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.catalogCapabilities
@@ -83,6 +84,13 @@ data class ModelCatalogSnapshot(
 
     fun isCredentialReady(providerId: String): Boolean =
         credentialReady[providerId] == true
+
+    /** Catalog order, without applying the stricter interactive chat picker filters. */
+    fun enabledModelsWithCredentials(): Sequence<ProviderModel> = providers.asSequence()
+        .filter { it.isEnabled && isCredentialReady(it.id) }
+        .flatMap { provider ->
+            provider.models.asSequence().filter { it.isEnabled }.map { ProviderModel(provider, it) }
+        }
 
     fun primaryPickerOption(): CatalogPickerOption? {
         val target = primaryChat ?: return null

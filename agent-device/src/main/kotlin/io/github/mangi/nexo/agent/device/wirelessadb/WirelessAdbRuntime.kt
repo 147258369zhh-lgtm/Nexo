@@ -20,13 +20,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-object WirelessAdbRuntime {
+interface WirelessAdbSettings {
+    val connectionChanges: kotlinx.coroutines.flow.StateFlow<Long>
+    fun pair(context: Context, code: CharArray): WirelessAdbPairClient.PairResult
+    fun setEnabled(context: Context, enabled: Boolean)
+    fun checkConnection(context: Context): WirelessAdbRuntime.ConnectionResult
+    fun forget(context: Context): Boolean
+}
+
+object WirelessAdbRuntime : WirelessAdbSettings {
     private val lock = Any()
     private val settingsLock = Any()
     @Volatile private var identityStore: WirelessAdbIdentityStore? = null
     @Volatile private var lastKnownCanAttempt: Boolean = false
     private val mutableConnectionChanges = MutableStateFlow(0L)
-    val connectionChanges = mutableConnectionChanges.asStateFlow()
+    override val connectionChanges = mutableConnectionChanges.asStateFlow()
     @Volatile private var session = newSession()
 
     fun isLastKnownAvailable(): Boolean = lastKnownCanAttempt
@@ -57,7 +65,7 @@ object WirelessAdbRuntime {
 
     fun closeRunConnection() = synchronized(lock) { session.closeConnection() }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    override fun setEnabled(context: Context, enabled: Boolean) {
         synchronized(settingsLock) {
             if (!enabled) {
                 revokeSession()
@@ -71,7 +79,7 @@ object WirelessAdbRuntime {
         }
     }
 
-    fun pair(context: Context, code: CharArray): WirelessAdbPairClient.PairResult {
+    override fun pair(context: Context, code: CharArray): WirelessAdbPairClient.PairResult {
         val current = synchronized(settingsLock) { session }
         return synchronized(lock) {
             try {
@@ -113,12 +121,12 @@ object WirelessAdbRuntime {
         }
     }
 
-    fun forget(context: Context): Boolean = synchronized(settingsLock) {
+    override fun forget(context: Context): Boolean = synchronized(settingsLock) {
         revokeSession()
         store(context).forget().also { notifyConnectionChanged() }
     }
 
-    fun checkConnection(context: Context): ConnectionResult =
+    override fun checkConnection(context: Context): ConnectionResult =
         withConnection(context, { it }, verifyExisting = true) { _, _ -> ConnectionResult.Connected }
 
     fun executeInputCommand(context: Context, command: String): WirelessAdbWireClient.ShellResult {

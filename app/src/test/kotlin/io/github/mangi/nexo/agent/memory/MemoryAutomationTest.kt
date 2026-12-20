@@ -863,4 +863,27 @@ class MemoryAutomationTest {
         assertNull(repository.decide(proposed.id, proposed.updatedAt, "confirm"))
         return requireNotNull(db.memoryDao().entry(proposed.id))
     }
+
+    @Test fun extractionMustNotFinishAReplacedRunningJob() = runBlocking {
+        val dao = db.memoryDao()
+        val job = MemoryJob("id", "source", "global", "original", now)
+        val working = MemoryJobQueue.start(job, now + 1)
+        val replacement = working.copy(text = "restored", updatedAt = now + 2)
+        dao.insertJob(replacement)
+        suspend fun commit() = db.withTransaction {
+            MemoryDecisionWriter.commitExtractionInTx(
+                db, dao, repository, job, working, emptyList(), MemoryAutomationSettings(),
+                listOf("global"), emptyMap(), emptyList(),
+            )
+        }
+        assertNull(commit())
+        assertEquals(replacement, dao.job(job.id))
+        dao.updateJob(working)
+        assertEquals(emptyList<MemoryEntry>(), commit())
+        val completed = checkNotNull(dao.job(job.id))
+        assertEquals("done", completed.status)
+        assertEquals("", completed.text)
+        assertNull(commit())
+        assertEquals(completed, dao.job(job.id))
+    }
 }

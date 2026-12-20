@@ -3,29 +3,17 @@ package io.github.mangi.nexo.agent.tool
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.view.Display
 import io.github.mangi.nexo.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLaunchResult
 import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease
-import io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplaySnapshot
 import java.util.Locale
 import org.json.JSONObject
 
 /** Opens an ACTION_VIEW target while delegating platform and display-state ownership to the host. */
 class AgentOpenUriHandler(private val host: Host) {
-    interface Host {
-        fun requireLaunchContext(): Context
-        fun selectRequestedSessionError(args: JSONObject): String?
-        fun additionalSessionAvailable(): Boolean
+    interface Host : DisplayLaunchHost {
         fun canResolveActivity(context: Context, intent: Intent): Boolean
         fun resolvedPackage(context: Context, intent: Intent): String?
-        fun planDisplayLaunch(
-            requested: CanvasRoutingPolicy.RequestedDisplay,
-            targetPackage: String?,
-            virtualSessionRequested: Boolean,
-        ): CanvasRoutingPolicy.LaunchPlan
-        fun hasActiveVirtualDisplay(): Boolean
-        fun reacquireActiveDisplayLease(): VirtualDisplayLease?
         fun launchOnVirtualDisplay(
             context: Context,
             intent: Intent,
@@ -33,11 +21,7 @@ class AgentOpenUriHandler(private val host: Host) {
             lease: VirtualDisplayLease?,
             newSession: Boolean,
         ): VirtualDisplayLaunchResult
-        fun finishVirtualLaunch(result: VirtualDisplayLaunchResult, previous: VirtualDisplayLease?): VirtualDisplaySnapshot?
-        fun virtualLaunchError(code: String, snapshot: VirtualDisplaySnapshot? = null): String
-        fun startOnMainDisplay(context: Context, intent: Intent): Int
-        fun addDisplaySessions(result: JSONObject): JSONObject
-        fun logStarted(canvas: String, displayId: Int)
+        fun logUriStarted(canvas: String, displayId: Int)
     }
 
     fun execute(args: JSONObject): String {
@@ -83,7 +67,7 @@ class AgentOpenUriHandler(private val host: Host) {
         } else {
             CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
         }
-        host.logStarted(canvas, finalDisplayId)
+        host.logUriStarted(canvas, finalDisplayId)
         val response = JSONObject()
             .put("ok", true)
             .put("tool", "open_uri")

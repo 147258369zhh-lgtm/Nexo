@@ -46,16 +46,19 @@ dependencies {
     // Local-model contracts live below the application shell so future runtime extraction does
     // not need to depend on app/data implementation classes.
     api(project(":application-api"))
-    api(project(":agent-android"))
     api(project(":run-metrics"))
-    // Character-card decoding and frozen role macros used by prompt imports and resolution.
     api(project(":core-store"))
     api(project(":agent-approval"))
     api(libs.kotlinx.coroutines.core)
     api(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
-    testImplementation(libs.commons.compress)
     testImplementation(libs.json)
     testImplementation(libs.robolectric)
+}
+
+// core-store still exports core-runtime's platform adapters. Model code must use the
+// injected permission check. Keep those adapters available to their owners at runtime.
+configurations.matching { it.name.endsWith("CompileClasspath") }.configureEach {
+    exclude(module = "agent-android")
 }

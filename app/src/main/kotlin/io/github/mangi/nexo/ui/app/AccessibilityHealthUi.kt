@@ -25,8 +25,9 @@ internal fun accessibilityPermissionHealthItem(
         }))
         val history = health.history
         val disconnectedAt = history.lastDisconnectedAtMs
-        if (history.disconnectCount > 0 && history.lastDisconnectReason != null) {
-            val reason = context.getString(when (history.lastDisconnectReason) {
+        val disconnectReason = history.lastDisconnectReason
+        if (history.disconnectCount > 0 && disconnectReason != null) {
+            val reason = context.getString(when (disconnectReason) {
                 AccessibilityDisconnectReason.UNBOUND -> R.string.compat_accessibility_disconnect_unbound
                 AccessibilityDisconnectReason.DESTROYED -> R.string.compat_accessibility_disconnect_destroyed
                 AccessibilityDisconnectReason.PROCESS_EXIT_UNREPORTED -> R.string.compat_accessibility_disconnect_process_exit

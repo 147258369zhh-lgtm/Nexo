@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.mangi.nexo.agent.plugin2.Plugin2PageBlock
+import io.github.mangi.nexo.agent.plugin2.interceptPluginPageRequest
+import io.github.mangi.nexo.agent.plugin2.normalizeFileChooserMimeTypes
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -25,30 +28,21 @@ import io.github.mangi.nexo.agent.plugin2.Plugin2LoginPolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageAssetServer
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageBridgePolicy
 import io.github.mangi.nexo.agent.plugin2.Plugin2PageMediaCapability
-import io.github.mangi.nexo.agent.plugin2.Plugin2PageNetworkProxy
 import io.github.mangi.nexo.agent.plugin2.Plugin2Record
 import io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeFenceEnforcer
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 
 internal const val PLUGIN2_APPROVAL_REQUIRED_MESSAGE =
     "该应用包含高敏感权限声明，请在应用详情页确认批准后再启动"
 
-internal enum class Plugin2PageBlock(val message: String) {
-    SAFE_MODE("当前已开启全局安全模式，请在「安全与权限」页关闭后启动应用"),
-    APPROVAL(PLUGIN2_APPROVAL_REQUIRED_MESSAGE),
-    DISABLED("该应用已停用，请在应用详情中重新启用"),
-    TRIPPED("该应用已因运行异常暂停，请在应用详情中检查运行日志"),
-}
-
-internal fun plugin2PageBlock(record: Plugin2Record, safeMode: Boolean): Plugin2PageBlock? = when {
-    safeMode -> Plugin2PageBlock.SAFE_MODE
-    !record.approved -> Plugin2PageBlock.APPROVAL
-    record.trippedReason != null -> Plugin2PageBlock.TRIPPED
-    !record.enabled -> Plugin2PageBlock.DISABLED
-    else -> null
-}
+internal val Plugin2PageBlock.message: String
+    get() = when (this) {
+        Plugin2PageBlock.SAFE_MODE -> "当前已开启全局安全模式，请在「安全与权限」页关闭后启动应用"
+        Plugin2PageBlock.APPROVAL -> PLUGIN2_APPROVAL_REQUIRED_MESSAGE
+        Plugin2PageBlock.DISABLED -> "该应用已停用，请在应用详情中重新启用"
+        Plugin2PageBlock.TRIPPED -> "该应用已因运行异常暂停，请在应用详情中检查运行日志"
+    }
 
 internal fun plugin2ApprovalScopeLines(record: Plugin2Record): List<String> = buildList {
     addAll(record.manifest.permissionSummaryLines())
@@ -153,58 +147,6 @@ internal fun parseHexColorOrNull(hex: String?): Color? {
     return runCatching {
         Color(android.graphics.Color.parseColor(hex.trim()))
     }.getOrNull()
-}
-
-internal fun interceptPluginPageRequest(
-    appContext: Context,
-    record: Plugin2Record,
-    permissions: MiniAppPermissionStore,
-    pagePolicy: Plugin2PageBridgePolicy,
-    request: WebResourceRequest?,
-    rootCss: String,
-    onBlockedExternal: (host: String, code: String) -> Unit,
-): WebResourceResponse {
-    val url = request?.url?.toString()
-        ?: return Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.INVALID_REQUEST)
-    if (request.method != "GET") {
-        return Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.METHOD_NOT_ALLOWED)
-    }
-    if (!request.isForMainFrame) {
-        pagePolicy.sdkAsset(url)?.let { name ->
-            return Plugin2PageAssetServer.serveSdkAsset(appContext, name, rootCss)
-                ?: Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.RESOURCE_UNAVAILABLE)
-        }
-    }
-    val relativePath = pagePolicy.pluginFile(url)
-    if (relativePath == null) {
-        return Plugin2PageNetworkProxy.proxySubresource(
-            record = record,
-            permissions = permissions,
-            rawUrl = url,
-            isForMainFrame = request.isForMainFrame,
-            method = request.method.orEmpty(),
-            isolatedOrigin = pagePolicy.origin,
-            requestHeaders = request.requestHeaders.orEmpty(),
-            onBlocked = onBlockedExternal,
-        )
-    }
-    return runCatching {
-        val root = File(record.installDir).canonicalFile
-        var file = File(root, relativePath).canonicalFile
-        val miniApp = record.manifest.miniApp
-        if ((!file.isFile || file == root) &&
-            miniApp?.spaFallback == true &&
-            request.isForMainFrame &&
-            !relativePath.substringAfterLast('/').contains('.')
-        ) {
-            file = File(root, miniApp.entry).canonicalFile
-        }
-        if (file == root || !file.toPath().startsWith(root.toPath())) {
-            return Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.RESOURCE_NOT_ALLOWED)
-        }
-        val allowedOrigins = Plugin2PageAssetServer.allowedOriginsForRecord(record, permissions)
-        Plugin2PageAssetServer.servePluginFile(file, allowedOrigins)
-    }.getOrElse { Plugin2PageAssetServer.blockedPageRequest(Plugin2PageAssetServer.RequestFailure.RESOURCE_UNAVAILABLE) }
 }
 
 internal class Plugin2PagePermissionChromeClient(

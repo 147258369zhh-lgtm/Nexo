@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.mangi.nexo.application.conversation.chatNarration
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -677,7 +678,7 @@ internal fun SpeechAutoReadAloud(messages: List<AgentChatMessageUi>, isStreaming
         overlay != null && overlay.tail is io.github.mangi.nexo.ui.model.UserMessageUi -> null
         else -> {
             val prefix = overlay?.prefix ?: messages
-            remember(prefix) { ChatAutoReadPolicy.streamingId(prefix) }
+            remember(prefix) { chatNarration.streamingId(prefix) }
         }
     }
     // The ID is stable across token deltas. Only stream boundaries need an effect.
@@ -688,7 +689,7 @@ internal fun SpeechAutoReadAloud(messages: List<AgentChatMessageUi>, isStreaming
         } else {
             val watched = watchedId ?: return@LaunchedEffect
             watchedId = null
-            ChatAutoReadPolicy.completed(messages, watched)?.let { controller.speak(it.id, it.content) }
+            chatNarration.completed(messages, watched)?.let { controller.speak(it.id, it.content) }
         }
     }
 }

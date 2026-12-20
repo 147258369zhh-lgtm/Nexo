@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.runtime.assistantRound
+import io.github.mangi.nexo.agent.runtime.isAssistantMessageForRun
+import io.github.mangi.nexo.agent.runtime.supplementMessageId
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentModelClient
@@ -151,7 +154,7 @@ internal object AgentPendingResultRecovery {
             val userMessage = UserMessageUi(id = id, content = supplement.text)
             val assistantIndex = updated.indexOfLast {
                 it is AgentMessageUi &&
-                    it.isAssistantForRun(runId) &&
+                    isAssistantMessageForRun(it.id, runId) &&
                     (beforeLatestAssistant || it.isStreaming)
             }
             updated = if (assistantIndex >= 0) {
@@ -162,21 +165,6 @@ internal object AgentPendingResultRecovery {
         }
         return updated
     }
-
-    private fun AgentChatMessageUi.isAssistantForRun(runId: String): Boolean =
-        this is AgentMessageUi &&
-            (id == "assistant-$runId" || id.startsWith(assistantMessagePrefix(runId)))
-
-    private fun assistantMessagePrefix(runId: String): String = "assistant-$runId-"
-
-    private fun String.assistantRound(runId: String): Int? =
-        removePrefix(assistantMessagePrefix(runId))
-            .takeIf { it != this }
-            ?.substringBefore('-')
-            ?.toIntOrNull()
-
-    internal fun supplementMessageId(runId: String, index: Int): String =
-        "user-$runId-supplement-$index"
 
     private fun interruptedNoticeId(runId: String): String = "interrupted-$runId"
 

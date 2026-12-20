@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.voice.SpeechCredentialPolicy
 import io.github.mangi.nexo.data.model.GeminiTtsModel
 import io.github.mangi.nexo.data.model.SpeechConnectionSource
 import io.github.mangi.nexo.data.repository.ProviderRepository
@@ -27,15 +26,7 @@ internal fun SpeechProviderAccountFields(
 ): SpeechProviderAccountSelection {
     val settings = store.settings
     val source = if (synthesis) settings.ttsConnectionSource else settings.asrConnectionSource
-    val scopes = buildList {
-        add(SpeechConnectionSource.DEFAULT)
-        if (synthesis && SpeechCredentialPolicy.canReuseRecognition(settings) || source == SpeechConnectionSource.RECOGNITION) {
-            add(SpeechConnectionSource.RECOGNITION)
-        }
-        if (SpeechCredentialPolicy.cloudConnection(settings, synthesis) != null || source == SpeechConnectionSource.CLOUD) {
-            add(SpeechConnectionSource.CLOUD)
-        }
-    }
+    val scopes = store.editor.connectionSources(settings, synthesis)
     if (scopes.size > 1) NexoSettingsCard(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
         NexoSettingsDropdownPreference(title = "凭据来源", items = scopes.map { option -> when (option) {
             SpeechConnectionSource.DEFAULT -> "为此用途选择账户"
@@ -49,13 +40,16 @@ internal fun SpeechProviderAccountFields(
             })
     }
     if (source != SpeechConnectionSource.DEFAULT) return SpeechProviderAccountSelection(hidesDedicatedKey = true)
-    if (!SpeechCredentialPolicy.supportsProviderAccount(settings, synthesis)) return SpeechProviderAccountSelection()
+    if (!store.editor.supportsProviderAccount(settings, synthesis)) return SpeechProviderAccountSelection()
     val providers by remember { ProviderRepository.providersFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val choices = remember(providers, settings, synthesis) { SpeechCredentialPolicy.accounts(settings, synthesis, providers) }
-    val bound = if (synthesis) settings.ttsAccountId else settings.asrAccountId
-    val dedicated = SpeechCredentialPolicy.hasDedicatedKey(settings, store.credentials, synthesis)
-    val missing = bound != null && choices.none { it.id == bound }
-    val autoSource = choices.singleOrNull()?.takeUnless { dedicated }
+    val accounts = remember(providers, settings, synthesis, store.credentials) {
+        store.editor.accountOptions(settings, store.credentials, synthesis, providers)
+    }
+    val choices = accounts.choices
+    val bound = accounts.bound
+    val dedicated = accounts.dedicated
+    val missing = accounts.missing
+    val autoSource = accounts.autoSource
     val options = listOf(if (dedicated) "使用独立语音凭据" else "自动使用唯一账户") + choices.map { it.name } +
         if (missing) listOf("已选账户不可用") else emptyList()
     NexoSettingsCard(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
@@ -75,7 +69,7 @@ internal fun SpeechProviderAccountFields(
             })
     }
     return SpeechProviderAccountSelection(
-        hidesDedicatedKey = bound != null || autoSource != null,
+        hidesDedicatedKey = accounts.hidesDedicatedKey,
         geminiCatalogModels = if (synthesis) geminiCatalogTtsModels(settings, choices) else null,
     )
 }

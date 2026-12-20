@@ -483,3 +483,23 @@ data class ResolvedPromptInjection(
             memoryGatewayText.isBlank() && agentHandoffText.isBlank() &&
             regexRules.none(PromptRegexRule::enabled) && composition == null && directives.isEmpty()
 }
+
+fun duplicateTemplate(template: PromptTemplate, existing: List<PromptTemplate>): PromptTemplate {
+    val baseName = template.name.ifBlank { "Prompt template" }
+    var index = 1
+    var candidate = "$baseName (copy)"
+    val names = existing.mapTo(hashSetOf(), PromptTemplate::name)
+    while (candidate in names) {
+        index += 1
+        candidate = "$baseName (copy $index)"
+    }
+    val now = System.currentTimeMillis()
+    return template.copy(
+        id = UUID.randomUUID().toString(),
+        name = candidate.take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS),
+        createdAt = now,
+        updatedAt = now,
+        source = "duplicate",
+        blocks = template.blocks.map { block -> block.copy(id = UUID.randomUUID().toString()) },
+    )
+}

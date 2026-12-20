@@ -1,23 +1,18 @@
 package io.github.mangi.nexo.application.conversation
 
 import io.github.mangi.nexo.data.db.replaceMessageSuffix
-import io.github.mangi.nexo.data.db.writeBranches
 import android.content.Context
-import android.util.JsonReader
-import android.util.JsonToken
 import androidx.room.withTransaction
 import io.github.mangi.nexo.agent.model.ConversationHistoryStore
 import io.github.mangi.nexo.data.db.loadBranchPrefix
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.data.db.ConversationEntity
 import io.github.mangi.nexo.data.db.ConversationMetadata
 import io.github.mangi.nexo.data.db.ConversationDao
 import io.github.mangi.nexo.data.db.ConversationMessageEntity
-import io.github.mangi.nexo.data.db.ConversationStateEntity
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.storage.MediaArtifactStore
-import io.github.mangi.nexo.data.db.openTextStream
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.repository.ConversationSearchRepository
 import io.github.mangi.nexo.data.repository.ConversationAttachmentDrafts
@@ -32,30 +27,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
-
-internal data class ConversationBranchLink(
-    val conversationId: String,
-    val familyId: String,
-    val parentConversationId: String?,
-)
 
 internal object AgentConversationStore {
     fun observeBranches(context: Context) = NexoDatabase.get(context.applicationContext).conversationDao().branchesFlow()
 
     fun observeBranchLinks(context: Context): Flow<List<ConversationBranchLink>> =
-        observeBranches(context).map { branches ->
-            branches.map { branch ->
-                ConversationBranchLink(
-                    conversationId = branch.conversationId,
-                    familyId = branch.familyId,
-                    parentConversationId = branch.parentConversationId,
-                )
-            }
-        }
+        NexoDatabase.get(context.applicationContext).conversationDao().observeBranchLinks()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -121,24 +101,10 @@ internal object AgentConversationStore {
                     val database = NexoDatabase.get(appContext)
                     val dao = database.conversationDao()
                     database.withTransaction {
-                        val stored = dao.conversationIdentities().associateBy { it.id }
-                        phase = "delete_conversations"
-                        val toDelete = if (deletedConversationIds != null) {
-                            deletedConversationIds.filter { it !in current && it in stored }
-                        } else {
-                            (stored.keys - current.keys).toList()
-                        }
-                        toDelete.forEach { dao.deleteConversation(it) }
-                        for ((id, state) in current) {
-                            if (!state.isConversationLoaded) {
-                                val row = stored[id] ?: continue
-                                if (row.title != state.title || row.updatedAt != state.updatedAt || row.isPinned != state.isPinned) {
-                                    dao.updateConversationTitle(id, state.title, state.updatedAt, state.isPinned)
-                                }
-                                continue
-                            }
-                            val old = previous[id].takeIf { id in stored && it?.isConversationLoaded == true }
-                            if (old === state) continue
+                        dao.writeConversationSnapshot(
+                            selectedConversationId, current, previous, branchDrafts, deletedConversationIds,
+                            onPhase = { phase = it },
+                        ) { id, state, old, createdAt ->
                             if (old == null || !state.sameMetadata(old)) {
                                 phase = "encode_metadata"
                                 val row = ConversationEntity(
@@ -148,7 +114,7 @@ internal object AgentConversationStore {
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
                                     roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
                                     revisionsJson = if (state.roleplayMessages == RoleplayMessageState()) "" else json.encodeToString(state.roleplayMessages),
-                                    createdAt = stored[id]?.createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
+                                    createdAt = createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     updatedAt = state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     modelId = state.modelId,
                                     isPinned = state.isPinned,
@@ -185,13 +151,6 @@ internal object AgentConversationStore {
                                 }
                             }
                         }
-                        phase = "write_branches"
-                        dao.writeBranches(branchDrafts, current.keys)
-                        phase = "write_selection"
-                        val selected = selectedConversationId?.takeIf { it in current }
-                            ?: current.maxByOrNull { it.value.updatedAt }?.key
-                        if (selected == null) dao.deleteState()
-                        else dao.insertState(ConversationStateEntity(selectedConversationId = selected))
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -221,28 +180,17 @@ internal object AgentConversationStore {
         val titles = mutableMapOf<String, String>()
         val updatedAt = mutableMapOf<String, Long>()
         val pinnedIds = mutableSetOf<String>()
-        for (batch in conversations.chunked(32)) {
-            val roleplayIds = batch.filter { it.hasRoleplay }.map { it.id }
-            val characters = if (roleplayIds.isEmpty()) emptyMap() else dao.roleplayRows(roleplayIds).associate { it.id to it.roleplayJson }
-            batch.forEach { conversation ->
-                val effort = ReasoningEffort.fromWireValue(conversation.reasoningEffort) ?: ReasoningEffort.DEFAULT
-                val character = characters[conversation.id]?.let { loadCharacterSummary(dao, conversation.id, it) }
-                states[conversation.id] = AgentChatUiState(
-                    messages = listOfNotNull(conversation.messageId?.let { messageId ->
-                        ConversationMessageEntity(
-                            id = messageId, conversationId = conversation.id, sortIndex = 0,
-                            type = conversation.messageType.orEmpty(), content = conversation.messagePreview.orEmpty(),
-                            toolName = conversation.toolName,
-                        ).toMessageOrNull()
-                    }),
-                    input = "", isStreaming = false, thinkingEnabled = effort.enablesReasoning,
-                    reasoningEffort = effort, modelId = conversation.modelId, isConversationLoaded = false,
-                    conversationCharacterName = character?.first, conversationCharacterAvatarPath = character?.second,
-                )
-                titles[conversation.id] = conversation.title.takeUnless { it == LEGACY_UNNAMED_TITLE }.orEmpty()
-                updatedAt[conversation.id] = conversation.updatedAt
-                if (conversation.isPinned) pinnedIds += conversation.id
-            }
+        dao.forEachConversationPreview(conversations) { conversation, preview, character ->
+            val effort = ReasoningEffort.fromWireValue(conversation.reasoningEffort) ?: ReasoningEffort.DEFAULT
+            states[conversation.id] = AgentChatUiState(
+                messages = listOfNotNull(preview?.toMessageOrNull()),
+                input = "", isStreaming = false, thinkingEnabled = effort.enablesReasoning,
+                reasoningEffort = effort, modelId = conversation.modelId, isConversationLoaded = false,
+                conversationCharacterName = character?.first, conversationCharacterAvatarPath = character?.second,
+            )
+            titles[conversation.id] = conversation.title.takeUnless { it == LEGACY_UNNAMED_TITLE }.orEmpty()
+            updatedAt[conversation.id] = conversation.updatedAt
+            if (conversation.isPinned) pinnedIds += conversation.id
         }
 
         val selected = dao.state()?.selectedConversationId
@@ -299,7 +247,7 @@ internal object AgentConversationStore {
                 hasEarlierMessages = page.hasEarlierMessages,
             )
             RoleplayConversationReducer.decorate(state.copy(roleplayOriginalContents =
-                loadRoleplayMessageContents(dao, conversationId, RoleplayConversationReducer.requiredOriginalContentIds(state))))
+                dao.roleplayMessageContents(conversationId, RoleplayConversationReducer.requiredOriginalContentIds(state))))
         }
     }
 
@@ -317,12 +265,7 @@ internal object AgentConversationStore {
         withContext(Dispatchers.IO) {
             val database = NexoDatabase.get(context.applicationContext)
             val rows = database.withTransaction {
-                val dao = database.conversationDao()
-                val target = dao.questionSortIndex(conversationId, messageId) ?: return@withTransaction emptyList()
-                dao.messageRowsAfter(
-                    conversationId, target, MESSAGE_LOAD_PAGE_SIZE + 1,
-                    offset = page.coerceIn(0, 100_000) * MESSAGE_LOAD_PAGE_SIZE,
-                ).map { dao.restoreMessage(it) }
+                database.conversationDao().questionWindowRows(conversationId, messageId, page)
             }
             // Keep JSON/content-part decoding out of Room's transaction queue, which is also
             // used to persist the ongoing run. The rows and chunks already form one snapshot.
@@ -334,16 +277,7 @@ internal object AgentConversationStore {
     suspend fun loadRoleplayMessageContents(context: Context, conversationId: String, ids: Set<String>): Map<String, String> =
         withContext(Dispatchers.IO) {
             val database = NexoDatabase.get(context.applicationContext)
-            database.withTransaction { loadRoleplayMessageContents(database.conversationDao(), conversationId, ids) }
-        }
-
-    private suspend fun loadRoleplayMessageContents(dao: ConversationDao, conversationId: String, ids: Set<String>): Map<String, String> =
-        buildMap {
-            for (page in ids.chunked(MESSAGE_LOAD_PAGE_SIZE)) {
-                dao.messageContents(conversationId, page).forEach { row ->
-                    put(row.id, dao.restoreText("conversation_messages", row.id, "content", row.content))
-                }
-            }
+            database.withTransaction { database.conversationDao().roleplayMessageContents(conversationId, ids) }
         }
 
     private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
@@ -356,16 +290,7 @@ internal object AgentConversationStore {
         withContext(Dispatchers.IO) {
             val database = NexoDatabase.get(context.applicationContext)
             database.withTransaction {
-                val dao = database.conversationDao()
-                buildList {
-                    var offset = 0
-                    while (true) {
-                        val page = dao.messagesPage(conversationId, MESSAGE_LOAD_PAGE_SIZE, offset)
-                        page.mapNotNullTo(this) { it.toMessageOrNull() }
-                        if (page.size < MESSAGE_LOAD_PAGE_SIZE) break
-                        offset += page.size
-                    }
-                }
+                database.conversationDao().readTranscript(conversationId) { it.toMessageOrNull() }
             }
         }
 
@@ -419,27 +344,6 @@ internal object AgentConversationStore {
         conversationCharacterAvatarPath = state.roleplay?.avatarPath ?: state.conversationCharacterAvatarPath,
         roleplayOriginalContents = emptyMap(),
     )
-
-    private fun loadCharacterSummary(dao: ConversationDao, conversationId: String, stored: String): Pair<String?, String?>? {
-        if (stored.isBlank()) return null
-        return dao.openTextStream("conversations", conversationId, "roleplay", stored).use { stream ->
-            JsonReader(stream.reader(Charsets.UTF_8)).use { reader ->
-                var name: String? = null
-                var avatarPath: String? = null
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    when (reader.nextName()) {
-                        "characterName" -> name = reader.nextString()
-                        "avatarPath" -> if (reader.peek() == JsonToken.NULL) reader.nextNull() else avatarPath = reader.nextString()
-                        else -> reader.skipValue()
-                    }
-                }
-                reader.endObject()
-                check(reader.peek() == JsonToken.END_DOCUMENT) { "Invalid roleplay payload trailing data" }
-                name to avatarPath
-            }
-        }
-    }
 
     private val ConversationMetadata.reasoningEffortValue: ReasoningEffort
         get() = ReasoningEffort.fromWireValue(reasoningEffort) ?: ReasoningEffort.DEFAULT
@@ -632,6 +536,5 @@ internal object AgentConversationStore {
     private const val TYPE_THINKING = "thinking"
     private const val TYPE_TOOL = "tool"
     private const val TYPE_TOOL_SUMMARY = "tool_summary"
-    private const val MESSAGE_LOAD_PAGE_SIZE = 128
     private const val LEGACY_UNNAMED_TITLE = "新对话"
 }

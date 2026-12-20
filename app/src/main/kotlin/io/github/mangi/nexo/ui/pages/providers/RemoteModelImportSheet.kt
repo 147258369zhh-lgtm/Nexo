@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.RemoteModelImport
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -10,8 +11,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.data.model.Model
-import io.github.mangi.nexo.data.repository.RemoteModelCatalog
 import io.github.mangi.nexo.ui.components.NexoInputField
 import io.github.mangi.nexo.ui.components.NexoOverlayBottomSheet
 import io.github.mangi.nexo.ui.components.NexoTextButton
@@ -21,11 +20,6 @@ import io.github.zhh_lgtm.nexo.ui.providers.RemoteModelImportLabels
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 
 /** 一次拉取的待选结果；确认时保留连接和账号绑定，避免将过期目录写到另一连接。 */
-internal data class RemoteModelImport(
-    val catalog: RemoteModelCatalog,
-    val candidates: List<Model>,
-)
-
 /**
  * 拉取后只列出尚未添加的模型，默认一个都不选：聚合平台返回的模型大多用不到，
  * 由用户挑出需要的再加入。关闭面板不做任何修改。

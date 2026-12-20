@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.FallbackProviderChoice
+import io.github.mangi.nexo.application.model.FallbackModelSelection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

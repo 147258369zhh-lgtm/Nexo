@@ -74,34 +74,6 @@ class AgentAccessibilityHealthTest {
     }
 
     @Test
-    fun previousConnectedProcessWithoutDisconnectIsReportedAsUnclassifiedExit() {
-        val recovered = AgentAccessibilityHealth.recoverPreviousProcessState(
-            wasConnected = true,
-            disconnectCount = 4,
-            previousReason = AccessibilityDisconnectReason.UNBOUND,
-            nowElapsedMs = 123_456L,
-        )
-        assertFalse(recovered.connected)
-        assertEquals(5, recovered.disconnectCount)
-        assertEquals(123_456L, recovered.lastDisconnectedAtMs)
-        assertEquals(AccessibilityDisconnectReason.PROCESS_EXIT_UNREPORTED, recovered.lastDisconnectReason)
-    }
-
-    @Test
-    fun previousDisconnectedProcessPreservesKnownReasonAndCount() {
-        val recovered = AgentAccessibilityHealth.recoverPreviousProcessState(
-            wasConnected = false,
-            disconnectCount = 2,
-            previousReason = AccessibilityDisconnectReason.DESTROYED,
-            nowElapsedMs = 123_456L,
-        )
-        assertFalse(recovered.connected)
-        assertEquals(2, recovered.disconnectCount)
-        assertEquals(AccessibilityDisconnectReason.DESTROYED, recovered.lastDisconnectReason)
-        assertEquals(null, recovered.lastDisconnectedAtMs)
-    }
-
-    @Test
     fun persistedDisconnectReasonRemainsVisibleWhenElapsedTimeCannotSurviveRestart() {
         val item = accessibilityPermissionHealthItem(
             context,

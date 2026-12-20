@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.net.Uri
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
 import io.github.zhh_lgtm.nexo.application.api.ArtifactStatus
 import java.io.File
@@ -21,7 +21,7 @@ object WebArtworkExport {
         require(bundleId.matches(Regex("[a-f0-9]{64}")) && destination.scheme == "content")
         val ledger = NexoArtifactLedger(context)
         val parent = sourceId?.let(ledger::find)
-        val workspace = TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+        val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
         val directory = File(workspace, "web-exports")
         check(directory == directory.canonicalFile && (directory.isDirectory || directory.mkdirs() || directory.isDirectory))
         val id = UUID.randomUUID().toString()

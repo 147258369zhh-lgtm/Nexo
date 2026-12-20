@@ -15,6 +15,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class A2AInboundEngineTest {
+    @Test fun lastSocketMayFinishBetweenSizeObservationAndShutdownIteration() {
+        val live = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+        Socket().use { last ->
+            live.add(last)
+            val draining = object : MutableSet<Socket> by live {
+                override fun iterator(): MutableIterator<Socket> {
+                    // Model the completion callback winning as shutdown starts to iterate.
+                    live.remove(last)
+                    last.close()
+                    return live.iterator()
+                }
+            }
+            closeActiveSockets(draining)
+            assertTrue(last.isClosed)
+            assertTrue(live.isEmpty())
+        }
+    }
+
+    @Test fun shutdownClosesAllConnectionsStillOwnedByTheListener() {
+        Socket().use { first ->
+            Socket().use { second ->
+                val sockets = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+                sockets.addAll(listOf(first, second))
+                closeActiveSockets(sockets)
+                assertTrue(first.isClosed && second.isClosed)
+                assertTrue(sockets.isEmpty())
+            }
+        }
+    }
+
     @Test fun busyResponseClosesTheRejectedConnection() {
         val port = ServerSocket(0).use { it.localPort }
         val engine = A2AInboundEngine(port, { "test-token" }) { _, _ -> "unused" }

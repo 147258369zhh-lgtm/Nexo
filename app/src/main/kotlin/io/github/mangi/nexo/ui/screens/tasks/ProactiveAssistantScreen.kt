@@ -58,9 +58,7 @@ import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -83,26 +81,20 @@ internal fun ProactiveAssistantScreen(
     val listState = rememberLazyListState()
     val repository = remember(context) { ProactiveProposalRepository.forContext(context) }
     val governance = remember(repository) { repository.governanceEngine() }
+    val inboxSettings = remember(governance, context) {
+        ProactiveInboxSettings(governance) { ProactiveDigestScheduler.sync(context) }
+    }
 
     val allProposals by remember(repository) { repository.observeActive() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val primaryProposals = remember(allProposals) {
-        allProposals.filter { it.deliveryMode != ProactiveDeliveryMode.DIGEST_BATCH.name }
-    }
-    val silentBatchProposals = remember(allProposals) {
-        allProposals.filter { it.deliveryMode == ProactiveDeliveryMode.DIGEST_BATCH.name }
-    }
+    val (primaryProposals, silentBatchProposals) = remember(allProposals) { groupInboxProposals(allProposals) }
 
     val settings by remember(governance) { governance.observeSettings() }.collectAsStateWithLifecycle(initialValue = governance.settings())
     val demotedKeys by remember(governance) { governance.observeDemotedKeys() }.collectAsStateWithLifecycle(initialValue = governance.demotedCategories())
     val lastRunHealth by remember(governance) { governance.observeLastRunHealth() }.collectAsStateWithLifecycle(initialValue = governance.lastRunHealth())
 
-    val demotedCategories = remember(demotedKeys) {
-        demotedKeys.mapNotNull { key ->
-            ProactiveProposalCategory.entries.firstOrNull { it.name == key.substringBefore('|') }
-        }.distinct()
-    }
+    val demotedCategories = remember(demotedKeys) { governance.demotedCategoryList(demotedKeys) }
 
-    var permissionHealth by remember(context) { mutableStateOf(ProactiveActionPresentation.inspectPermissions(context)) }
+    var permissionHealth by remember(context) { mutableStateOf(AutomationTriggers.inspectProactivePermissions(context)) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var busyProposalId by remember { mutableStateOf<String?>(null) }
     var activeDigest by remember { mutableStateOf<ProactiveUiAction.OpenDigest?>(null) }
@@ -120,7 +112,7 @@ internal fun ProactiveAssistantScreen(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                permissionHealth = ProactiveActionPresentation.inspectPermissions(context)
+                permissionHealth = AutomationTriggers.inspectProactivePermissions(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -128,7 +120,7 @@ internal fun ProactiveAssistantScreen(
     }
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionHealth = ProactiveActionPresentation.inspectPermissions(context)
+        permissionHealth = AutomationTriggers.inspectProactivePermissions(context)
         val next = pendingCalendarContinuation
         pendingCalendarContinuation = null
         next?.invoke()
@@ -136,9 +128,9 @@ internal fun ProactiveAssistantScreen(
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionHealth = ProactiveActionPresentation.inspectPermissions(context)
+        permissionHealth = AutomationTriggers.inspectProactivePermissions(context)
         if (!granted) {
-            ProactiveActionPresentation.openAppNotificationSettings(context)
+            ProactiveSettingsNavigation.openAppNotificationSettings(context)
         }
     }
 
@@ -172,22 +164,16 @@ internal fun ProactiveAssistantScreen(
         busyProposalId = proposal.id
         scope.launch {
             try {
-                when (val result = withContext(Dispatchers.IO) { repository.executeProposal(proposal.id) }) {
-                    is ProactiveExecutionResult.Executed -> {
-                        statusBanner = result.message
-                        when (val uiAction = result.uiAction) {
-                            is ProactiveUiAction.OpenDigest -> activeDigest = uiAction
-                            is ProactiveUiAction.LaunchChatPrompt -> dispatchPrompt(uiAction.prompt, uiAction.attachmentUri)
-                            is ProactiveUiAction.OpenPluginPage -> {
-                                val key = if (uiAction.page.isNotBlank()) "plugin_app:${uiAction.pluginId}|${uiAction.page}" else "plugin_app:${uiAction.pluginId}"
-                                NexoAppControlEvents.navigate(key)
-                            }
-                            null -> Unit
-                        }
+                val result = repository.executeProposal(proposal.id)
+                statusBanner = result.message
+                when (val uiAction = result.uiAction) {
+                    is ProactiveUiAction.OpenDigest -> activeDigest = uiAction
+                    is ProactiveUiAction.LaunchChatPrompt -> dispatchPrompt(uiAction.prompt, uiAction.attachmentUri)
+                    is ProactiveUiAction.OpenPluginPage -> {
+                        val key = if (uiAction.page.isNotBlank()) "plugin_app:${uiAction.pluginId}|${uiAction.page}" else "plugin_app:${uiAction.pluginId}"
+                        NexoAppControlEvents.navigate(key)
                     }
-                    is ProactiveExecutionResult.PendingApproval -> statusBanner = result.message
-                    is ProactiveExecutionResult.Denied -> statusBanner = result.message
-                    is ProactiveExecutionResult.NotFound -> statusBanner = result.message
+                    null -> Unit
                 }
             } finally {
                 busyProposalId = null
@@ -199,7 +185,7 @@ internal fun ProactiveAssistantScreen(
         busyProposalId = proposal.id
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { repository.snooze(proposal.id) }
+                repository.snooze(proposal.id)
                 statusBanner = snoozedMsg
             } finally {
                 busyProposalId = null
@@ -211,7 +197,7 @@ internal fun ProactiveAssistantScreen(
         busyProposalId = proposal.id
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { repository.dismiss(proposal.id) }
+                repository.dismiss(proposal.id)
                 statusBanner = dismissedMsg
             } finally {
                 busyProposalId = null
@@ -238,13 +224,13 @@ internal fun ProactiveAssistantScreen(
             MusePermissionHealthCard(
                 health = permissionHealth,
                 onRequestCalendar = { calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR) },
-                onOpenNotificationListener = { ProactiveActionPresentation.openNotificationListenerSettings(context) },
-                onOpenUsageAccess = { ProactiveActionPresentation.openUsageAccessSettings(context) },
+                onOpenNotificationListener = { ProactiveSettingsNavigation.openNotificationListenerSettings(context) },
+                onOpenUsageAccess = { ProactiveSettingsNavigation.openUsageAccessSettings(context) },
                 onRequestNotifications = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        ProactiveActionPresentation.openAppNotificationSettings(context)
+                        ProactiveSettingsNavigation.openAppNotificationSettings(context)
                     }
                 },
             )
@@ -389,27 +375,22 @@ internal fun ProactiveAssistantScreen(
                 settings = settings,
                 health = lastRunHealth,
                 onEnabledChange = { enabled ->
-                    governance.setEnabled(enabled)
-                    ProactiveDigestScheduler.sync(context)
+                    inboxSettings.setEnabled(enabled)
                     statusBanner = if (enabled) "主动助手已开启" else "主动助手已关闭，插件 2.0 实时空间监控不受影响"
                 },
                 onMorningToggle = { enabled ->
                     if (enabled) runWithOptionalCalendarPermission {
-                        governance.setMorningDigestEnabled(true)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.MORNING, true)
                     } else {
-                        governance.setMorningDigestEnabled(false)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.MORNING, false)
                     }
                 },
                 onMorningTimeClick = { editingDigestTime = ProactiveDigestPeriod.MORNING },
                 onEveningToggle = { enabled ->
                     if (enabled) runWithOptionalCalendarPermission {
-                        governance.setEveningDigestEnabled(true)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.EVENING, true)
                     } else {
-                        governance.setEveningDigestEnabled(false)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.EVENING, false)
                     }
                 },
                 onEveningTimeClick = { editingDigestTime = ProactiveDigestPeriod.EVENING },
@@ -456,13 +437,11 @@ internal fun ProactiveAssistantScreen(
                 settings = settings,
                 demotedCategories = demotedCategories,
                 onDailyCapCycle = {
-                    val next = nextDailyProactiveCapPreset(settings.dailyProactiveCap)
-                    governance.setDailyProactiveCap(next)
+                    val next = inboxSettings.cycleDailyCap(settings.dailyProactiveCap)
                     statusBanner = "每日主动提醒上限已设为 $next 条"
                 },
                 onQuietHoursCycle = {
-                    val next = nextMuseQuietHoursPreset(settings)
-                    governance.setQuietHours(next.first, next.second, next.third)
+                    inboxSettings.cycleQuietHours(settings)
                 },
                 onResetCategory = { category ->
                     governance.resetDemotion(category)
@@ -508,8 +487,7 @@ internal fun ProactiveAssistantScreen(
             isMorning = isMorning,
             onDismiss = { editingDigestTime = null },
             onConfirm = { minuteOfDay ->
-                if (isMorning) governance.setMorningDigestTime(minuteOfDay) else governance.setEveningDigestTime(minuteOfDay)
-                ProactiveDigestScheduler.sync(context)
+                inboxSettings.setDigestTime(period, minuteOfDay)
                 statusBanner = "${if (isMorning) "晨报" else "晚报"}时间已设为 ${ProactiveGovernanceSettings.formatMinute(minuteOfDay)}"
                 editingDigestTime = null
             },
@@ -552,13 +530,13 @@ private fun MuseBasicBroadcastGroup(
 ) {
     val pillText = when {
         !settings.enabled -> "已关闭"
-        health?.status == ProactiveDigestWorker.STATUS_DEFERRED -> "等待重试"
-        health?.status == ProactiveDigestWorker.STATUS_FAILED -> "需关注"
+        health?.status == ProactiveDigestWork.STATUS_DEFERRED -> "等待重试"
+        health?.status == ProactiveDigestWork.STATUS_FAILED -> "需关注"
         else -> "运行中"
     }
     val pillTone = when {
         !settings.enabled -> NexoStatusTone.Neutral
-        health?.status == ProactiveDigestWorker.STATUS_DEFERRED || health?.status == ProactiveDigestWorker.STATUS_FAILED -> NexoStatusTone.Warning
+        health?.status == ProactiveDigestWork.STATUS_DEFERRED || health?.status == ProactiveDigestWork.STATUS_FAILED -> NexoStatusTone.Warning
         else -> NexoStatusTone.Positive
     }
     NexoSettingsGroup {
@@ -703,7 +681,7 @@ private fun MuseProposalCard(
 ) {
     val category = proposal.parsedCategory()
     val copy = remember(proposal.id, proposal.actionType, proposal.actionPayloadJson, proposal.sourcePackage) {
-        ProactiveActionPresentation.describe(proposal)
+        describeProactiveAction(proposal)
     }
     val tone = when (proposal.parsedUrgency()) {
         ProactiveProposalUrgency.HIGH -> NexoStatusTone.Warning
@@ -771,16 +749,4 @@ private fun MuseProposalCard(
             }
         }
     }
-}
-
-private fun nextDailyProactiveCapPreset(current: Int): Int {
-    val options = ProactiveGovernanceSettings.DAILY_PROACTIVE_CAP_OPTIONS
-    val idx = options.indexOf(current)
-    return options[(idx + 1) % options.size]
-}
-
-private fun nextMuseQuietHoursPreset(settings: ProactiveGovernanceSettings): Triple<Boolean, Int, Int> = when {
-    !settings.quietHoursEnabled -> Triple(true, 23 * 60, 7 * 60 + 30)
-    settings.quietStartMinute == 23 * 60 && settings.quietEndMinute == 7 * 60 + 30 -> Triple(true, 22 * 60, 8 * 60)
-    else -> Triple(false, 23 * 60, 7 * 60 + 30)
 }

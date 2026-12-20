@@ -7,7 +7,6 @@ import io.github.mangi.nexo.agent.connector.CloudDrive115
 import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.CloudDriveProvider
 import io.github.mangi.nexo.agent.connector.CloudDriveToken
-import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
 import io.github.mangi.nexo.agent.connector.ConnectorCredentialAliases
 import io.github.mangi.nexo.agent.connector.MailConnection
 import io.github.mangi.nexo.agent.connector.MailDirectory
@@ -654,7 +653,7 @@ class SwitchPhoneBackupTest {
 
         // 2. Built-in Mail
         val qqMail = requireNotNull(MailDirectory.find("qq_mail"))
-        MailConnection(context, sourceStores.a2aSecretStore).save(qqMail, "alice@qq.com", MailLogin.CODE, mailSecret)
+        MailConnection(sourceStores.a2aSecretStore).save(qqMail, "alice@qq.com", MailLogin.CODE, mailSecret)
 
         // 3. Built-in CloudDrive 115 & 123
         val sourceCustodian = UnifiedSecretCustodian(
@@ -799,7 +798,7 @@ class SwitchPhoneBackupTest {
         assertTrue(runCatching { sourceConnectorStore.tokenOrThrow(restoredConnector) }.isFailure)
 
         // Verify Built-in Mail round-tripped
-        val restoredMailAccount = MailConnection(context, destStores.a2aSecretStore).account(qqMail)
+        val restoredMailAccount = MailConnection(destStores.a2aSecretStore).account(qqMail)
         assertNotNull(restoredMailAccount)
         assertEquals("alice@qq.com", restoredMailAccount!!.email)
         val restoredMailRaw = requireNotNull(ConnectorCredentialAliases.mail(qqMail).load(destStores.a2aSecretStore))

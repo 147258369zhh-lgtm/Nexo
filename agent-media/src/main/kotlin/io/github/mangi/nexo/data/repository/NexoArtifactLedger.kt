@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import io.github.zhh_lgtm.nexo.application.api.ArtifactLedger
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
@@ -51,7 +52,7 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
         val source = when (record.location) {
             "content" -> uri?.let { context.contentResolver.openInputStream(it) }
             "workspace" -> {
-                val root = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir).canonicalFile
+                val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
                 val file = java.io.File(root, record.path).canonicalFile
                 check(file.toPath().startsWith(root.toPath()))
                 file.inputStream()

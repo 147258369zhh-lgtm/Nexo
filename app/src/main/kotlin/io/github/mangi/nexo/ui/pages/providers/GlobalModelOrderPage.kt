@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.CandidateModelRowUi
+import io.github.mangi.nexo.application.model.reliabilitySummary
+import io.github.mangi.nexo.application.model.pruneUnavailableAndStaleCandidates
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,65 +28,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.ProviderSetting
-import io.github.mangi.nexo.data.model.isChatModel
-import io.github.mangi.nexo.data.model.isMagpieModelCompatible
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.ModelBrandMark
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.StatusError
-import io.github.zhh_lgtm.nexo.metrics.AgentCandidateReliability
-import io.github.zhh_lgtm.nexo.metrics.AgentCandidateReliabilityStats
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
-
-internal data class CandidateModelRowUi(
-    val binding: ModelCandidateBinding,
-    val provider: ProviderSetting?,
-    val model: Model?,
-    val details: String,
-    val stats: AgentCandidateReliabilityStats? = null,
-) {
-    val isStale: Boolean get() = provider == null || model == null
-}
-
-internal fun resolveUsableFallbackProviders(
-    providers: List<ProviderSetting>,
-    credentialReady: Map<String, Boolean>,
-): List<FallbackProviderChoice> = providers
-    .filter { provider ->
-        provider.isEnabled && credentialReady[provider.id] == true
-    }
-    .mapNotNull { provider ->
-        provider.models
-            .filter { it.isEnabled && provider.isMagpieModelCompatible(it) }
-            .sortedBy(Model::sortOrder)
-            .takeIf(List<Model>::isNotEmpty)
-            ?.let { FallbackProviderChoice(provider, it) }
-    }
-
-internal fun resolveCandidatePickerProviders(
-    usableProviders: List<FallbackProviderChoice>,
-    existingCandidates: List<ModelCandidateBinding>,
-): List<FallbackProviderChoice> = usableProviders.mapNotNull { choice ->
-    val selectedModelIds = existingCandidates
-        .filter { it.providerId == choice.provider.id }
-        .mapTo(mutableSetOf()) { it.modelId }
-    choice.models
-        .filter { it.isChatModel() && it.id !in selectedModelIds }
-        .takeIf(List<Model>::isNotEmpty)
-        ?.let { FallbackProviderChoice(choice.provider, it) }
-}
 
 @Composable
 internal fun GlobalModelOrderPage(
@@ -316,37 +275,3 @@ private fun ModelOrderIcon(
         tint = baseTint.copy(alpha = if (click != null) 1f else 0.30f),
     )
 }
-
-internal fun candidateContextWindowInputError(value: String): String? {
-    val normalized = value.trim()
-    if (normalized.isEmpty()) return null
-    val parsed = normalized.toIntOrNull()
-    return if (parsed != null && parsed in 1..ModelCandidateBinding.MAX_CONTEXT_WINDOW) {
-        null
-    } else {
-        "最低上下文窗口必须是 1 到 10,000,000 之间的整数"
-    }
-}
-
-internal fun AgentCandidateReliabilityStats.reliabilitySummary(): String? {
-    if (sampleCount == 0) return null
-    val details = buildList {
-        add("30 天 $sampleCount 次")
-        successRate?.let { add("成功率 ${(it * 100).roundToInt()}%") }
-        medianTotalMs?.let { add("中位 ${it.latencyLabel()}") }
-        priceCoverage?.let { coverage ->
-            val priced = "价格覆盖 ${(coverage * 100).roundToInt()}%"
-            if (costs.isEmpty()) add(priced) else add(
-                "$priced · " + costs.joinToString(" + ") { cost ->
-                    "${cost.amount.stripTrailingZeros().toPlainString()} ${cost.currency}"
-                },
-            )
-        }
-    }
-    val prefix = if (dataSufficient) ""
-    else "样本不足（$sampleCount/${AgentCandidateReliability.MINIMUM_SAMPLES}）· "
-    return prefix + details.joinToString(" · ")
-}
-
-private fun Long.latencyLabel(): String =
-    if (this < 1_000) "${this}ms" else "${(this / 100.0).roundToInt() / 10.0}s"

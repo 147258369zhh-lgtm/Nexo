@@ -44,11 +44,3 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
-
-androidComponents {
-    onVariants { variant ->
-        variant.hostTests.values.forEach { test ->
-            test.sources.kotlin?.addStaticSourceDirectory(rootProject.file("test-support/notebook/kotlin").path)
-        }
-    }
-}

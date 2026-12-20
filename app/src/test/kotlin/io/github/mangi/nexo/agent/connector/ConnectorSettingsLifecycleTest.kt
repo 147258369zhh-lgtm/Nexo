@@ -33,6 +33,29 @@ class ConnectorSettingsLifecycleTest {
         io.github.mangi.nexo.data.datastore.SettingsDataStore.init(context)
     }
 
+    @Test fun registrySharesApprovedTransportOnlyWithinItsLifetime() {
+        val opened = mutableListOf<String>()
+        val closed = mutableListOf<String>()
+        val security = ConnectorSecurityManager()
+        val registry = ConnectorRegistry(context, openApiTransport = { app, id, manager ->
+            assertSame(context.applicationContext, app)
+            assertSame(security, manager)
+            opened += id
+            object : ConnectorTransport {
+                override val descriptor = ConnectorDescriptor(id, id, ConnectorKind.OPENAPI, "REST", emptyList())
+                override suspend fun probe() = ConnectorHealth(true, "ready")
+                override suspend fun invoke(request: ConnectorInvocation): ConnectorResult = error("unexpected invoke")
+                override fun close() { closed += id }
+            }
+        }, security = security)
+        registry.use {
+            assertSame(it.openApi("one"), it.openApi("one"))
+            it.openApi("two")
+            assertEquals(listOf("one", "two"), opened)
+        }
+        assertEquals(opened, closed)
+    }
+
     @Test fun corruptConfigurationIsNeverTreatedAsAnEmptyListOrOverwritten() {
         val prefs = context.getSharedPreferences("nexo_connector_configs", 0)
         prefs.edit().putString("connections", "corrupt fixture").commit()
@@ -117,7 +140,7 @@ class ConnectorSettingsLifecycleTest {
         }
         server.start()
         val saved = store.save(config(endpoint = "http://127.0.0.1:${server.address.port}/rpc"))
-        val transport = createSavedConnector(context, saved, null, ConnectorSecurityManager())
+        val transport = connectorTransports(context).saved(saved, null, ConnectorSecurityManager())
         val task = async(Dispatchers.IO) { runCatching { transport.invoke(ConnectorInvocation("call", JSONObject().put("method", "read").put("confirmed", true))) } }
         try {
             assertTrue(entered.await(3, TimeUnit.SECONDS))

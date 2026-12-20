@@ -33,7 +33,7 @@ android {
 dependencies {
     implementation(project(":agent-media"))
     api(project(":kernel-api"))
-    api(project(":agent-runtime-core"))
+    implementation(project(":agent-runtime-core"))
     implementation(project(":agent-android"))
     implementation(project(":core-runtime"))
     implementation(project(":agent-model"))

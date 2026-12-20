@@ -20,9 +20,12 @@ android {
 }
 
 dependencies {
+    implementation(project(":agent-roleplay"))
     implementation(project(":agent-memory"))
-    api(project(":agent-model"))
+    implementation(project(":agent-model"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.commons.compress)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

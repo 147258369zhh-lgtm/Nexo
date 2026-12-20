@@ -382,9 +382,9 @@ internal fun AgentTaskCenterScreen(
                     onToggle = {
                         val nextEnabled = !definition.enabled
                         action {
-                            AutomationTaskActions.setEnabled(context, definition.id, nextEnabled)
-                            if (nextEnabled && taskTriggers.isNotEmpty()) {
-                                val started = AutomationMonitorService.ensureEnabledForEventTriggers(context)
+                            AutomationTaskActions.setEnabled(
+                                context, definition.id, nextEnabled, hasTriggers = taskTriggers.isNotEmpty(),
+                            )?.let { started ->
                                 withContext(Dispatchers.Main) { monitor = AutomationMonitorService.enabled(context) || started }
                             }
                         }

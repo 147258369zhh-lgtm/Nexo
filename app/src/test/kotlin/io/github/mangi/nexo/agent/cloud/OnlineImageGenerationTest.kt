@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.cloud
 import android.app.Application
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.data.model.*
+import io.github.mangi.nexo.data.repository.CatalogCredentials
 import io.github.mangi.nexo.data.repository.RemoteModelFetcher
 import io.github.mangi.nexo.data.repository.reconcileRemoteModels
 import java.util.Base64
@@ -162,7 +163,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toString().toResponseBody("application/json".toMediaType())).build()
         }.build()
-        val noOAuth = object : RemoteModelFetcher.Credentials {
+        val noOAuth = object : CatalogCredentials<AgentRunController> {
             override fun binding(providerId: String, authMode: String): ProviderCredentialBinding = error("Unexpected OAuth")
             override fun isCurrent(binding: ProviderCredentialBinding): Boolean = error("Unexpected OAuth")
             override fun accessToken(binding: ProviderCredentialBinding, controller: AgentRunController, rejected: String?): String =

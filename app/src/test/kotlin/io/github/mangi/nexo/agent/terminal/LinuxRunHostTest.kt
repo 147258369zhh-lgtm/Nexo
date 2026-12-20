@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.terminal
 
 import android.app.Application
 import android.content.Context
-import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoRunHosts
 import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -49,7 +49,7 @@ class LinuxRunHostTest {
         val execution = TerminalExecutionContext(TerminalEnvironment.DEBIAN, root.absolutePath,
             userWorkspacePath = workspace.hostPath, workspaceBinding = workspace)
         var granted = false; var closed = false
-        val directory = NexoCapabilityDirectory.get(app)
+        val directory = appCapabilityDirectory(app)
         val local = LinuxRunHost.binding(execution, LinuxExecutionLimits(30, 1024, 2), directory, { closed }, { granted },
             { if (it == "linux-session") TerminalEnvironment.DEBIAN else null })
         NexoRunHosts(directory, emptyList(), listOf(local)).use { hosts ->

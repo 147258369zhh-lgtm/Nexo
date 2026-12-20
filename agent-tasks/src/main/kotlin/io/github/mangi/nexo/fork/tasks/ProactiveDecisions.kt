@@ -21,14 +21,17 @@ sealed interface ProactiveUiAction {
 }
 
 sealed interface ProactiveExecutionResult {
+    val message: String
+    val uiAction: ProactiveUiAction? get() = null
+
     data class Executed(
-        val message: String,
+        override val message: String,
         val proposal: ProactiveProposalEntity,
-        val uiAction: ProactiveUiAction? = null,
+        override val uiAction: ProactiveUiAction? = null,
     ) : ProactiveExecutionResult
-    data class PendingApproval(val approvalId: String, val message: String) : ProactiveExecutionResult
-    data class Denied(val message: String) : ProactiveExecutionResult
-    data class NotFound(val message: String = "建议已失效") : ProactiveExecutionResult
+    data class PendingApproval(val approvalId: String, override val message: String) : ProactiveExecutionResult
+    data class Denied(override val message: String) : ProactiveExecutionResult
+    data class NotFound(override val message: String = "建议已失效") : ProactiveExecutionResult
 }
 
 /** Bind approval storage and the automation transaction in the host. Only approved actions reach dispatch. */

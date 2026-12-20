@@ -3,8 +3,8 @@ package io.github.mangi.nexo.ui.app
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.ui.model.AgentChatUiState
 import io.github.mangi.nexo.ui.model.AgentMessageUi

@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.application.conversation
 
 import io.github.mangi.nexo.agent.model.ConversationMessage
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayReplyRevision
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayReplyRevision
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 
 internal object RoleplayConversationReducer {

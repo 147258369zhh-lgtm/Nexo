@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.data.repository.ProviderLoginPhase
+import io.github.mangi.nexo.data.repository.ProviderLoginState
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent

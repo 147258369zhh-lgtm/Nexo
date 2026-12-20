@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui
 
+import io.github.mangi.nexo.agent.device.settingsRuntime
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -71,7 +72,6 @@ import io.github.mangi.nexo.fork.conversations.ConversationArchiveSettings
 import io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
-import io.github.mangi.nexo.ui.app.SettingsRuntimeSnapshotStore
 import io.github.mangi.nexo.ui.app.rememberDeviceCapabilities
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoIconTile
@@ -139,7 +139,7 @@ internal fun SettingsScreen(
 
     // ── 实时状态源（零主线程磁盘/DB 读取） ───────────────────────────────
     val catalogSnapshot by remember { NexoModelCatalog.snapshot }.collectAsStateWithLifecycle()
-    val runtimeSnapshot by SettingsRuntimeSnapshotStore.state.collectAsStateWithLifecycle()
+    val runtimeSnapshot by settingsRuntime.state.collectAsStateWithLifecycle()
     val capabilities = rememberDeviceCapabilities()
     val approvalMode by remember { AgentPermissionPolicy.modeFlow() }
         .collectAsStateWithLifecycle(initialValue = AgentPermissionMode.SMART_APPROVAL)

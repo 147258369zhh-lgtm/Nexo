@@ -3,7 +3,7 @@ package io.github.mangi.nexo.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.mangi.nexo.data.repository.ModelHealthRecord
-import io.github.mangi.nexo.ui.model.healthIsStale
+import io.github.mangi.nexo.application.model.healthIsStale
 import io.github.zhh_lgtm.nexo.ui.providers.ModelConnectivityDot
 import io.github.zhh_lgtm.nexo.ui.providers.ModelConnectivityStatus
 

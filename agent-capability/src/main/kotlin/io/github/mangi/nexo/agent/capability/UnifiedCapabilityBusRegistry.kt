@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.capability
 
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
-import io.github.mangi.nexo.agent.plugin2.Plugin2Record
 import io.github.mangi.nexo.data.model.McpAuthorizationType
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpTransportType
@@ -28,10 +27,9 @@ class UnifiedCapabilityBusRegistry(
     private val mcpServersProvider: suspend () -> List<McpServerSetting>,
     private val apiConnectorsProvider: () -> List<ApiConnectorDefinition>,
     private val savedConnectorsProvider: () -> List<SavedConnectorConfig>,
-    private val pluginInventoryProvider: () -> Pair<List<Plugin2Record>, Boolean>,
+    private val pluginInventoryProvider: () -> List<() -> UnifiedCapabilityRegistration>,
     private val mailRegistrations: () -> List<UnifiedCapabilityRegistration>,
     private val driveRegistrations: () -> List<UnifiedCapabilityRegistration>,
-    private val pluginToolName: (String, String) -> String,
     private val apiToolName: (String, String) -> String,
     private val apiCredentialAvailable: (ApiConnectorDefinition) -> Boolean,
     private val vaultMatches: (String, String) -> Boolean,
@@ -45,14 +43,14 @@ class UnifiedCapabilityBusRegistry(
         val mail = inventory("mail", emptyList(), mailRegistrations)
         val drives = inventory("cloud", emptyList(), driveRegistrations)
         val saved = inventory("connector", emptyList(), savedConnectorsProvider)
-        val (plugins, safeMode) = inventory("plugin", emptyList<Plugin2Record>() to false, pluginInventoryProvider)
+        val plugins = inventory("plugin", emptyList(), pluginInventoryProvider)
         buildList {
             mcp.mapNotNullTo(this) { inventory<UnifiedCapabilityRegistration?>("mcp", null) { projectMcp(it) } }
             apis.mapNotNullTo(this) { inventory<UnifiedCapabilityRegistration?>("apis", null) { projectOpenApi(it) } }
             addAll(mail)
             addAll(drives)
             saved.mapNotNullTo(this) { inventory<UnifiedCapabilityRegistration?>("saved", null) { projectSavedConnector(it) } }
-            plugins.mapNotNullTo(this) { inventory<UnifiedCapabilityRegistration?>("plugins", null) { projectPlugin2(it, safeMode) } }
+            plugins.mapNotNullTo(this) { project -> inventory<UnifiedCapabilityRegistration?>("plugins", null, project) }
         }.sortedWith(
             compareBy<UnifiedCapabilityRegistration> { it.kind.wireValue }
                 .thenBy { it.namespace }
@@ -220,36 +218,6 @@ class UnifiedCapabilityBusRegistry(
                 put("protocol", config.protocol)
                 if (hasToken) put("secret_revision", secretRevision(alias))
             },
-        )
-    }
-
-    private fun projectPlugin2(record: Plugin2Record, safeMode: Boolean): UnifiedCapabilityRegistration {
-        val operational = record.isOperational(safeMode)
-        val health = when {
-            safeMode -> UnifiedCapabilityRegistration.HEALTH_DISABLED
-            record.trippedReason != null -> UnifiedCapabilityRegistration.HEALTH_DEGRADED
-            !record.approved -> UnifiedCapabilityRegistration.HEALTH_NEEDS_AUTH
-            !record.enabled -> UnifiedCapabilityRegistration.HEALTH_DISABLED
-            else -> UnifiedCapabilityRegistration.HEALTH_READY
-        }
-        return UnifiedCapabilityRegistration(
-            registrationId = "plugin2:${record.id}",
-            kind = CapabilityBusKind.PLUGIN2,
-            displayName = record.manifest.name.resolve().ifBlank { record.id },
-            namespace = "plugin",
-            authMode = CapabilityAuthMode.NONE,
-            enabled = operational,
-            credentialConfigured = true,
-            healthStatus = health,
-            toolIds = record.manifest.contributes.tools.map { tool ->
-                pluginToolName(record.id, tool.id)
-            },
-            endpointSummary = record.manifest.runtime?.type ?: "ui",
-            metadata = mapOf(
-                "plugin_id" to record.id,
-                "version" to record.version,
-                "source_kind" to record.sourceKind,
-            ),
         )
     }
 

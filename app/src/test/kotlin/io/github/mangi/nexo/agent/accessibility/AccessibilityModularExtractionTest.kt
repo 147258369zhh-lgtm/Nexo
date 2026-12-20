@@ -66,7 +66,8 @@ class AccessibilityModularExtractionTest {
             shadowOf(service).setRootInActiveWindow(root)
 
             val snapshot = service.captureNodeSnapshot(maxNodes = 20)!!
-            val scrollRes = service.scrollNode(snapshot, 0, ScrollDirection.DOWN)
+            val client = requireNotNull(AgentAccessibilityBridge.client(service))
+            val scrollRes = client.scrollNode(snapshot, 0, ScrollDirection.DOWN)
             assertFalse(scrollRes.ok)
             assertEquals("NOT_SCROLLABLE", scrollRes.code)
 

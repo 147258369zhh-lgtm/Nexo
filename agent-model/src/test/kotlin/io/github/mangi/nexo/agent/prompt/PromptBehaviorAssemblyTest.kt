@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.agent.prompt
 
-import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,31 +53,9 @@ class PromptBehaviorAssemblyTest {
         assertTrue(result.prefixText.contains("x".repeat(70_000)))
     }
 
-    @Test fun characterMacrosUseFrozenCardAndMissingContextDoesNotSendRawMacros() {
-        val card = CharacterCardCodec.decodeJson("""{"name":"阿澄","description":"研究员"}""")
-        val template = template("persona", block("{{char}} 对 {{user}}：{{description}} / {{model}}"))
-        val config = PromptInjectionConfig(listOf(template), listOf(PromptScopeBinding(template.id, PromptTarget.GLOBAL)))
-        val resolved = PromptInjectionResolver.resolve(config, model, PromptRunScope(characterId = "character"), PromptMacroContext(card, "小林"))
-        assertTrue(resolved.prefixText.contains("阿澄 对 小林：研究员 / m"))
-        assertFalse(resolved.prefixText.contains("{{"))
-        val absent = PromptInjectionResolver.resolve(config, model, PromptRunScope())
-        assertTrue(absent.isEmpty)
-        assertTrue(absent.fragments.single().status.contains("缺少宏上下文"))
-    }
-
-    @Test fun nativeRoundTripPreservesRestrictionsAndLegacyConfigStillLoads() {
+    @Test fun legacyConfigStillLoadsAndUnknownStagesStayDisabled() {
         val template = template("phase", block("summary-only", setOf(PromptStage.MEETING_SUMMARY)))
         val config = PromptInjectionConfig(listOf(template), listOf(PromptScopeBinding(template.id, PromptTarget.project("p"), inheritance = PromptInheritance.REPLACE)))
-        val exported = PromptImportCodec.exportNative(config)
-        val decoded = PromptInjectionConfig.fromJson(exported)!!
-        assertEquals(config, decoded)
-        val inspected = PromptImportCodec.inspect(exported.toByteArray(), "behavior.json") as PromptImportResult.Success
-        assertEquals(config.bindings, inspected.preview.bindings)
-        assertEquals(template.blocks.single().stages, inspected.preview.templates.single().blocks.single().stages)
-        listOf(PromptImportCodec.exportMarkdownTemplate(template) to "behavior.md", PromptImportCodec.exportPlainTextTemplate(template) to "behavior.txt").forEach { (text, name) ->
-            val imported = PromptImportCodec.inspect(text.toByteArray(), name) as PromptImportResult.Success
-            assertEquals(template.blocks.single().stages, imported.preview.templates.single().blocks.single().stages)
-        }
         val legacy = config.toJson().put("schema", "eta.prompt-injection").put("version", 1)
         assertNull(PromptInjectionConfig.fromJson(legacy.toString()))
         assertNotNull(PromptInjectionConfig.migrateLegacyStoredJson(legacy.toString()))

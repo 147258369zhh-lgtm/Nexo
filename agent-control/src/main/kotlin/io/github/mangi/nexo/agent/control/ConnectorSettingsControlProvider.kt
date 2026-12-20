@@ -1,12 +1,13 @@
 package io.github.mangi.nexo.agent.control
 
+import android.content.Context
 import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
-object ConnectorSettingsControlProvider : NexoControlProvider {
+class ConnectorSettingsControlProvider(private val openStore: (Context) -> ConnectorConfigStore) : NexoControlProvider {
     override val providerId = "connector_settings"
 
     override fun capabilities(): List<NexoControlRegistration> {
@@ -22,9 +23,9 @@ object ConnectorSettingsControlProvider : NexoControlProvider {
                         .put("endpoint", string()).put("socketPath", string()).put("enabled", JSONObject().put("type", "boolean")))
                         .put("additionalProperties", false)))
                     .put("required", JSONArray(listOf("connectionId", "expectedRevision", "value"))).put("additionalProperties", false), false),
-            snapshot = { context, args -> snapshot(ConnectorConfigStore(context), args.getString("connectionId"), args.optBoolean("privateChange")) },
+            snapshot = { context, args -> snapshot(openStore(context), args.getString("connectionId"), args.optBoolean("privateChange")) },
             rollback = { context, before ->
-                val store = ConnectorConfigStore(context)
+                val store = openStore(context)
                 val id = before.getString("connectionId")
                 val current = store.load().singleOrNull { it.id == id }
                 if (!before.getBoolean("exists")) store.remove(id)
@@ -38,7 +39,7 @@ object ConnectorSettingsControlProvider : NexoControlProvider {
                 snapshot(store, id)
             },
             execute = { context, args ->
-                val store = ConnectorConfigStore(context)
+                val store = openStore(context)
                 val id = args.getString("connectionId")
                 val current = store.load().singleOrNull { it.id == id } ?: error("连接不存在，请先在本机添加")
                 require(current.configurationRevision == args.getLong("expectedRevision")) { "连接配置已变化，请重新读取" }
@@ -57,7 +58,7 @@ object ConnectorSettingsControlProvider : NexoControlProvider {
         ), NexoControlRegistration(
             info = NexoControlCapabilityInfo("state.connections", "外部连接目录", "连接", "读取连接身份、协议和修订，不读取令牌", NexoControlDanger.SAFE,
                 JSONObject(), true),
-            read = { context -> JSONObject().put("connections", JSONArray(ConnectorConfigStore(context).load().map {
+            read = { context -> JSONObject().put("connections", JSONArray(openStore(context).load().map {
                 JSONObject().put("connectionId", it.id).put("name", it.name).put("protocol", it.protocol)
                     .put("enabled", it.enabled).put("revision", it.configurationRevision)
             })) },
@@ -65,24 +66,26 @@ object ConnectorSettingsControlProvider : NexoControlProvider {
         ))
     }
 
-    fun parameters(value: SavedConnectorConfig): JSONObject = JSONObject().put("connectionId", value.id)
-        .put("expectedRevision", value.configurationRevision).put("value", encode(value))
+    companion object {
+        fun parameters(value: SavedConnectorConfig): JSONObject = JSONObject().put("connectionId", value.id)
+            .put("expectedRevision", value.configurationRevision).put("value", encode(value))
 
-    fun snapshot(store: ConnectorConfigStore, id: String, privateChange: Boolean = false): JSONObject = JSONObject()
-        .put("connectionId", id).apply {
-            val current = store.load().singleOrNull { it.id == id }
-            put("exists", current != null)
-            if (current != null) put("value", encode(current)).put("authenticationEpoch", current.credentialRevision)
-            if (privateChange || current?.let { safeEndpoint(it.endpoint) != it.endpoint } == true)
-                put("credentials", "private configuration changed; re-entry required")
-        }
+        fun snapshot(store: ConnectorConfigStore, id: String, privateChange: Boolean = false): JSONObject = JSONObject()
+            .put("connectionId", id).apply {
+                val current = store.load().singleOrNull { it.id == id }
+                put("exists", current != null)
+                if (current != null) put("value", encode(current)).put("authenticationEpoch", current.credentialRevision)
+                if (privateChange || current?.let { safeEndpoint(it.endpoint) != it.endpoint } == true)
+                    put("credentials", "private configuration changed; re-entry required")
+            }
 
-    private fun encode(value: SavedConnectorConfig): JSONObject = JSONObject().put("name", value.name).put("protocol", value.protocol)
-        .put("endpoint", safeEndpoint(value.endpoint)).put("socketPath", value.socketPath).put("enabled", value.enabled)
+        private fun encode(value: SavedConnectorConfig): JSONObject = JSONObject().put("name", value.name).put("protocol", value.protocol)
+            .put("endpoint", safeEndpoint(value.endpoint)).put("socketPath", value.socketPath).put("enabled", value.enabled)
 
-    private fun safeEndpoint(value: String): String = runCatching {
-        val uri = URI(value)
-        if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null)
-            URI(uri.scheme, null, uri.host, uri.port, uri.path, null, null).toString() else value
-    }.getOrDefault("[unavailable]")
+        private fun safeEndpoint(value: String): String = runCatching {
+            val uri = URI(value)
+            if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null)
+                URI(uri.scheme, null, uri.host, uri.port, uri.path, null, null).toString() else value
+        }.getOrDefault("[unavailable]")
+    }
 }

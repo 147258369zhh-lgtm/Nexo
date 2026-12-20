@@ -32,11 +32,12 @@ android {
 }
 
 dependencies {
-    api(project(":agent-learning"))
-    api(project(":agent-settings"))
+    implementation(project(":agent-roleplay"))
+    implementation(project(":agent-learning"))
+    implementation(project(":agent-settings"))
     implementation(project(":core-store"))
     implementation(project(":application-api"))
-    api(project(":kernel-api"))
+    implementation(project(":kernel-api"))
     api("androidx.sqlite:sqlite:2.6.2")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)

@@ -11,18 +11,4 @@ internal class RuntimeServiceRun(
     var overlayState: AgentOverlayState = AgentOverlayState.Initial
     var hasExecutedForegroundTool: Boolean = false
     var completedContext: CompletedRunContext? = null
-
-    /** Only for the private approval store. Archives and client replies must use snapshotRequest. */
-    internal fun approvalSnapshot(): AgentRuntimeWire.RunRequest {
-        val prepared = request
-        val snapshot = snapshotRequest(prepared)
-        return if (prepared.operation == AgentRuntimeWire.OP_DIRECT_MEDIA) {
-            snapshot.copy(directMediaArguments = prepared.directMediaArguments)
-        } else snapshot
-    }
 }
-
-internal data class CompletedRunContext(
-    val request: AgentRuntimeWire.RunRequest,
-    val response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text,
-)

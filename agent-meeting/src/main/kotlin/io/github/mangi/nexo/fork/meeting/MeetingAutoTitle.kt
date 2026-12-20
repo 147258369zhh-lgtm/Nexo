@@ -1,6 +1,14 @@
 package io.github.mangi.nexo.fork.meeting
 
 import android.content.Context
+import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.ModelTitleGeneration
+import io.github.mangi.nexo.core.AgentLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import androidx.room.withTransaction
 import org.json.JSONObject
 import java.util.UUID
@@ -81,5 +89,32 @@ suspend fun MeetingStore<*>.applyAutomaticTitle(
             ),
         )
         true
+    }
+}
+
+internal class MeetingTitles(
+    private val store: MeetingStore<*>,
+    private val titleGenerator: ModelTitleGeneration<*>,
+    private val logger: AgentLogger,
+) {
+    private val titleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun generate(
+        app: Context, roomId: String, userMessageId: String, rawText: String, configs: Map<String, ModelConfig>,
+    ) {
+        titleScope.launch {
+            try {
+                val candidate = store.claimAutomaticTitle(app, roomId, userMessageId, configs.keys)
+                    ?: return@launch
+                val config = configs[candidate.reply.id] ?: return@launch
+                val title = titleGenerator.generate(config, rawText, candidate.reply.content) ?: return@launch
+                store.applyAutomaticTitle(app, roomId, candidate, title)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure.rethrowMeetingControl()
+                logger.warn("Meeting title generation failed: type=${failure.javaClass.simpleName}")
+            }
+        }
     }
 }

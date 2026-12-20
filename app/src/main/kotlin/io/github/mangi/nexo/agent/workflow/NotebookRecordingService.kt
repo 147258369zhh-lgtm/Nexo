@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,25 +10,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.net.Uri
 import android.os.IBinder
-import android.os.PowerManager
-import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.voice.SpeechAudioLease
-import io.github.mangi.nexo.agent.voice.SpeechRecorder
 import io.github.mangi.nexo.core.NexoUiContract
 import java.util.UUID
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.math.sqrt
 
 /** Only the service owns the mic. UI and notification controls are scoped to their recording. */
 internal object NotebookRecording {
@@ -122,49 +118,15 @@ internal open class NotebookRecordingService : Service() {
         val target = request.noteId
         val folder = intent.getStringExtra(EXTRA_FOLDER)
         job = scope.launch {
-            var files: NotebookRecordingFiles? = null
-            var draft: NotebookRecordingDraft? = null
-            var wake: PowerManager.WakeLock? = null
             try {
-                val repository = withContext(Dispatchers.IO) { NotebookRepository(applicationContext) }
-                repository.initialize()
-                val storage = withContext(Dispatchers.IO) { NotebookRecordingFiles(applicationContext) }
-                files = storage
-                val current = withContext(Dispatchers.IO) { storage.create(target, folder, activate = true) }
-                draft = current
-                var interruption: String? = null
-                if (!commands.current.terminal) {
-                    wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                        "$packageName:notebook-recording").apply { acquire(65 * 60_000L) }
-                    try {
-                        capture(id, commands, storage, current)
-                    } catch (error: Exception) {
-                        if (error is CancellationException && !currentCoroutineContext().isActive) throw error
-                        Log.w("NotebookRecording", "Capture stopped: ${error.javaClass.simpleName}")
-                        interruption = "录音已中断，已保存录到的内容"
-                    }
-                }
-                if (commands.current == NotebookCaptureCommand.INTERRUPTED) interruption = "录音已中断，已保存录到的内容"
-                val discard = commands.current == NotebookCaptureCommand.DISCARD
-                NotebookRecording.update(id) { it.copy(phase = NotebookRecordingPhase.SAVING, level = 0f) }
-                val saved = withContext(NonCancellable + Dispatchers.IO) {
-                    if (discard) { storage.discard(current); null }
-                    else repository.completeRecording(current)
-                }
-                NotebookRecording.update(id) { previous ->
-                    when {
-                        discard -> NotebookRecordingState(sessionId = id)
-                        saved == null -> previous.copy(phase = NotebookRecordingPhase.ERROR, message = "没有录到有效内容，请重新录音")
-                        else -> previous.copy(phase = NotebookRecordingPhase.SAVED, noteId = saved.id, message = interruption)
-                    }
-                }
-            } catch (error: Exception) {
-                Log.w("NotebookRecording", "Could not finish recording: ${error.javaClass.simpleName}")
-                NotebookRecording.update(id) { it.copy(phase = NotebookRecordingPhase.ERROR, level = 0f,
-                    message = if (draft == null) "录音未能开始，请重试" else "录音文件已保留，下次打开记事本时会尝试恢复") }
+                NotebookRecordingCapture(
+                    context = this@NotebookRecordingService,
+                    control = commands,
+                    openStore = { NotebookRepository(applicationContext) },
+                    withAudioLease = { capture -> withRecordingLease(commands, capture) },
+                    update = { transform -> NotebookRecording.update(id, transform) },
+                ).record(target, folder)
             } finally {
-                draft?.let { files?.deactivate(it) }
-                runCatching { wake?.let { if (it.isHeld) it.release() } }
                 control = null
                 if (owner === this@NotebookRecordingService) owner = null
                 if (!destroyed) {
@@ -177,9 +139,7 @@ internal open class NotebookRecordingService : Service() {
         return START_NOT_STICKY
     }
 
-    @SuppressLint("MissingPermission")
-    private suspend fun capture(id: String, control: NotebookCaptureControl, files: NotebookRecordingFiles,
-        draft: NotebookRecordingDraft) = withContext(Dispatchers.IO) {
+    private suspend fun withRecordingLease(control: NotebookCaptureControl, capture: suspend () -> Unit) {
         val lease = SpeechAudioLease(
             context = this@NotebookRecordingService,
             interruptOnScreenOff = false,
@@ -189,70 +149,8 @@ internal open class NotebookRecordingService : Service() {
         }
         lease.use {
             it.acquire(playback = false, requestFocus = true)
-            val minimum = AudioRecord.getMinBufferSize(SpeechRecorder.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            check(minimum > 0) { "设备不支持录音格式" }
-            val frame = ByteArray(SpeechRecorder.FRAME_BYTES)
-            NotebookWavWriter(files.audio(draft)).use { writer ->
-                while (!control.current.terminal && writer.bytes < NOTEBOOK_MAX_PCM_BYTES) {
-                    if (control.current == NotebookCaptureCommand.PAUSE) {
-                        publish(id, NotebookRecordingPhase.PAUSED, writer.bytes)
-                        control.awaitResumeOrFinish()
-                        continue
-                    }
-                    val mic = AudioRecord(MediaRecorder.AudioSource.MIC, SpeechRecorder.RATE, AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, frame.size * 2))
-                    try {
-                        check(mic.state == AudioRecord.STATE_INITIALIZED)
-                        if (control.current != NotebookCaptureCommand.RECORD) continue
-                        mic.startRecording()
-                        check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                        publish(id, NotebookRecordingPhase.RECORDING, writer.bytes)
-                        var lastRead = SystemClock.elapsedRealtime()
-                        var checkpoint = lastRead
-                        var lastLevel = lastRead
-                        while (control.current == NotebookCaptureCommand.RECORD && writer.bytes < NOTEBOOK_MAX_PCM_BYTES) {
-                            val size = minOf(frame.size.toLong(), NOTEBOOK_MAX_PCM_BYTES - writer.bytes).toInt()
-                            val count = mic.read(frame, 0, size, AudioRecord.READ_NON_BLOCKING)
-                            val now = SystemClock.elapsedRealtime()
-                            if (count == 0) {
-                                check(now - lastRead < 3500) { "麦克风没有返回录音数据" }
-                                delay(30)
-                                continue
-                            }
-                            check(count > 0 && count % 2 == 0) { "麦克风读取中断" }
-                            writer.append(frame, count)
-                            lastRead = now
-                            if (now - checkpoint >= 1000) {
-                                writer.checkpoint()
-                                checkpoint = now
-                                check(mic.activeRecordingConfiguration?.isClientSilenced != true) { "录音被系统暂停" }
-                            }
-                            if (now - lastLevel >= 350) {
-                                var energy = 0.0
-                                for (i in 0 until count step 2) {
-                                    val sample = ((frame[i].toInt() and 255) or (frame[i + 1].toInt() shl 8)).toShort().toDouble()
-                                    energy += sample * sample
-                                }
-                                publish(id, NotebookRecordingPhase.RECORDING, writer.bytes,
-                                    (sqrt(energy / (count / 2)) / 4000).toFloat().coerceIn(0f, 1f))
-                                lastLevel = now
-                            }
-                        }
-                    } finally {
-                        // All AudioRecord calls happen in this coroutine, including pause and release.
-                        runCatching { mic.stop() }
-                        mic.release()
-                        writer.checkpoint()
-                        NotebookRecording.update(id) { it.copy(durationMs = duration(writer.bytes), level = 0f) }
-                    }
-                }
-            }
+            capture()
         }
-    }
-
-    private fun duration(bytes: Long) = bytes * 1000 / (SpeechRecorder.RATE * 2)
-    private fun publish(id: String, phase: NotebookRecordingPhase, bytes: Long, level: Float = 0f) {
-        NotebookRecording.update(id) { it.copy(phase = phase, durationMs = duration(bytes), level = level) }
     }
 
     fun request(id: String, next: NotebookCaptureCommand) {

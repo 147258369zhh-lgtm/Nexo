@@ -16,3 +16,6 @@ internal fun A2AAgentRepository(
     client, dao, secretStore, clock, idFactory, boundPeer,
     recipientCurrent = RuntimeInvocationScope::isEgressRecipientCurrent,
 )
+
+internal fun peerConnections(context: Context) =
+    A2APeerConnections { client -> A2AAgentRepository(context, client) }

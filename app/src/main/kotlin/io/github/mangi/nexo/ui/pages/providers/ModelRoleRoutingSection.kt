@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.FallbackProviderChoice
+import io.github.mangi.nexo.application.model.FallbackModelSelection
+import io.github.mangi.nexo.application.model.ModelRolePickerTarget
+import io.github.mangi.nexo.application.model.chooseRole
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.application.model.ModelCatalogSnapshot
-import io.github.mangi.nexo.data.model.EntryTextModelRole
-import io.github.mangi.nexo.data.model.Model
-import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.ModelBrandMark
@@ -51,32 +52,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-internal data class FallbackProviderChoice(
-    val provider: ProviderSetting,
-    val models: List<Model>,
-)
-
-internal data class FallbackModelSelection(
-    val provider: ProviderSetting,
-    val model: Model,
-)
-
-internal enum class ModelRolePickerTarget(
-    val keyPrefix: String,
-    val entryRole: EntryTextModelRole? = null,
-    val requiresVision: Boolean = false,
-) {
-    AUXILIARY("auxiliary"),
-    VISION_FALLBACK("visionFallback", requiresVision = true),
-    COMPACTION("compaction"),
-    MEMORY("memory"),
-    LEARNING("learning"),
-    TRANSCRIPT("transcript"),
-    NOTEBOOK(EntryTextModelRole.NOTEBOOK.keyPrefix, EntryTextModelRole.NOTEBOOK),
-    APP_MANAGER(EntryTextModelRole.APP_MANAGER.keyPrefix, EntryTextModelRole.APP_MANAGER),
-    FLOATING_ASSISTANT(EntryTextModelRole.FLOATING_ASSISTANT.keyPrefix, EntryTextModelRole.FLOATING_ASSISTANT),
-}
 
 /**
  * ColorOS-styled 2-column routing cards:
@@ -96,18 +71,11 @@ internal fun ModelRoleRoutingSection(
     val primary = snapshot.primaryChat?.let { FallbackModelSelection(it.provider, it.model) }
     val eligibleFallbackCount = snapshot.fallbackChain.count { it.eligible }
 
-    fun chooseRole(modelId: String?, providerId: String?): FallbackModelSelection? =
-        textRoleProviders.firstNotNullOfOrNull { choice ->
-            if (providerId != null && choice.provider.id != providerId) return@firstNotNullOfOrNull null
-            choice.models.firstOrNull { it.id == modelId }
-                ?.let { FallbackModelSelection(choice.provider, it) }
-        }
-
-    val selectedAuxiliary = chooseRole(roleSettings.auxiliaryModelId, roleSettings.auxiliaryProviderId)
-    val selectedCompaction = chooseRole(roleSettings.compactionModelId, roleSettings.compactionProviderId)
-    val selectedMemory = chooseRole(roleSettings.memoryModelId, roleSettings.memoryProviderId)
-    val selectedLearning = chooseRole(roleSettings.learningModelId, roleSettings.learningProviderId)
-    val selectedTranscript = chooseRole(roleSettings.transcriptModelId, roleSettings.transcriptProviderId)
+    val selectedAuxiliary = textRoleProviders.chooseRole(roleSettings.auxiliaryModelId, roleSettings.auxiliaryProviderId)
+    val selectedCompaction = textRoleProviders.chooseRole(roleSettings.compactionModelId, roleSettings.compactionProviderId)
+    val selectedMemory = textRoleProviders.chooseRole(roleSettings.memoryModelId, roleSettings.memoryProviderId)
+    val selectedLearning = textRoleProviders.chooseRole(roleSettings.learningModelId, roleSettings.learningProviderId)
+    val selectedTranscript = textRoleProviders.chooseRole(roleSettings.transcriptModelId, roleSettings.transcriptProviderId)
     val inheritDefaultLabel = if (selectedAuxiliary != null) "继承轻量" else "跟随主力"
 
     fun overrideValue(explicitId: String?, selected: FallbackModelSelection?): Pair<String, Boolean> = when {
@@ -231,7 +199,7 @@ internal fun ModelRoleRoutingSection(
             val role = requireNotNull(target.entryRole)
             val binding = roleSettings.entryBinding(role)
             val selected = binding?.let {
-                chooseRole(it.modelId, it.providerId)?.takeIf { sel -> role.accepts(sel.model) }
+                textRoleProviders.chooseRole(it.modelId, it.providerId)?.takeIf { sel -> role.accepts(sel.model) }
             }
             CompactOverrideRow(
                 title = title,

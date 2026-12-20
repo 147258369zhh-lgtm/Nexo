@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
-import android.content.Context
-import android.net.Uri
+import io.github.mangi.nexo.agent.prompt.writePromptExportText
+import io.github.mangi.nexo.agent.prompt.prepareImportedTemplates
+import io.github.mangi.nexo.agent.prompt.PromptImportCodec
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,12 +36,9 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.prompt.ModelPatternMatcher
 import io.github.mangi.nexo.agent.prompt.PromptBlock
 import io.github.mangi.nexo.agent.prompt.PromptImportFormat
-import io.github.mangi.nexo.agent.prompt.PromptImportGateway
 import io.github.mangi.nexo.agent.prompt.PromptImportNoticeKind
 import io.github.mangi.nexo.agent.prompt.PromptImportPreview
-import io.github.mangi.nexo.agent.prompt.PromptImportResult
 import io.github.mangi.nexo.agent.prompt.PromptInjectionConfig
-import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
 import io.github.mangi.nexo.agent.prompt.PromptModuleMeta
 import io.github.mangi.nexo.agent.prompt.PromptModulePackCodec
 import io.github.mangi.nexo.agent.prompt.PromptModuleScaffolds
@@ -53,13 +51,11 @@ import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle
 import io.github.mangi.nexo.ui.components.NexoWindowBottomSheet
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.UUID
 
 /**
  * Unified creation sheet triggered from the Prompt Library TopAppBar `+` button:
@@ -185,7 +181,7 @@ internal fun PromptSingleExportSheet(
         if (uri != null) {
             scope.launch {
                 val res = runCatching {
-                    writePromptExportText(context, uri, PromptInjectionTextCodec.exportMarkdown(activeTemplate))
+                    writePromptExportText(context, uri, PromptImportCodec.exportMarkdownTemplate(activeTemplate))
                 }
                 onResult(if (res.isSuccess) exportSuccess else exportFailed, res.isFailure)
                 onDismiss()
@@ -198,7 +194,7 @@ internal fun PromptSingleExportSheet(
         if (uri != null) {
             scope.launch {
                 val res = runCatching {
-                    writePromptExportText(context, uri, PromptInjectionTextCodec.exportText(activeTemplate))
+                    writePromptExportText(context, uri, PromptImportCodec.exportPlainTextTemplate(activeTemplate))
                 }
                 onResult(if (res.isSuccess) exportSuccess else exportFailed, res.isFailure)
                 onDismiss()
@@ -411,62 +407,15 @@ internal fun PromptImportConfirmDialog(
     }
 }
 
-internal suspend fun inspectPromptImportUri(context: Context, uri: Uri): PromptImportResult =
-    withContext(Dispatchers.IO) {
-        try {
-            PromptImportGateway.inspectUri(context.contentResolver, uri)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            PromptImportResult.Failure(
-                code = io.github.mangi.nexo.agent.prompt.PromptImportErrorCode.READ_FAILED,
-                message = failure.message.orEmpty(),
-            )
-        }
-    }
-
 internal suspend fun appendImportedTemplates(
     store: PromptInjectionUiStore,
     preview: PromptImportPreview,
     fallbackName: String,
 ): Int? {
-    if (preview.templates.isEmpty()) return null
     val current = store.config.templates
-    if (current.size + preview.templates.size > PromptTemplateStore.MAX_TEMPLATES) return null
-    val usedNames = current.mapTo(hashSetOf(), PromptTemplate::name)
-    val now = System.currentTimeMillis()
-    val imported = preview.templates.map { template ->
-        val name = uniquePromptImportedName(template.name, usedNames, fallbackName)
-        usedNames += name
-        template.copy(
-            id = UUID.randomUUID().toString(),
-            name = name,
-            createdAt = now,
-            updatedAt = now,
-            source = template.source.ifBlank { "import" },
-        )
-    }
+    val imported = prepareImportedTemplates(current, preview, fallbackName) ?: return null
     val saved = store.replaceConfig(store.config.copy(templates = current + imported))
     return if (saved) imported.size else null
-}
-
-private fun uniquePromptImportedName(
-    name: String,
-    used: Set<String>,
-    fallbackName: String,
-): String {
-    val base = name.trim()
-        .ifBlank { fallbackName }
-        .take(PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS)
-    if (base !in used) return base
-    var index = 2
-    while (true) {
-        val suffix = " ($index)"
-        val stem = base.take((PromptTemplateStore.MAX_TEMPLATE_NAME_CHARS - suffix.length).coerceAtLeast(1))
-        val candidate = stem + suffix
-        if (candidate !in used) return candidate
-        index += 1
-    }
 }
 
 @Composable
@@ -484,10 +433,4 @@ internal fun promptImportFormatLabel(format: PromptImportFormat): String = when 
             PromptImportFormat.NEXO_MODULE -> R.string.prompt_injection_format_native
         },
     )
-}
-
-internal suspend fun writePromptExportText(context: Context, uri: Uri, text: String) = withContext(Dispatchers.IO) {
-    val output = context.contentResolver.openOutputStream(uri, "wt")
-        ?: throw IllegalStateException("Cannot open output")
-    output.bufferedWriter(Charsets.UTF_8).use { writer -> writer.write(text) }
 }

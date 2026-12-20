@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.mangi.nexo.agent.prompt.writePromptExportText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -33,10 +34,9 @@ import io.github.mangi.nexo.agent.prompt.BehaviorLabModuleMode
 import io.github.mangi.nexo.agent.prompt.BehaviorLabRunReport
 import io.github.mangi.nexo.agent.prompt.BehaviorLabSuite
 import io.github.mangi.nexo.agent.prompt.BehaviorLabVerdict
-import io.github.mangi.nexo.agent.prompt.PromptBehaviorLabRunner
-import io.github.mangi.nexo.agent.prompt.PromptBehaviorLabStore
+import io.github.mangi.nexo.agent.prompt.promptBehaviorLabRunner
+import io.github.mangi.nexo.agent.prompt.promptBehaviorLabStore
 import io.github.mangi.nexo.agent.runtime.AgentRunController
-import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference
@@ -113,7 +113,7 @@ internal fun PromptBehaviorLabScreen(
     var reports by remember { mutableStateOf<List<BehaviorLabRunReport>>(emptyList()) }
 
     LaunchedEffect(Unit) {
-        reports = withContext(Dispatchers.IO) { PromptBehaviorLabStore.recent() }
+        reports = withContext(Dispatchers.IO) { promptBehaviorLabStore.recent() }
     }
 
     val exportReportLauncher = rememberLauncherForActivityResult(
@@ -169,17 +169,15 @@ internal fun PromptBehaviorLabScreen(
                     activeController = ctrl
                     runningJob = scope.launch {
                         try {
-                            val configs = withContext(Dispatchers.IO) {
-                                chosenModels.mapNotNull { (_, provider, model) ->
-                                    runCatching { RuntimeConfigRepository.buildRuntimeConfig(provider, model) }.getOrNull()
-                                }
-                            }
+                            val configs = promptBehaviorLabRunner.resolveModels(
+                                chosenModels.map { (_, provider, model) -> provider to model },
+                            )
                             if (configs.isEmpty()) {
                                 statusError = true
                                 statusText = "无法解析所选模型的运行配置，请检查服务商连接"
                                 return@launch
                             }
-                            val report = PromptBehaviorLabRunner.runEvaluation(
+                            val report = promptBehaviorLabRunner.runEvaluation(
                                 models = configs,
                                 suites = chosenSuites,
                                 config = store.config,
@@ -189,8 +187,8 @@ internal fun PromptBehaviorLabScreen(
                                 controller = ctrl,
                                 onProgress = { msg -> progressText = msg },
                             )
-                            withContext(Dispatchers.IO) { PromptBehaviorLabStore.save(report) }
-                            reports = withContext(Dispatchers.IO) { PromptBehaviorLabStore.recent() }
+                            withContext(Dispatchers.IO) { promptBehaviorLabStore.save(report) }
+                            reports = withContext(Dispatchers.IO) { promptBehaviorLabStore.recent() }
                             statusError = false
                             statusText = "评测完成：共运行 ${report.modelReports.size} 个模型 × ${chosenSuites.size} 项套件"
                         } catch (_: CancellationException) {

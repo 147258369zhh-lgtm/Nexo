@@ -320,8 +320,8 @@ class AttentionGovernanceEngine(
 
     fun demotedCategories(): Set<String> = prefs.demotedKeys()
 
-    fun demotedCategoryList(): List<ProactiveProposalCategory> =
-        prefs.demotedKeys()
+    fun demotedCategoryList(keys: Set<String> = prefs.demotedKeys()): List<ProactiveProposalCategory> =
+        keys
             .mapNotNull { key ->
                 val raw = key.substringBefore('|')
                 ProactiveProposalCategory.entries.firstOrNull { it.name == raw }

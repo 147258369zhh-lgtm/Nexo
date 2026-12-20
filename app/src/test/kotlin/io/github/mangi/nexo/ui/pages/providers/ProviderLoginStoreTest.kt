@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.data.repository.ProviderLoginStore
+import io.github.mangi.nexo.data.repository.ProviderLoginPhase
+import io.github.mangi.nexo.data.repository.ProviderLoginOperations
 import io.github.mangi.nexo.agent.auth.ProviderAccountSummary
 import io.github.mangi.nexo.agent.auth.ProviderAuthException
 import io.github.mangi.nexo.agent.auth.ProviderLoginPrompt
@@ -22,7 +25,7 @@ class ProviderLoginStoreTest {
     @Test
     fun savesConfigurationBeforeStartingAuthorizationAndIgnoresDoubleClick() = runBlocking {
         val operations = FakeOperations(waitForCancellation = true)
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             store.login(provider)
@@ -42,7 +45,7 @@ class ProviderLoginStoreTest {
     @Test
     fun failedSaveNeverStartsAuthorizationOrExposesUnexpectedException() = runBlocking {
         val operations = FakeOperations(saveError = IllegalStateException("sensitive payload"))
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             val state = withTimeout(2_000) { store.state.first { !it.isBusy } }
@@ -58,7 +61,7 @@ class ProviderLoginStoreTest {
     @Test
     fun controlledAuthFailureRemainsActionable() = runBlocking {
         val operations = FakeOperations(saveError = ProviderAuthException("reauth_required", "请重新登录"))
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             val state = withTimeout(2_000) { store.state.first { !it.isBusy } }
@@ -71,7 +74,7 @@ class ProviderLoginStoreTest {
     @Test
     fun restoredLoginAttemptRequiresExplicitRetryWithoutReopeningBrowser() = runBlocking {
         val operations = FakeOperations()
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.load(provider.authMode, interrupted = true)
             val state = withTimeout(2_000) { store.state.first { !it.isBusy } }
@@ -87,7 +90,7 @@ class ProviderLoginStoreTest {
     @Test
     fun leavingPageCancelsBlockingLoginResource() = runBlocking {
         val operations = FakeOperations(waitForCancellation = true)
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             withTimeout(2_000) { store.state.first { it.prompt != null } }
@@ -101,7 +104,7 @@ class ProviderLoginStoreTest {
     @Test
     fun disconnectClearsAccountEvenWhenRemoteRevocationIsUnconfirmed() = runBlocking {
         val operations = FakeOperations(revoked = false)
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.load(provider.authMode)
             withTimeout(2_000) { store.state.first { !it.isBusy } }
@@ -121,7 +124,7 @@ class ProviderLoginStoreTest {
     fun successfulLoginFetchesAndSynchronizesModelsBeforeCompleting() = runBlocking {
         val release = CompletableDeferred<Unit>()
         val operations = FakeOperations(syncRelease = release)
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             val syncing = withTimeout(2_000) { store.state.first { it.phase == ProviderLoginPhase.SyncingModels } }
@@ -137,7 +140,7 @@ class ProviderLoginStoreTest {
     @Test
     fun catalogFailureKeepsTheSuccessfulLoginAndDoesNotClaimSynchronizationSucceeded() = runBlocking {
         val operations = FakeOperations(syncError = IllegalStateException("sensitive payload"))
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             val state = withTimeout(2_000) { store.state.first { !it.isBusy } }
@@ -150,7 +153,7 @@ class ProviderLoginStoreTest {
     @Test
     fun cancellationDuringCatalogFetchDoesNotRemoveTheNewAccount() = runBlocking {
         val operations = FakeOperations(syncRelease = CompletableDeferred())
-        val store = ProviderLoginStore(provider.id, this, operations)
+        val store = ProviderLoginStore(provider.id, this, operations, newController = { AgentRunController() })
         try {
             store.login(provider)
             withTimeout(2_000) { store.state.first { it.phase == ProviderLoginPhase.SyncingModels } }
@@ -167,7 +170,7 @@ class ProviderLoginStoreTest {
         val revoked: Boolean = true,
         val syncError: Exception? = null,
         val syncRelease: CompletableDeferred<Unit>? = null,
-    ) : ProviderLoginOperations {
+    ) : ProviderLoginOperations<AgentRunController> {
         val calls = Collections.synchronizedList(mutableListOf<String>())
         @Volatile var controller: AgentRunController? = null
 

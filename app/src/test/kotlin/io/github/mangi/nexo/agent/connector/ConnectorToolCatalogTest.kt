@@ -9,7 +9,7 @@ class ConnectorToolCatalogTest {
     @Test
     fun connectorToolIsModelVisibleAndRequiresProtocolAndAction() {
         val tools = JSONArray()
-        ConnectorToolCatalog.appendTo(tools)
+        ConnectorToolCatalog(io.github.mangi.nexo.agent.model.AgentToolSchema::function).appendTo(tools)
 
         val tool = tools.getJSONObject(0)
             .getJSONObject("function")

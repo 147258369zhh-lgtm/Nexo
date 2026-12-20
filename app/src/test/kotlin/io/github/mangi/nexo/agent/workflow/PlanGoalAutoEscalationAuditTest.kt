@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.workflow
 
 import org.junit.Assert.assertNull
 import android.app.Application
-import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
@@ -332,7 +332,7 @@ class PlanGoalAutoEscalationAuditTest {
 
     @Test
     fun lazyCatalogInPlanModeExposesResearchBeforeAndDuringReadStepsWithoutGrantingWrites() {
-        val directory = NexoCapabilityDirectory.get(context)
+        val directory = appCapabilityDirectory(context)
         val initialIds = RunToolSelection.computeInitialToolIds(
             request = baseWireRequest(),
             mode = RunMode.PLAN,

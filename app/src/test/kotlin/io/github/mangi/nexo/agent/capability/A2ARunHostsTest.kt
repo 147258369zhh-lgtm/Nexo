@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.capability
 import android.app.Application
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.fork.a2a.*
 import io.github.zhh_lgtm.nexo.application.api.InMemoryCapabilityDirectory
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
@@ -26,6 +27,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class A2ARunHostsTest {
     private val context get() = RuntimeEnvironment.getApplication()
+
+    private fun A2ARunSnapshot.hostBindings() = bindings(
+        context, { A2ADatabase.get(it).dao() },
+        RuntimeInvocationScope::controller, RuntimeInvocationScope::isEgressRecipientCurrent,
+    )
+
     @Before fun isolateDatabase() = A2ADatabase.closeForTests()
     @After fun closeDatabase() = A2ADatabase.closeForTests()
 
@@ -50,10 +57,10 @@ class A2ARunHostsTest {
             val peer = peer("peer", server.address.port)
             val dao = A2ADatabase.get(context).dao()
             dao.upsertAgent(peer)
-            val snapshot = A2ARunSnapshot.load(context)
+            val snapshot = A2ARunSnapshot.load(dao)
             val schemas = JSONArray().also(snapshot::appendModelTools)
             assertEquals(3, schemas.length())
-            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.bindings(context)).use { hosts ->
+            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.hostBindings()).use { hosts ->
                 val send = A2ARunSnapshot.toolName(peer.id, "send")
                 val status = A2ARunSnapshot.toolName(peer.id, "status")
                 val cancel = A2ARunSnapshot.toolName(peer.id, "cancel")
@@ -78,10 +85,10 @@ class A2ARunHostsTest {
                 assertFalse(hosts.isAvailable(send))
                 assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(AgentToolProtocol.ToolCall("later", send, """{"message":"again"}""")).content).getString("code"))
                 assertEquals(3, calls.get())
-                assertEquals(0, JSONArray().also(A2ARunSnapshot.load(context)::appendModelTools).length())
+                assertEquals(0, JSONArray().also(A2ARunSnapshot.load(dao)::appendModelTools).length())
                 dao.setAgentEnabled(peer.id, true, System.currentTimeMillis())
                 assertTrue(hosts.isAvailable(send))
-                assertEquals(3, JSONArray().also(A2ARunSnapshot.load(context)::appendModelTools).length())
+                assertEquals(3, JSONArray().also(A2ARunSnapshot.load(dao)::appendModelTools).length())
                 assertTrue(JSONObject(hosts.execute(AgentToolProtocol.ToolCall("restored", status, args)).content).getBoolean("ok"))
                 assertEquals(4, calls.get())
 
@@ -89,7 +96,7 @@ class A2ARunHostsTest {
                 dao.upsertAgent(peer.copy(cardJson = """{"description":"Updated source"}"""))
                 assertFalse(hosts.isAvailable(send))
                 assertEquals("HOST_TOOL_UNAVAILABLE", JSONObject(hosts.execute(call).content).getString("code"))
-                NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), A2ARunSnapshot.load(context).bindings(context)).use { refreshed ->
+                NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), A2ARunSnapshot.load(dao).hostBindings()).use { refreshed ->
                     assertTrue(refreshed.describe(send)!!.modelDescription.contains("Updated source"))
                     assertTrue(JSONObject(refreshed.execute(AgentToolProtocol.ToolCall("new-status", status, args)).content).getBoolean("ok"))
                 }
@@ -113,8 +120,8 @@ class A2ARunHostsTest {
             val first = peer("first", server.address.port)
             val second = peer("second", server.address.port)
             dao.upsertAgent(first); dao.upsertAgent(second)
-            val snapshot = A2ARunSnapshot.load(context)
-            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.bindings(context)).use { hosts ->
+            val snapshot = A2ARunSnapshot.load(dao)
+            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.hostBindings()).use { hosts ->
                 val call = AgentToolProtocol.ToolCall("uncertain", A2ARunSnapshot.toolName(first.id, "send"), """{"message":"do work"}""")
                 val initial = JSONObject(hosts.execute(call).content)
                 assertFalse(initial.getBoolean("ok"))
@@ -153,9 +160,10 @@ class A2ARunHostsTest {
         }
         try {
             val peer = peer("continuation", server.address.port)
-            A2ADatabase.get(context).dao().upsertAgent(peer)
-            val snapshot = A2ARunSnapshot.load(context)
-            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.bindings(context)).use { hosts ->
+            val dao = A2ADatabase.get(context).dao()
+            dao.upsertAgent(peer)
+            val snapshot = A2ARunSnapshot.load(dao)
+            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), snapshot.hostBindings()).use { hosts ->
                 val send = A2ARunSnapshot.toolName(peer.id, "send")
                 val first = JSONObject(hosts.execute(AgentToolProtocol.ToolCall("initial", send, """{"message":"build it"}""")).content)
                 assertEquals("INPUT_REQUIRED", first.getString("state"))

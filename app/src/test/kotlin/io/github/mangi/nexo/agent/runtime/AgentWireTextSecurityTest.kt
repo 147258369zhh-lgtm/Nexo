@@ -56,9 +56,8 @@ class AgentWireTextSecurityTest {
         val input = File.createTempFile("wire-input-", ".txt", context.cacheDir).apply { writeText("hello") }
         val fd = ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY)
         try {
-            val type = Class.forName("io.github.mangi.nexo.agent.runtime.AgentRuntimeService\$IncomingHandler")
-            val handler = type.getDeclaredConstructor(AgentRuntimeService::class.java)
-                .apply { isAccessible = true }.newInstance(serviceController.get()) as Handler
+            val handler = AgentRuntimeService::class.java.getDeclaredField("incomingHandler")
+                .apply { isAccessible = true }.get(serviceController.get()) as Handler
             handler.handleMessage(Message.obtain().apply {
                 what = AgentRuntimeWire.MSG_START_RUN
                 sendingUid = Process.myUid() + 1234
@@ -116,9 +115,8 @@ class AgentWireTextSecurityTest {
         val controller = Robolectric.buildService(AgentRuntimeService::class.java).create()
         val file = File.createTempFile("wire-extra-", ".txt", context.cacheDir)
         try {
-            val type = Class.forName("io.github.mangi.nexo.agent.runtime.AgentRuntimeService\$IncomingHandler")
-            val handler = type.getDeclaredConstructor(AgentRuntimeService::class.java)
-                .apply { isAccessible = true }.newInstance(controller.get()) as Handler
+            val handler = AgentRuntimeService::class.java.getDeclaredField("incomingHandler")
+                .apply { isAccessible = true }.get(controller.get()) as Handler
             for (code in listOf(
                 AgentRuntimeWire.MSG_QUERY_ACTIVE_RUN,
                 AgentRuntimeWire.MSG_QUERY_ACTIVE_RUNS,

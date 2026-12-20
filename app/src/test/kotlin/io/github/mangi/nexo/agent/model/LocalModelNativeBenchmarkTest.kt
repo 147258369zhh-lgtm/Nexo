@@ -15,7 +15,7 @@ class LocalModelNativeBenchmarkTest {
         for ((runtime, providerId) in bindings) {
             val config = config(providerId)
             val record = record(runtime)
-            val result = LocalModelNativeBenchmark.benchmark(record, config, fake { request, _, onEvent ->
+            val result = localModelNativeBenchmark.benchmark(record, config, fake { request, _, onEvent ->
                 assertEquals("local-test", request.effectiveConfig.model)
                 assertEquals(providerId, request.effectiveConfig.providerId)
                 assertFalse(request.effectiveConfig.supportsTools)
@@ -34,7 +34,7 @@ class LocalModelNativeBenchmarkTest {
 
     @Test fun missingOutputCannotBeRecordedAsASuccessfulBenchmark() = runBlocking {
         val failure = runCatching {
-            LocalModelNativeBenchmark.benchmark(record(), config(), fake { _, _, _ ->
+            localModelNativeBenchmark.benchmark(record(), config(), fake { _, _, _ ->
                 ProviderResponse(JSONObject().put("content", ""))
             })
         }.exceptionOrNull()
@@ -43,7 +43,7 @@ class LocalModelNativeBenchmarkTest {
 
     @Test fun staleBindingCannotBenchmarkAnotherModel() = runBlocking {
         val failure = runCatching {
-            LocalModelNativeBenchmark.benchmark(record(), config().copy(model = "another-model"), fake { _, _, _ ->
+            localModelNativeBenchmark.benchmark(record(), config().copy(model = "another-model"), fake { _, _, _ ->
                 error("A stale binding must not invoke a provider")
             })
         }.exceptionOrNull()
@@ -55,7 +55,7 @@ class LocalModelNativeBenchmarkTest {
         val cancelled = AtomicBoolean(false)
         val blocked = CountDownLatch(1)
         val job = launch {
-            LocalModelNativeBenchmark.benchmark(record(), config(), fake { _, controller, _ ->
+            localModelNativeBenchmark.benchmark(record(), config(), fake { _, controller, _ ->
                 val binding = controller.register { cancelled.set(true); blocked.countDown() }
                 try {
                     entered.complete(Unit)

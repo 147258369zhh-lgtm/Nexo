@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.repository.LocalDevicePerformanceSnapshot
+import io.github.mangi.nexo.application.localmodel.isPresetRecommendedForDevice
 import io.github.mangi.nexo.data.repository.LocalModelFormat
 import io.github.mangi.nexo.data.repository.LocalModelPreset
 import io.github.mangi.nexo.data.repository.LocalModelRecord

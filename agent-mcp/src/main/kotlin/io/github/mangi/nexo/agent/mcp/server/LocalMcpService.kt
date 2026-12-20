@@ -8,9 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.BatteryManager
 import android.os.Build
-import io.github.mangi.nexo.agent.workflow.NotepadEntry
 import java.net.InetAddress
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +24,7 @@ abstract class LocalMcpService : Service() {
     protected abstract val host: LocalMcpHost
     protected abstract val notificationIcon: Int
     protected abstract val versionName: String
-    protected abstract suspend fun saveNote(entry: NotepadEntry)
+    protected abstract suspend fun saveNote(title: String, body: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var launched = false
@@ -40,12 +38,7 @@ abstract class LocalMcpService : Service() {
                     .put("batteryPercent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             },
             confirmNote = { title, body -> host.ask(title, body) },
-            saveNote = { title, body ->
-                saveNote(NotepadEntry(
-                    id = UUID.randomUUID().toString(), createdAt = System.currentTimeMillis(),
-                    title = title, text = body, source = "mcp-inbound", onDeviceOnly = true,
-                ))
-            },
+            saveNote = ::saveNote,
             audit = audit,
             serverVersion = versionName,
         )

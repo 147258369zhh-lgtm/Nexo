@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
 import io.github.mangi.nexo.agent.model.LocalModelApplicationService
-import io.github.mangi.nexo.agent.model.supportsBuiltInRuntime
+import io.github.mangi.nexo.agent.model.policy.LocalModelLaunchPolicy
 import io.github.mangi.nexo.agent.voice.localSpeechKind
 import io.github.mangi.nexo.application.localmodel.LocalModelCatalogService
 import io.github.mangi.nexo.data.repository.LocalModelFormat
@@ -22,10 +22,10 @@ internal class LocalModelRuntimePageHost(
         LocalCatalogKind.EMBEDDING -> Route.VECTOR
         LocalCatalogKind.TTS, LocalCatalogKind.ASR -> if (record.format == LocalModelFormat.LITERT_LM || record.format == LocalModelFormat.ONNX)
             Route.SPEECH else Route.UNSUPPORTED_SPEECH
-        else -> if (record.format.supportsBuiltInRuntime()) Route.TEXT else Route.EXTERNAL
+        else -> if (LocalModelLaunchPolicy.supportsBuiltInRuntime(record.format)) Route.TEXT else Route.EXTERNAL
     }
 
-    override fun canRegister(record: LocalModelRecord) = record.format.supportsBuiltInRuntime() &&
+    override fun canRegister(record: LocalModelRecord) = LocalModelLaunchPolicy.supportsBuiltInRuntime(record.format) &&
         kind(record) in setOf(LocalCatalogKind.TEXT, LocalCatalogKind.VISION)
 
     override suspend fun startText(record: LocalModelRecord, automatic: Boolean) { service.startText(record, automatic) }
@@ -42,7 +42,7 @@ internal class LocalModelRuntimePageHost(
     override suspend fun register(record: LocalModelRecord) { service.registerText(record.id) }
     override suspend fun stop(record: LocalModelRecord) { service.stop(record) }
     override suspend fun attach(record: LocalModelRecord): String = withContext(Dispatchers.IO) {
-        discoverAndBindLocalService(record, record.runtimeSettings.contextWindow)
+        LocalModelCatalogService.discoverAndBindLocalService(record, record.runtimeSettings.contextWindow)
     }
     override suspend fun refresh() { LocalModelCatalogService.refresh() }
 }

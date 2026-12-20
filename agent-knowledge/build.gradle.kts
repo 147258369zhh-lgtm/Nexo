@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
@@ -32,15 +33,18 @@ android {
 }
 
 dependencies {
-    api(project(":core-store"))
-    api(project(":agent-learning"))
+    implementation(project(":agent-notebook"))
+    implementation(project(":agent-learning"))
     implementation(project(":agent-terminal"))
-    implementation(project(":agent-workflow"))
     implementation(project(":agent-model"))
     implementation(project(":agent-network"))
     implementation(libs.jsoup)
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation(libs.kotlinx.coroutines.core)
+    api(libs.room.runtime)
+    implementation(libs.room.ktx)
+    kspTest(libs.room.compiler)
+    testImplementation(libs.robolectric)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

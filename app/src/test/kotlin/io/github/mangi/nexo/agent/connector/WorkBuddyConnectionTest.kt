@@ -30,7 +30,7 @@ class WorkBuddyConnectionTest {
     private val old = "a".repeat(43)
     private val replacement = "b".repeat(43)
 
-    private fun connection(origin: String, http: OkHttpClient) = WorkBuddyConnection(app, origin,
+    private fun connection(origin: String, http: OkHttpClient) = WorkBuddyConnection(origin,
         A2ASecretStore(app) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }, http)
 
     private fun http(reply: (Request) -> JSONObject) = OkHttpClient.Builder().addInterceptor { chain ->

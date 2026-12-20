@@ -71,20 +71,12 @@ abstract class MeetingRoomCreation(private val store: MeetingStore<*>) {
 
     protected fun buildCreationOptions(
         providers: List<ProviderSetting>,
-        remoteAgents: List<io.github.mangi.nexo.fork.a2a.A2AAgentEntity>,
+        remoteProfiles: List<MeetingProfileOption>,
         settings: SubagentSettings,
         meetingDefaultHostProfileId: String? = null,
         poolCandidates: List<io.github.mangi.nexo.data.model.ModelCandidateBinding> = emptyList(),
     ): MeetingRoomCreationOptions {
         val localProfiles = profileOptions(SubagentProfileCatalog.listAll())
-        val remoteProfiles = remoteAgents.map { agent ->
-            MeetingProfileOption(
-                name = "${agent.displayName} · A2A",
-                summary = agent.endpointUrl,
-                builtIn = false,
-                remoteAgentId = agent.id,
-            )
-        }
         val profiles = mergeMeetingProfiles(localProfiles, remoteProfiles)
         val poolOrderByKey = poolCandidates
             .mapIndexedNotNull { idx, binding ->

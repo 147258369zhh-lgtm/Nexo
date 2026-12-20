@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.zhh_lgtm.nexo.ui.capabilities.SkillMarketChrome
 import io.github.zhh_lgtm.nexo.ui.capabilities.SkillMarketEntry
@@ -67,7 +68,6 @@ import io.github.mangi.nexo.agent.capability.ToolPlatformService
 import io.github.mangi.nexo.agent.capability.ToolPlatformSnapshot
 import io.github.mangi.nexo.agent.cloud.CloudToolAvailability
 import io.github.mangi.nexo.agent.model.AgentCloudToolCatalog
-import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
 import io.github.mangi.nexo.agent.plugin2.Plugin2InventorySnapshot
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
@@ -287,7 +287,7 @@ internal fun CapabilityCenterScreen(
                         val environment = SkillReadinessInspector.capture(context)
                         skillsWithRequirements.associate { it.id to SkillReadinessInspector.inspect(it.dependencies, environment) }
                     }.orEmpty()
-                    val connections = readAbilityData { ConnectorConfigStore(context).load() }
+                    val connections = readAbilityData { connectorConfigStore(context).load() }
                     val platform = readAbilityData { ToolPlatformService(context).snapshot() }
                     val cloudToolIds = platform?.tools.orEmpty().map { it.descriptor.id }.filter { it in AgentCloudToolCatalog.names }
                     val cloudConfig = if (cloudToolIds.isEmpty()) null else readAbilityData {

@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.os.Build
 import android.os.FileObserver
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import java.io.File
 import android.util.JsonWriter
 import java.io.FileOutputStream
@@ -337,7 +337,7 @@ class WorkspaceArtifactStore(context: Context) {
 
     private fun withActualWorkspaceSize(artifact: WorkspaceArtifact): WorkspaceArtifact {
         if (artifact.location != "workspace") return artifact
-        val root = TerminalPrivateStorage.workspace(filesDir).canonicalFile
+        val root = WorkspaceLayout.workspace(filesDir).canonicalFile
         val target = runCatching { File(root, artifact.path).canonicalFile }.getOrNull() ?: return artifact
         if (!target.toPath().startsWith(root.toPath())) return artifact
         if (!target.isFile || Files.isSymbolicLink(target.toPath())) return artifact

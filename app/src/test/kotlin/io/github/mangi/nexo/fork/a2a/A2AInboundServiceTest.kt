@@ -46,6 +46,7 @@ class A2AInboundServiceTest {
     }
 
     internal class TestA2AInboundService : A2AInboundService() {
+        val requestLocks get() = requests
         val lifecycleEvents = mutableListOf<String>()
 
         override fun promoteForeground(notification: Notification) {
@@ -94,28 +95,28 @@ class A2AInboundServiceTest {
                 assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, service.foregroundServiceType)
             }
             // No idle wake lock held on startup.
-            assertFalse(service.isWakeLockHeld())
+            assertFalse(service.requestLocks.isWakeLockHeld())
 
             // Bounded wake lock is acquired ONLY while actively serving a request and released immediately.
             var heldInsideRequest = false
-            service.withRequestWakeLock(5_000L) {
-                heldInsideRequest = service.isWakeLockHeld()
+            service.requestLocks.withRequestWakeLock(5_000L) {
+                heldInsideRequest = service.requestLocks.isWakeLockHeld()
             }
             assertTrue(heldInsideRequest)
-            assertFalse(service.isWakeLockHeld())
+            assertFalse(service.requestLocks.isWakeLockHeld())
 
             // Overlapping requests keep wake lock until the final request exits, even on failure.
-            service.acquireRequestWakeLock(5_000L)
-            assertTrue(service.isWakeLockHeld())
+            service.requestLocks.acquireRequestWakeLock(5_000L)
+            assertTrue(service.requestLocks.isWakeLockHeld())
             runCatching {
-                service.withRequestWakeLock(5_000L) {
-                    assertTrue(service.isWakeLockHeld())
+                service.requestLocks.withRequestWakeLock(5_000L) {
+                    assertTrue(service.requestLocks.isWakeLockHeld())
                     throw IllegalStateException("request boom")
                 }
             }
-            assertTrue(service.isWakeLockHeld())
-            service.releaseRequestWakeLock()
-            assertFalse(service.isWakeLockHeld())
+            assertTrue(service.requestLocks.isWakeLockHeld())
+            service.requestLocks.releaseRequestWakeLock()
+            assertFalse(service.requestLocks.isWakeLockHeld())
         } finally {
             controller.destroy()
         }
@@ -126,13 +127,15 @@ class A2AInboundServiceTest {
         val controller = Robolectric.buildService(TestA2AInboundService::class.java).create()
         val service = controller.get()
         try {
-            service.acquireRequestWakeLock(5_000L)
-            assertTrue(service.isWakeLockHeld())
+            service.requestLocks.acquireRequestWakeLock(5_000L)
+            assertTrue(service.requestLocks.isWakeLockHeld())
 
             service.onTimeout(startId = 42, fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
             assertTrue(shadowOf(service).isStoppedBySelf)
-            assertFalse(service.isWakeLockHeld())
+            assertFalse(service.requestLocks.isWakeLockHeld())
+            service.requestLocks.acquireRequestWakeLock(5_000L)
+            assertFalse(service.requestLocks.isWakeLockHeld())
             assertEquals(
                 listOf("stopForeground", "stopSelf:42"),
                 service.lifecycleEvents.take(2),
@@ -165,7 +168,7 @@ class A2AInboundServiceTest {
             assertEquals(Service.START_NOT_STICKY, disabledResult)
 
             val stopResult = service.onStartCommand(
-                Intent(context, TestA2AInboundService::class.java).setAction(A2AInboundService.ACTION_STOP),
+                Intent(context, TestA2AInboundService::class.java).setAction(A2AInboundCommands.ACTION_STOP),
                 0,
                 2,
             )

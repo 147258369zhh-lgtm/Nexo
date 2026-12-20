@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.control
 
+import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
+import org.json.JSONArray
+import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import android.content.Context
 import io.github.mangi.nexo.agent.mcp.mcpServerLifecycle
 import io.github.mangi.nexo.agent.mcp.McpServerManager
@@ -71,13 +74,13 @@ internal object NexoAppControlRegistry : NexoControlRegistry(NexoControlPolicyAd
         registerProvider(StructuredSettingsControlProvider(
             SettingsDataStore, MemoryMaintenanceScheduler::saveSettings, SkillEvolution,
         ))
-        registerProvider(io.github.mangi.nexo.agent.plugin2.Plugin2ControlProvider)
+        registerProvider(io.github.mangi.nexo.agent.plugin2.pluginControls)
         registerProvider(io.github.mangi.nexo.agent.terminal.LinuxResourceControlProvider)
         registerProvider(BackupSettingsControlProvider)
         registerProvider(FileArchiveSettingsControlProvider)
         registerProvider(modelSettings)
         registerProvider(RuntimePreferenceControlProvider)
-        registerProvider(ConnectorSettingsControlProvider)
+        registerProvider(ConnectorSettingsControlProvider(::connectorConfigStore))
         registerProvider(ApiConnectorSettingsControlProvider(
             io.github.mangi.nexo.agent.capability.ApiConnectorService.MUTATION_LOCK,
         ) { io.github.mangi.nexo.agent.capability.ApiConnectorService(it) })
@@ -85,7 +88,9 @@ internal object NexoAppControlRegistry : NexoControlRegistry(NexoControlPolicyAd
         registerProvider(StewardControlProvider)
         registerProvider(webToolsSettings)
         registerProvider(ModelCatalogControlProvider(SettingsDataStore, catalog))
-        registerProvider(LocalModelsControlProvider(LocalModelRepository))
+        registerProvider(LocalModelsControlProvider(LocalModelRepository) {
+            JSONArray(LocalSpeechRuntime.states.value.values.map { it.json() })
+        })
         registerProvider(McpControlProvider(
             initialize = McpServerRepository::init,
             servers = McpServerRepository::servers,

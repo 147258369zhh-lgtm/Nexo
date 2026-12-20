@@ -97,8 +97,10 @@ class ConnectorResultTruthTest {
         } }
     }
 
-    private suspend fun call(protocol: String, endpoint: String, arguments: JSONObject, action: String = "invoke") = ConnectorTool.execute(
-        RuntimeEnvironment.getApplication(), JSONObject().put("protocol", protocol).put("endpoint", endpoint).put("action", action).put("arguments", arguments))
+    private suspend fun call(protocol: String, endpoint: String, arguments: JSONObject, action: String = "invoke") =
+        connectorTool(RuntimeEnvironment.getApplication()).execute(
+            JSONObject().put("protocol", protocol).put("endpoint", endpoint).put("action", action).put("arguments", arguments),
+        )
 
     private suspend fun withFullAccess(block: suspend () -> Unit) {
         SettingsDataStore.init(RuntimeEnvironment.getApplication())

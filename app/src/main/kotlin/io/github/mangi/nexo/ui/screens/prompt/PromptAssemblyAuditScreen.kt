@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore
+import io.github.mangi.nexo.agent.prompt.promptAssemblyAuditStore
 import io.github.mangi.nexo.agent.prompt.PromptBlock
 import io.github.mangi.nexo.agent.prompt.PromptBlockPosition
 import io.github.mangi.nexo.agent.prompt.PromptInheritance
@@ -40,14 +40,14 @@ internal fun PromptAssemblyAuditScreen(
     onEdit: (PromptTemplate) -> Unit,
     onBack: () -> Unit,
 ) {
-    var rows by remember { mutableStateOf(PromptAssemblyAuditStore.recent()) }
+    var rows by remember { mutableStateOf(promptAssemblyAuditStore.recent()) }
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     EntryBackHandler { onBack() }
     MiuixScaffoldPage(
         title = "本轮生效记录",
         onBack = onBack,
         actions = {
-            TextButton(text = "刷新", onClick = { rows = PromptAssemblyAuditStore.recent() })
+            TextButton(text = "刷新", onClick = { rows = promptAssemblyAuditStore.recent() })
         },
     ) {
         item(key = "evidence_note") {

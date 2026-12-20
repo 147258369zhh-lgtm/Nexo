@@ -148,6 +148,6 @@ class AgentOpenUriHandlerTest {
             return android.view.Display.DEFAULT_DISPLAY
         }
         override fun addDisplaySessions(result: JSONObject): JSONObject { addSessionsCalls++; return result }
-        override fun logStarted(canvas: String, displayId: Int) = Unit
+        override fun logUriStarted(canvas: String, displayId: Int) = Unit
     }
 }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.mangi.nexo.storage.NexoCoreDatabase
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,7 @@ import org.robolectric.annotation.SQLiteMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class NotebookPresentationTest {
-    @After fun closeDatabase() = NotebookDatabase.closeForTests()
+    @After fun closeDatabase() = NexoCoreDatabase.closeForTests()
 
     @Test fun doubleColumnCardsKeepEqualBoundsAndVoicePlaybackWithDifferentPreviews() {
         val repository = NotebookRepository(RuntimeEnvironment.getApplication())

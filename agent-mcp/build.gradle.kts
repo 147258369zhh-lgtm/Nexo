@@ -34,8 +34,8 @@ android {
 dependencies {
     implementation(project(":agent-network"))
     implementation(project(":agent-terminal"))
-    api(project(":agent-model"))
-    api(project(":agent-approval"))
+    implementation(project(":agent-model"))
+    implementation(project(":agent-approval"))
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -99,6 +99,54 @@ class AutomationMonitorAndTaskWorkerTest {
     }
 
     @Test
+    fun locationDenialRetriesOnlySpecialUseAndTimeoutClearsRunning() {
+        shadowOf(context).grantPermissions(
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )
+        TestAutomationMonitorService.rejectLocationOnly = true
+        val controller = Robolectric.buildService(TestAutomationMonitorService::class.java).create()
+        val service = controller.get()
+        try {
+            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            assertEquals(listOf(special or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, special), service.promotedTypes)
+            assertTrue(AutomationMonitorService.running.value)
+            assertTrue(service.registeredReceiverFlags.isNotEmpty())
+            service.onTimeout(startId = 7, fgsType = special)
+            assertFalse(AutomationMonitorService.running.value)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun deniedNotificationsRollBackManualAndAutomaticEnablement() {
+        shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+            .setNotificationsEnabled(false)
+        val failure = runCatching { AutomationMonitorService.setEnabled(context, true) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertFalse(AutomationMonitorService.enabled(context))
+        assertFalse(AutomationMonitorService.ensureEnabledForEventTriggers(context))
+        assertFalse(AutomationMonitorService.enabled(context))
+        assertFalse(AutomationMonitorService.running.value)
+    }
+
+    @Test
+    fun disabledMonitorDoesNotResumeOnNullRestartIntent() {
+        val controller = Robolectric.buildService(TestAutomationMonitorService::class.java).create()
+        val service = controller.get()
+        try {
+            assertFalse(AutomationMonitorService.enabled(context))
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 8))
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
+        }
+        assertFalse(AutomationMonitorService.running.value)
+    }
+
+    @Test
     fun automationMonitorRegistersReceiverNotExportedAndReturnsNotStickyOnStop() {
         val controller = Robolectric.buildService(TestAutomationMonitorService::class.java).create()
         val service = controller.get()

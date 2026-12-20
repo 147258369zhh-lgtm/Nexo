@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.agent.cli
 
-import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeCommand
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeHandler
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRequest
@@ -13,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class LlmCliBridgeHandler(
+    private val userMessage: (String) -> JSONObject,
     private val completer: suspend (CliLlmCompletionRequest) -> CliLlmCompletionResult,
     private val modelLister: suspend (localOnly: Boolean) -> List<CliModelDescriptor>,
 ) : CliBridgeHandler {
@@ -49,7 +49,7 @@ class LlmCliBridgeHandler(
         val maxTokens = (request.args["max-tokens"] ?: request.args["max_tokens"])?.toIntOrNull()?.coerceIn(1, 32_768)
         val messages = JSONArray().apply {
             systemPrompt?.let { put(JSONObject().put("role", "system").put("content", it)) }
-            put(AgentConversationCodec.userTextMessage(prompt))
+            put(userMessage(prompt))
         }
         val req = CliLlmCompletionRequest(messages, modelId, localOnly, maxTokens)
         return cliResult {

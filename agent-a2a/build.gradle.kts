@@ -16,10 +16,11 @@ android {
 }
 
 dependencies {
+    api(project(":a2a-store"))
     api(project(":agent-runtime-core"))
     implementation(project(":agent-network"))
-    api(project(":agent-model"))
-    api(project(":agent-approval"))
+    implementation(project(":agent-model"))
+    implementation(project(":agent-approval"))
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)

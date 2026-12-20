@@ -264,3 +264,16 @@ class RemoteTaskExecution(
         if (this is CancellationException || this is InterruptedException || this is RunStopSignal) throw this
     }
 }
+
+/** Resolve the remote id against the same peer before asking its bound repository to cancel. */
+suspend fun A2ADao.cancelBoundTask(
+    agentId: String,
+    remoteTaskId: String,
+    repositoryFor: (A2AHttpClient, A2AAgentEntity) -> A2AAgentRepository,
+) {
+    val peer = agent(agentId) ?: return
+    val local = taskByRemoteId(agentId, remoteTaskId) ?: return
+    A2AHttpClient(a2aPeerPolicyForManualEndpoint(peer.endpointUrl)).use { client ->
+        repositoryFor(client, peer).cancelTask(agentId, local.localId)
+    }
+}

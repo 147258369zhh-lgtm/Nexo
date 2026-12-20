@@ -113,16 +113,16 @@ class AgentLocalToolsPermissionTest {
         val tools = tools(
             screenObservationProvider = { observationCalls++; observation("unexpected-follow-up", false) },
         )
-        val leaseField = AgentLocalTools::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
-        val displayField = AgentLocalTools::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
-        val afterAction = AgentLocalTools::class.java.getDeclaredMethod("afterAction", String::class.java).apply { isAccessible = true }
+        val leaseField = RunDisplayState::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
+        val displayField = RunDisplayState::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
+        val afterAction = RunScreenObservations::class.java.getDeclaredMethod("afterAction", String::class.java).apply { isAccessible = true }
         val staleLease = io.github.mangi.nexo.agent.virtualdisplay.VirtualDisplayLease(
             ownerRunId = "receipt-run", sessionId = "missing-session", displayId = 4,
         )
         tools.use {
-            leaseField.set(it, staleLease)
-            displayField.setInt(it, 4)
-            val result = afterAction.invoke(it, """{"ok":true,"tool":"tap","display_id":4}""") as AgentToolProtocol.ToolResult
+            leaseField.set(it.observations.display, staleLease)
+            displayField.setInt(it.observations.display, 4)
+            val result = afterAction.invoke(it.observations, """{"ok":true,"tool":"tap","display_id":4}""") as AgentToolProtocol.ToolResult
             val payload = JSONObject(result.content)
 
             assertTrue(payload.getBoolean("ok"))
@@ -519,8 +519,8 @@ class AgentLocalToolsPermissionTest {
             active = true, displayId = 4, sessionId = "inspection", ownerRunId = control.runId,
             ownershipGeneration = 1L, lifecycle = VirtualDisplayLifecycle.ACTIVE, lastFrameAtElapsedMs = 1L,
         )
-        val leaseField = AgentLocalTools::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
-        val displayField = AgentLocalTools::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
+        val leaseField = RunDisplayState::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
+        val displayField = RunDisplayState::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
         val snapshotsField = VirtualDisplaySessionController::class.java.getDeclaredField("mutableSnapshots")
             .apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -532,8 +532,8 @@ class AgentLocalToolsPermissionTest {
             ).use { executor ->
                 for (nextId in listOf(4, 8)) {
                     snapshots.value = original
-                    leaseField.set(executor, original.lease)
-                    displayField.setInt(executor, original.displayId)
+                    leaseField.set(executor.observations.display, original.lease)
+                    displayField.setInt(executor.observations.display, original.displayId)
                     executor.execute(AgentToolProtocol.ToolCall("observe", "observe_screen", "{}"))
                     assertEquals("frame", executor.guiObservation().elements?.id)
                     snapshots.value = original.copy(displayId = nextId, ownershipGeneration = 2L)
@@ -541,10 +541,10 @@ class AgentLocalToolsPermissionTest {
                     assertEquals(nextId, first.displayId)
                     assertEquals(null, first.elements)
                     assertEquals(null, first.coordinates)
-                    assertEquals(snapshots.value.lease, leaseField.get(executor))
+                    assertEquals(snapshots.value.lease, leaseField.get(executor.observations.display))
                 }
                 snapshots.value = original.copy(ownerRunId = "other")
-                org.junit.Assert.assertThrows(AgentLocalTools.DisplayRoutingException::class.java) {
+                org.junit.Assert.assertThrows(DisplayRoutingException::class.java) {
                     executor.guiObservation()
                 }
             }
@@ -566,8 +566,8 @@ class AgentLocalToolsPermissionTest {
             lifecycle = VirtualDisplayLifecycle.ACTIVE,
             lastFrameAtElapsedMs = 1L,
         )
-        val leaseField = AgentLocalTools::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
-        val displayField = AgentLocalTools::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
+        val leaseField = RunDisplayState::class.java.getDeclaredField("activeDisplayLease").apply { isAccessible = true }
+        val displayField = RunDisplayState::class.java.getDeclaredField("activeDisplayId").apply { isAccessible = true }
         val snapshotsField = VirtualDisplaySessionController::class.java.getDeclaredField("mutableSnapshots")
             .apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -599,8 +599,8 @@ class AgentLocalToolsPermissionTest {
 
                 suspend fun prepareOcr(): String {
                     snapshots.value = originalDisplay
-                    leaseField.set(executor, originalDisplay.lease)
-                    displayField.setInt(executor, originalDisplay.displayId)
+                    leaseField.set(executor.observations.display, originalDisplay.lease)
+                    displayField.setInt(executor.observations.display, originalDisplay.displayId)
                     policyEnabled = true
                     val observationId = call("observe_screen", """{"include_screenshot":true}""").getString("observation_id")
                     return JSONObject()
@@ -630,7 +630,7 @@ class AgentLocalToolsPermissionTest {
                     "replaced session on the same display" to {
                         val replacement = originalDisplay.copy(sessionId = "screen-ocr-replacement")
                         snapshots.value = replacement
-                        leaseField.set(executor, replacement.lease)
+                        leaseField.set(executor.observations.display, replacement.lease)
                     },
                     "display shutdown" to {
                         snapshots.value = originalDisplay.copy(active = false, lifecycle = VirtualDisplayLifecycle.RELEASING)

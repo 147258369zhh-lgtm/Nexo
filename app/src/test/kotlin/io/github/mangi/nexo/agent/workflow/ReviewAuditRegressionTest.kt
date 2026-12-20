@@ -9,7 +9,7 @@ import kotlinx.coroutines.withTimeout
 import io.github.zhh_lgtm.nexo.kernel.api.GoalState
 import android.app.Application
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
-import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.control.NexoControlSchema
@@ -456,7 +456,7 @@ class ReviewAuditRegressionTest {
 
     @Test
     fun lazyCatalogDynamicallyUnlocksCodeAuditToolsAfterChatAutoEscalationToPlan() {
-        val directory = NexoCapabilityDirectory.get(context)
+        val directory = appCapabilityDirectory(context)
         val req = AgentRuntimeWire.RunRequest("run-dyn-1", "帮我审一下代码", fixtureConfig(), emptyList())
         var snapshot = WorkflowSnapshot(scope)
         val policy = WorkflowRunPolicy(

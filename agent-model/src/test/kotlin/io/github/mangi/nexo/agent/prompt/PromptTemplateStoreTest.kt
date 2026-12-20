@@ -1,5 +1,10 @@
 package io.github.mangi.nexo.agent.prompt
 
+import org.junit.Assert.assertThrows
+import kotlinx.coroutines.runBlocking
+import io.github.mangi.nexo.data.repository.DraftPreset
+import io.github.mangi.nexo.application.prompt.PresetUnavailable
+import io.github.mangi.nexo.application.prompt.PromptPresetAccess
 import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,5 +214,21 @@ class PromptTemplateStoreTest {
         val restored = store.load()
         assertEquals(1, restored.templates.size)
         assertEquals("first-rule", restored.templates.single().blocks.single().content)
+    }
+
+    @Test fun staleOrDisabledPresetFailsBeforeDocumentAccess() {
+        val access = PromptPresetAccess(store) { error("No gateway for stale or disabled templates") }
+        val context = RuntimeEnvironment.getApplication()
+        val template = PromptTemplate(name = "test", blocks = listOf(PromptBlock(title = "t", content = "rule")))
+        assertTrue(store.saveTemplate(template))
+        val stale = DraftPreset(template.id, template.name, -1L)
+        assertThrows(PresetUnavailable::class.java) {
+            runBlocking { access.prepare(context, stale, "") }
+        }
+        assertTrue(store.saveTemplate(template.copy(enabled = false)))
+        val disabled = stale.copy(updatedAt = requireNotNull(store.template(template.id)).updatedAt)
+        assertThrows(PresetUnavailable::class.java) {
+            runBlocking { access.prepare(context, disabled, "") }
+        }
     }
 }

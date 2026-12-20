@@ -1,21 +1,20 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.agent.skill.SkillRunEvidence
+import io.github.mangi.nexo.BuildConfig
+import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
+import io.github.mangi.nexo.agent.device.toolCapabilities
 import android.content.Context
 import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
-import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
 import io.github.mangi.nexo.agent.memory.ConversationMemoryPins
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.memory.NexoMemoryWorkspace
 import io.github.mangi.nexo.agent.memory.consumeRunFeedback
-import io.github.mangi.nexo.agent.model.AgentContextLink
-import io.github.mangi.nexo.agent.model.AgentContextSnapshot
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.agent.model.ModelConfig
-import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentModelExecutionException
-import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentModelFallbackPolicy
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AgentTraceFormatter
@@ -32,9 +31,7 @@ import io.github.mangi.nexo.agent.model.ProviderClientFactory
 import io.github.mangi.nexo.agent.plugin2.Plugin2HookEvents
 import io.github.mangi.nexo.agent.skill.SkillContext
 import io.github.mangi.nexo.agent.skill.SkillEvolution
-import io.github.mangi.nexo.agent.skill.SkillRunQuality
 import io.github.mangi.nexo.agent.skill.SkillUsageStore
-import io.github.mangi.nexo.agent.tool.AgentToolCapabilities
 import io.github.mangi.nexo.agent.voice.NexoAssistantOverlayService
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.appBrowserSessions
@@ -43,25 +40,12 @@ import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.data.repository.RunArtifactCapture
 import io.github.zhh_lgtm.nexo.approval.OtpPlaceholderVault
-import io.github.zhh_lgtm.nexo.kernel.api.RunEventType
-import io.github.zhh_lgtm.nexo.kernel.api.RunMode
-import io.github.zhh_lgtm.nexo.kernel.api.RunState
 import io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException
 import io.github.zhh_lgtm.nexo.memory.LayeredMemoryRouting
-import io.github.zhh_lgtm.nexo.run.RunSettlement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
-
-internal fun plugin2EffectiveCall(call: AgentToolProtocol.ToolCall, arguments: JSONObject): AgentToolProtocol.ToolCall {
-    val json = arguments.toString()
-    if (call.argumentsJson == json) return call
-    val digest = A2AToolCallIdentity.canonicalArgumentsDigest(arguments)
-    if (digest.isNotEmpty() && digest == A2AToolCallIdentity.canonicalArgumentsDigest(call.argumentsJson)) return call
-    return call.copy(argumentsJson = json)
-}
 
 /**
  * 单次 Runtime run 的全 suspend 执行器（零 `runBlocking`）。
@@ -75,7 +59,7 @@ internal class AgentRuntimeRunExecutor(
     private val currentPermissions: () -> AgentRuntimePolicy.Permissions,
     private val snapshotRequest: (AgentRuntimeWire.RunRequest) -> AgentRuntimeWire.RunRequest,
     private val guiControl: GuiControlCoordinator,
-    private val onAcceptedEvent: (AgentEvent, EntrySurfaceGuard?) -> Unit,
+    onAcceptedEvent: (AgentEvent, EntrySurfaceGuard?) -> Unit,
     private val persistArtifacts: suspend (
         AgentRuntimeWire.RunRequest,
         AgentRuntimeWire.RunResult,
@@ -83,27 +67,31 @@ internal class AgentRuntimeRunExecutor(
     ) -> Unit,
     private val modelTaskProvider: (ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
 ) {
-    data class Outcome(
-        val result: AgentRuntimeWire.RunResult,
-        val entrySurfaceGuard: EntrySurfaceGuard?,
-        val completedRequest: AgentRuntimeWire.RunRequest? = null,
-        val response: io.github.mangi.nexo.agent.model.AgentModelResponse.Text? = null,
-        val shouldUpdateHost: Boolean,
-        val suspendedForApproval: Boolean = false,
-    )
-
     private val appContext = context.applicationContext ?: context
+    private val publication = RuntimeRunPublication<EntrySurfaceGuard>(
+        gateway = { runtimeGateway(appContext) },
+        journal = { RunJournal.get(appContext) },
+        workflow = { GoalPlanNotepadStore.get(appContext) },
+        archive = AgentRunArchiveStore,
+        logger = AndroidAgentLogger,
+        warnThrottled = { key, message -> AndroidAgentLogger.warnThrottled(key, message = message) },
+        onAcceptedEvent = onAcceptedEvent,
+        snapshotRequest = snapshotRequest,
+        persistArtifacts = persistArtifacts,
+        clearOtp = { OtpPlaceholderVault.Default.clearRun(it) },
+        clearGrants = RunSessionApprovalGrants::clearRun,
+    )
 
     suspend fun execute(
         session: AgentRuntimeSession,
         request: AgentRuntimeWire.RunRequest,
-    ): Outcome {
+    ): RuntimeExecutionOutcome<EntrySurfaceGuard> {
         if (RunProcessingConstraint.fromRequest(request)) session.controller.requireOnDeviceProcessing()
         if (request.operation == AgentRuntimeWire.OP_DIRECT_MEDIA) {
             return DirectMediaRunExecutor(
                 appContext = appContext,
                 snapshotRequest = snapshotRequest,
-                acceptEvent = { s, e, cp -> acceptEvent(s, e, null, null, cp) },
+                acceptEvent = { s, e, cp -> publication.acceptEvent(s, e, null, null, cp) },
                 persistArtifacts = persistArtifacts,
             ).execute(session, request)
         }
@@ -111,10 +99,10 @@ internal class AgentRuntimeRunExecutor(
             val task = ModelTaskRunExecutor<AgentRunController>(
                 modelTaskProvider = { BudgetedAgentProvider.wrap(modelTaskProvider(it)) },
                 traceFormatter = ::AgentTraceFormatter,
-                acceptEvent = { event -> acceptEvent(session, event, null, null, null) },
+                acceptEvent = { event -> publication.acceptEvent(session, event, null, null, null) },
                 persistArtifacts = persistArtifacts,
             ).execute(session, request)
-            return Outcome(task.result, null, task.completedRequest, task.response, task.shouldUpdateHost)
+            return RuntimeExecutionOutcome(task.result, null, task.completedRequest, task.response, task.shouldUpdateHost)
         }
 
         val runController = session.controller
@@ -128,10 +116,7 @@ internal class AgentRuntimeRunExecutor(
             )
         }
         val canonicalRun = session.executionRequest ?: NexoRunMapper.fromLegacy(request).request
-        val originCanonical = request.resumedFromRunId?.takeIf(String::isNotBlank)?.let { originId ->
-            if (originId.startsWith("run-")) io.github.zhh_lgtm.nexo.kernel.api.RunId(originId)
-            else NexoRunMapper.canonicalRunId(originId)
-        }?.takeIf { it != canonicalRun.runId }
+        val originCanonical = publication.originId(request.resumedFromRunId, canonicalRun.runId)
         val runBudgetGuard = AgentRunBudgetGuard(
             canonicalRun.budget,
             approveSoftLimit = { RunBudgetConfirmation.awaitSoft(runController, it) },
@@ -144,8 +129,7 @@ internal class AgentRuntimeRunExecutor(
         }
 
         val archivedEvents = AgentRunArchiveStore.createEventBuffer(request.handoff)
-        val experienceEvents = mutableListOf<AgentEvent>()
-        var experienceTruncated = false
+        val skillEvidence = SkillRunEvidence()
         var entrySurfaceGuard: EntrySurfaceGuard? = null
         var toolExecutor: AutoCloseable? = null
         var toolsBinding: AutoCloseable? = null
@@ -157,7 +141,6 @@ internal class AgentRuntimeRunExecutor(
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
         var executionDeadline: AutoCloseable? = null
         var env: PreparedRunEnvironment? = null
-        var router: RunToolRouter? = null
         var memoryConversationId: String? = null
         var executionPhase = "prepare"
         val timing = AgentRunTiming(AndroidAgentLogger)
@@ -182,12 +165,14 @@ internal class AgentRuntimeRunExecutor(
             entrySurfaceGuard = EntrySurfaceGuard.from(
                 handoff = request.handoff,
                 logger = AndroidAgentLogger,
+                applicationId = BuildConfig.APPLICATION_ID,
+                client = { AgentAccessibilityBridge.client() },
                 nexoVoiceSurfaceDismissal = { NexoAssistantOverlayService.dismissForForegroundOperation(appContext) },
             )
             val browserKey = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
             browserBinding = appBrowserSessions.acquireRun(browserKey, request.runId)
             val activeGuiRun = guiControl.openRun(request.runId, runController) { status ->
-                acceptEvent(session, AgentEvent.GuiControlChanged(status), archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                publication.acceptEvent(session, AgentEvent.GuiControlChanged(status), archivedEvents, entrySurfaceGuard, checkpointRecorder)
             }
             guiRun = activeGuiRun
 
@@ -196,9 +181,9 @@ internal class AgentRuntimeRunExecutor(
                 env = prepared, runBudgetGuard = runBudgetGuard, grantExpiresAt = ::grantExpiresAt,
                 currentPermissions = currentPermissions, entrySurfaceGuard = entrySurfaceGuard,
                 guiRun = activeGuiRun, browserKey = browserKey,
-                onEvent = { ev -> acceptEvent(session, ev, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical) },
+                skillEvidence = skillEvidence,
+                onEvent = { ev -> publication.acceptEvent(session, ev, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical) },
             )
-            router = activeRouter
             toolExecutor = activeRouter.routingExecutor
             toolsBinding = runController.register(activeRouter.routingExecutor::close)
             timing.preparationFinished(prepared.skillContext.installedSkills.size)
@@ -269,7 +254,7 @@ internal class AgentRuntimeRunExecutor(
                     compactionSelections = request.compactionSelections,
                     onContextSnapshot = { snapshot ->
                         ConversationMemoryPins.forget(prepared.conversationId)
-                        val committed = linkContext(snapshot, request, prepared.conversationId, prepared.workflowScopeId)
+                        val committed = publication.linkContext(snapshot, request, prepared.conversationId, prepared.workflowScopeId)
                         checkpointRecorder?.saveContext(committed)
                         session.updateContext(committed)
                     },
@@ -279,7 +264,7 @@ internal class AgentRuntimeRunExecutor(
                         checkpointRecorder?.saveTranscript(merged)
                         session.updateTranscript(merged)
                     },
-                    capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
+                    capabilitiesProvider = { toolCapabilities.capture(appContext) },
                     workflowModeInstruction = prepared.workflowModeInstruction,
                     prompt = if (resumeHistoryOnly) "" else request.prompt,
                     assistantScreenContext = request.assistantScreenContext,
@@ -291,17 +276,7 @@ internal class AgentRuntimeRunExecutor(
                     memoryContext = prepared.memoryContext,
                     additionalTools = activeRouter.runTools,
                     lazyToolCatalog = if (prepared.simpleChatMode) null else activeRouter.lazyToolCatalog,
-                    toolFilter = if (prepared.simpleChatMode) { _ -> JSONArray() } else { schemas ->
-                        activeRouter.currentRunToolPolicy().filterSchemas(schemas).let { selected ->
-                            JSONArray().also { visible ->
-                                for (i in 0 until selected.length()) {
-                                    val schema = selected.getJSONObject(i)
-                                    val name = schema.getJSONObject("function").getString("name")
-                                    if (activeRouter.modelToolAvailable(name)) visible.put(schema)
-                                }
-                            }
-                        }
-                    },
+                    toolFilter = activeRouter.access::filterSchemas,
                     executionContext = if (prepared.simpleChatMode) null else activeRouter.localExecutor.terminalExecutionContext,
                     initialRound = if (retryInOrder) fallbackProgress.lastRound + 1 else 1,
                     resumeToolResult = resumeHistoryOnly,
@@ -329,16 +304,10 @@ internal class AgentRuntimeRunExecutor(
                         io.github.mangi.nexo.agent.model.HistoricalImageLoader.hydrateReference(appContext, ref)
                     },
                 ) { event ->
-                    if (event is AgentEvent.ToolStarted || event is AgentEvent.ToolFinished) {
-                        if (experienceEvents.size >= 100) {
-                            experienceTruncated = true
-                            experienceEvents.removeAt(0)
-                        }
-                        experienceEvents.add(event)
-                    }
+                    skillEvidence.accept(event)
                     fallbackProgress.accept(event)
                     timing.accept(event)
-                    acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical)
+                    publication.acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical)
                 }
                 return if (priorCommitted.isNotEmpty()) {
                     responseFromModel.copy(transcript = priorCommitted + responseFromModel.transcript)
@@ -391,7 +360,7 @@ internal class AgentRuntimeRunExecutor(
                     },
                     onLookupFailure = { failure -> AndroidAgentLogger.warn("Ordered fallback unavailable: type=${failure.safeLogType()}") },
                     onFallback = { attempt ->
-                        acceptEvent(
+                        publication.acceptEvent(
                             session,
                             AgentEvent.ModelRetryScheduled(attempt.previousRound, attempt.index, attempt.count, 0, "fallback_${attempt.failureKind.name.lowercase()}"),
                             archivedEvents, entrySurfaceGuard, checkpointRecorder,
@@ -417,14 +386,14 @@ internal class AgentRuntimeRunExecutor(
                 SkillEvolution.finishDraft(appContext, request.runId, auxiliaryLocalOnly)
             }.onFailure { AndroidAgentLogger.warn("Skill draft privacy settlement unavailable: type=${it.safeLogType()}") }
             if (prepared.projectReceipt == null && !prepared.explicitMemoryCommand && !prepared.skillDraftCommand &&
-                !experienceTruncated && !runController.isCancelled && prepared.roleplayContext == null &&
+                !skillEvidence.truncated && !runController.isCancelled && prepared.roleplayContext == null &&
                 request.operation == AgentRuntimeWire.OP_CHAT
             ) {
                 if (prepared.trustedMemoryTurn) runCatching {
                     withContext(Dispatchers.IO) {
                         NexoMemoryWorkspace.consumeRunFeedback(
                             appContext, canonicalRun.runId.value,
-                            LayeredMemoryRouting.experienceScope(prepared.subjectMemory), request.prompt, experienceEvents, completed = true,
+                            LayeredMemoryRouting.experienceScope(prepared.subjectMemory), request.prompt, skillEvidence.events, completed = true,
                         )
                     }
                 }.onFailure { AndroidAgentLogger.warn("Memory experience capture unavailable: type=${it.safeLogType()}") }
@@ -432,7 +401,7 @@ internal class AgentRuntimeRunExecutor(
                     SkillEvolution.capture(
                         appContext, request.runId,
                         SkillEvolution.captureScope(prepared.subjectMemory.project?.key, prepared.runMemoryScope.key, prepared.trustedMemoryTurn && prepared.personalMemoryAllowed),
-                        request.prompt, experienceEvents, activeRouter.usedSkillIds.toList(),
+                        request.prompt, skillEvidence.events, skillEvidence.usedIds,
                         trustedUserTurn = prepared.trustedMemoryTurn, onDeviceOnly = auxiliaryLocalOnly,
                     )
                 }.onFailure { AndroidAgentLogger.warn("Skill experience capture unavailable: type=${it.safeLogType()}") }
@@ -441,72 +410,21 @@ internal class AgentRuntimeRunExecutor(
                 runId = request.runId, ok = true, content = completedResponse.content,
                 onDeviceOnly = runController.isOnDeviceOnly, reasoningContent = completedResponse.reasoningContent,
                 transcript = completedResponse.transcript,
-                contextSnapshot = completedResponse.contextSnapshot?.let { linkContext(it, request, prepared.conversationId, prepared.workflowScopeId) },
+                contextSnapshot = completedResponse.contextSnapshot?.let { publication.linkContext(it, request, prepared.conversationId, prepared.workflowScopeId) },
                 operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } catch (suspended: RunSuspendedForApprovalException) {
             val suspendedResult = session.suspendForApproval(suspended.request) { checkpointRecorder?.seal() }
             suspendedForApproval = true
-            val gateway = runtimeGateway(appContext)
-            gateway.onApprovalSuspended(canonicalRun.runId, suspended.request)
-            originCanonical?.let { origin ->
-                gateway.onApprovalSuspended(origin, suspended.request)
-                runCatching { RunJournal.get(appContext).commitApprovalSuspended(origin, suspended.request) }
-            }
-            return Outcome(
-                result = suspendedResult, entrySurfaceGuard = entrySurfaceGuard,
-                shouldUpdateHost = false, suspendedForApproval = true,
+            return publication.suspended(
+                canonicalRun.runId, originCanonical, suspended.request, suspendedResult, entrySurfaceGuard,
             )
         } catch (throwable: Throwable) {
             ConversationMemoryPins.forget(memoryConversationId)
             cancelled = runController.abortFailure == null && (runController.isCancelled || throwable is AgentRunCancelledException)
-            if (!cancelled) {
-                AndroidAgentLogger.warnThrottled("runtime_${executionPhase}_${throwable.safeLogType()}") {
-                    "Agent runtime failed: phase=$executionPhase type=${throwable.safeLogType()}"
-                }
-            }
-            val modelFailure = throwable as? AgentModelExecutionException
-            val failureScopeId = memoryConversationId ?: request.handoff
-                ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
-                ?.let { AgentUiHandoffPayload.from(it.payload).conversationId }?.takeIf { it.isNotBlank() }
-            val pause = (runController.abortFailure as? AgentRunPauseException)?.pause ?: (throwable as? AgentRunPauseException)?.pause
-            val failedPolicy = runController.workflowPolicy
-            if (failedPolicy != null && failedPolicy.mode !in setOf(RunMode.CHAT, RunMode.SIMPLE)) {
-                val code = (throwable as? AgentModelFailure)?.code ?: (modelFailure?.cause as? AgentModelFailure)?.code
-                    ?: (runController.abortFailure as? AgentModelFailure)?.code.orEmpty()
-                runCatching {
-                    GoalPlanNotepadStore.get(appContext).interrupt(
-                        failedPolicy, if (cancelled) "用户停止了本次运行" else throwable.message.orEmpty(),
-                        budget = "BUDGET" in code, input = code == "WORKFLOW_INPUT_UNANSWERED",
-                    )
-                }.onFailure { AndroidAgentLogger.warnThrottled("workflow_interruption_save_failed") { "Unable to save workflow interruption" } }
-            }
-            val message = if (cancelled) "已停止" else pause?.let { (runController.abortFailure as? AgentRunPauseException)?.message }
-                ?: throwable.message ?: throwable.javaClass.simpleName
-            if (cancelled) {
-                AndroidAgentLogger.info("Agent runtime stopped")
-            } else {
-                val requestFailure = modelFailure?.cause as? AgentModelFailure
-                AndroidAgentLogger.error(
-                    "Agent runtime failed: type=${throwable.safeLogType()}, model_code=${requestFailure?.code.orEmpty()}, cause_type=${requestFailure?.cause?.safeLogType().orEmpty()}",
-                    throwable,
-                )
-                val event = AgentEvent.RunFailed(message)
-                runCatching { acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder) }
-                    .onFailure { checkpointFailure ->
-                        AndroidAgentLogger.error("Agent runtime failure checkpoint failed: type=${checkpointFailure.safeLogType()}")
-                        session.emit(event)
-                    }
-            }
-            AgentRuntimeWire.RunResult(
-                runId = request.runId, ok = false, content = "", error = message,
-                failureCode = pause?.let { "A2A_${it.kind}" } ?: (runController.abortFailure as? AgentModelFailure)?.code
-                    ?: (modelFailure?.cause as? AgentModelFailure)?.code ?: (throwable as? AgentModelFailure)?.code,
-                reasoningContent = modelFailure?.reasoningContent.orEmpty(),
-                transcript = modelFailure?.transcript?.takeIf { it.isNotEmpty() } ?: session.transcript,
-                contextSnapshot = modelFailure?.contextSnapshot?.let { linkContext(it, request, failureScopeId, failureScopeId) }
-                    ?: session.contextSnapshot,
-                operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId, pause = pause,
+            publication.failed(
+                session, request, throwable, cancelled, executionPhase, memoryConversationId,
+                archivedEvents, entrySurfaceGuard, checkpointRecorder,
             )
         } finally {
             val activeRecovered = env?.recoveredInput
@@ -514,18 +432,13 @@ internal class AgentRuntimeRunExecutor(
                 runCatching { RecoveredRunInputStore(appContext).use { it.finish(request.runId, response != null) } }
             }
             if (!suspendedForApproval) {
-                val preloadedSkill = request.preloadedWorkflowSkill?.takeIf {
-                    request.handoff?.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE
-                }
-                val usageIds = (router?.usedSkillIds.orEmpty() + listOfNotNull(preloadedSkill?.id)).toList()
-                val usedSkillsSucceeded = if (usageIds.size == 1 && !experienceTruncated) {
-                    SkillRunQuality.outcome(
-                        response != null, cancelled || runController.isCancelled, experienceEvents,
-                        preloadedSkill != null, preloadedSkill?.tools ?: router?.skillEvidenceTools.orEmpty(),
-                    )
-                } else null
-                runCatching { SkillUsageStore(appContext).recordRun(skillIds = usageIds, successful = usedSkillsSucceeded, runId = request.runId) }
-                runCatching { SkillEvolution.recordUse(appContext, request.runId, usageIds, usedSkillsSucceeded) }
+                skillEvidence.recordUsage(
+                    request, response != null, interrupted = { cancelled || runController.isCancelled },
+                    recordLocal = { ids, success ->
+                        SkillUsageStore(appContext).recordRun(skillIds = ids, successful = success, runId = request.runId)
+                    },
+                    recordEvolution = { ids, success -> SkillEvolution.recordUse(appContext, request.runId, ids, success) },
+                )
             }
             MemoryAutomationCapture.activeRuns.decrementAndGet()
             runCatching { MemoryAutomationSettingsStore.touch(appContext) }
@@ -536,119 +449,9 @@ internal class AgentRuntimeRunExecutor(
             runCatching { executionDeadline?.close() }
         }
 
-        val settlement = RunSettlement.settleSuspend(
-            surface = RunSettlement.Surface.CONVERSATION,
-            result = result,
-            response = response,
-            isTerminal = { session.isTerminal },
-            terminalResult = { session.terminalResult },
-            succeeded = AgentRuntimeWire.RunResult::ok,
-            snapshotRequest = {
-                runCatching { snapshotRequest(request) }.getOrElse { failure ->
-                    AndroidAgentLogger.error("Agent runtime request snapshot failed: type=${failure.safeLogType()}")
-                    request
-                }
-            },
-            complete = { attempted, persist -> session.completeSuspend(attempted, persist) },
-            persist = { completed, published -> persistArtifacts(completed, published, AgentRunArchiveStore.snapshot(archivedEvents)) },
-            onPersistFailure = { AndroidAgentLogger.error("Agent runtime artifact persistence failed: type=${it.safeLogType()}") },
-            sealCheckpoint = { checkpointRecorder?.seal() },
-            onSealFailure = { AndroidAgentLogger.error("Agent runtime checkpoint seal failed: type=${it.safeLogType()}") },
-            cancelled = cancelled,
-            archiveCancelled = { attempted -> persistArtifacts(snapshotRequest(request), attempted, AgentRunArchiveStore.snapshot(archivedEvents)) },
-            onCancelArchiveFailure = { AndroidAgentLogger.error("Agent runtime cancelled result persistence failed: type=${it.safeLogType()}") },
-        )
-        // Terminal cleanup: wipe in-memory OTP vault and per-run approval grants.
-        OtpPlaceholderVault.Default.clearRun(request.runId)
-        OtpPlaceholderVault.Default.clearRun(canonicalRun.runId.value)
-        RunSessionApprovalGrants.clearRun(request.runId)
-        RunSessionApprovalGrants.clearRun(canonicalRun.runId.value)
-        val finalState = when {
-            cancelled -> RunState.CANCELLED
-            settlement.result.ok -> RunState.SUCCEEDED
-            else -> RunState.FAILED
-        }
-        val finalType = when (finalState) {
-            RunState.CANCELLED -> RunEventType.RUN_CANCELLED
-            RunState.SUCCEEDED -> RunEventType.RUN_SUCCEEDED
-            else -> RunEventType.RUN_FAILED
-        }
-        val gateway = runtimeGateway(appContext)
-        gateway.onLiveEvent(canonicalRun.runId, finalState, finalType)
-        originCanonical?.let { origin ->
-            runCatching {
-                RunJournal.get(appContext).commitLinkedTerminal(
-                    runId = origin,
-                    finalState = finalState,
-                    resumedRunId = canonicalRun.runId.value,
-                    errorCode = settlement.result.failureCode,
-                )
-            }
-            gateway.onLiveEvent(
-                origin,
-                finalState,
-                finalType,
-                JSONObject().put("resumed_run_id", canonicalRun.runId.value).toString(),
-            )
-        }
-        return Outcome(settlement.result, entrySurfaceGuard, settlement.completedRequest, settlement.response, settlement.shouldUpdateHost)
-    }
-
-    private fun acceptEvent(
-        session: AgentRuntimeSession,
-        event: AgentEvent,
-        archivedEvents: MutableList<AgentEvent>?,
-        entrySurfaceGuard: EntrySurfaceGuard?,
-        checkpointRecorder: AgentRunCheckpointRecorder?,
-        canonicalRunId: io.github.zhh_lgtm.nexo.kernel.api.RunId? = null,
-        originCanonicalRunId: io.github.zhh_lgtm.nexo.kernel.api.RunId? = null,
-    ) {
-        checkpointRecorder?.accept(event)
-        if (!session.emit(event)) return
-        AgentRunArchiveStore.record(archivedEvents, event)
-        if (canonicalRunId != null || originCanonicalRunId != null) {
-            runCatching {
-                val gateway = runtimeGateway(appContext)
-                canonicalRunId?.let { gateway.onAgentEvent(it, event) }
-                originCanonicalRunId?.let { gateway.onAgentEvent(it, event) }
-            }
-        }
-        if (event is AgentEvent.ModelRetryScheduled) {
-            AndroidAgentLogger.warn("Agent runtime event: ${event.toLogLine()}")
-        } else if (event !is AgentEvent.AssistantBlockDelta) {
-            AndroidAgentLogger.debug { "Agent runtime event: ${event.toLogLine()}" }
-        }
-        runCatching { onAcceptedEvent(event, entrySurfaceGuard) }
-            .onFailure { throwable ->
-                AndroidAgentLogger.warnThrottled("runtime_event_projection_failed") {
-                    "Agent runtime event projection failed: type=${throwable.safeLogType()}"
-                }
-            }
-    }
-
-    private fun linkContext(
-        snapshot: AgentContextSnapshot,
-        request: AgentRuntimeWire.RunRequest,
-        conversationId: String?,
-        workflowScopeId: String?,
-    ): AgentContextSnapshot {
-        val linked = snapshot.copy(operationId = request.runId)
-        val scope = workflowScopeId?.takeIf { it.isNotBlank() } ?: return linked
-        val workflow = runCatching { GoalPlanNotepadStore.get(appContext).snapshot(scope) }.getOrNull() ?: return linked
-        return linked.copy(
-            link = AgentContextLink.create(
-                runId = request.runId,
-                ledgerRunId = NexoRunMapper.canonicalRunId(request.runId).value,
-                conversationId = conversationId?.takeIf { it.isNotBlank() } ?: scope,
-                scopeId = scope,
-                compactedThrough = snapshot.coveredUserTurns,
-                messages = snapshot.messages,
-                checkpointRef = AgentContextLink.runtimeCheckpointRef(request.runId),
-                mode = workflow.mode.name,
-                goalId = workflow.goal?.goalId?.value,
-                goalRevision = workflow.goal?.revision ?: 0,
-                planRevision = workflow.plan?.revision ?: 0,
-            ),
+        return publication.settle(
+            session, request, canonicalRun.runId, originCanonical, result, response, cancelled,
+            archivedEvents, checkpointRecorder, entrySurfaceGuard,
         )
     }
 }

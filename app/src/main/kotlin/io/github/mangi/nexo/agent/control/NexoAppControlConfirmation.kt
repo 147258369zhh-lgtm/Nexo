@@ -7,3 +7,8 @@ internal val NexoAppControlConfirmation = AppControlApprovalQueue(
     effectiveMode = AgentPermissionPolicy::effectiveMode,
     notifications = PendingApprovalNotifier,
 )
+
+internal val NexoControlPolicyAdapter = RuntimeControlAuthorization(
+    permissions = AgentPermissionPolicy,
+    approvals = NexoAppControlConfirmation,
+)

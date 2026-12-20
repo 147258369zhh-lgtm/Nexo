@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
+import io.github.mangi.nexo.storage.NexoCoreDatabase
 import android.app.Application
 import androidx.room.Room
 import io.github.mangi.nexo.agent.runtime.AgentRunController
@@ -31,13 +32,13 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class NotebookRepositoryTest {
     private val app get() = RuntimeEnvironment.getApplication() as Application
-    private lateinit var db: NotebookDatabase
+    private lateinit var db: NexoCoreDatabase
     private lateinit var repo: NotebookRepository
     private var now = 1_800_000_000_000L
     @Before fun setup() {
         File(app.filesDir, "independent-notepad").deleteRecursively()
         File(app.filesDir, "workflow-state").deleteRecursively()
-        db = Room.inMemoryDatabaseBuilder(app, NotebookDatabase::class.java).build()
+        db = Room.inMemoryDatabaseBuilder(app, NexoCoreDatabase::class.java).build()
         repo = NotebookRepository(app, db) { now++ }
     }
     @After fun close() { db.close() }
@@ -149,8 +150,15 @@ class NotebookRepositoryTest {
         val deleted = repo.save(note("deleted", "逐月留存")).entry
         repo.mutate(setOf(deleted.id), "trash")
         val terms = notebookSearchTerms("帮我找关于逐月留存的笔记")
-        assertEquals(listOf(match.id), NotebookAi(app, repo).findCandidates(terms, AgentRunController()))
-        val prompt = notebookAiInput(listOf(match), "逐月留存", terms)
+        var prompt = ""
+        val coordinator = NotebookAiCoordinator(repo) { _, input, owner ->
+            assertEquals("notebook-home", owner)
+            prompt = input
+            "匹配笔记"
+        }
+        val result = coordinator.generateHome(NotebookHomeAiAction.FIND, emptySet(), "帮我找关于逐月留存的笔记") {}
+        assertEquals(listOf(match.id), result.sources.map { it.id })
+        assertEquals(notebookAiInput(listOf(match), "帮我找关于逐月留存的笔记", terms), prompt)
         assertTrue(prompt.contains("讨论逐月留存"))
         assertTrue(prompt.contains("记录过的转写文字"))
         assertFalse(prompt.contains(wav))

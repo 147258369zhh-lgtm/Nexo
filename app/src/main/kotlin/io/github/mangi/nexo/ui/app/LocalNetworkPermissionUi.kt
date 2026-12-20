@@ -25,8 +25,10 @@ import io.github.mangi.nexo.ui.model.PermissionStatusUi
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 
-internal fun localNetworkPermissionHealthItem(context: Context): PermissionHealthItemUi? {
-    val access = LocalNetworkPermission.accessState(context)
+internal fun localNetworkPermissionHealthItem(
+    context: Context,
+    access: LocalNetworkPermission.AccessState = LocalNetworkPermission.accessState(context),
+): PermissionHealthItemUi? {
     if (access == LocalNetworkPermission.AccessState.NOT_REQUIRED) return null
     val granted = access == LocalNetworkPermission.AccessState.GRANTED
     return PermissionHealthItemUi(

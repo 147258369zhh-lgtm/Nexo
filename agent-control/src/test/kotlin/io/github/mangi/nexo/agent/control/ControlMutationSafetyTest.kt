@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.control
 
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import android.content.Context
 import io.github.mangi.nexo.agent.capability.ApiConnectorAction
 import io.github.mangi.nexo.agent.capability.ApiConnectorDefinition
@@ -118,12 +119,19 @@ class ControlMutationSafetyTest {
     }
 
     @Test fun undoOfPublicConnectorFieldsPreservesPrivateVaultBinding() = runBlocking {
-        val store = ConnectorConfigStore(context)
+        val credentials = object : AliasCredentialStore {
+            override fun load(alias: String?): String? = error("Unexpected credential read")
+            override fun saveReplacing(alias: String, secret: String, retiredAlias: String?): String = error("Unexpected credential write")
+            override fun deleteAliases(vararg aliases: String) = error("Unexpected credential revocation")
+            override fun encryptedSnapshot(alias: String): String? = error("Unexpected credential snapshot")
+            override fun restoreEncryptedSnapshot(alias: String, value: String?) = error("Unexpected credential rollback")
+        }
+        val store = ConnectorConfigStore(context, credentials)
         val draft = SavedConnectorConfig("one", "before", "rest", "https://example.com", vaultEntryId = "vault")
         val original = store.save(draft)
         val before = ConnectorSettingsControlProvider.snapshot(store, original.id)
         store.save(original.copy(name = "after", enabled = false))
-        val setting = ConnectorSettingsControlProvider.capabilities().single { it.info.id == "settings.connector.configure" }
+        val setting = ConnectorSettingsControlProvider { ConnectorConfigStore(it, credentials) }.capabilities().single { it.info.id == "settings.connector.configure" }
         checkNotNull(setting.rollback)(context, before)
         val restored = store.load().single { it.id == original.id }
         assertEquals("before", restored.name)

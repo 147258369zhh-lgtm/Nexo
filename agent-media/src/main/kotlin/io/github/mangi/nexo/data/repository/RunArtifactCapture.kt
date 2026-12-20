@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import io.github.zhh_lgtm.nexo.kernel.api.RunArtifactReference
 
 import android.content.Context
@@ -121,7 +122,7 @@ object RunArtifactCapture {
             val item = generated.optJSONObject(index) ?: continue
             val root = roots.elementAtOrNull(item.optInt("root_index", -1)) ?: continue
             if (root.ownedByRun != owner.runId.value || root.environment != item.optString("environment") ||
-                !item.has("source_sha256") || !root.directory.invariantSeparatorsPath.endsWith("/" + WorkspacePaths.relative(owner.runId.value))) continue
+                !item.has("source_sha256") || !root.directory.invariantSeparatorsPath.endsWith("/" + WorkspaceLayout.outputRelative(owner.runId.value))) continue
             val source = VerifiedFileDelivery.inRoot(root.directory, File(root.directory, item.optString("path"))) ?: continue
             if (!isAutoDeliverableTerminalFile(source, root.deliverableExtensionsOnly)) continue
             val receipt = VerifiedFileDelivery.register(context, source,
@@ -182,7 +183,7 @@ object RunArtifactCapture {
             if (linuxWorkspace != null) it.startsWith('/') else File(it).isAbsolute
         } ?: return raw
         try {
-            val workspaceFile = WorkspacePaths.workspace(context.filesDir).canonicalFile
+            val workspaceFile = WorkspaceLayout.workspace(context.filesDir).canonicalFile
             val workspace = workspaceFile.toPath()
             val path = if (linuxWorkspace != null) {
                 linuxWorkspaceFile(receiptPath, linuxWorkspace.first, linuxWorkspace.second, workspaceFile)?.path
@@ -261,7 +262,7 @@ object RunArtifactCapture {
                 payload.put("artifact_registration", "size_limit"); continue
             }
             try {
-                val root = WorkspacePaths.workspace(context.filesDir).canonicalFile
+                val root = WorkspaceLayout.workspace(context.filesDir).canonicalFile
                 val folder = RunArtifactDirectory.prepareCapture(root, owner.runId.value)
                 val mediaType = NexoArtifactMedia.detectedMimeType(item.mediaType, item.name, header = item.bytes.copyOf(minOf(item.bytes.size, 512)))
                 val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mediaType).orEmpty()

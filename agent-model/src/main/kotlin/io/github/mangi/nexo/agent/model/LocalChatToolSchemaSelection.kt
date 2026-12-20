@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.zhh_lgtm.nexo.kernel.api.RunMode
+import io.github.mangi.nexo.agent.prompt.PromptStage
+import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,6 +33,33 @@ object LocalChatToolSchemaSelection {
         Regex("步骤|清单|计划|规划|plan", RegexOption.IGNORE_CASE) to listOf("plan_manage"),
         Regex("持久目标|持续执行|直到完成|持续跟进|goal", RegexOption.IGNORE_CASE) to listOf("goal_manage"),
     )
+
+    fun enabled(
+        config: ModelConfig, mode: RunMode?, scope: PromptRunScope, simple: Boolean,
+        preference: (String) -> Boolean,
+    ): Boolean = config.isEmbeddedLocalTextModel() && config.supportsTools && !simple &&
+        (mode == null || mode == RunMode.CHAT) && scope.effectiveStage == PromptStage.NORMAL &&
+        scope.meetingRoomId.isEmpty() && scope.subagentName.isEmpty() && scope.automationId.isEmpty() &&
+        preference(config.model)
+
+    fun recentlyUsed(messages: JSONArray, transcript: JSONArray): Set<String> = buildSet {
+        fun scanArray(array: JSONArray, maxTail: Int) {
+            val start = (array.length() - maxTail).coerceAtLeast(0)
+            for (i in start until array.length()) {
+                val msg = array.optJSONObject(i) ?: continue
+                if (msg.optString("role") == "tool") {
+                    msg.optString("name").takeIf(String::isNotBlank)?.let(::add)
+                }
+                val calls = msg.optJSONArray("tool_calls") ?: continue
+                for (j in 0 until calls.length()) {
+                    calls.optJSONObject(j)?.optJSONObject("function")?.optString("name")
+                        ?.takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+        }
+        scanArray(messages, 20)
+        scanArray(transcript, 16)
+    }
 
     fun select(
         authorized: JSONArray,

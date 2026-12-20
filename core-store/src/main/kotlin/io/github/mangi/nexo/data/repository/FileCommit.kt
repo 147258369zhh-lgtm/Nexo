@@ -11,7 +11,7 @@ import java.nio.file.StandardCopyOption
  * 运行时会把 .new 留在磁盘上却不抛异常，此时必须核对并完成提交，避免一次看似
  * 成功的写入随后读回旧内容，进而破坏 revision 并发保护。
  */
-internal fun AtomicFile.ensureFileCommitted(expected: ByteArray) {
+fun AtomicFile.ensureFileCommitted(expected: ByteArray) {
     val target = baseFile
     if (target.hasExactBytes(expected)) return
 

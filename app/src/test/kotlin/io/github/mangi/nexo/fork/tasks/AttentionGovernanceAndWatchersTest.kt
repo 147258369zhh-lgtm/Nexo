@@ -70,7 +70,7 @@ class AttentionGovernanceAndWatchersTest {
             urgency = ProactiveProposalUrgency.NORMAL,
             title = "digest",
             shortSummary = "test",
-            actionType = ProactiveProposalRepository.ACTION_OPEN_DIGEST,
+            actionType = ProactiveActions.ACTION_OPEN_DIGEST,
             actionPayloadJson = payload,
             cooldownMs = 0,
         )
@@ -380,9 +380,9 @@ class AttentionGovernanceAndWatchersTest {
 
         // Geofence proximity intent dispatch
         val dispatched = mutableListOf<Pair<AutomationTrigger, JSONObject>>()
-        val enterIntent = Intent(ProactiveGeofenceHelper.ACTION_PROXIMITY_ALERT)
-            .putExtra(ProactiveGeofenceHelper.EXTRA_TRIGGER_ID, "trg-loc-1")
-            .putExtra(ProactiveGeofenceHelper.EXTRA_TRIGGER_TYPE, AutomationTrigger.LOCATION_ENTER.name)
+        val enterIntent = Intent(AutomationGeofences.ACTION_PROXIMITY_ALERT)
+            .putExtra(AutomationGeofences.EXTRA_TRIGGER_ID, "trg-loc-1")
+            .putExtra(AutomationGeofences.EXTRA_TRIGGER_TYPE, AutomationTrigger.LOCATION_ENTER.name)
             .putExtra(LocationManager.KEY_PROXIMITY_ENTERING, true)
         assertTrue(
             ProactiveGeofenceHelper.handleProximityIntent(context, enterIntent) { _, type, _, payload ->
@@ -481,7 +481,7 @@ class AttentionGovernanceAndWatchersTest {
         val disabledWorker = ProactiveDigestWorker(context, testWorkerParams())
         assertEquals(androidx.work.ListenableWorker.Result.success(), disabledWorker.doWork())
         assertEquals(1, plugin2Calls)
-        assertEquals(ProactiveDigestWorker.STATUS_DISABLED, engine.lastRunHealth()?.status)
+        assertEquals(ProactiveDigestWork.STATUS_DISABLED, engine.lastRunHealth()?.status)
 
         // Transient audio/inference busy state records DEFERRED health and returns Result.retry().
         engine.setEnabled(true)
@@ -489,10 +489,67 @@ class AttentionGovernanceAndWatchersTest {
         val busyWorker = ProactiveDigestWorker(context, testWorkerParams())
         assertEquals(androidx.work.ListenableWorker.Result.retry(), busyWorker.doWork())
         assertEquals(2, plugin2Calls)
-        assertEquals(ProactiveDigestWorker.STATUS_DEFERRED, engine.lastRunHealth()?.status)
+        assertEquals(ProactiveDigestWork.STATUS_DEFERRED, engine.lastRunHealth()?.status)
     }
 
-    private fun testWorkerParams(): androidx.work.WorkerParameters {
+    @Test
+    fun manualScanForcesWatchersAndPropagatesCancellationBeforeHealthUpdates() = runBlocking {
+        val engine = AttentionGovernanceEngine(context)
+        engine.setEnabled(false)
+        var forced = false
+        val cancellation = kotlinx.coroutines.CancellationException("watcher cancelled")
+        ProactiveDigestWorker.plugin2WatcherRunnerForTests = { _, force ->
+            forced = force
+            throw cancellation
+        }
+        val worker = ProactiveDigestWorker(context, testWorkerParams(manual = true))
+        val outcome = runCatching { worker.doWork() }
+        assertTrue(forced)
+        assertTrue(outcome.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertNull(engine.lastRunHealth())
+    }
+
+    @Test
+    fun watcherFailureStillChecksEligibilityAndStopsRetryingAtThree() = runBlocking {
+        val engine = AttentionGovernanceEngine(context)
+        engine.setEnabled(true)
+        var calls = 0
+        ProactiveDigestWorker.plugin2WatcherRunnerForTests = { _, _ ->
+            calls++
+            error("watcher unavailable")
+        }
+        ProactiveDigestWorker.deviceEligibilityReasonForTests = { "busy" }
+        val retry = ProactiveDigestWorker(context, testWorkerParams(attempt = 2))
+        val last = ProactiveDigestWorker(context, testWorkerParams(attempt = 3))
+        assertEquals(2, retry.runAttemptCount)
+        assertEquals(3, last.runAttemptCount)
+        assertEquals(androidx.work.ListenableWorker.Result.retry(), retry.doWork())
+        assertEquals(androidx.work.ListenableWorker.Result.success(), last.doWork())
+        assertEquals(2, calls)
+        assertEquals("DEFERRED", engine.lastRunHealth()?.status)
+    }
+
+    @Test
+    fun digestEligibilityChecksMemoryThenAudioThenInference() {
+        var memory = true
+        var recording = true
+        var audio = true
+        val device = DigestDeviceEligibility(
+            memoryBusy = { memory },
+            recording = { recording },
+            audioActive = { audio },
+            inferenceBusy = { true },
+        )
+        assertEquals("记忆整理中，已延后重试", device.ineligibilityReason(context))
+        memory = false
+        assertEquals("语音/录音进行中，已延后重试", device.ineligibilityReason(context))
+        recording = false
+        assertEquals("语音/录音进行中，已延后重试", device.ineligibilityReason(context))
+        audio = false
+        assertEquals("本地推理繁忙，已延后重试", device.ineligibilityReason(context))
+    }
+
+    private fun testWorkerParams(manual: Boolean = false, attempt: Int = 0): androidx.work.WorkerParameters {
         val executor = java.util.concurrent.Executor { it.run() }
         val taskExecutor = androidx.work.impl.utils.taskexecutor.WorkManagerTaskExecutor(executor)
         val okFuture = object : com.google.common.util.concurrent.ListenableFuture<Void> {
@@ -504,13 +561,13 @@ class AttentionGovernanceAndWatchersTest {
             override fun addListener(listener: Runnable, exec: java.util.concurrent.Executor) = exec.execute(listener)
         }
         val ctor = androidx.work.WorkerParameters::class.java.declaredConstructors.first().apply { isAccessible = true }
-        val args = ctor.parameterTypes.map { type ->
+        val args = ctor.parameterTypes.mapIndexed { index, type ->
             when (type) {
                 java.util.UUID::class.java -> java.util.UUID.randomUUID()
-                androidx.work.Data::class.java -> androidx.work.Data.EMPTY
+                androidx.work.Data::class.java -> if (manual) androidx.work.workDataOf("manual" to true) else androidx.work.Data.EMPTY
                 Collection::class.java -> emptyList<String>()
                 androidx.work.WorkerParameters.RuntimeExtras::class.java -> androidx.work.WorkerParameters.RuntimeExtras()
-                Int::class.javaPrimitiveType, Int::class.java -> 0
+                Int::class.javaPrimitiveType, Int::class.java -> if (index == 4) attempt else 0
                 java.util.concurrent.Executor::class.java -> executor
                 kotlin.coroutines.CoroutineContext::class.java -> Dispatchers.Default
                 androidx.work.impl.utils.taskexecutor.TaskExecutor::class.java -> taskExecutor

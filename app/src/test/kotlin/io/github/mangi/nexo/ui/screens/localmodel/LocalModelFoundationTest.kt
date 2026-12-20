@@ -1,9 +1,11 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.mangi.nexo.application.localmodel.chooseLocalServerModelId
 import io.github.mangi.nexo.data.repository.LocalModelFiles
 import io.github.mangi.nexo.data.repository.LocalModelFormat
 import io.github.mangi.nexo.data.repository.LocalModelPreset
 import io.github.mangi.nexo.data.repository.LocalModelRepository
+import io.github.mangi.nexo.data.repository.endpointRequiresLocalNetworkPermission
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows

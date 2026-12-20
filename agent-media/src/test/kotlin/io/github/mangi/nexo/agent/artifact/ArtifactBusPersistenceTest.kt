@@ -12,6 +12,32 @@ import org.junit.rules.TemporaryFolder
 class ArtifactBusPersistenceTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun firstStorageAttachmentPersistsHandlesRegisteredDuringStartup() {
+        val bus = NexoArtifactBus(persistDebounceMs = 0)
+        val kind = ArtifactHandleKind.PLUGIN_PAGE
+        val page = bus.register(ArtifactHandle(
+            id = NexoArtifactBus.buildHandleId(kind, "startup"),
+            kind = kind,
+            label = "startup",
+            uriOrPath = "/home",
+        ))
+        bus.attachStorage(temp.root)
+        val restored = NexoArtifactBus().apply { attachStorage(temp.root) }
+        assertEquals(page, restored.get(page.id))
+    }
+
+    @Test fun attachedWorkspaceUsesTheLegacyRootAndPersistsMappedHandles() {
+        val legacy = File(temp.root, "terminal/workspace").apply { mkdirs() }
+        val source = File(legacy, "demo.txt").apply { writeText("demo") }
+        val bus = NexoArtifactBus()
+        bus.attachStorage(temp.root)
+        val handle = ArtifactBusEndpointBridges.registerWorkspaceFile(bus, source.absolutePath)
+        assertEquals("/workspace/demo.txt", handle.guestPath)
+        bus.flushPersistence()
+        val restored = NexoArtifactBus().apply { attachStorage(temp.root) }
+        assertEquals(handle, restored.get(handle.id))
+    }
+
     @Test
     fun switchingBackingFileDoesNotCopyHandlesBetweenStores() {
         val first = File(temp.root, "first.json")

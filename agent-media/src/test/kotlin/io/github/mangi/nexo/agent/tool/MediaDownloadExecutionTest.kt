@@ -45,4 +45,5 @@ class MediaDownloadExecutionTest {
         controller.cancel()
         assertThrows(CancellationException::class.java) { save(ByteArray(5)) }
     }
+
 }

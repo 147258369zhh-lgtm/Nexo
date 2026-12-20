@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.connector
 
-import io.github.mangi.nexo.fork.a2a.A2ASecretStore
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 
 /** Fixed aliases for credentials stored by earlier and current Nexo installations. */
 class ConnectorCredentialAliases private constructor(
@@ -9,13 +9,13 @@ class ConnectorCredentialAliases private constructor(
 ) {
     // Read the retired value only if the current slot is absent. A corrupt current value is an
     // error, not permission to revive an older login. Reading does not mutate either slot.
-    fun load(store: A2ASecretStore): String? = store.load(current) ?: store.load(retired)
+    fun load(store: AliasCredentialStore): String? = store.load(current) ?: store.load(retired)
 
-    fun save(store: A2ASecretStore, secret: String) {
+    fun save(store: AliasCredentialStore, secret: String) {
         store.saveReplacing(current, secret, retired)
     }
 
-    fun delete(store: A2ASecretStore) {
+    fun delete(store: AliasCredentialStore) {
         store.deleteAliases(current, retired)
     }
 

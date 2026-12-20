@@ -45,7 +45,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.application.localmodel.LocalModelCatalogService
-import io.github.mangi.nexo.data.model.ProviderEndpoint
+import io.github.mangi.nexo.application.localmodel.LocalServicePresets
+import io.github.mangi.nexo.application.localmodel.chooseLocalServerModelId
 import io.github.mangi.nexo.data.repository.LocalDevicePerformanceSnapshot
 import io.github.mangi.nexo.data.repository.LocalModelDownloadStage
 import io.github.mangi.nexo.data.repository.LocalModelDownloadState
@@ -53,6 +54,7 @@ import io.github.mangi.nexo.data.repository.LocalModelPerformanceMonitor
 import io.github.mangi.nexo.data.repository.LocalModelRecord
 import io.github.mangi.nexo.data.repository.LocalModelRuntimeState
 import io.github.mangi.nexo.data.repository.LocalPerformanceWarning
+import io.github.mangi.nexo.data.repository.endpointRequiresLocalNetworkPermission
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
@@ -64,7 +66,6 @@ import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.pages.providers.ProviderSection
 import io.github.mangi.nexo.ui.pages.providers.TagChip
 import io.github.mangi.nexo.ui.pages.providers.TagChipTone
-import java.net.URI
 import java.text.DecimalFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -493,18 +494,6 @@ internal fun downloadTitle(state: LocalModelDownloadState): String = when (state
     LocalModelDownloadStage.FAILED -> stringResource(R.string.local_models_download_failed, state.message.orEmpty())
     LocalModelDownloadStage.CANCELLED -> stringResource(R.string.local_models_download_cancelled)
     else -> stringResource(R.string.local_models_download_active, state.displayName)
-}
-
-internal fun endpointRequiresLocalNetworkPermission(endpoint: String): Boolean {
-    if (!ProviderEndpoint.isLocalOrPrivate(endpoint)) return false
-    val host = runCatching { URI(endpoint.trim()).host }
-        .getOrNull()
-        ?.removeSurrounding("[", "]")
-        ?.lowercase()
-        ?: return false
-    return host != "localhost" &&
-        host != "::1" &&
-        !host.startsWith("127.")
 }
 
 internal fun formatLocalModelBytes(bytes: Long): String {

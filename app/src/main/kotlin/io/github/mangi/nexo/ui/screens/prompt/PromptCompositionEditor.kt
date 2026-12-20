@@ -33,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.model.ContextBudgetPolicy
-import io.github.mangi.nexo.agent.prompt.PromptAssemblyAuditStore
+import io.github.mangi.nexo.agent.prompt.promptAssemblyAuditStore
 import io.github.mangi.nexo.agent.prompt.PromptBlockPosition
 import io.github.mangi.nexo.agent.prompt.PromptComposition
 import io.github.mangi.nexo.agent.prompt.PromptTemplateStore
@@ -199,7 +199,7 @@ internal fun PromptRecentWire(templateId: String?, horizontal: Dp) {
     var record by remember(templateId) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(templateId) {
         record = withContext(Dispatchers.IO) {
-            PromptAssemblyAuditStore.recent().firstOrNull { row ->
+            promptAssemblyAuditStore.recent().firstOrNull { row ->
                 row.has("wire") && (templateId == null || row.optJSONArray("template_ids")?.strings()?.contains(templateId) == true)
             }
         }

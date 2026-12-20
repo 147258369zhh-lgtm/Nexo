@@ -1,10 +1,9 @@
 package io.github.mangi.nexo.agent.connector
 
-import android.content.Context
 import com.sun.mail.iap.ProtocolException
 import com.sun.mail.imap.IMAPSSLStore
 import com.sun.mail.imap.protocol.IMAPProtocol
-import io.github.mangi.nexo.fork.a2a.A2ASecretStore
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.Properties
@@ -71,8 +70,7 @@ data class MailCheck(val inboxCount: Int, val outgoingAuthenticated: Boolean?)
 
 /** Credentials are encrypted locally with a Keystore-backed key. Connection checks never send mail. */
 class MailConnection(
-    context: Context,
-    private val secrets: A2ASecretStore = A2ASecretStore(context.applicationContext),
+    private val secrets: AliasCredentialStore,
     private val outlook: OutlookDeviceAuthorization = OutlookDeviceAuthorization(),
     private val now: () -> Instant = Instant::now,
     private val outlookInbox: (MailPreset, String, String) -> Int = ::openOutlookInbox,
@@ -243,7 +241,7 @@ class MailConnection(
     private fun read(preset: MailPreset) = ConnectorCredentialAliases.mail(preset).load(secrets)?.let(::JSONObject)
 
     companion object {
-        fun legacyGrantRevision(secrets: A2ASecretStore, preset: MailPreset): String? {
+        fun legacyGrantRevision(secrets: AliasCredentialStore, preset: MailPreset): String? {
             val active = secrets.encryptedSnapshot("nexo-mail.${preset.id}")?.let { "cur:$it" }
                 ?: secrets.encryptedSnapshot("eta-mail.${preset.id}")?.let { "ret:$it" }
                 ?: return null

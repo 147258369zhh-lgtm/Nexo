@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import io.github.mangi.nexo.data.repository.RunArtifactCapture.TerminalScanRoot
 import java.io.File
 import java.nio.file.Files
@@ -57,7 +58,7 @@ internal object TerminalArtifactScan {
                                 .getOrNull()
                             if (attrs == null) { failures++; continue }
                             if (attrs.isDirectory) {
-                                if (name in EXCLUDED_DIRECTORIES || name == WorkspacePaths.ROOT ||
+                                if (name in EXCLUDED_DIRECTORIES || name == WorkspaceLayout.OUTPUT_ROOT ||
                                     name == "artifacts" && directory == base) continue
                                 if (level + 1 >= MAX_SCAN_DEPTH) {
                                     if (depth++ == 0) report.put("depth_resume", base!!.relativize(file).toString().replace(File.separatorChar, '/'))

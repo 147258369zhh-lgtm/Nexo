@@ -6,7 +6,6 @@ import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.storage.DatabaseRegistry
-import io.github.mangi.nexo.ui.screens.tasks.ProactiveActionPresentation
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -65,7 +64,7 @@ class Batch4BrowserAndProactiveTest {
                 urgency = ProactiveProposalUrgency.LOW,
                 title = "水费账单已出",
                 shortSummary = "本月 ¥42.00",
-                actionType = ProactiveProposalRepository.ACTION_REVIEW_BILL,
+                actionType = ProactiveActions.ACTION_REVIEW_BILL,
             ),
         )
         assertEquals(ProactiveDeliveryMode.DIGEST_BATCH, silent.deliveryMode)
@@ -101,7 +100,7 @@ class Batch4BrowserAndProactiveTest {
             eveningDigestMinute = 23 * 60 + 30,
         )
         // 00:20 is 50 minutes after 23:30 (within 180-minute window).
-        val resolved = ProactiveDigestWorker.resolveDueDigestPeriod(
+        val resolved = ProactiveDigestScan.resolveDueDigestPeriod(
             settings = settings,
             minuteOfDay = 20,
             dayIso = "2026-12-08",
@@ -111,7 +110,7 @@ class Batch4BrowserAndProactiveTest {
         assertEquals(ProactiveDigestPeriod.EVENING, resolved)
 
         val now = ZonedDateTime.of(2026, 12, 7, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val nextAlarm = ProactiveDigestScheduler.nextDigestTriggerEpochMs(settings, now, zone)
+        val nextAlarm = ProactiveDigestScan.nextDigestTriggerEpochMs(settings, now, zone)
         assertNotNull(nextAlarm)
         assertTrue(nextAlarm!! > now)
 
@@ -148,7 +147,7 @@ class Batch4BrowserAndProactiveTest {
                 urgency = ProactiveProposalUrgency.NORMAL,
                 title = "早报",
                 shortSummary = "今日安排",
-                actionType = ProactiveProposalRepository.ACTION_OPEN_DIGEST,
+                actionType = ProactiveActions.ACTION_OPEN_DIGEST,
             ),
             allowHeadsUpNotification = false,
         )
@@ -161,7 +160,7 @@ class Batch4BrowserAndProactiveTest {
                 urgency = ProactiveProposalUrgency.HIGH,
                 title = "取件码 8842",
                 shortSummary = "菜鸟驿站",
-                actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+                actionType = ProactiveActions.ACTION_COPY_CODE,
                 actionPayloadJson = """{"code":"8842"}""",
             ),
         )
@@ -170,7 +169,7 @@ class Batch4BrowserAndProactiveTest {
             ProactiveDeliveryMode.HEADS_UP,
             urgentAfterDigest.deliveryMode,
         )
-        assertEquals("复制取件码 8842", ProactiveActionPresentation.describe(urgentAfterDigest.proposal!!).primaryButtonLabel)
+        assertEquals("复制取件码 8842", describeProactiveAction(urgentAfterDigest.proposal!!).primaryButtonLabel)
 
         // Bug 6: Concurrent burst with identical dedupKey must only persist 1 row.
         val burstDraft = ProactiveProposalDraft(
@@ -179,7 +178,7 @@ class Batch4BrowserAndProactiveTest {
             urgency = ProactiveProposalUrgency.NORMAL,
             title = "账单核对",
             shortSummary = "燃气费 ¥60",
-            actionType = ProactiveProposalRepository.ACTION_REVIEW_BILL,
+            actionType = ProactiveActions.ACTION_REVIEW_BILL,
         )
         val burstResults = (1..6).map { async { repo.submit(burstDraft) } }.awaitAll()
         assertEquals(1, burstResults.count { it.proposal != null })
@@ -193,7 +192,7 @@ class Batch4BrowserAndProactiveTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "提交周报",
                     shortSummary = "今天 18:00",
-                    actionType = ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK,
+                    actionType = ProactiveActions.ACTION_CREATE_REMINDER_TASK,
                     actionPayloadJson = """{"quote":"提交周报","dueAt":${now + 3_600_000L}}""",
                 ),
             ).proposal,

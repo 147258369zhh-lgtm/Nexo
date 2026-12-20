@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui
 
+import io.github.mangi.nexo.agent.device.settingsRuntime
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -59,7 +60,6 @@ import io.github.mangi.nexo.systemizer.GoogleAppSystemizerInstaller
 import io.github.mangi.nexo.systemizer.RootManager
 import io.github.mangi.nexo.systemizer.SystemizerInstallResult
 import io.github.mangi.nexo.ui.app.EnhancementSettingsHistory
-import io.github.mangi.nexo.ui.app.SettingsRuntimeSnapshotStore
 import io.github.mangi.nexo.ui.app.rememberDeviceCapabilities
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
@@ -176,8 +176,8 @@ internal fun AssistantAndGestureEmbeddedContent(
     val capabilities = rememberDeviceCapabilities()
     val rootGranted = capabilities.root.isGranted
     val assistantActive = remember {
-        SettingsRuntimeSnapshotStore.state.map { it.assistantActive }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = SettingsRuntimeSnapshotStore.state.value.assistantActive).value
+        settingsRuntime.state.map { it.assistantActive }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = settingsRuntime.state.value.assistantActive).value
     val enhancementHistory = remember(appContext) { EnhancementSettingsHistory(context) }
     var hasUsedSystemizer by remember { mutableStateOf(enhancementHistory.hasUsedSystemizer) }
     var systemizerStatus by remember { mutableStateOf(GoogleSystemizerStatus.CHECKING) }

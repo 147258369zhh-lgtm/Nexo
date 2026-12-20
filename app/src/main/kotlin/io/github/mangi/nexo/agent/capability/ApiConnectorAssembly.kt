@@ -6,7 +6,6 @@ import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.data.repository.CredentialVaultRepository
 import io.github.mangi.nexo.data.repository.McpSecretStore
 import okhttp3.OkHttpClient
-import org.json.JSONArray
 
 internal fun ApiConnectorService(
     context: Context,
@@ -22,26 +21,6 @@ internal fun ApiConnectorService(
 
 internal fun ApiOAuth2Client(context: Context): ApiOAuth2Client =
     ApiOAuth2Client(context, secretStore = McpSecretStore(context))
-
-internal class ApiConnectorSnapshot(val tools: List<ApiConnectorRunTool>) {
-    private val byModelName = tools.associateBy(ApiConnectorRunTool::modelName)
-
-    fun resolve(modelName: String): ApiConnectorRunTool? = byModelName[modelName]
-
-    fun bindings(context: Context, allowPrivateEndpoints: Boolean = false): List<RunHostBinding> =
-        ApiConnectorService(context, allowPrivateEndpoints = allowPrivateEndpoints).bindings(tools)
-
-    fun appendModelTools(destination: JSONArray) = ApiConnectorRunTool.appendModelTools(tools, destination)
-
-    companion object {
-        val EMPTY = ApiConnectorSnapshot(emptyList())
-
-        fun load(context: Context) = ApiConnectorSnapshot(ApiConnectorService(context).runTools())
-
-        fun modelToolName(connectorId: String, actionName: String) =
-            ApiConnectorRunTool.modelToolName(connectorId, actionName)
-    }
-}
 
 internal fun ApiToolExecutor(
     context: Context,

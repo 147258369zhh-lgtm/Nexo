@@ -2,6 +2,11 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.RemoteModelImport
+import io.github.mangi.nexo.application.model.RemoteCatalogUpdate
+import io.github.mangi.nexo.application.model.modelChannelPrefix
+import io.github.mangi.nexo.application.model.modelIdSubtitleText
+import io.github.mangi.nexo.application.model.isLocalModelServiceUrl
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -66,7 +71,6 @@ import io.github.mangi.nexo.agent.control.NexoSettingsControlPlane
 import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.data.model.GeminiProviderSetting
 import io.github.mangi.nexo.data.model.Model
-import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.chatSelectionIssue
 import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
@@ -87,7 +91,7 @@ import io.github.mangi.nexo.ui.components.NexoPreferenceGroupItem
 import io.github.mangi.nexo.ui.components.StatusError
 import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.model.formatCompactTokenCount
-import io.github.mangi.nexo.ui.model.healthIsStale
+import io.github.mangi.nexo.application.model.healthIsStale
 import io.github.zhh_lgtm.nexo.ui.foundation.ModelSearchQuery
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CancellationException
@@ -108,55 +112,6 @@ import io.github.mangi.nexo.ui.components.NexoInputField as InputField
 import io.github.mangi.nexo.ui.components.NexoOverlayDialog as OverlayDialog
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
-
-private val MODEL_ID_ROUTING_PREFIXES = listOf("auto/", "models/")
-private val MODEL_ID_SEPARATORS = Regex("[\\s\\-_.:]+")
-
-/**
- * Returns `false` when [displayName] and [modelId] normalize to the same identifier after
- * lowercasing, stripping common routing prefixes (`auto/`, `models/`), and stripping separators
- * (whitespace, hyphens, underscores, dots, colons) — preventing duplicate model-name subtitles.
- */
-internal fun shouldShowModelIdSubtitle(displayName: String, modelId: String): Boolean {
-    val rawId = modelId.trim()
-    if (rawId.isEmpty()) return false
-    val normalizedName = normalizeModelIdentity(displayName)
-    if (normalizedName.isEmpty()) return true
-    return normalizedName != normalizeModelIdentity(rawId)
-}
-
-private fun normalizeModelIdentity(raw: String): String {
-    var value = raw.trim().lowercase()
-    var stripped = true
-    while (stripped) {
-        stripped = false
-        for (prefix in MODEL_ID_ROUTING_PREFIXES) {
-            if (value.startsWith(prefix)) {
-                value = value.removePrefix(prefix)
-                stripped = true
-            }
-        }
-    }
-    return value.replace(MODEL_ID_SEPARATORS, "")
-}
-
-internal fun modelChannelPrefix(displayName: String, modelId: String): String? {
-    val rawId = modelId.trim()
-    if ('/' !in rawId) return null
-    val prefix = rawId.substringBeforeLast('/').trim()
-    val leaf = rawId.substringAfterLast('/').trim()
-    if (prefix.isEmpty() || leaf.isEmpty()) return null
-    if (normalizeModelIdentity(displayName) != normalizeModelIdentity(leaf)) return null
-    val lowerPrefix = prefix.lowercase()
-    if (lowerPrefix == "auto" || lowerPrefix == "models") return null
-    return prefix
-}
-
-internal fun modelIdSubtitleText(displayName: String, modelId: String): String? {
-    if (!shouldShowModelIdSubtitle(displayName, modelId)) return null
-    if (modelChannelPrefix(displayName, modelId) != null) return null
-    return modelId.trim()
-}
 
 internal fun filterProviderModels(models: List<Model>, query: String): List<Model> {
     val search = ModelSearchQuery(query)
@@ -215,22 +170,20 @@ internal fun ProviderModelsTab(
                     message = context.getString(R.string.provider_error, connectionHealthFailure(throwable))
                     return@launch
                 }
-                if (ProviderAuthModes.isOAuth(provider.authMode)) {
-                    val sync = NexoModelCatalog.syncRemoteCatalog(catalog)
-                    message = if (sync.applied) "已同步 ${sync.fetchedCount} 个远端模型"
-                    else "远端目录未返回可用模型，已保留现有模型"
-                    return@launch
-                }
-                val candidates = ModelRepository.newRemoteModels(provider.id, catalog.models)
-                if (candidates.isNotEmpty()) {
-                    pendingImport = RemoteModelImport(catalog, candidates)
-                    return@launch
-                }
-                val sync = NexoModelCatalog.syncRemoteCatalog(catalog, emptySet())
-                message = if (sync.applied) {
-                    context.getString(R.string.provider_models_up_to_date)
-                } else {
-                    context.getString(R.string.page_the_remote_end_did_not_return_a_usable_conversation__781487)
+                when (val update = NexoModelCatalog.prepareRemoteImport(catalog)) {
+                    is RemoteModelImport -> pendingImport = update
+                    is RemoteCatalogUpdate.AccountSync -> {
+                        val sync = update.result
+                        message = if (sync.applied) "已同步 ${sync.fetchedCount} 个远端模型"
+                        else "远端目录未返回可用模型，已保留现有模型"
+                    }
+                    is RemoteCatalogUpdate.ExistingModels -> {
+                        message = if (update.result.applied) {
+                            context.getString(R.string.provider_models_up_to_date)
+                        } else {
+                            context.getString(R.string.page_the_remote_end_did_not_return_a_usable_conversation__781487)
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

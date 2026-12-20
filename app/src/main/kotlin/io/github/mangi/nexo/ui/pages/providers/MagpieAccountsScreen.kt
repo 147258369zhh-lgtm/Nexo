@@ -1,5 +1,10 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.data.repository.MagpieLoginLifecyclePolicy
+import io.github.mangi.nexo.data.repository.MagpieLoginModelSyncResult
+import io.github.mangi.nexo.data.repository.magpieGatewayCatalog
+import io.github.mangi.nexo.data.repository.providerLoginStore
+import io.github.mangi.nexo.data.repository.providerAccounts
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
@@ -57,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon
 import io.github.mangi.nexo.agent.model.MagpieAccountEntry
@@ -69,23 +73,15 @@ import io.github.mangi.nexo.agent.model.MagpieProviderEntry
 import io.github.mangi.nexo.agent.model.MagpieRoutingConfig
 import io.github.mangi.nexo.agent.model.MagpieSignInSessionState
 import io.github.mangi.nexo.agent.runtime.UnifiedAccountQuotaRepository
-import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.nexo.data.model.ProviderAuthModes
-import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
 import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
-import io.github.mangi.nexo.data.repository.ModelRepository
 import io.github.mangi.nexo.data.repository.ProviderCredentialRepository
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.maskGatewayDisplayUrl
-import io.github.mangi.nexo.data.repository.normalizeGatewayDisplayName
 import io.github.mangi.nexo.data.repository.sanitizeGatewayLabel
-import io.github.mangi.nexo.data.repository.ProviderSettingsService
-import io.github.mangi.nexo.data.repository.RemoteModelFetcher
-import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
-import io.github.mangi.nexo.data.repository.SoftwareAccountConnection
 import io.github.mangi.nexo.ui.ProviderSettingsLoadState
 import io.github.mangi.nexo.ui.asProviderSettingsLoadState
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
@@ -355,31 +351,8 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
     var syncingModels by remember { mutableStateOf(false) }
 
     suspend fun syncMagpieGatewayProvider(): String {
-        val existingGateway = withContext(Dispatchers.IO) {
-            ProviderRepository.providerById(EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID)
-        } as? OpenAiCompatibleProviderSetting
-        val gatewayProvider = existingGateway?.copy(
-            name = normalizeGatewayDisplayName(existingGateway.id, EmbeddedMagpieConnection.GATEWAY_MODE, existingGateway.name),
-            isEnabled = true,
-            endpointMode = EmbeddedMagpieConnection.GATEWAY_MODE,
-        ) ?: OpenAiCompatibleProviderSetting(
-            id = EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID,
-            name = "账号网关",
-            baseUrl = EmbeddedMagpieConnection.GATEWAY_DEFAULT_BASE_URL,
-            sourceType = ProviderSourceTypes.CUSTOM,
-            apiKey = "",
-            isEnabled = true,
-            isBuiltIn = false,
-            endpointMode = EmbeddedMagpieConnection.GATEWAY_MODE,
-            authMode = ProviderAuthModes.API_KEY,
-        )
-        val saved = withContext(Dispatchers.IO) {
-            ProviderSettingsService(context.applicationContext).save(gatewayProvider)
-        }
-        val catalog = RemoteModelFetcher.fetchCatalog(saved).getOrThrow()
-        val result = ModelRepository.syncRemoteCatalog(catalog)
-        RuntimeConfigRepository.syncToRemotePreferences(NexoApp.serviceInstance)
-        return "已同步 ${result.fetchedCount} 个网关反代模型到模型选择器"
+        val count = magpieGatewayCatalog.sync(context)
+        return "已同步 $count 个网关反代模型到模型选择器"
     }
 
     suspend fun refreshDaemonState() {
@@ -406,21 +379,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
             if (total > 0) {
                 scope.launch {
                     runCatching {
-                        val gw = withContext(Dispatchers.IO) {
-                            ProviderRepository.providerById(EmbeddedMagpieConnection.GATEWAY_PROVIDER_ID)
-                        }
-                        val hasMultiAccountAgent = accounts
-                            .filter { it.enabled }
-                            .groupingBy { it.agent.lowercase() }
-                            .eachCount()
-                            .any { it.value >= 2 }
-                        val needsSync = gw == null ||
-                            gw.models.isEmpty() ||
-                            gw.models.any { it.upstreamProviderName.isNullOrBlank() } ||
-                            (hasMultiAccountAgent && gw.models.none { '@' in it.modelId.substringBefore('/') })
-                        if (needsSync) {
-                            syncMagpieGatewayProvider()
-                        }
+                        magpieGatewayCatalog.refreshIfStale(context, accounts.filter { it.enabled }.map { it.agent })
                     }
                 }
             }
@@ -669,7 +628,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
     // Grok Nexo 原生直连设备码通道
     var pendingDirect by remember { mutableStateOf<OpenAiCompatibleProviderSetting?>(null) }
     val activeDirect = pendingDirect
-    val directStore = remember(activeDirect?.id) { activeDirect?.let { ProviderLoginStore(it.id, scope) } }
+    val directStore = remember(activeDirect?.id) { activeDirect?.let { providerLoginStore(it.id, scope) } }
     val directState = directStore?.state?.collectAsStateWithLifecycle()?.value
     var directBrowserError by remember(activeDirect?.id) { mutableStateOf<String?>(null) }
     DisposableEffect(directStore) { onDispose { directStore?.close() } }
@@ -1388,7 +1347,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                         val name = generateSequence(1) { it + 1 }
                                             .map { String.format(Locale.getDefault(), accountNameFormat, profile.displayName, it) }
                                             .first { it !in used }
-                                        pendingDirect = SoftwareAccountConnection.draft(profile, name)
+                                        pendingDirect = providerAccounts.draft(profile, name)
                                     },
                                 )
                             }

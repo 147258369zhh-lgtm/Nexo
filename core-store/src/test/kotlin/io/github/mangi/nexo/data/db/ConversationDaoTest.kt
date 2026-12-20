@@ -1,6 +1,12 @@
 package io.github.mangi.nexo.data.db
 
 import androidx.room.withTransaction
+import io.github.mangi.nexo.application.conversation.ConversationSaveState
+import io.github.mangi.nexo.application.conversation.forEachConversationPreview
+import io.github.mangi.nexo.application.conversation.questionWindowRows
+import io.github.mangi.nexo.application.conversation.readTranscript
+import io.github.mangi.nexo.application.conversation.roleplayMessageContents
+import io.github.mangi.nexo.application.conversation.writeConversationSnapshot
 import io.github.mangi.nexo.application.conversation.ConversationQueuedMessages
 import io.github.mangi.nexo.application.conversation.QueuedConversationMessage
 import io.github.mangi.nexo.data.repository.ConversationAttachmentDrafts
@@ -15,6 +21,7 @@ import androidx.room.RoomDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -57,6 +64,77 @@ class ConversationDaoTest {
         ).build()
         dao = db.conversationDao()
         dao.insertConversations(listOf(ConversationEntity("c", "title", false, createdAt = 1, updatedAt = 2)))
+    }
+
+    @Test
+    fun previewAndTranscriptPreserveChunkedFieldsAndWindowOverlap() = runBlocking {
+        val large = "x".repeat(40_000)
+        val role = """{"ignored":"$large","characterName":"角色","avatarPath":null}"""
+        dao.insertConversations(listOf(ConversationEntity("c", "title", false, roleplayJson = role, createdAt = 1, updatedAt = 2)))
+        val rows = (0..129).map { index ->
+            ConversationMessageEntity(
+                "m$index", "c", index, if (index == 0) "user" else "assistant",
+                if (index == 129) large else "message-$index",
+            )
+        }
+        dao.insertMessages(rows)
+        db.withTransaction {
+            var previews = 0
+            dao.forEachConversationPreview(dao.conversationIndex()) { row, message, character ->
+                assertEquals("c", row.id)
+                assertEquals("m129", message?.id)
+                assertEquals(large.take(256), message?.content)
+                assertEquals("角色" to null, character)
+                previews++
+            }
+            assertEquals(1, previews)
+            assertEquals(rows.take(129), dao.questionWindowRows("c", "m0", -1))
+            assertEquals(rows.drop(128), dao.questionWindowRows("c", "m0", 1))
+            assertTrue(dao.questionWindowRows("c", "m1", 0).isEmpty())
+            assertEquals(rows.map { it.id }, dao.readTranscript("c") { it.id })
+            val byId = rows.associate { it.id to it.content }
+            assertEquals(byId, dao.roleplayMessageContents("c", byId.keys))
+            assertTrue(dao.roleplayMessageContents("other", byId.keys).isEmpty())
+        }
+    }
+
+    @Test
+    fun partialSnapshotProtectsUnknownConversationsAndRollsBackDeletionOnFailure() = runBlocking {
+        class Header(override val isConversationLoaded: Boolean) : ConversationSaveState {
+            override val title = "edited"
+            override val updatedAt = 8L
+            override val isPinned = true
+        }
+        dao.insertConversations(listOf(ConversationEntity("background", "generated", false, createdAt = 2, updatedAt = 3)))
+        val unloaded = Header(false)
+        db.withTransaction {
+            dao.writeConversationSnapshot("absent", mapOf("c" to unloaded), emptyMap(), emptyList(), setOf("c"), {}) { _, _, _, _ ->
+                error("should only update the header")
+            }
+        }
+        assertEquals("c", dao.state()?.selectedConversationId)
+        assertEquals("edited", dao.conversation("c")?.title)
+        assertTrue(requireNotNull(dao.conversation("c")).isPinned)
+        assertTrue(dao.conversationExists("background"))
+        val interrupted = IllegalStateException("failed write")
+        val failure = runCatching {
+            db.withTransaction {
+                dao.writeConversationSnapshot(null, mapOf("c" to Header(true)), mapOf("c" to unloaded), emptyList(), null, {}) {
+                        id, _, previous, createdAt ->
+                    assertEquals("c", id)
+                    assertNull(previous)
+                    assertEquals(1L, createdAt)
+                    assertTrue(!dao.conversationExists("background"))
+                    throw interrupted
+                }
+            }
+        }.exceptionOrNull()
+        // Coroutines may copy an exception to recover the suspending caller's stack.
+        assertEquals(interrupted.javaClass, failure?.javaClass)
+        assertEquals(interrupted.message, failure?.message)
+        assertSame(interrupted, generateSequence(failure) { it.cause }.last())
+        assertTrue(dao.conversationExists("background"))
+        assertEquals("c", dao.state()?.selectedConversationId)
     }
 
     @Test fun queuedMessagesKeepChunkOrderAndOnlyValidPluginReceipts() = runBlocking {

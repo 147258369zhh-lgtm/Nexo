@@ -33,10 +33,10 @@ android {
 
 dependencies {
     implementation(project(":agent-media"))
-    api(project(":agent-voice"))
-    api(project(":agent-model"))
+    implementation(project(":agent-voice"))
+    implementation(project(":agent-model"))
     implementation(project(":agent-cloud"))
-    api(project(":core-runtime"))
+    implementation(project(":core-runtime"))
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

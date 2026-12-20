@@ -31,22 +31,6 @@ enum class VirtualDisplayFlagProfile(val wireValue: String) {
     UNKNOWN("unknown"),
 }
 
-/** Live accessibility observation of application-window focus on one display session. */
-enum class VirtualDisplayFocusObservation(val wireValue: String) {
-    UNKNOWN("unknown"),
-    FOCUSED_APPLICATION_WINDOW("focused_application_window"),
-    NO_FOCUSED_APPLICATION_WINDOW("no_focused_application_window"),
-    UNAVAILABLE("unavailable"),
-}
-
-/** Exact capability for one active display session; it cannot survive ownership or session transfer. */
-data class VirtualDisplayLease(
-    val ownerRunId: String,
-    val sessionId: String,
-    val displayId: Int,
-    val ownershipGeneration: Long = 0L,
-)
-
 /**
  * 虚拟屏画布内的微距触控视觉反馈。
  * 坐标全部归一化到 [0f, 1f]，与画布当前渲染尺寸解耦，在微缩镜与画廊视窗中均可精确绘制。
@@ -244,24 +228,14 @@ data class VirtualDisplayLaunchResult(
 enum class VirtualDisplayInputOutcome { SENT, REJECTED, UNCONFIRMED }
 data class VirtualDisplayInputResult(val sequence: Long, val outcome: VirtualDisplayInputOutcome)
 
-/** The rendered content and manual-control epoch captured at the start of a gesture. */
-data class VirtualDisplayGestureTarget(
-    val lease: VirtualDisplayLease,
-    val manualGeneration: Long,
-    val width: Int,
-    val height: Int,
-) {
-    fun matches(snapshot: VirtualDisplaySnapshot): Boolean = snapshot.lease == lease &&
-        snapshot.userControlling && snapshot.canTryInput && snapshot.manualInputGeneration == manualGeneration &&
-        snapshot.width == width && snapshot.height == height
+fun VirtualDisplayGestureTarget.matches(snapshot: VirtualDisplaySnapshot): Boolean =
+    snapshot.lease == lease && snapshot.userControlling && snapshot.canTryInput &&
+        snapshot.manualInputGeneration == manualGeneration && snapshot.width == width && snapshot.height == height
 
-    companion object {
-        fun from(snapshot: VirtualDisplaySnapshot): VirtualDisplayGestureTarget? {
-            val lease = snapshot.lease ?: return null
-            if (!snapshot.userControlling || !snapshot.canTryInput) return null
-            return VirtualDisplayGestureTarget(lease, snapshot.manualInputGeneration, snapshot.width, snapshot.height)
-        }
-    }
+fun VirtualDisplayGestureTarget.Companion.from(snapshot: VirtualDisplaySnapshot): VirtualDisplayGestureTarget? {
+    val lease = snapshot.lease ?: return null
+    if (!snapshot.userControlling || !snapshot.canTryInput) return null
+    return VirtualDisplayGestureTarget(lease, snapshot.manualInputGeneration, snapshot.width, snapshot.height)
 }
 
 /** UI can subscribe to a session and state its preview size; it never owns a runtime controller. */

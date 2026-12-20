@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.voice
 
+import org.json.JSONObject
 import io.github.zhh_lgtm.nexo.application.api.localmodel.LocalRuntimeBackendPolicy
 
 data class LocalTtsCacheKey(
@@ -31,4 +32,13 @@ data class LocalSpeechRuntimeSnapshot(
     val message: String?,
     val updatedAt: Long,
     val metrics: LocalSpeechMetrics? = null,
-)
+) {
+    fun json(): JSONObject = JSONObject()
+        .put("kind", kind.name)
+        .put("recordId", recordId ?: JSONObject.NULL)
+        .put("phase", phase.name)
+        .put("requestedBackend", requestedBackend)
+        .put("activeBackend", activeBackend)
+        .put("updatedAt", updatedAt)
+        .put("metrics", metrics?.json() ?: JSONObject.NULL)
+}

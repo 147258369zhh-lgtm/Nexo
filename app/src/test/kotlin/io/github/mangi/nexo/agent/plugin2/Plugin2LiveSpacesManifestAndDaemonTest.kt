@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.plugin2
 
 import android.content.ComponentCallbacks2
-import io.github.mangi.nexo.ui.screens.plugin2.Plugin2ForgePromptBuilder
 import io.github.zhh_lgtm.nexo.kernel.api.PluginAuditSeverity
 import io.github.zhh_lgtm.nexo.kernel.api.PluginTrustTier
 import io.github.zhh_lgtm.nexo.kernel.api.UbuntuSubprocessRequest

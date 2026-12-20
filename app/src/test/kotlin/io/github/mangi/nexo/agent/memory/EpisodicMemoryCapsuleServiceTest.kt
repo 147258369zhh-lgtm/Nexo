@@ -10,6 +10,7 @@ import io.github.mangi.nexo.fork.tasks.AttentionGovernanceEngine
 import io.github.mangi.nexo.fork.tasks.AttentionGovernancePrefs
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalDraft
+import io.github.mangi.nexo.fork.tasks.ProactiveActions
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalUrgency
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -296,6 +297,33 @@ class EpisodicMemoryCapsuleServiceTest {
     }
 
     @Test
+    fun emptyWindowAfterSourceFailureNormalizesRangeAndRecordsCompletion() = runBlocking(Dispatchers.IO) {
+        val windows = mutableListOf<Pair<Long, Long>>()
+        val service = EpisodicMemoryCapsuleService(
+            context = context,
+            sources = listOf(
+                EpisodicSignalSource { _, _ -> error("source unavailable") },
+                EpisodicSignalSource { start, end ->
+                    windows += start to end
+                    listOf(
+                        EpisodicSignal("old", EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT, start - 1, "Old", "Text"),
+                        EpisodicSignal("empty", EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT, end, " ", ""),
+                    )
+                },
+            ),
+            isMemoryEnabled = { true },
+            clock = { nowMs },
+        )
+        val report = service.synthesizeWindow(300L, 100L)
+        assertEquals(listOf(100L to 300L), windows)
+        assertTrue(report.enabled)
+        assertEquals(0, report.signalsCollected)
+        assertEquals(0, report.capsulesCreated)
+        assertEquals(nowMs, EpisodicCapsuleSettingsStore.lastRunAt(context))
+        assertTrue(LearningDatabase.get(context).memoryDao().entries().isEmpty())
+    }
+
+    @Test
     fun cancelledSourceStopsBeforeOtherSourcesAndDoesNotRecordSuccess() = runBlocking(Dispatchers.IO) {
         var nextSourceCalled = false
         val service = EpisodicMemoryCapsuleService(
@@ -389,7 +417,7 @@ class EpisodicMemoryCapsuleServiceTest {
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "G108 次列车检票",
                     shortSummary = "检票口 5A",
-                    actionType = ProactiveProposalRepository.ACTION_OPEN_TRAVEL_BRIEF,
+                    actionType = ProactiveActions.ACTION_OPEN_TRAVEL_BRIEF,
                 ),
             ).proposal,
         )
@@ -401,7 +429,7 @@ class EpisodicMemoryCapsuleServiceTest {
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "取件码 8842",
                     shortSummary = "菜鸟驿站已取",
-                    actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+                    actionType = ProactiveActions.ACTION_COPY_CODE,
                     actionPayloadJson = """{"code":"8842"}""",
                 ),
             ).proposal,

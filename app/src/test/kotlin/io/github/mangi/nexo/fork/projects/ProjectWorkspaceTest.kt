@@ -58,6 +58,21 @@ class ProjectWorkspaceTest {
     private fun workspace(run: String = "run-1", available: () -> Boolean = { true }) = ProjectWorkspace.open(context, project, run,
         SafProjectTree(context, treeUri) { _, _ -> true }, available)
 
+    @Test fun treeRechecksGrantsAndCancellationBetweenOperations() {
+        var granted = true
+        val tree = SafProjectTree(context, treeUri) { _, _ -> granted }
+        tree.ensureAccess(write = true)
+        assertThrows(IllegalStateException::class.java) { tree.delete(tree.rootId) }
+        granted = false
+        assertThrows(IllegalStateException::class.java) { tree.children(tree.rootId) }
+        val controller = AgentRunController().apply { cancel() }
+        assertThrows(io.github.mangi.nexo.agent.runtime.AgentRunCancelledException::class.java) {
+            RuntimeInvocationScope.withController(controller) { tree.children(tree.rootId) }
+        }
+        granted = true
+        tree.ensureAccess()
+    }
+
     @Test fun malformedWorkCopiesDoNotHideValidSavedCopy() {
         val valid = workspace("valid-listing").apply { ensurePrepared() }
         val projectRoot = File(valid.binding.hostPath).parentFile!!.parentFile!!

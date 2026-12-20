@@ -9,8 +9,8 @@ import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
 import io.github.mangi.nexo.data.db.ConversationEntity
 import io.github.mangi.nexo.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.nexo.data.db.ConversationMessageEntity

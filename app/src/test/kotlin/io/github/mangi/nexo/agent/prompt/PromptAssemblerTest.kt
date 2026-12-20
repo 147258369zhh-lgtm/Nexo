@@ -123,8 +123,8 @@ class PromptAssemblerTest {
             val request = ModelRequestProjector.forRequest(ProviderRequest(model.copy(providerType = provider,
                 reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.DEFAULT),
                 JSONArray().put(message("user", "private-conversation")), JSONArray()), resolved)
-            val preview = PromptWirePreviewBuilder.fromRequest(request, resolved)
-            val summary = PromptAssemblyAuditStore.wireSummary(request)
+            val preview = promptWirePreviewBuilder.fromRequest(request, resolved)
+            val summary = promptAssemblyAuditStore.wireSummary(request)
             assertEquals(preview.protocolLabel, summary.getString("protocol"))
             assertTrue(summary.getJSONArray("roles").length() > 0)
             assertTrue(preview.payloadJson.contains("后置要求"))

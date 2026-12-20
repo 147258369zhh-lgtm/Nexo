@@ -2,6 +2,11 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.mangi.nexo.application.model.ProviderConfigDraft
+import io.github.mangi.nexo.application.model.toProvider
+import io.github.mangi.nexo.application.model.collectUnavailableModels
+import io.github.mangi.nexo.data.repository.ProviderLoginPhase
+import io.github.mangi.nexo.data.repository.providerLoginStore
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -52,7 +57,6 @@ import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
 import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.model.withId
 import io.github.mangi.nexo.data.model.hasUsableConnection
-import io.github.mangi.nexo.data.model.isChatModel
 import io.github.mangi.nexo.data.repository.ModelHealthKey
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore
@@ -61,8 +65,8 @@ import io.github.mangi.nexo.data.repository.ProviderHealthRecord
 import io.github.mangi.nexo.data.repository.ProviderHealthState
 import io.github.mangi.nexo.data.repository.connectionHealthFailure
 import io.github.mangi.nexo.data.repository.providerSingleProbeTargets
-import io.github.mangi.nexo.ui.model.healthCheckedAt
-import io.github.mangi.nexo.ui.model.healthIsStale
+import io.github.mangi.nexo.application.model.healthCheckedAt
+import io.github.mangi.nexo.application.model.healthIsStale
 import io.github.mangi.nexo.data.repository.RemoteModelFetcher
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
@@ -249,17 +253,9 @@ internal fun ModelProviderDetailScreen(
                         batchProbeTotal = probeTargets.size
                         batchProbeJob = scope.launch {
                             try {
-                                probeTargets.forEachIndexed { index, target ->
-                                    batchProbeProgress = index + 1
-                                    activeProbingModelId = target.id
-                                    val latestProvider = withContext(Dispatchers.IO) {
-                                        ProviderRepository.providerById(initial.id)
-                                    } ?: return@forEachIndexed
-                                    val latestModel = latestProvider.models.firstOrNull { it.id == target.id }
-                                        ?: return@forEachIndexed
-                                    if (latestProvider.isEnabled && latestModel.isEnabled && latestModel.isChatModel()) {
-                                        ProviderConnectionProbe.test(context, latestProvider, latestModel)
-                                    }
+                                ProviderConnectionProbe.testProviderModels(context, initial.id, probeTargets) { progress, id ->
+                                    batchProbeProgress = progress
+                                    activeProbingModelId = id
                                 }
                             } finally {
                                 batchProbeJob = null
@@ -328,7 +324,7 @@ internal fun ModelProviderDetailScreen(
                 deletingUnavailable = true
                 scope.launch {
                     try {
-                        val deleted = deleteUnavailableModels(context, unavailableModels)
+                        val deleted = NexoModelCatalog.deleteUnavailableModels(context, unavailableModels)
                         showDeleteUnavailableDialog = false
                         Toast.makeText(context, "已删除 $deleted 个不可用模型", Toast.LENGTH_SHORT).show()
                     } catch (cancelled: CancellationException) {
@@ -477,7 +473,7 @@ private fun ProviderConfigTab(
     // 只恢复中断提示；回调监听、验证码和授权 URL 随登录会话销毁。
     var loginInProgress by rememberSaveable(provider.id) { mutableStateOf(false) }
     var pendingInterruption by remember(provider.id) { mutableStateOf(loginInProgress) }
-    val loginStore = remember(provider.id, scope) { ProviderLoginStore(provider.id, scope) }
+    val loginStore = remember(provider.id, scope) { providerLoginStore(provider.id, scope) }
     val loginState by loginStore.state.collectAsStateWithLifecycle()
     var browserError by remember(loginState.prompt) { mutableStateOf<String?>(null) }
     val openBrowser: () -> Unit = {

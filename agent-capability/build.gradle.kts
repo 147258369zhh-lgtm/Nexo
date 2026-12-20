@@ -32,14 +32,14 @@ android {
 }
 
 dependencies {
-    api(project(":agent-workflow"))
-    api(project(":agent-a2a"))
-    api(project(":agent-model"))
+    implementation(project(":agent-workflow"))
+    implementation(project(":agent-a2a"))
+    implementation(libs.kotlinx.serialization.json)
+    implementation(project(":agent-model"))
     api(project(":agent-skill"))
     api(project(":agent-mcp"))
-    api(project(":agent-connector"))
-    api(project(":agent-plugin2"))
-    api(project(":tool-permissions"))
+    implementation(project(":agent-connector"))
+    implementation(project(":tool-permissions"))
     implementation(project(":agent-network"))
     implementation(project(":agent-device"))
     implementation(project(":core-runtime"))

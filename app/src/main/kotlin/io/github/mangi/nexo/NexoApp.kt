@@ -1,5 +1,6 @@
 package io.github.mangi.nexo
 
+import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.agent.voice.SpeechOssUpload
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
 import android.app.Application
@@ -142,7 +143,9 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         }
         Prefs.initLocal(this)
         TerminalRuntime.bind(AppTerminalHost)
-        io.github.mangi.nexo.agent.model.AgentHttpClient.initialize(this, io.github.mangi.nexo.R.string.compat_lan_connection_permission)
+        io.github.mangi.nexo.agent.model.AgentHttpClient.initialize(this, io.github.mangi.nexo.R.string.compat_lan_connection_permission) {
+            LocalNetworkPermission.accessState(it) == LocalNetworkPermission.AccessState.DENIED
+        }
         if (!fullRuntime) return
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.initialize(this)
         io.github.mangi.nexo.data.repository.AgentRuntimeLimitsStore.registerSyncHook { limits ->
@@ -225,18 +228,24 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 AppTerminalHost.initialize(this@NexoApp)
             }
             runStartupStep("Nexo plugin subprocess runner binding unavailable") {
-                io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(this@NexoApp)
-                    .bindUbuntuSubprocessRunner {
-                        io.github.mangi.nexo.agent.terminal.DefaultUbuntuSubprocessRunner(this@NexoApp)
-                    }
-                io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository.installPluginWatcherBridge(
-                    this@NexoApp,
-                    applicationScope,
-                )
+                val plugins = io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(this@NexoApp)
+                plugins.bindUbuntuSubprocessRunner {
+                    io.github.mangi.nexo.agent.terminal.DefaultUbuntuSubprocessRunner(this@NexoApp)
+                }
+                plugins.watcherProposalEmitter = io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
+                    .pluginWatcherEmitter(this@NexoApp, applicationScope)
             }
             runStartupStep("Nexo CLI bridge registration unavailable") {
                 io.github.mangi.nexo.agent.cli.NexoCliBridgeRegistryImpl.shared.apply {
-                    register(io.github.mangi.nexo.agent.plugin2.Plugin2CliBridgeHandler(this@NexoApp))
+                    register(
+                        io.github.mangi.nexo.agent.plugin2.Plugin2CliBridgeHandler(
+                            context = this@NexoApp,
+                            runtimeManagerProvider = { io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager.get(this@NexoApp) },
+                            pageInspector = { ctx, args ->
+                                org.json.JSONObject(io.github.mangi.nexo.agent.plugin2.Plugin2PageInspector.inspect(ctx, args).content)
+                            },
+                        ),
+                    )
                     register(io.github.mangi.nexo.agent.skill.SkillCliBridgeHandler(
                         this@NexoApp, io.github.mangi.nexo.agent.skill.SkillEvolutionEngine,
                     ))

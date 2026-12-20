@@ -157,6 +157,49 @@ class A2AInboundCrossProcessConfigTest {
         assertEquals(defaultToken, a2aConfig.loadToken())
     }
 
+    @Test fun configurationIsCommittedBeforeEachServiceCommand() {
+        val store = configStore()
+        val calls = mutableListOf<String>()
+        val host = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun startForegroundService(service: android.content.Intent): android.content.ComponentName? {
+                assertTrue(configStore().isEnabled())
+                calls += service.action ?: "enable"
+                return service.component
+            }
+            override fun startService(service: android.content.Intent): android.content.ComponentName? {
+                assertFalse(configStore().isEnabled())
+                calls += requireNotNull(service.action)
+                return service.component
+            }
+        }
+        A2AInboundService.enable(host, store)
+        A2AInboundService.setTransport(host, store, A2ATransportMode.TAILSCALE) {
+            assertEquals(A2ATransportMode.TAILSCALE, configStore().snapshot().transportMode)
+            true
+        }
+        A2AInboundService.disable(host, store)
+        A2AInboundService.setEndpoint(host, store, "https://example.org/a2a") {
+            assertEquals("https://example.org/a2a", configStore().snapshot().advertisedEndpointUrl)
+            false
+        }
+        assertEquals(listOf("enable", "io.github.mangi.nexo.action.RESTART_A2A_INBOUND", A2AInboundCommands.ACTION_STOP), calls)
+    }
+
+    @Test fun newAndRotatedTokensRegisterIndependentlyWithoutInheritingGrants() {
+        val policy = A2AAccessPolicyStore(context)
+        val store = configStore()
+        val (first, _) = policy.createPeerToken(store, "peer")
+        assertEquals(A2AToolTier.READ_ONLY, policy.peerTiers()[first.peerId])
+        policy.setTier(first.peerId, A2AToolTier.RESTRICTED)
+        val (rotated, _) = policy.rotatePeerToken(store, first.tokenId)
+        assertFalse(first.peerId == rotated.peerId)
+        val observed = A2AAccessPolicyStore(context)
+        assertEquals(A2AToolTier.READ_ONLY, observed.peerTiers()[rotated.peerId])
+        assertFalse("write_file" in observed.editableTools(rotated.peerId))
+        assertEquals(1, store.snapshot().credentialGrants(observed.peerTiers()).inactiveAuthorizationCount)
+    }
+
     private fun configStore() = A2AInboundConfigStore(
         context,
         A2ASecretStore(context) { key },

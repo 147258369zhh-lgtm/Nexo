@@ -39,9 +39,11 @@ class AgentRuntimePreparationFailureTest {
                 storedBeforeDelivery = runBlocking { AgentRuntimeResultStore.list(context) }.any { it.result.runId == request.runId }
                 delivered.countDown()
             }))
-            AgentRuntimeService::class.java.getDeclaredMethod("failBeforeExecution", RuntimeServiceRun::class.java, String::class.java).apply {
-                isAccessible = true
-            }.invoke(serviceController.get(), run, "无法准备请求")
+            @Suppress("UNCHECKED_CAST")
+            val execution = AgentRuntimeService::class.java.getDeclaredMethod("getExecution")
+                .apply { isAccessible = true }.invoke(serviceController.get()) as RuntimeServiceExecution<RuntimeServiceRun>
+            execution.failBeforeExecution(run, "无法准备请求")
+            execution.failBeforeExecution(run, "重复终态")
             assertTrue(delivered.await(10, TimeUnit.SECONDS))
             assertTrue(storedBeforeDelivery)
             assertTrue(AgentRunCheckpointStore.list(context, NexoToolDescriptors::replayVerdict).isEmpty())

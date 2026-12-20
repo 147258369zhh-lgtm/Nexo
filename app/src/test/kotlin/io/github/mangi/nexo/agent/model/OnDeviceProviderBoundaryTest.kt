@@ -4,6 +4,14 @@ import com.sun.net.httpserver.HttpServer
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.zhh_lgtm.nexo.approval.DataSensitivityClassifier
 import io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity
+import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
+import io.github.mangi.nexo.agent.runtime.RunModelBudgetPort
+import io.github.mangi.nexo.agent.runtime.RunModelBudgetTicket
+import io.github.zhh_lgtm.nexo.application.api.ModelBudgetRecord
+import io.github.zhh_lgtm.nexo.application.api.ModelBudgetRequest
+import io.github.zhh_lgtm.nexo.kernel.api.RunId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -15,6 +23,59 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnDeviceProviderBoundaryTest {
+    @Test fun suspendedAndSummaryPathsRejectAnImpersonatorBeforeAnyTransport() = runBlocking {
+        val pretender = object : SuspendingAgentProviderClient by LlamaCppAgentProvider {
+            override suspend fun completeSuspend(request: ProviderRequest, runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse = error("unexpected transport")
+        }
+        val config = ModelConfig(providerId = LocalEngineKind.BUILTIN_GGUF_PROVIDER_ID,
+            baseUrl = "http://127.0.0.1", apiKey = "", model = "fixture", systemPrompt = "")
+        val request = ProviderRequest(config, JSONArray(), JSONArray(), purpose = ProviderRequestPurpose.COMPACTION)
+        val guarded = BudgetedAgentProvider.wrap(pretender)
+        val controller = AgentRunController().apply { requireOnDeviceProcessing() }
+        val suspended = runCatching { guarded.completeSuspend(request, controller) }.exceptionOrNull()
+        val summary = runCatching { guarded.completeSummary(request, controller) {} }.exceptionOrNull()
+        assertEquals("ON_DEVICE_MODEL_REQUIRED", (suspended as AgentModelFailure).code)
+        assertEquals("ON_DEVICE_MODEL_REQUIRED", (summary as AgentModelFailure).code)
+    }
+
+    @Test fun wrappingAgainDoesNotDoubleChargeTheSummaryAndCancellationSettlesOnce() = runBlocking {
+        val attempts = mutableListOf<Boolean>()
+        val settlements = mutableListOf<Boolean>()
+        val controller = AgentRunController()
+        controller.bindModelBudget(object : RunModelBudgetPort {
+            override fun reserve(request: ProviderRequest, embeddedLocal: Boolean): RunModelBudgetTicket {
+                attempts.add(embeddedLocal)
+                val id = RunId("fixture")
+                val entry = ModelBudgetRequest("summary", id, "provider", "model", "COMPACTION")
+                return RunModelBudgetTicket(ModelBudgetRecord(entry, id, 1L, null, null), null, embeddedLocal, 10)
+            }
+            override fun settle(ticket: RunModelBudgetTicket, usage: AgentTokenUsage?, successful: Boolean) {
+                settlements.add(successful)
+            }
+        })
+        val cancellation = CancellationException("cancel")
+        val provider = object : AgentProviderClient {
+            override val id = "fixture"
+            override val capabilities = OpenAiChatCompletionsProvider.capabilities
+            override fun complete(request: ProviderRequest, runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                assertEquals(10, request.budgetOutputTokenCeiling)
+                onEvent(ProviderEvent.RequestStarted)
+                throw cancellation
+            }
+        }
+        val config = ModelConfig(baseUrl = "https://example.invalid", apiKey = "", model = "fixture", systemPrompt = "")
+        val request = ProviderRequest(config, JSONArray(), JSONArray(), purpose = ProviderRequestPurpose.COMPACTION)
+        val guarded = BudgetedAgentProvider.wrap(provider)
+        val wrapped = BudgetedAgentProvider.wrap(guarded)
+        assertTrue(wrapped === guarded)
+        val failure = runCatching { wrapped.completeSummary(request, controller) {} }.exceptionOrNull()
+        assertTrue(failure === cancellation)
+        assertEquals(listOf(false), attempts)
+        assertEquals(listOf(false), settlements)
+    }
+
     @Test
     fun explicitOnDeviceOnlyBlocksCloudWhilePrivateReadOnlyReachesSelectedCloudModel() {
         val received = AtomicInteger()

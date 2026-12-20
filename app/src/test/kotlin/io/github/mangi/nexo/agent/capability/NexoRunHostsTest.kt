@@ -56,7 +56,7 @@ class NexoRunHostsTest {
             ApiConnectorStore(context).upsert(connector)
             val name = ApiConnectorSnapshot.modelToolName(connector.id, action.name)
             val snapshot = ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action)))
-            NexoRunHosts(native(), snapshot.bindings(context, allowPrivateEndpoints = true)).use { hosts ->
+            NexoRunHosts(native(), snapshot.bindings(ApiConnectorService(context, allowPrivateEndpoints = true))).use { hosts ->
                 val descriptor = hosts.describe(name)!!
                 assertEquals(EffectClass.READ, descriptor.effectClass)
                 assertEquals(HostKind.CONNECTOR, descriptor.hostKind)
@@ -88,7 +88,7 @@ class NexoRunHostsTest {
         val connector = ApiConnectorDefinition("writer", "Writer", baseUrl = "https://example.com", actions = listOf(action))
         ApiConnectorStore(context).upsert(connector)
         val name = ApiConnectorSnapshot.modelToolName(connector.id, action.name)
-        val hosts = NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context))
+        val hosts = NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(ApiConnectorService(context)))
         try {
             val descriptor = hosts.describe(name)!!
             assertEquals(EffectClass.HIGH_RISK, descriptor.effectClass)
@@ -146,7 +146,7 @@ class NexoRunHostsTest {
             session = RunApprovalSession(ApprovalLearningStore(context), scopeId, "fixture"),
         )
         try {
-            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
+            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(ApiConnectorService(context, allowPrivateEndpoints = true))).use { hosts ->
                 suspend fun execute(id: String, arguments: String = body) = RuntimeInvocationScope.withControllerSuspend(controller) {
                     JSONObject(hosts.execute(AgentToolProtocol.ToolCall(id, name, arguments)).content)
                 }
@@ -171,6 +171,14 @@ class NexoRunHostsTest {
                 assertEquals("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", execute("unapproved").getString("code"))
                 assertEquals(0, originalRequests.get())
                 assertEquals(CapabilityAuthorization.Allowed, approve("approved"))
+                val other = AgentRunController().apply {
+                    dataBoundary.recordResult("get_clipboard", "fixture clipboard", sensitive = true)
+                }
+                val rejected = RuntimeInvocationScope.withControllerSuspend(other) {
+                    hosts.execute(AgentToolProtocol.ToolCall("approved", name, body))
+                }
+                assertEquals("SENSITIVE_DATA_EGRESS_REQUIRES_APPROVAL", JSONObject(rejected.content).getString("code"))
+                assertEquals(0, originalRequests.get())
                 val audit = executionAudit(context).records().last {
                     it.optString("run_id") == scopeId && it.optString("type") == "local_user_decision"
                 }
@@ -233,7 +241,7 @@ class NexoRunHostsTest {
             )
         }
         try {
-            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
+            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(ApiConnectorService(context, allowPrivateEndpoints = true))).use { hosts ->
                 // Option B RL4: even in FULL_ACCESS, unapproved external egress after PRIVATE_READ_ONLY is blocked.
                 val unapproved = RuntimeInvocationScope.withControllerSuspend(controller) {
                     JSONObject(hosts.execute(AgentToolProtocol.ToolCall("call-unapproved", name, body)).content)
@@ -301,7 +309,7 @@ class NexoRunHostsTest {
             val connector = ApiConnectorDefinition("shared-host", "Shared host", baseUrl = "http://127.0.0.1:${server.address.port}", actions = listOf(action))
             ApiConnectorStore(context).upsert(connector)
             val name = ApiConnectorSnapshot.modelToolName(connector.id, action.name)
-            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(context, allowPrivateEndpoints = true)).use { hosts ->
+            NexoRunHosts(native(), ApiConnectorSnapshot(listOf(ApiConnectorRunTool(name, connector, action))).bindings(ApiConnectorService(context, allowPrivateEndpoints = true))).use { hosts ->
                 val task = async(Dispatchers.IO) { RuntimeInvocationScope.withControllerSuspend(controller) { hosts.execute(AgentToolProtocol.ToolCall("first", name, "{}")) } }
                 try {
                     assertTrue(entered.await(3000, TimeUnit.MILLISECONDS)); controller.cancel()

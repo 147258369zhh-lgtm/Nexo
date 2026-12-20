@@ -28,7 +28,7 @@ class AutomationCommands<Operation>(
     private val resume: (Context, String, String) -> Boolean,
     private val preview: (Context) -> AutomationDryRunEngine,
     private val history: TaskExecutionHistory<*>,
-    private val ensureMonitor: (Context) -> Unit,
+    private val ensureMonitor: (Context) -> Boolean,
 ) {
     suspend fun save(context: Context, existing: AgentTaskDefinitionEntity?, title: String, prompt: String, spec: AutomationSpec,
         trigger: AutomationTriggerEntity?, schedule: AgentScheduleRule?, kind: AgentTaskRunKind, target: String, missed: MissedRunPolicy,
@@ -43,9 +43,13 @@ class AutomationCommands<Operation>(
         return saved
     }
 
-    suspend fun setEnabled(context: Context, id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
-        storage(context).repository().setEnabled(id, enabled)
-        dispatch.refreshNextDeadline(context)
+    /** Null leaves the page's monitor state unchanged for scheduled tasks and disabling. */
+    suspend fun setEnabled(context: Context, id: String, enabled: Boolean, hasTriggers: Boolean): Boolean? {
+        withContext(Dispatchers.IO) {
+            storage(context).repository().setEnabled(id, enabled)
+            dispatch.refreshNextDeadline(context)
+        }
+        return if (enabled && hasTriggers) ensureMonitor(context) else null
     }
 
     suspend fun runNow(context: Context, id: String) = withContext(Dispatchers.IO) {

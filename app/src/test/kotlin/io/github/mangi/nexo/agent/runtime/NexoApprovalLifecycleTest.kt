@@ -7,7 +7,7 @@ import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.RunApprovalSession
 import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.capability.A2AToolCallIdentity
-import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
 import io.github.mangi.nexo.agent.capability.NexoExecutionGate
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoControlException
@@ -394,12 +394,12 @@ class NexoApprovalLifecycleTest {
                 .put("environment", "android")
                 .put("identity", "user")
                 .put("path", "/data/local/tmp/fixture.txt")
-            val schema = NexoCapabilityDirectory.get(context).schema("delete_file")!!
+            val schema = appCapabilityDirectory(context).schema("delete_file")!!
             val scope = ApprovalActionScope(
                 tool = "delete_file",
                 hostIdentity = "native-android",
                 schemaDigest = SettingsControlSnapshots.hash(schema),
-                effect = NexoCapabilityDirectory.get(context).describe("delete_file")!!.effectClass,
+                effect = appCapabilityDirectory(context).describe("delete_file")!!.effectClass,
                 project = "project:fixture",
                 argumentsDigest = A2AToolCallIdentity.canonicalArgumentsDigest(deleteArgs),
                 learnable = true,

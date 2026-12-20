@@ -1,6 +1,8 @@
 package io.github.mangi.nexo.agent.control
 
 import android.content.Context
+import io.github.mangi.nexo.agent.memory.MemoryAutomationSettings
+import kotlinx.serialization.json.Json
 import io.github.zhh_lgtm.nexo.application.api.*
 import io.github.zhh_lgtm.nexo.kernel.api.*
 import kotlinx.coroutines.withContext
@@ -11,6 +13,15 @@ import org.json.JSONObject
 abstract class SettingsControlService(context: Context, private val registry: NexoControlRegistry) : SettingsControlPlane {
     protected val appContext = context.applicationContext
     private val grantStore = SettingsGrantStore(appContext)
+    private val policyCodec = Json { encodeDefaults = true }
+
+    suspend fun applyLocalMemoryPolicy(settings: MemoryAutomationSettings): JSONObject =
+        applyJson(
+            "settings.memory.automation",
+            JSONObject().put("value", JSONObject(policyCodec.encodeToString(settings))),
+            SettingsActorKind.LOCAL_USER,
+            "memory_policy",
+        )
 
     override fun list(category: String?): List<SettingsDescriptor> = registry.list(category.orEmpty())
         .filter { it.id.startsWith("settings.") }.map(::descriptor)

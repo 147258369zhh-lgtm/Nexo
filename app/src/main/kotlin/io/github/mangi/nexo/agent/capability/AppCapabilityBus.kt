@@ -5,6 +5,7 @@ import io.github.mangi.nexo.data.repository.McpSecretStore
 import io.github.mangi.nexo.agent.connector.CloudDriveCapabilityBusAdapter
 import io.github.mangi.nexo.agent.connector.MailCapabilityBusAdapter
 import io.github.mangi.nexo.agent.plugin2.Plugin2Record
+import io.github.mangi.nexo.agent.plugin2.capabilityRegistration
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.repository.McpServerRepository
@@ -32,10 +33,13 @@ internal fun appCapabilityBus(
         mcpServersProvider = mcpServersProvider,
         apiConnectorsProvider = { ApiConnectorStore(context.applicationContext).load() },
         savedConnectorsProvider = { custodian.connectorConfigStore().load() },
-        pluginInventoryProvider = pluginInventoryProvider,
+        pluginInventoryProvider = {
+            val (records, safeMode) = pluginInventoryProvider()
+            // Defer each projection so the bus checks cancellation and isolates failures per record.
+            records.map { record -> { record.capabilityRegistration(safeMode) } }
+        },
         mailRegistrations = { MailCapabilityBusAdapter.registrations(custodian) },
         driveRegistrations = { CloudDriveCapabilityBusAdapter.registrations(custodian, now) },
-        pluginToolName = { pluginId, toolId -> Plugin2Store.qualifyToolName(pluginId, toolId) },
         apiToolName = { id, name -> ApiConnectorSnapshot.modelToolName(id, name) },
         apiCredentialAvailable = { service.credentialAvailable(it) },
         vaultMatches = { id, endpoint -> vault.matchesUrl(id, endpoint) },

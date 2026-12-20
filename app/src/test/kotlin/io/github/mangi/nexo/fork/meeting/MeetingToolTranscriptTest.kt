@@ -9,7 +9,6 @@ import io.github.zhh_lgtm.nexo.ui.chat.AgentTimelineEntry
 import io.github.mangi.nexo.ui.components.toTimelineEntries
 import io.github.mangi.nexo.ui.model.ToolActivityMessageUi
 import io.github.mangi.nexo.ui.model.ToolActivityStatusUi
-import io.github.mangi.nexo.ui.screens.meeting.MeetingMarkdownExporter
 import io.github.mangi.nexo.ui.screens.meeting.conversationTimeline
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

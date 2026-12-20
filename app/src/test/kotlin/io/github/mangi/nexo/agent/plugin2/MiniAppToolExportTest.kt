@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
 import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
+import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import android.app.Application
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -13,6 +14,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,6 +27,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class MiniAppToolExportTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Before fun initializePermissionSettings() {
+        SettingsDataStore.init(RuntimeEnvironment.getApplication())
+    }
 
     @Test fun crossPluginToolNeedsMatchingContractAndFreshApproval() = runBlocking {
         val context = RuntimeEnvironment.getApplication()

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,21 +49,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.connector.CloudDriveProvider
-import io.github.mangi.nexo.agent.connector.ConnectorConfigStore
-import io.github.mangi.nexo.agent.connector.ConnectorCredentialAliases
+import io.github.mangi.nexo.agent.connector.ConnectorBaseServiceStatus
 import io.github.mangi.nexo.agent.connector.ConnectorHealth
-import io.github.mangi.nexo.agent.connector.ConnectorRegistry
+import io.github.mangi.nexo.agent.connector.ConnectorServiceAuthState
+import io.github.mangi.nexo.agent.connector.connectorDiagnostics
+import io.github.mangi.nexo.agent.connector.connectorDraft
 import io.github.mangi.nexo.agent.connector.ConnectorSettingsService
-import io.github.mangi.nexo.agent.connector.MailAccountStatus
-import io.github.mangi.nexo.agent.connector.MailConnection
 import io.github.mangi.nexo.agent.connector.MailDirectory
 import io.github.mangi.nexo.agent.connector.SavedConnectorConfig
-import io.github.mangi.nexo.agent.connector.createSavedConnector
-import io.github.mangi.nexo.agent.connector.isHeaderToken
 import io.github.mangi.nexo.data.repository.CredentialVaultEntry
 import io.github.mangi.nexo.data.repository.CredentialVaultRepository
-import io.github.mangi.nexo.fork.a2a.A2ASecretStore
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.DetailListRow
 import io.github.mangi.nexo.ui.components.DialogChoicePreference
@@ -74,13 +70,8 @@ import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsGroup
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
-import java.net.URI
-import java.time.Instant
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -105,48 +96,12 @@ private val localBridgeProtocols = listOf(
     "unix_socket", "intent", "broadcast", "mediastore", "sqlite", "shell", "stdio",
 )
 
-internal enum class ConnectorServiceAuthState(val label: String) {
-    CONNECTED("已连接"),
-    NEEDS_REAUTH("需重新授权"),
-    DISCONNECTED("未连接"),
-}
-
-internal data class ConnectorBaseServiceStatus(
-    val state: ConnectorServiceAuthState,
-    val detail: String? = null,
-)
-
-internal fun resolveCloudDriveAuthState(
-    rawJson: String?,
-    is115: Boolean,
-    nowEpochMs: Long = System.currentTimeMillis(),
-): ConnectorServiceAuthState {
-    if (rawJson.isNullOrBlank()) return ConnectorServiceAuthState.DISCONNECTED
-    return runCatching {
-        val json = JSONObject(rawJson)
-        val token = json.optString("token")
-        if (token.isBlank()) return ConnectorServiceAuthState.NEEDS_REAUTH
-        val expiresMs = json.optLong("expires", 0L)
-        val refresh = if (is115) (json.opt("refresh") as? String)?.takeIf(String::isHeaderToken) else null
-        if (Instant.ofEpochMilli(expiresMs).isAfter(Instant.ofEpochMilli(nowEpochMs)) || refresh != null) {
-            ConnectorServiceAuthState.CONNECTED
-        } else {
-            ConnectorServiceAuthState.NEEDS_REAUTH
-        }
-    }.getOrDefault(ConnectorServiceAuthState.NEEDS_REAUTH)
-}
-
-internal fun resolveMailAuthState(
-    presetId: String,
-    account: MailAccountStatus?,
-    readFailed: Boolean = false,
-): ConnectorBaseServiceStatus = when {
-    readFailed -> ConnectorBaseServiceStatus(ConnectorServiceAuthState.NEEDS_REAUTH, "凭据异常")
-    account == null -> ConnectorBaseServiceStatus(ConnectorServiceAuthState.DISCONNECTED)
-    presetId == "outlook_mail" && account.outlookClientId.isNullOrBlank() ->
-        ConnectorBaseServiceStatus(ConnectorServiceAuthState.NEEDS_REAUTH, account.email)
-    else -> ConnectorBaseServiceStatus(ConnectorServiceAuthState.CONNECTED, account.email)
-}
+private val ConnectorServiceAuthState.label: String
+    get() = when (this) {
+        ConnectorServiceAuthState.CONNECTED -> "已连接"
+        ConnectorServiceAuthState.NEEDS_REAUTH -> "需重新授权"
+        ConnectorServiceAuthState.DISCONNECTED -> "未连接"
+    }
 
 @Composable
 internal fun ConnectorCenterScreen(
@@ -191,8 +146,9 @@ internal fun ConnectorCenterScreen(
     val context = activityContext.applicationContext
     val pageHorizontal = LocalNexoThemeTokens.current.spacing.pageHorizontal
     val scope = rememberCoroutineScope()
-    val configStore = remember(context) { ConnectorConfigStore(context) }
+    val configStore = remember(context) { connectorConfigStore(context) }
     val configuration = remember(context, configStore) { ConnectorSettingsService(context, configStore) }
+    val diagnostics = remember(context) { connectorDiagnostics(context) }
     val vaultRepo = remember(context) { CredentialVaultRepository(context) }
     val embedded = workshopTabs != null
 
@@ -208,32 +164,7 @@ internal fun ConnectorCenterScreen(
     var localBridgesExpanded by rememberSaveable { mutableStateOf(false) }
 
     val baseServiceStatuses by produceState<Map<String, ConnectorBaseServiceStatus>>(emptyMap(), context, reloadKey, service) {
-        value = withContext(Dispatchers.IO) {
-            val secrets = A2ASecretStore(context)
-            val mailConnection = MailConnection(context, secrets)
-            val now = System.currentTimeMillis()
-            buildMap {
-                listOf("pan115" to CloudDriveProvider.DRIVE_115, "pan123" to CloudDriveProvider.DRIVE_123).forEach { (id, provider) ->
-                    val status = runCatching {
-                        val raw = ConnectorCredentialAliases.drive(provider).load(secrets)
-                        ConnectorBaseServiceStatus(resolveCloudDriveAuthState(raw, is115 = id == "pan115", nowEpochMs = now))
-                    }.getOrElse {
-                        ConnectorBaseServiceStatus(ConnectorServiceAuthState.NEEDS_REAUTH)
-                    }
-                    put(id, status)
-                }
-                MailDirectory.providers.forEach { preset ->
-                    val status = try {
-                        resolveMailAuthState(preset.id, mailConnection.account(preset))
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        resolveMailAuthState(preset.id, null, readFailed = true)
-                    }
-                    put(preset.id, status)
-                }
-            }
-        }
+        value = diagnostics.baseServices()
     }
     val connectedBaseCount = baseServiceStatuses.values.count { it.state == ConnectorServiceAuthState.CONNECTED }
     val reauthBaseCount = baseServiceStatuses.values.count { it.state == ConnectorServiceAuthState.NEEDS_REAUTH }
@@ -328,9 +259,7 @@ internal fun ConnectorCenterScreen(
         loading = true
         loadFailed = false
         try {
-            val (configs, entries) = withContext(Dispatchers.IO) {
-                configStore.load() to runCatching { vaultRepo.listAll() }.getOrDefault(emptyList())
-            }
+            val (configs, entries) = configuration.loadWithCredentials(vaultRepo::listAll)
             saved = configs
             vaultEntries = entries
             if (selectedId != null && configs.none { it.id == selectedId }) selectedId = null
@@ -364,12 +293,7 @@ internal fun ConnectorCenterScreen(
     }
 
     fun checkSaved(connector: SavedConnectorConfig) = perform("未能测试连接，请检查配置和凭据") {
-        val health = withContext(Dispatchers.IO) {
-            ConnectorRegistry(context).use { registry ->
-                createSavedConnector(context, connector, configStore.tokenOrThrow(connector), registry.security())
-                    .use { it.probe() }
-            }
-        }
+        val health = diagnostics.probeSaved(connector, configStore)
         healthByConfig = healthByConfig + (connector to health)
     }
 
@@ -625,7 +549,7 @@ internal fun ConnectorCenterScreen(
                 items(MailDirectory.providers, key = { it.id }) { preset ->
                     val status = baseServiceStatuses[preset.id] ?: ConnectorBaseServiceStatus(ConnectorServiceAuthState.DISCONNECTED)
                     NexoSettingsGroup {
-                        DetailListRow(preset.name, status.detail, Icons.Rounded.Mail, value = status.state.label,
+                        DetailListRow(preset.name, if (status.readFailed) "凭据异常" else status.detail, Icons.Rounded.Mail, value = status.state.label,
                             tone = authToneFor(status.state), onClick = { service = preset.id })
                     }
                 }
@@ -750,25 +674,10 @@ internal fun ConnectorCenterScreen(
                                             (!network || configEndpoint.isNotBlank()) &&
                                             (configProtocol != "unix_socket" || configSocketPath.isNotBlank()),
                                         onClick = {
-                                            val config = if (editing != null) {
-                                                editing.copy(
-                                                    name = configName,
-                                                    protocol = configProtocol,
-                                                    endpoint = if (network) configEndpoint else "",
-                                                    socketPath = if (configProtocol == "unix_socket") configSocketPath else "",
-                                                    vaultEntryId = if (network) configVaultEntryId else null,
-                                                )
-                                            } else {
-                                                SavedConnectorConfig(
-                                                    id = "",
-                                                    name = configName,
-                                                    protocol = configProtocol,
-                                                    endpoint = if (network) configEndpoint else "",
-                                                    socketPath = if (configProtocol == "unix_socket") configSocketPath else "",
-                                                    vaultEntryId = if (network) configVaultEntryId else null,
-                                                )
-                                            }
-                                            val token = configToken.takeIf { network && it.isNotBlank() }
+                                            val (config, token) = connectorDraft(
+                                                editing, configName, configProtocol, configEndpoint,
+                                                configSocketPath, configVaultEntryId, configToken,
+                                            )
                                             perform("无法保存连接，请核对地址和协议后重试") {
                                                 val persisted = configuration.save(config, token)
                                                 saved = if (editing != null) {
@@ -830,12 +739,7 @@ internal fun ConnectorCenterScreen(
                                     val endpoint = testEndpoint.trim()
                                     webSocketHealth = null
                                     perform("无法测试，请检查 WebSocket 地址和网络") {
-                                        val result = withContext(Dispatchers.IO) {
-                                            ConnectorRegistry(context).use { registry ->
-                                                URI(endpoint).host?.let(registry.security()::allowHost)
-                                                registry.webSocket(endpoint).probe()
-                                            }
-                                        }
+                                        val result = diagnostics.probeWebSocket(endpoint)
                                         if (testEndpoint.trim() == endpoint) webSocketHealth = result
                                     }
                                 },

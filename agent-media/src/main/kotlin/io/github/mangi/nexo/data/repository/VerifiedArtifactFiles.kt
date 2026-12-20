@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
-import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
 import io.github.zhh_lgtm.nexo.application.api.ArtifactStatus
 import java.io.File
@@ -24,7 +24,7 @@ open class VerifiedArtifactFiles(context: Context) {
     }.getOrNull()
 
     private fun localFile(record: ArtifactRecord): File =
-        requireLocalArtifact(record, TerminalPrivateStorage.workspace(appContext.filesDir))
+        requireLocalArtifact(record, WorkspaceLayout.workspace(appContext.filesDir))
 
     fun record(id: String): ArtifactRecord? = runCatching { ledger.find(id) }.getOrNull()
 

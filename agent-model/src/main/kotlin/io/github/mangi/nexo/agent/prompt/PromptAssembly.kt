@@ -1,8 +1,6 @@
 package io.github.mangi.nexo.agent.prompt
 
 import android.os.Build
-import io.github.mangi.nexo.agent.roleplay.CharacterCard
-import io.github.mangi.nexo.agent.roleplay.CharacterMacros
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -10,7 +8,7 @@ import org.json.JSONObject
 
 /** Resolution input is the same frozen role card used by the actual model request. */
 data class PromptMacroContext(
-    val card: CharacterCard? = null,
+    val expandRole: ((text: String, original: String) -> String)? = null,
     val userName: String = "用户",
     val userDescription: String = "",
 ) {
@@ -21,8 +19,7 @@ data class PromptMacroContext(
             .replace(MODEL_MACRO) { model }
             .replace(TIME_MACRO) { currentTime }
             .replace(DEVICE_MACRO) { device }
-        return if (card != null) CharacterMacros.expand(common, card, userName, userDescription, original)
-        else common
+        return expandRole?.invoke(common, original) ?: common
             .replace(USER_MACRO) { userName }
             .replace(DATE_MACRO) { LocalDate.now().toString() }
             .replace(ORIGINAL_MACRO) { original }

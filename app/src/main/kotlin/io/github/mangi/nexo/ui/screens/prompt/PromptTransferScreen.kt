@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.mangi.nexo.agent.prompt.writePromptExportZip
+import io.github.mangi.nexo.agent.prompt.writePromptExportText
+import io.github.mangi.nexo.agent.prompt.inspectPromptImportUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -97,10 +100,7 @@ internal fun PromptTransferPanel(
                     val bytes = withContext(Dispatchers.IO) {
                         PromptModulePackCodec.exportModulePackZip(store.config.templates)
                     }
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                            ?: error("Cannot open zip output")
-                    }
+                    writePromptExportZip(context, uri, bytes)
                 }
                 report(if (result.isSuccess) exportSuccess else exportFailed, result.isFailure)
             }

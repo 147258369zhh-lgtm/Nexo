@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -21,12 +22,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33, 36, 37], application = Application::class)
 class AgentHttpClientPermissionTest {
-    @After fun reset() { AgentHttpClient.initialize(RuntimeEnvironment.getApplication(), io.github.mangi.nexo.R.string.compat_lan_connection_permission) }
+    @After fun reset() {
+        AgentHttpClient.initialize(RuntimeEnvironment.getApplication(), io.github.mangi.nexo.R.string.compat_lan_connection_permission) {
+            LocalNetworkPermission.accessState(it) == LocalNetworkPermission.AccessState.DENIED
+        }
+    }
 
     @Test
     fun sharedAndModelClientsUseLivePermissionsWhileOlderAndroidDoesNotCheckLanPermission() {
         val context = PermissionContext()
-        AgentHttpClient.initialize(context, io.github.mangi.nexo.R.string.compat_lan_connection_permission)
+        AgentHttpClient.initialize(context, io.github.mangi.nexo.R.string.compat_lan_connection_permission) {
+            LocalNetworkPermission.accessState(it) == LocalNetworkPermission.AccessState.DENIED
+        }
         for (base in listOf(AgentHttpClient.client, AgentHttpClient.modelClient,
             AgentHttpClient.modelClient(ProviderRequestPurpose.COMPACTION))) {
             val cause = ConnectException("EPERM")

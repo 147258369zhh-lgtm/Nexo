@@ -9,7 +9,7 @@ import io.github.mangi.nexo.agent.artifact.projectActiveVirtualDisplay
 import io.github.mangi.nexo.agent.artifact.NexoArtifactBus
 import io.github.mangi.nexo.agent.browser.BrowserLocalPreviewResolver
 import io.github.mangi.nexo.agent.browser.BrowserSessionRegistry
-import io.github.mangi.nexo.agent.capability.NexoCapabilityDirectory
+import io.github.mangi.nexo.agent.capability.appCapabilityDirectory
 import io.github.mangi.nexo.agent.memory.MemoryReviewRepository
 import io.github.mangi.nexo.agent.memory.MemoryWriteOrigin
 import io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage
@@ -50,7 +50,7 @@ internal object NexoCliBuiltInHandlers {
         val app = context.applicationContext
         if (registry.resolve("capabilities") == null) {
             registry.register(CapabilitiesCliBridgeHandler(registry) { query ->
-                NexoCapabilityDirectory.get(app).list(query).map { item ->
+                appCapabilityDirectory(app).list(query).map { item ->
                     JSONObject()
                         .put("id", item.id)
                         .put("namespace", item.namespace)

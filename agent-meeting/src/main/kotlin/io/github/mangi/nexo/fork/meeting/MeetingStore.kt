@@ -29,6 +29,7 @@ abstract class MeetingStore<DB : RoomDatabase>(
     toolText: (Context, MeetingToolActivity) -> String,
 ) : MeetingTranscriptStore<DB>(databaseFor, meetingDao, toolText) {
     val lifecycleMutex = Mutex()
+    val timelineWindow = MeetingTimelineWindow(this)
 
     fun rooms(context: Context): Flow<List<MeetingRoomSummaryRow>> =
         storage(context).dao.roomSummariesFlow()

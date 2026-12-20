@@ -45,6 +45,43 @@ object MemoryDecisionWriter {
         return (relevant + recent).distinctBy { it.id }.take(limit)
     }
 
+    /** Return null when a restore or another owner has replaced the running job. */
+    suspend fun commitExtractionInTx(
+        db: RoomDatabase,
+        dao: MemoryAutomationDao,
+        writer: MemoryReviewStore,
+        job: MemoryJob,
+        working: MemoryJob,
+        decisions: List<MemoryExtractionDecision>,
+        settings: MemoryAutomationSettings,
+        keys: List<String>,
+        knownProjects: Map<String, String>,
+        existing: List<MemoryEntry>,
+    ): List<MemoryEntry>? {
+        val savedEntries = mutableListOf<MemoryEntry>()
+        if (dao.job(working.id) != working) return null
+        val applyNow = System.currentTimeMillis()
+        for (decision in decisions) {
+            val saved = applyDecisionInTx(
+                db = db,
+                dao = dao,
+                repo = writer,
+                decision = decision,
+                settings = settings,
+                scopeKeys = keys,
+                knownProjects = knownProjects,
+                jobSource = job.source,
+                jobCreatedAt = job.createdAt,
+                contextText = job.text,
+                presentedTarget = existing.singleOrNull { it.id == decision.targetId },
+                now = applyNow,
+            )
+            if (saved != null) savedEntries += saved
+        }
+        dao.updateJob(MemoryJobQueue.finish(working, savedEntries.size, System.currentTimeMillis()))
+        return savedEntries
+    }
+
     /** Applies a single extraction decision inside an active Room transaction, honoring `targetId` and procedures. */
     suspend fun applyDecisionInTx(
         db: RoomDatabase,

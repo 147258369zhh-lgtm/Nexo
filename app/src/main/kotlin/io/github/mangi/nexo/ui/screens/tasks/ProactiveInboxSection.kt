@@ -46,13 +46,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.control.NexoAppControlEvents
 import io.github.mangi.nexo.fork.tasks.ProactiveDigestScheduler
-import io.github.mangi.nexo.fork.tasks.ProactiveExecutionResult
+import io.github.mangi.nexo.fork.tasks.ProactiveDigestPeriod
+import io.github.mangi.nexo.fork.tasks.ProactiveInboxSettings
 import io.github.mangi.nexo.fork.tasks.ProactiveGovernanceSettings
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalEntity
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalUrgency
 import io.github.mangi.nexo.fork.tasks.ProactiveUiAction
+import io.github.mangi.nexo.fork.tasks.describeProactiveAction
 import io.github.mangi.nexo.ui.MainActivity
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -67,9 +69,7 @@ import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import io.github.mangi.nexo.ui.components.nexoGlassSwitchColors
 import io.github.zhh_lgtm.nexo.ui.automation.AutomationCardChrome
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -89,6 +89,9 @@ internal fun ProactiveInboxSection(
     val scope = rememberCoroutineScope()
     val repository = remember(context) { ProactiveProposalRepository.forContext(context) }
     val governance = remember(repository) { repository.governanceEngine() }
+    val inboxSettings = remember(governance, context) {
+        ProactiveInboxSettings(governance) { ProactiveDigestScheduler.sync(context) }
+    }
     val proposals by remember(repository) { repository.observeActive() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by remember(governance) { governance.observeSettings() }
@@ -193,34 +196,28 @@ internal fun ProactiveInboxSection(
                 settings = settings,
                 hasDemotions = hasDemotions,
                 onEnabledChange = { enabled ->
-                    governance.setEnabled(enabled)
-                    ProactiveDigestScheduler.sync(context)
+                    inboxSettings.setEnabled(enabled)
                 },
                 onMorningDigestChange = { enabled ->
                     if (enabled) {
                         runWithOptionalCalendarPermission {
-                            governance.setMorningDigestEnabled(true)
-                            ProactiveDigestScheduler.sync(context)
+                            inboxSettings.setDigestEnabled(ProactiveDigestPeriod.MORNING, true)
                         }
                     } else {
-                        governance.setMorningDigestEnabled(false)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.MORNING, false)
                     }
                 },
                 onEveningDigestChange = { enabled ->
                     if (enabled) {
                         runWithOptionalCalendarPermission {
-                            governance.setEveningDigestEnabled(true)
-                            ProactiveDigestScheduler.sync(context)
+                            inboxSettings.setDigestEnabled(ProactiveDigestPeriod.EVENING, true)
                         }
                     } else {
-                        governance.setEveningDigestEnabled(false)
-                        ProactiveDigestScheduler.sync(context)
+                        inboxSettings.setDigestEnabled(ProactiveDigestPeriod.EVENING, false)
                     }
                 },
                 onCycleQuietHours = {
-                    val next = nextQuietHoursPreset(settings)
-                    governance.setQuietHours(next.first, next.second, next.third)
+                    inboxSettings.cycleQuietHours(settings)
                 },
                 onResetDemotions = {
                     governance.resetAllDemotions()
@@ -264,24 +261,15 @@ internal fun ProactiveInboxSection(
                         busyProposalId = proposal.id
                         scope.launch {
                             try {
-                                val result = withContext(Dispatchers.IO) {
-                                    repository.executeProposal(proposal.id)
-                                }
-                                when (result) {
-                                    is ProactiveExecutionResult.Executed -> {
-                                        onStatusMessage(result.message)
-                                        when (val uiAction = result.uiAction) {
-                                            is ProactiveUiAction.OpenDigest -> activeDigest = uiAction
-                                            is ProactiveUiAction.LaunchChatPrompt ->
-                                                dispatchChatPrompt(uiAction.prompt, uiAction.attachmentUri)
-                                            is ProactiveUiAction.OpenPluginPage ->
-                                                dispatchPluginPage(uiAction.pluginId, uiAction.page)
-                                            null -> Unit
-                                        }
-                                    }
-                                    is ProactiveExecutionResult.PendingApproval -> onStatusMessage(result.message)
-                                    is ProactiveExecutionResult.Denied -> onStatusMessage(result.message)
-                                    is ProactiveExecutionResult.NotFound -> onStatusMessage(result.message)
+                                val result = repository.executeProposal(proposal.id)
+                                onStatusMessage(result.message)
+                                when (val uiAction = result.uiAction) {
+                                    is ProactiveUiAction.OpenDigest -> activeDigest = uiAction
+                                    is ProactiveUiAction.LaunchChatPrompt ->
+                                        dispatchChatPrompt(uiAction.prompt, uiAction.attachmentUri)
+                                    is ProactiveUiAction.OpenPluginPage ->
+                                        dispatchPluginPage(uiAction.pluginId, uiAction.page)
+                                    null -> Unit
                                 }
                             } finally {
                                 busyProposalId = null
@@ -292,7 +280,7 @@ internal fun ProactiveInboxSection(
                         busyProposalId = proposal.id
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { repository.snooze(proposal.id) }
+                                repository.snooze(proposal.id)
                                 onStatusMessage(snoozedMsg)
                             } finally {
                                 busyProposalId = null
@@ -303,7 +291,7 @@ internal fun ProactiveInboxSection(
                         busyProposalId = proposal.id
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { repository.dismiss(proposal.id) }
+                                repository.dismiss(proposal.id)
                                 onStatusMessage(dismissedMsg)
                             } finally {
                                 busyProposalId = null
@@ -421,7 +409,7 @@ private fun ProactiveProposalCard(
                 )
             }
             val copy = remember(proposal.id, proposal.actionType, proposal.actionPayloadJson, proposal.sourcePackage) {
-                ProactiveActionPresentation.describe(proposal)
+                describeProactiveAction(proposal)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -501,12 +489,6 @@ private fun ProactiveSettingsCard(
             )
         }
     }
-}
-
-private fun nextQuietHoursPreset(settings: ProactiveGovernanceSettings): Triple<Boolean, Int, Int> = when {
-    !settings.quietHoursEnabled -> Triple(true, 23 * 60, 7 * 60 + 30)
-    settings.quietStartMinute == 23 * 60 && settings.quietEndMinute == 7 * 60 + 30 -> Triple(true, 22 * 60, 8 * 60)
-    else -> Triple(false, 23 * 60, 7 * 60 + 30)
 }
 
 internal object AppAutomationCardChrome : AutomationCardChrome {

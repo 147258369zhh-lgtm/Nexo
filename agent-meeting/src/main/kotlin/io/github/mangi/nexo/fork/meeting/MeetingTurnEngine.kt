@@ -3,7 +3,8 @@ package io.github.mangi.nexo.fork.meeting
 import android.content.Context
 import io.github.mangi.nexo.data.repository.ConversationAttachments
 import io.github.mangi.nexo.agent.model.ConversationMessage
-import io.github.mangi.nexo.agent.model.ModelConfig
+import io.github.mangi.nexo.agent.model.ModelTitleGeneration
+import io.github.mangi.nexo.core.AgentLogger
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
@@ -26,20 +27,20 @@ abstract class MeetingTurnEngine(
     private val defaultRuntime: MeetingParticipantRuntime,
     transcript: MeetingTranscriptWriter,
     isModelFallback: (AgentEvent) -> Boolean,
+    titleGenerator: ModelTitleGeneration<*>,
+    private val logger: AgentLogger,
 ) {
     private val activeRooms = ConcurrentHashMap.newKeySet<String>()
     private val calls = MeetingParticipantCalls(store, jobs, transcript, defaultRuntime, ::completeAsRemoteA2AParticipant, isModelFallback)
     private val planner = MeetingHostPlanner(store, creation, calls)
     private val execution = MeetingTaskExecution(store, calls, ::committedUserAnswers)
+    private val titles = MeetingTitles(store, titleGenerator, logger)
 
     protected abstract fun prepareMemory(context: Context)
     protected abstract suspend fun captureMemory(
         context: Context, roomId: String, userMessageId: String, text: String, confirmedConclusion: String?,
     )
     protected abstract fun committedUserAnswers(context: Context, runId: String): String?
-    protected abstract fun generateTitle(
-        app: Context, roomId: String, userMessageId: String, rawText: String, configs: Map<String, ModelConfig>,
-    )
     protected abstract suspend fun completeAsRemoteA2AParticipant(
         context: Context, participant: MeetingParticipantEntity, remoteAgentId: String, prompt: String,
     ): String
@@ -81,7 +82,7 @@ abstract class MeetingTurnEngine(
         if (!boundary.restrictedOutput.get() && !boundary.unknownOutput.get() &&
             outcome == MeetingTurnOutcome.SUCCEEDED && rawText.isNotBlank() && runtime === defaultRuntime) {
             if (boundary.titleReplyConfigs.isNotEmpty()) {
-                generateTitle(context.applicationContext, roomId, userMessageId, rawText, boundary.titleReplyConfigs.toMap())
+                titles.generate(context.applicationContext, roomId, userMessageId, rawText, boundary.titleReplyConfigs.toMap())
             }
         }
         outcome
@@ -135,7 +136,7 @@ abstract class MeetingTurnEngine(
                 throw cancelled
             } catch (failure: Exception) {
                 failure.rethrowMeetingControl()
-                io.github.mangi.nexo.core.AndroidAgentLogger.warn("Meeting memory capture unavailable: type=${failure.javaClass.simpleName}")
+                logger.warn("Meeting memory capture unavailable: type=${failure.javaClass.simpleName}")
             }
             val host = snapshot.participants.firstOrNull { it.isHost }
                 ?: snapshot.participants.firstOrNull { it.profileName == snapshot.room.hostProfile }

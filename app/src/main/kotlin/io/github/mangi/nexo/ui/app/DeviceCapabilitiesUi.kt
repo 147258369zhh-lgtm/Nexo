@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.agent.device.settingsRuntime
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,16 +47,16 @@ internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
     val root by RootAccess.state.collectAsStateWithLifecycle()
     val recovery by RootAccessibilityRecovery.state.collectAsStateWithLifecycle()
     var xposedConnected by remember { mutableStateOf(NexoApp.serviceInstance != null) }
-    val tools by remember { SettingsRuntimeSnapshotStore.state.map { it.capabilities }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(initialValue = SettingsRuntimeSnapshotStore.state.value.capabilities)
+    val tools by remember { settingsRuntime.state.map { it.capabilities }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = settingsRuntime.state.value.capabilities)
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(root, xposedConnected, recovery) {
-        SettingsRuntimeSnapshotStore.refresh(context, maxAgeMillis = 2_000L)
+        settingsRuntime.refresh(context, maxAgeMillis = 2_000L)
     }
     LaunchedEffect(context, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             AgentAccessibilityHealth.observeChanges(context).collect {
-                SettingsRuntimeSnapshotStore.refresh(context)
+                settingsRuntime.refresh(context)
             }
         }
     }
@@ -69,7 +70,7 @@ internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
             if (event == Lifecycle.Event.ON_RESUME) {
                 // Activity-level resume already refreshes Root. Returning between settings
                 // entries must not start another su probe and fan out capability recompositions.
-                scope.launch { SettingsRuntimeSnapshotStore.refresh(context, maxAgeMillis = 2_000L) }
+                scope.launch { settingsRuntime.refresh(context, maxAgeMillis = 2_000L) }
             }
         }
         NexoApp.addServiceStateListener(listener, notifyImmediately = true)

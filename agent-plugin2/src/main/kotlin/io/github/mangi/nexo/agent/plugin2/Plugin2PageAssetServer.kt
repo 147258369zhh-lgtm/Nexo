@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.browser.webViewAssetMimeType
 import android.content.Context
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
@@ -76,7 +77,7 @@ object Plugin2PageAssetServer {
                 (dynamicCssVars + "\n" + String(bytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
             } else bytes
             WebResourceResponse(
-                mimeTypeForName(clean),
+                webViewAssetMimeType(clean),
                 "utf-8",
                 200,
                 "OK",
@@ -94,7 +95,7 @@ object Plugin2PageAssetServer {
             return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
         return WebResourceResponse(
-            mimeTypeForName(file.name),
+            webViewAssetMimeType(file.name),
             "utf-8",
             200,
             "OK",
@@ -112,7 +113,4 @@ object Plugin2PageAssetServer {
         mapOf(ERROR_CODE_HEADER to reason.name, "Cache-Control" to "no-store"),
         ByteArrayInputStream(ByteArray(0)),
     )
-
-    fun mimeTypeForName(name: String): String =
-        io.github.mangi.nexo.agent.browser.BrowserLocalPreviewPolicy.mimeTypeForName(name)
 }

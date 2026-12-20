@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.tasks
 
+import io.github.mangi.nexo.agent.runtime.RunInvocationContext
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -9,7 +10,6 @@ import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
 import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.plugin2.Plugin2WatcherEngine
-import io.github.mangi.nexo.agent.workflow.NotebookAutomation
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoAutomationDatabase
@@ -21,6 +21,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -53,7 +54,6 @@ class ProactiveInboxAndMigrationTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        Plugin2WatcherEngine.globalProposalEmitter = null
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         DatabaseRegistry.deleteAllForTests(context)
@@ -62,7 +62,6 @@ class ProactiveInboxAndMigrationTest {
 
     @After
     fun tearDown() {
-        Plugin2WatcherEngine.globalProposalEmitter = null
         PendingApprovalInboxService.resetForTests()
         RunSessionApprovalGrants.clearAllForTests()
         AttentionGovernancePrefs(context).clearForTests()
@@ -132,7 +131,7 @@ class ProactiveInboxAndMigrationTest {
                 title = "取件码 1234",
                 shortSummary = "菜鸟驿站",
                 sourcePackage = "com.cainiao.wireless",
-                actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+                actionType = ProactiveActions.ACTION_COPY_CODE,
                 actionPayloadJson = """{"code":"1234"}""",
                 createdAt = 1_000L,
                 expiresAt = 10_000L,
@@ -166,7 +165,7 @@ class ProactiveInboxAndMigrationTest {
             title = "取件码 3-2-1048",
             shortSummary = "菜鸟驿站",
             sourcePackage = "com.cainiao.wireless",
-            actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+            actionType = ProactiveActions.ACTION_COPY_CODE,
             actionPayloadJson = """{"code":"3-2-1048"}""",
             ttlMs = 30 * 60_000L,
             cooldownMs = 15 * 60_000L,
@@ -229,7 +228,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "取件码 9900",
                     shortSummary = "丰巢",
-                    actionType = ProactiveProposalRepository.ACTION_COPY_CODE,
+                    actionType = ProactiveActions.ACTION_COPY_CODE,
                     actionPayloadJson = """{"code":"9900"}""",
                 ),
             ).proposal,
@@ -254,7 +253,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "笔记提醒建议",
                     shortSummary = "明天9点开会",
-                    actionType = ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK,
+                    actionType = ProactiveActions.ACTION_CREATE_REMINDER_TASK,
                     actionPayloadJson = """{"quote":"明天9点开会","dueAt":${now + 3_600_000L}}""",
                 ),
             ).proposal,
@@ -309,17 +308,15 @@ class ProactiveInboxAndMigrationTest {
             headsUpNotifier = { _, _, _, _ -> },
         )
 
-        val emitted = NotebookAutomation.emitReminderProposal(
-            context = context,
+        val emitted = repo.emitNotebookReminderProposal(
             noteId = "note-42",
             quote = "明天上午9点提醒我提交周报",
             dueAt = now + 19 * 3_600_000L,
             zoneId = zone.id,
-            repository = repo,
         )
         assertNotNull(emitted)
         assertEquals(ProactiveProposalCategory.NOTEBOOK, emitted!!.parsedCategory())
-        assertEquals(ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK, emitted.actionType)
+        assertEquals(ProactiveActions.ACTION_CREATE_REMINDER_TASK, emitted.actionType)
         assertFalse(emitted.shortSummary.isBlank())
         assertTrue(emitted.shortSummary.length <= 12)
         assertEquals(1, repo.listActive().size)
@@ -376,13 +373,14 @@ class ProactiveInboxAndMigrationTest {
         )
         val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            ProactiveProposalRepository.installPluginWatcherBridge(
+            val emitter = ProactiveProposalRepository.pluginWatcherEmitter(
                 context = context,
                 scope = bridgeScope,
                 repositoryProvider = { repo },
             )
             val engine = Plugin2WatcherEngine(
-                appContext = context,
+                defaultEmitter = { emitter },
+                invocationScope = { RunInvocationContext.currentOrEmpty() },
                 store = store,
                 snapshotFile = File(temp.newFolder("bridge_snaps"), "watcher_snapshots.json"),
                 handlerInvoker = { _, _, _ ->
@@ -422,7 +420,7 @@ class ProactiveInboxAndMigrationTest {
             delay(50)
             assertEquals(1, repo.listActive().size)
         } finally {
-            Plugin2WatcherEngine.globalProposalEmitter = null
+            bridgeScope.cancel()
             runCatching { store.uninstall(pluginId) }
         }
     }
@@ -450,7 +448,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "早报 · 12月6日",
                     shortSummary = "2日程 · 1行程",
-                    actionType = ProactiveProposalRepository.ACTION_OPEN_DIGEST,
+                    actionType = ProactiveActions.ACTION_OPEN_DIGEST,
                     actionPayloadJson = JSONObject()
                         .put("date", "2026-12-06")
                         .put("meetingCount", 2)
@@ -477,7 +475,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "截屏快捷处理",
                     shortSummary = "提文字",
-                    actionType = ProactiveProposalRepository.ACTION_SCREENSHOT_QUICK_ACTIONS,
+                    actionType = ProactiveActions.ACTION_SCREENSHOT_QUICK_ACTIONS,
                     actionPayloadJson = """{"mediaUri":"content://media/external/images/media/42","displayName":"Screenshot_1.png"}""",
                 ),
             ).proposal,
@@ -497,7 +495,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "CA1234 登机口更新",
                     shortSummary = "登机口 B12",
-                    actionType = ProactiveProposalRepository.ACTION_OPEN_TRAVEL_BRIEF,
+                    actionType = ProactiveActions.ACTION_OPEN_TRAVEL_BRIEF,
                     actionPayloadJson = """{"number":"CA1234","gate":"登机口 B12","origin":"北京","destination":"上海"}""",
                 ),
             ).proposal,
@@ -516,7 +514,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "续费扣款 ¥25.00",
                     shortSummary = "核对自动续费",
-                    actionType = ProactiveProposalRepository.ACTION_REVIEW_BILL,
+                    actionType = ProactiveActions.ACTION_REVIEW_BILL,
                     actionPayloadJson = """{"label":"云盘会员","amount":"25.00","isRenewal":true}""",
                 ),
             ).proposal,
@@ -535,7 +533,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "会前准备 · 架构评审",
                     shortSummary = "15分钟后开始",
-                    actionType = ProactiveProposalRepository.ACTION_PREPARE_MEETING_BRIEF,
+                    actionType = ProactiveActions.ACTION_PREPARE_MEETING_BRIEF,
                     actionPayloadJson = """{"title":"架构评审","location":"3F 会议室"}""",
                 ),
             ).proposal,
@@ -555,7 +553,7 @@ class ProactiveInboxAndMigrationTest {
                     title = "价格提醒",
                     shortSummary = "耳机降价",
                     sourcePackage = "plugin2:dev.price_watch",
-                    actionType = ProactiveProposalRepository.ACTION_LOCAL_REVIEW_ONLY,
+                    actionType = ProactiveActions.ACTION_LOCAL_REVIEW_ONLY,
                     actionPayloadJson = """{"pluginId":"dev.price_watch","page":"pages/detail.html"}""",
                 ),
             ).proposal,
@@ -588,7 +586,7 @@ class ProactiveInboxAndMigrationTest {
                     urgency = ProactiveProposalUrgency.NORMAL,
                     title = "笔记提醒",
                     shortSummary = "提交周报",
-                    actionType = ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK,
+                    actionType = ProactiveActions.ACTION_CREATE_REMINDER_TASK,
                     actionPayloadJson = """{"quote":"提交周报","dueAt":${now + 7_200_000L}}""",
                 ),
             ).proposal,
@@ -618,7 +616,7 @@ class ProactiveInboxAndMigrationTest {
         urgency = ProactiveProposalUrgency.NORMAL,
         title = "笔记提醒",
         shortSummary = "确认",
-        actionType = ProactiveProposalRepository.ACTION_CREATE_REMINDER_TASK,
+        actionType = ProactiveActions.ACTION_CREATE_REMINDER_TASK,
         actionPayloadJson = payload,
     )
 

@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.mangi.nexo.agent.prompt.loadPromptPreviewScope
+import io.github.mangi.nexo.agent.prompt.previewModelForTarget
+import io.github.mangi.nexo.agent.prompt.promptPreviewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.prompt.PromptBlockPosition
 import io.github.mangi.nexo.agent.prompt.PromptInjectionResolver
 import io.github.mangi.nexo.agent.prompt.PromptMacroContext
@@ -31,13 +33,7 @@ import io.github.mangi.nexo.agent.prompt.PromptRunScope
 import io.github.mangi.nexo.agent.prompt.PromptScopeType
 import io.github.mangi.nexo.agent.prompt.PromptStage
 import io.github.mangi.nexo.agent.prompt.PromptTarget
-import io.github.mangi.nexo.agent.prompt.PromptWirePreviewBuilder
-import io.github.mangi.nexo.agent.roleplay.RoleplayRunContext
-import io.github.mangi.nexo.data.model.GeminiProviderSetting
-import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
-import io.github.mangi.nexo.data.model.OpenAiEndpointMode
-import io.github.mangi.nexo.data.model.runtimeProviderType
-import io.github.mangi.nexo.data.repository.CharacterRepository
+import io.github.mangi.nexo.agent.prompt.promptWirePreviewBuilder
 import io.github.mangi.nexo.ui.components.DetailListRow
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference
@@ -81,24 +77,7 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
         }
     }
     val model = selectedPair?.let { (provider, selectedModel) ->
-        ModelConfig(
-            providerId = provider.id,
-            providerName = provider.name,
-            providerType = provider.runtimeProviderType,
-            providerSourceType = provider.sourceType,
-            model = selectedModel.modelId,
-            modelDisplayName = selectedModel.displayName,
-            contextWindow = selectedModel.effectiveContextWindow,
-            systemPrompt = provider.systemPrompt.orEmpty(),
-            openAiEndpointMode = (provider as? OpenAiCompatibleProviderSetting)?.endpointMode
-                ?: OpenAiEndpointMode.CHAT_COMPLETIONS,
-            geminiEndpointMode = (provider as? GeminiProviderSetting)?.geminiEndpointMode.orEmpty(),
-            supportsTools = selectedModel.supportsTools,
-            reasoningEffort = io.github.mangi.nexo.data.model.ReasoningEffort.DEFAULT,
-            reasoningCapabilities = selectedModel.reasoningCapabilitiesOverride ?: selectedModel.reasoningCapabilities,
-            baseUrl = "",
-            apiKey = "",
-        )
+        promptPreviewModel(provider, selectedModel)
     }
 
     var previewTab by rememberSaveable { mutableIntStateOf(0) }
@@ -124,53 +103,20 @@ internal fun PromptAssemblyPreviewScreen(store: PromptInjectionUiStore, onBack: 
 
     LaunchedEffect(targetJson, selectedProviderId, selectedModelRecordId) {
         loading = true
-        var scope = when (target.type) {
-            PromptScopeType.GLOBAL, PromptScopeType.PROVIDER, PromptScopeType.MODEL -> PromptRunScope()
-            PromptScopeType.PROJECT -> PromptRunScope(projectId = target.primaryId)
-            PromptScopeType.CONVERSATION -> PromptRunScope(conversationId = target.primaryId)
-            PromptScopeType.SUBAGENT -> PromptRunScope(subagentName = target.primaryId)
-            PromptScopeType.MEETING -> PromptRunScope(meetingRoomId = target.primaryId)
-            PromptScopeType.MEETING_PARTICIPANT -> PromptRunScope(
-                meetingRoomId = target.primaryId,
-                meetingParticipant = target.secondaryId,
-            )
-            PromptScopeType.CHARACTER -> PromptRunScope(characterId = target.primaryId)
-            PromptScopeType.AUTOMATION -> PromptRunScope(automationId = target.primaryId)
-        }
         macros = PromptMacroContext()
-        if (scope.conversationId.isNotBlank()) {
-            runCatching { RoleplayRunContext.resolve(context, scope.conversationId, model?.knownContextWindow, false) }
-                .getOrNull()?.let { role ->
-                    scope = scope.copy(characterId = role.characterId)
-                    macros = PromptMacroContext(role.card, role.userName, role.userDescription)
-                }
-        } else if (scope.characterId.isNotBlank()) {
-            CharacterRepository.initialize(context)
-            runCatching { CharacterRepository.get(scope.characterId) }.getOrNull()?.let {
-                macros = PromptMacroContext(it.card)
-            }
-        }
-        runScope = scope
+        val preview = loadPromptPreviewScope(context, target, model?.knownContextWindow)
+        macros = preview.macros
+        runScope = preview.scope
         loading = false
     }
 
-    val effectiveModel = when {
-        target.type == PromptScopeType.PROVIDER -> (model ?: ModelConfig(
-            providerId = target.primaryId,
-            providerName = store.targetTitle(target),
-            model = "",
-            systemPrompt = "",
-            baseUrl = "",
-            apiKey = "",
-        )).copy(providerId = target.primaryId, providerName = store.targetTitle(target))
-        else -> model
-    }
+    val effectiveModel = previewModelForTarget(model, target) { store.targetTitle(target) }
     val resolved = effectiveModel?.let {
         PromptInjectionResolver.resolve(store.config, it, runScope.copy(stage = stage), macros)
     }
     val wirePreview = remember(effectiveModel, resolved, previewTab) {
         if (previewTab == 1 && effectiveModel != null && resolved != null) {
-            runCatching { PromptWirePreviewBuilder.build(effectiveModel, resolved) }.getOrElse {
+            runCatching { promptWirePreviewBuilder.build(effectiveModel, resolved) }.getOrElse {
                 io.github.mangi.nexo.agent.prompt.PromptWirePreview("暂无法试排", listOf(it.message ?: "请检查模板与模型设置"), "{}", 0)
             }
         } else null

@@ -208,11 +208,17 @@ fun isForbiddenAddress(address: InetAddress): Boolean {
     return true
 }
 
+private fun HttpUrl.isManualPeerEndpoint(): Boolean =
+    scheme == "https" || (scheme == "http" && isLocalEndpointHost(host))
+
+fun isManualPeerEndpointAllowed(rawUrl: String): Boolean =
+    rawUrl.toHttpUrlOrNull()?.isManualPeerEndpoint() == true
+
 /** Manual URL/DNS checks for peer endpoints; bound-origin A2A calls use the bound-origin methods. */
 fun a2aPeerPolicyForManualEndpoint(rawUrl: String): A2APeerPolicy {
     val url = rawUrl.toHttpUrlOrNull() ?: throw A2AProtocolException("Invalid A2A URL")
-    val localHttp = url.scheme == "http" && isLocalEndpointHost(url.host)
-    if (url.scheme != "https" && !localHttp) {
+    val localHttp = url.scheme == "http"
+    if (!url.isManualPeerEndpoint()) {
         throw A2AProtocolException("Only HTTPS or an exact private-network HTTP endpoint may be used")
     }
     return A2APeerPolicy(

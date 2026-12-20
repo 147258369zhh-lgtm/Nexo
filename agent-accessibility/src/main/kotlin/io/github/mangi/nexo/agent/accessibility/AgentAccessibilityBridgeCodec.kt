@@ -11,6 +11,26 @@ import org.json.JSONObject
  * Pure JSON serialization helpers shared between the `:accessibility` Binder server and main-process client.
  */
 object AgentAccessibilityBridgeCodec {
+    internal fun encodeHistory(h: AccessibilityConnectionHistory): JSONObject = JSONObject()
+        .put("connected", h.connected)
+        .put("disconnectCount", h.disconnectCount)
+        .apply {
+            h.lastConnectedAtMs?.let { put("lastConnectedAtMs", it) }
+            h.lastDisconnectedAtMs?.let { put("lastDisconnectedAtMs", it) }
+            h.connectionBootCount?.let { put("connectionBootCount", it) }
+            h.lastDisconnectReason?.let { put("lastDisconnectReason", it.name) }
+        }
+
+    internal fun decodeHistory(o: JSONObject): AccessibilityConnectionHistory = AccessibilityConnectionHistory(
+        connected = o.optBoolean("connected", false),
+        lastConnectedAtMs = if (o.has("lastConnectedAtMs") && !o.isNull("lastConnectedAtMs")) o.optLong("lastConnectedAtMs") else null,
+        lastDisconnectedAtMs = if (o.has("lastDisconnectedAtMs") && !o.isNull("lastDisconnectedAtMs")) o.optLong("lastDisconnectedAtMs") else null,
+        connectionBootCount = if (o.has("connectionBootCount") && !o.isNull("connectionBootCount")) o.optInt("connectionBootCount") else null,
+        disconnectCount = o.optInt("disconnectCount", 0),
+        lastDisconnectReason = o.optString("lastDisconnectReason").takeIf { it.isNotBlank() }
+            ?.let { runCatching { AccessibilityDisconnectReason.valueOf(it) }.getOrNull() },
+    )
+
     fun encodeNodeActionResult(r: NodeActionResult): JSONObject = JSONObject()
         .put("ok", r.ok)
         .put("code", r.code)

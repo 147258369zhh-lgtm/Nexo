@@ -4,9 +4,9 @@ import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.app.Application
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.roleplay.RoleplayBinding
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.nexo.agent.roleplay.RoleplayMessageState
-import io.github.mangi.nexo.agent.roleplay.RoleplayReplyRevision
+import io.github.mangi.nexo.data.model.RoleplayMessageLink
+import io.github.mangi.nexo.data.model.RoleplayMessageState
+import io.github.mangi.nexo.data.model.RoleplayReplyRevision
 import io.github.mangi.nexo.data.db.*
 import io.github.mangi.nexo.ui.model.*
 import kotlinx.coroutines.Dispatchers

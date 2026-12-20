@@ -31,9 +31,9 @@ android {
 }
 
 dependencies {
-    api(project(":agent-run"))
-    api(project(":core-runtime"))
-    api(project(":agent-browser"))
+    implementation(project(":agent-run"))
+    implementation(project(":core-runtime"))
+    implementation(project(":agent-browser"))
     implementation(libs.androidx.webkit)
     api(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)

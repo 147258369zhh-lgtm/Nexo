@@ -45,8 +45,8 @@ class RuntimeVoiceSupplementTest {
                 queue.javaClass.getDeclaredField("executor").apply { isAccessible = true }.get(queue) as java.util.concurrent.ExecutorService
             }
             val registry = AgentRuntimeService::class.java.getDeclaredField("runs").apply { isAccessible = true }.get(service) as RuntimeRunRegistry<RuntimeServiceRun>
-            val handlerType = Class.forName("io.github.mangi.nexo.agent.runtime.AgentRuntimeService\$IncomingHandler")
-            val handler = handlerType.getDeclaredConstructor(AgentRuntimeService::class.java).apply { isAccessible = true }.newInstance(service) as Handler
+            val handler = AgentRuntimeService::class.java.getDeclaredField("incomingHandler")
+                .apply { isAccessible = true }.get(service) as Handler
             NexoExecutionStore(context).use { store ->
                 val request = AgentRuntimeWire.RunRequest("voice-active", "Read the report", config, emptyList(),
                     handoff = AgentRuntimeWire.EntryHandoff("voice", AgentRuntimeWire.NEXO_VOICE_HANDOFF_SOURCE,

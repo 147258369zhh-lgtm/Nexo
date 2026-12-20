@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.capability
 
+import io.github.mangi.nexo.agent.tool.DisplayRoutingException
+import io.github.mangi.nexo.agent.permission.setProtectedPackagesProviderForTests
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.device.RootAccess
@@ -11,6 +13,7 @@ import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
+import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
@@ -63,7 +66,7 @@ class NexoExecutionGateTest {
         try {
             AgentPermissionPolicy.setMode(AgentPermissionMode.MANUAL_APPROVAL)
             for (unreadable in listOf(false, true)) {
-                AgentPermissionPolicy.setProtectedPackagesProviderForTests { emptySet() }
+                setProtectedPackagesProviderForTests { emptySet() }
                 val call = async(Dispatchers.Default) {
                     NexoExecutionGate.authorize(context, request(), "terminal",
                         JSONObject().put("command", target), AgentRunController(), System.currentTimeMillis() + 60_000)
@@ -71,7 +74,7 @@ class NexoExecutionGateTest {
                 try {
                     val approval = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
                     assertEquals("runtime_tool:terminal", approval.capabilityId)
-                    AgentPermissionPolicy.setProtectedPackagesProviderForTests {
+                    setProtectedPackagesProviderForTests {
                         if (unreadable) throw java.io.IOException("disk")
                         setOf(target)
                     }
@@ -84,20 +87,37 @@ class NexoExecutionGateTest {
                 }
             }
         } finally {
-            AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+            setProtectedPackagesProviderForTests(null)
             AgentPermissionPolicy.setMode(original)
         }
     }
 
+    @Test fun disconnectedDisplayStopsBeforeApprovalAndNeverFallsBackToTheMainScreen() = runBlocking {
+        var observations = 0
+        val denied = NexoExecutionGate.authorize(
+            context, request(), "tap",
+            JSONObject().put("x", 500).put("y", 1880).put("coordinate_space", "screen"),
+            AgentRunController(), System.currentTimeMillis() + 60_000,
+            inspectGui = { _, _ ->
+                observations++
+                throw DisplayRoutingException()
+            },
+        ) as CapabilityAuthorization.Denied
+        assertEquals(1, observations)
+        assertEquals("DISPLAY_GONE", denied.code)
+        assertEquals(DisplayRoutingException().message, denied.reason)
+        assertNull(NexoAppControlConfirmation.pending.value)
+    }
+
     @Test fun unavailableProtectionListStopsToolsBeforeApproval() = runBlocking {
-        AgentPermissionPolicy.setProtectedPackagesProviderForTests { throw java.io.IOException("disk") }
+        setProtectedPackagesProviderForTests { throw java.io.IOException("disk") }
         try {
             val denied = NexoExecutionGate.authorize(context, request(), "memory_get", JSONObject(),
                 AgentRunController(), System.currentTimeMillis() + 60_000) as CapabilityAuthorization.Denied
             assertEquals("PROTECTED_PACKAGES_UNAVAILABLE", denied.code)
             assertNull(NexoAppControlConfirmation.pending.value)
         } finally {
-            AgentPermissionPolicy.setProtectedPackagesProviderForTests(null)
+            setProtectedPackagesProviderForTests(null)
         }
     }
 
@@ -267,19 +287,19 @@ class NexoExecutionGateTest {
             AgentRunController(), System.currentTimeMillis() + 60_000)
         assertEquals("PLAN_MODE_SIDE_EFFECT_DENIED", (denied as CapabilityAuthorization.Denied).code)
         assertNull(NexoAppControlConfirmation.pending.value)
-        assertTrue(NexoExecutionGate.planModeAllows(RunMode.PLAN, "plan_manage", descriptor("plan_manage", EffectClass.REVERSIBLE_WRITE)))
-        assertTrue(NexoExecutionGate.planModeAllows(RunMode.PLAN, "read_file", descriptor("read_file", EffectClass.READ)))
-        assertFalse(NexoExecutionGate.planModeAllows(RunMode.PLAN, "terminal", descriptor("terminal", EffectClass.HIGH_RISK)))
-        assertFalse(NexoExecutionGate.planModeAllows(RunMode.PLAN, "plugin__external__time", null))
-        assertTrue(NexoExecutionGate.planModeAllows(RunMode.GOAL, "write_file", descriptor("write_file", EffectClass.REVERSIBLE_WRITE)))
+        assertTrue(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "plan_manage", descriptor("plan_manage", EffectClass.REVERSIBLE_WRITE)))
+        assertTrue(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "read_file", descriptor("read_file", EffectClass.READ)))
+        assertFalse(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "terminal", descriptor("terminal", EffectClass.HIGH_RISK)))
+        assertFalse(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "plugin__external__time", null))
+        assertTrue(toolExecutionPolicy.planModeAllows(RunMode.GOAL, "write_file", descriptor("write_file", EffectClass.REVERSIBLE_WRITE)))
     }
 
     @Test fun planningCanInspectButCannotStartAStoredGoal() {
         assertTrue(NexoToolEffectClassifier.isProvenReadOnlyCall("terminal", JSONObject().put("command", "/system/bin/id -u")))
         assertFalse(NexoToolEffectClassifier.isProvenReadOnlyCall("terminal", JSONObject().put("command", "/system/bin/id -u; touch project.txt")))
-        assertFalse(NexoExecutionGate.planModeAllows(RunMode.PLAN, "goal_manage", descriptor("goal_manage", EffectClass.REVERSIBLE_WRITE),
+        assertFalse(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "goal_manage", descriptor("goal_manage", EffectClass.REVERSIBLE_WRITE),
             JSONObject().put("action", "transition").put("transition", "start_running")))
-        assertFalse(NexoExecutionGate.planModeAllows(RunMode.PLAN, "goal_manage", descriptor("goal_manage", EffectClass.REVERSIBLE_WRITE),
+        assertFalse(toolExecutionPolicy.planModeAllows(RunMode.PLAN, "goal_manage", descriptor("goal_manage", EffectClass.REVERSIBLE_WRITE),
             JSONObject().put("action", "increase_budget")))
     }
 
@@ -324,8 +344,11 @@ class NexoExecutionGateTest {
             "http://127.0.0.1:9/a2a", null, A2A_PROTOCOL_VERSION, null, "MANUAL_ALLOWLIST",
             """{"description":"Remote reports"}""", true, 1, 1)
         try {
-            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()),
-                A2ARunSnapshot(listOf(peer)).bindings(context)).use { hosts ->
+            val bindings = A2ARunSnapshot(listOf(peer)).bindings(
+                context, { A2ADatabase.get(it).dao() },
+                RuntimeInvocationScope::controller, RuntimeInvocationScope::isEgressRecipientCurrent,
+            )
+            NexoRunHosts(InMemoryCapabilityDirectory(emptyList()), bindings).use { hosts ->
                 val status = A2ARunSnapshot.toolName(peer.id, "status")
                 val descriptor = hosts.describe(status)!!
                 assertEquals(EffectClass.READ, descriptor.effectClass)

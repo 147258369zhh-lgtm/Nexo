@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.mangi.nexo.agent.runtime.supplementMessageId
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.voice.AssistantOverlayProjection
@@ -31,7 +32,7 @@ internal class AssistantOverlayRunProjection : AssistantOverlayProjection {
         var phase = state.phase
         when (event) {
             is AgentEvent.UserSupplementReceived -> {
-                val id = "user-$runId-supplement-${event.index}"
+                val id = supplementMessageId(runId, event.index)
                 if (messages.none { it.id == id }) {
                     messages = messages + UserMessageUi(id = id, content = event.text)
                 }

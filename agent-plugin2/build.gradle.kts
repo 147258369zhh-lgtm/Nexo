@@ -32,17 +32,17 @@ android {
 }
 
 dependencies {
-    implementation(project(":agent-browser"))
     implementation(project(":agent-media"))
     implementation(project(":agent-network"))
-    api(project(":agent-web"))
+    implementation(project(":agent-web"))
     implementation(project(":agent-terminal"))
-    api(project(":agent-skill"))
+    implementation(project(":agent-skill"))
     implementation(libs.jsoup)
     implementation(project(":core-runtime"))
-    api(project(":agent-model"))
-    api(project(":plugin-runtime"))
+    implementation(project(":agent-model"))
+    implementation(project(":plugin-runtime"))
     implementation(libs.androidx.core)
+    implementation(libs.androidx.webkit)
     implementation(libs.commons.compress)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
