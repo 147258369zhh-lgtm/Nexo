@@ -200,6 +200,63 @@ class PublicGitHubSkillSourceTest {
         source.close()
     }
 
+    @Test
+    fun `rate limited inspection pins codeload archive and scopes skills`() {
+        val requests = mutableListOf<Request>()
+        val client = fakeClient { request ->
+            requests += request
+            if (request.url.host == "api.github.com") {
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(403)
+                    .message("Forbidden").body(ByteArray(0).toResponseBody()).build()
+            } else {
+                response(request, archive(COMMIT_SHA).toResponseBody("application/zip".toMediaType()))
+            }
+        }
+        PublicGitHubSkillSource(temporaryFolder.root, client).use { source ->
+            val repository = GitHubSkillRepository(OWNER, REPOSITORY, "main", "skills")
+            val inspection = source.inspect(repository, includePluginManifests = true)
+            assertEquals(COMMIT_SHA, inspection.commitSha)
+            assertEquals(listOf("skills/alpha"), inspection.candidates.map { it.path })
+            assertTrue(inspection.pluginManifests.isEmpty())
+            assertTrue(inspection.pluginManifestsTruncated)
+            source.downloadArchive(repository.copy(ref = inspection.commitSha)).use { archive ->
+                assertEquals(COMMIT_SHA, archive.commitSha)
+            }
+        }
+        assertTrue(requests.any { it.url.encodedPath.endsWith("/zip/$COMMIT_SHA") })
+    }
+
+    @Test
+    fun `rate limited fallback rejects missing and mismatched archive commit`() {
+        for (comment in listOf("", "2".repeat(40))) {
+            val client = fakeClient { request ->
+                if (request.url.host == "api.github.com") {
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(429)
+                        .message("Limited").body(ByteArray(0).toResponseBody()).build()
+                } else response(request, archive(comment).toResponseBody())
+            }
+            PublicGitHubSkillSource(temporaryFolder.root, client).use { source ->
+                val failure = assertThrows(GitHubSkillSourceException::class.java) {
+                    source.downloadArchive(GitHubSkillRepository(OWNER, REPOSITORY, COMMIT_SHA))
+                }
+                assertEquals(if (comment.isEmpty()) "INVALID_GITHUB_RESPONSE" else "GITHUB_COMMIT_MISMATCH", failure.code)
+            }
+        }
+    }
+
+    private fun archive(comment: String): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(output).use { zip ->
+            zip.setComment(comment)
+            for (path in listOf("skills-$COMMIT_SHA/skills/alpha/SKILL.md", "skills-$COMMIT_SHA/skills/plugin.json")) {
+                zip.putNextEntry(java.util.zip.ZipEntry(path))
+                zip.write("test".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
+    }
+
     private fun fakeClient(handler: (Request) -> Response): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor { chain -> handler(chain.request()) }

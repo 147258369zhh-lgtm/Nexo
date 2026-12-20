@@ -27,7 +27,7 @@ import io.github.mangi.nexo.agent.mcp.oauthCheck
 import io.github.mangi.nexo.agent.mcp.requirePublicOAuthHost
 import io.github.mangi.nexo.agent.mcp.validateMcpProtectedEndpoint
 import io.github.mangi.nexo.data.model.McpCredential
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import androidx.room.RoomDatabase
 import io.github.mangi.nexo.data.db.McpServerDao
 import io.github.mangi.nexo.data.db.toDomain

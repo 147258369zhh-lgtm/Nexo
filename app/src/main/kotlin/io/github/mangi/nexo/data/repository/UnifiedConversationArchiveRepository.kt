@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.data.db.NexoDatabase
 import io.github.mangi.nexo.fork.conversations.ConversationExtensionDatabase
 import io.github.mangi.nexo.fork.conversations.ConversationExtensionRepository

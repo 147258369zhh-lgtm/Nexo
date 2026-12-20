@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.data.db
 
-import android.database.Cursor
 import java.io.InputStream
 
 /** JSON 解码器逐块消费正文，避免先拼接整份字符串再创建第二份对象图。 */
@@ -11,11 +10,14 @@ fun ChunkedTextDao.openTextStream(table: String, owner: String, field: String, s
     val count = sizes[0].toInt()
     val length = sizes[1].toInt()
     check(count > 0 && length > 0) { "Invalid history payload size" }
-    return ChunkedTextInputStream(textChunkCursor(table, owner, field), count, length)
+    return ChunkedTextInputStream(this, table, owner, field, count, length)
 }
 
 private class ChunkedTextInputStream(
-    private val cursor: Cursor,
+    private val dao: ChunkedTextDao,
+    private val table: String,
+    private val owner: String,
+    private val field: String,
     private val expectedCount: Int,
     private val expectedLength: Int,
 ) : InputStream() {
@@ -39,14 +41,15 @@ private class ChunkedTextInputStream(
 
     private fun ensureChunk(): Boolean {
         while (position == chunk.size && !ended) {
-            if (!cursor.moveToNext()) {
+            val row = dao.textChunkBlocking(table, owner, field, chunkCount)
+            if (row == null) {
                 check(chunkCount == expectedCount && textLength == expectedLength) { "History payload length mismatch" }
                 ended = true
                 chunk = byteArrayOf()
                 break
             }
-            check(cursor.getInt(0) == chunkCount && chunkCount < expectedCount) { "History payload chunk out of order" }
-            val text = cursor.getString(1)
+            check(row.chunkIndex == chunkCount && chunkCount < expectedCount) { "History payload chunk out of order" }
+            val text = row.content
             textLength += text.length
             check(textLength <= expectedLength) { "History payload length mismatch" }
             chunk = text.toByteArray(Charsets.UTF_8)
@@ -56,5 +59,4 @@ private class ChunkedTextInputStream(
         return !ended
     }
 
-    override fun close() = cursor.close()
 }

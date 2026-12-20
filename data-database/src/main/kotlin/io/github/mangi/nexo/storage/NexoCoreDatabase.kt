@@ -6,7 +6,12 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.driver.SupportSQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import io.github.mangi.nexo.agent.memory.kb.KnowledgeFullText
 import io.github.mangi.nexo.agent.memory.MemoryAutomationDao
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingRow
 import io.github.mangi.nexo.agent.memory.MemoryEntityEdge
@@ -112,7 +117,7 @@ import io.github.mangi.nexo.fork.projects.ProjectSubjectBindingEntity
     version = DatabaseRegistry.CORE_DB_VERSION,
     exportSchema = true,
 )
-abstract class NexoCoreDatabase : RoomDatabase() {
+abstract class NexoCoreDatabase : RoomDatabase(), DriverBackedStore {
     abstract fun legacyPreferenceDao(): LegacyPreferenceDao
     abstract fun conversationDao(): ConversationDao
     abstract fun providerDao(): ProviderDao
@@ -134,9 +139,9 @@ abstract class NexoCoreDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME: String = DatabaseRegistry.CORE_DB_NAME
 
-        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+        val MIGRATION_1_2: Migration = object : CoreMigration(1, 2) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `credential_vault_entries` (" +
                         "`id` TEXT NOT NULL, " +
                         "`label` TEXT NOT NULL, " +
@@ -152,23 +157,23 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                         "`last_used_at` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`id`))",
                 )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_host` ON `credential_vault_entries` (`host`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_kind` ON `credential_vault_entries` (`kind`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_host_kind` ON `credential_vault_entries` (`host`, `kind`)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_host` ON `credential_vault_entries` (`host`)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_kind` ON `credential_vault_entries` (`kind`)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_credential_vault_entries_host_kind` ON `credential_vault_entries` (`host`, `kind`)")
             }
         }
 
-        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `duration_ms` INTEGER DEFAULT NULL")
-                db.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `first_text_ms` INTEGER DEFAULT NULL")
-                db.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `model_name` TEXT DEFAULT NULL")
+        val MIGRATION_2_3: Migration = object : CoreMigration(2, 3) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `duration_ms` INTEGER DEFAULT NULL")
+                connection.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `first_text_ms` INTEGER DEFAULT NULL")
+                connection.execSQL("ALTER TABLE `conversation_messages` ADD COLUMN `model_name` TEXT DEFAULT NULL")
             }
         }
 
-        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+        val MIGRATION_3_4: Migration = object : CoreMigration(3, 4) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `kb_documents` (" +
                         "`id` TEXT NOT NULL, " +
                         "`title` TEXT NOT NULL, " +
@@ -184,9 +189,9 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                         "`updated_at` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`id`))",
                 )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_documents_updated_at` ON `kb_documents` (`updated_at`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_documents_source_type` ON `kb_documents` (`source_type`)")
-                db.execSQL(
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_documents_updated_at` ON `kb_documents` (`updated_at`)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_documents_source_type` ON `kb_documents` (`source_type`)")
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `kb_chunks` (" +
                         "`id` TEXT NOT NULL, " +
                         "`document_id` TEXT NOT NULL, " +
@@ -199,8 +204,8 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                         "PRIMARY KEY(`id`), " +
                         "FOREIGN KEY(`document_id`) REFERENCES `kb_documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
                 )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_chunks_document_id_chunk_index` ON `kb_chunks` (`document_id`, `chunk_index`)")
-                db.execSQL(
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_chunks_document_id_chunk_index` ON `kb_chunks` (`document_id`, `chunk_index`)")
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `kb_tables` (" +
                         "`id` TEXT NOT NULL, " +
                         "`name` TEXT NOT NULL, " +
@@ -210,8 +215,8 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                         "`updated_at` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`id`))",
                 )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_tables_updated_at` ON `kb_tables` (`updated_at`)")
-                db.execSQL(
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_tables_updated_at` ON `kb_tables` (`updated_at`)")
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `kb_table_rows` (" +
                         "`id` TEXT NOT NULL, " +
                         "`table_id` TEXT NOT NULL, " +
@@ -222,37 +227,48 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                         "PRIMARY KEY(`id`), " +
                         "FOREIGN KEY(`table_id`) REFERENCES `kb_tables`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
                 )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_table_rows_table_id_updated_at` ON `kb_table_rows` (`table_id`, `updated_at`)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_kb_table_rows_table_id_updated_at` ON `kb_table_rows` (`table_id`, `updated_at`)")
             }
         }
 
-        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `model_providers` ADD COLUMN `allow_insecure_http` INTEGER NOT NULL DEFAULT 0")
+        val MIGRATION_4_5: Migration = object : CoreMigration(4, 5) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `model_providers` ADD COLUMN `allow_insecure_http` INTEGER NOT NULL DEFAULT 0")
             }
         }
 
-        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `supports_image_editing` INTEGER")
-                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_provider_name` TEXT")
-                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_count` INTEGER")
-                db.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_pins_json` TEXT NOT NULL DEFAULT '[]'")
+        val MIGRATION_5_6: Migration = object : CoreMigration(5, 6) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `provider_models` ADD COLUMN `supports_image_editing` INTEGER")
+                connection.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_provider_name` TEXT")
+                connection.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_count` INTEGER")
+                connection.execSQL("ALTER TABLE `provider_models` ADD COLUMN `upstream_account_pins_json` TEXT NOT NULL DEFAULT '[]'")
             }
         }
 
-        internal fun MIGRATION_6_7(context: Context): Migration = object : Migration(6, 7) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                NotebookExport.export(context, db)
-                db.execSQL(
+        internal fun MIGRATION_6_7(context: Context): Migration = object : CoreMigration(6, 7) {
+            override fun migrate(connection: SQLiteConnection) {
+                NotebookExport.export(context, connection)
+                connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `migrated_preferences` (" +
                         "`namespace` TEXT NOT NULL, `key` TEXT NOT NULL, `type` TEXT NOT NULL, `value` TEXT NOT NULL, " +
                         "PRIMARY KEY(`namespace`, `key`))",
                 )
                 listOf("notes", "folders", "versions", "notebook_metadata").forEach { table ->
-                    db.execSQL("DROP TABLE IF EXISTS `$table`")
+                    connection.execSQL("DROP TABLE IF EXISTS `$table`")
                 }
             }
+        }
+
+        internal val MIGRATION_7_8: Migration = object : CoreMigration(7, 8) {
+            override fun migrate(connection: SQLiteConnection) {
+                installSearch(connection)
+            }
+        }
+
+        private fun installSearch(connection: SQLiteConnection) {
+            CoreMemoryFullText.install(connection)
+            KnowledgeFullText.install(connection)
         }
 
         @Volatile
@@ -282,16 +298,18 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                     NexoCoreDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7(app))
+                    .setDriver(BundledSQLiteDriver())
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7(app), MIGRATION_7_8)
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
+                        override fun onCreate(connection: SQLiteConnection) {
                             NotebookExport.exportLegacyIfPresent(app)
-                            installCoreTriggers(db)
+                            installSearch(connection)
+                            installCoreTriggers(connection)
                         }
 
-                        override fun onOpen(db: SupportSQLiteDatabase) {
-                            installCoreTriggers(db)
-                            LegacyKnowledgeGraphRepair.run(db)
+                        override fun onOpen(connection: SQLiteConnection) {
+                            installCoreTriggers(connection)
+                            LegacyKnowledgeGraphRepair.run(connection)
                         }
                     })
                     .build()
@@ -302,6 +320,19 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                     }
             }
         }
+
+        @VisibleForTesting
+        fun inMemoryForTests(context: Context): NexoCoreDatabase =
+            Room.inMemoryDatabaseBuilder(context, NexoCoreDatabase::class.java)
+                .setDriver(BundledSQLiteDriver())
+                .allowMainThreadQueries()
+                .addCallback(object : Callback() {
+                    override fun onCreate(connection: SQLiteConnection) {
+                        installSearch(connection)
+                        installCoreTriggers(connection)
+                    }
+                })
+                .build()
 
         fun isOpen(): Boolean = instance != null
 
@@ -315,7 +346,7 @@ abstract class NexoCoreDatabase : RoomDatabase() {
             }
         }
 
-        internal fun installCoreTriggers(database: SupportSQLiteDatabase) {
+        internal fun installCoreTriggers(database: SQLiteConnection) {
             mapOf(
                 "conversation_context_checkpoints" to "conversation_id",
                 "conversation_messages" to "id",
@@ -339,4 +370,9 @@ abstract class NexoCoreDatabase : RoomDatabase() {
             )
         }
     }
+}
+
+private abstract class CoreMigration(from: Int, to: Int) : Migration(from, to) {
+    final override fun migrate(db: SupportSQLiteDatabase) = migrate(SupportSQLiteConnection(db))
+    abstract override fun migrate(connection: SQLiteConnection)
 }

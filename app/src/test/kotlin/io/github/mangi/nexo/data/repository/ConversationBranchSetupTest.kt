@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.data.repository
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.data.db.*
 import io.github.mangi.nexo.fork.conversations.*
 import io.github.mangi.nexo.fork.projects.*
@@ -77,7 +78,7 @@ class ConversationBranchSetupTest {
     @Test(timeout = 30_000) fun confirmationFailureThenRestartDoesNotOverwriteUserChanges() = runBlocking(Dispatchers.IO) {
         source()
         val setup = child()
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER reject_setup BEFORE UPDATE OF completed_at ON conversation_branch_setups BEGIN SELECT RAISE(ABORT, 'test rejection'); END")
         assertFalse(ConversationBranchSetupCoordinator.ensure(context, "child"))
         assertNull(core.branchSetup("child")!!.completedAt)
@@ -186,7 +187,7 @@ class ConversationBranchSetupTest {
         val setup = child()
         assertTrue(ConversationBranchSetupCoordinator.ensure(context, "child"))
         close()
-        assertEquals(NEXO_DATABASE_VERSION, NexoDatabase.get(context).openHelper.writableDatabase.version)
+        assertEquals(NEXO_DATABASE_VERSION, NexoDatabase.get(context).getSupportWrapper().version)
         assertEquals(folder, extensions.extension("root")!!.folderId)
         assertEquals(8192, extensions.extension("root")!!.contextWindowOverride)
         assertEquals(project, binding("root"))
@@ -197,7 +198,7 @@ class ConversationBranchSetupTest {
     @Test(timeout = 30_000) fun ignoredCompletionCannotReportSuccess() = runBlocking(Dispatchers.IO) {
         source()
         child()
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER ignore_setup BEFORE UPDATE OF completed_at ON conversation_branch_setups BEGIN SELECT RAISE(IGNORE); END")
         assertFalse(ConversationBranchSetupCoordinator.ensure(context, "child"))
         assertNull(core.branchSetup("child")!!.completedAt)
@@ -210,7 +211,7 @@ class ConversationBranchSetupTest {
     @Test(timeout = 30_000) fun ignoredProjectReceiptRollsBackOnlyThatStage() = runBlocking(Dispatchers.IO) {
         val (_, project) = source()
         val setup = child()
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER skip_receipt BEFORE INSERT ON branch_setup_receipts " +
             "WHEN NEW.scope = 'project' BEGIN SELECT RAISE(IGNORE); END")
         assertFalse(ConversationBranchSetupCoordinator.ensure(context, "child"))

@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import org.robolectric.RuntimeEnvironment
 import io.github.mangi.nexo.agent.tool.AgentMemoryToolHandler
 import io.github.mangi.nexo.agent.tool.InvalidToolArgumentException
@@ -289,7 +289,7 @@ class MemoryLeakClosureTest {
 
     @Test
     fun leakPath4_lifecyclePassNeverPromotesGlobalEpisodicEventsToLongTerm() = runBlocking(Dispatchers.IO) {
-        val capsule = requireNotNull(
+        suspend fun writeDigest(origin: MemoryWriteOrigin) =
             repo.writeActive(
                 scope = AgentMemoryScope.GLOBAL,
                 layer = LayeredMemoryRouting.EPISODIC,
@@ -297,13 +297,14 @@ class MemoryLeakClosureTest {
                 content = "顺丰快递已到达丰巢柜",
                 evidence = "[range36:1..2][count:1][cat:notification_digest] 顺丰快递",
                 source = "episodic:2026-12-06:notification_digest:k1",
-                origin = MemoryWriteOrigin.VERIFIED,
+                origin = origin,
                 explicitTier = MemoryTier.L3_EVENT.wire,
                 explicitDomain = MemoryDomain.EVENT.wire,
                 importance = 0.85,
                 sourceRef = "episodic:2026-12-06:notification_digest:k1",
-            ),
-        )
+            )
+        assertNull(writeDigest(MemoryWriteOrigin.VERIFIED))
+        val capsule = requireNotNull(writeDigest(MemoryWriteOrigin.USER))
         repeat(5) { db.memoryDao().incrementAccess(listOf(capsule.id), now + it * 1000L) }
         repo.runLifecyclePass(retentionDays = 30)
         val updated = requireNotNull(db.memoryDao().entry(capsule.id))

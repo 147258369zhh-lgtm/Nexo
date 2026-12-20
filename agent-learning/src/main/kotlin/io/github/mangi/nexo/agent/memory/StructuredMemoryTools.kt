@@ -4,6 +4,7 @@ import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.zhh_lgtm.nexo.memory.MemoryRetrievalEntry
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScopeType
 import io.github.zhh_lgtm.nexo.memory.MemoryAutomationPolicy
+import io.github.zhh_lgtm.nexo.memory.SubjectMemory
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -70,6 +71,9 @@ class StructuredMemoryTools<E : MemoryRetrievalEntry>(
         if (topic.length !in 1..100 || content.length !in 1..1200 || humanTurn.isBlank()) {
             return failure("MEMORY_ENTRY_INVALID", "需要当前用户消息、主题和完整事实")
         }
+        if (!groundedContent(humanTurn, content) || (!MemoryJobQueue.isTrustedUserStatement(humanTurn) && !SubjectMemory.isCommand(humanTurn))) {
+            return failure("MEMORY_EVIDENCE_INVALID", "记忆内容必须来自当前用户原话，引用或外部材料需要明确记忆请求")
+        }
         val requestedLayer = args.optString("layer").trim()
         val layer = when (scope.type) {
             AgentMemoryScopeType.GLOBAL -> when (requestedLayer) {
@@ -99,6 +103,17 @@ class StructuredMemoryTools<E : MemoryRetrievalEntry>(
     }
 
     private val memoryRequest = Regex("记住|记下来|记一下|帮我记|记到|保存|留着|更正|改成|更新|以后|今后|下次|remember|save|record|correct|from now on|next time|update", RegexOption.IGNORE_CASE)
+
+    // Allow only a change of grammatical person and polite particles in response preferences.
+    private fun groundedContent(turn: String, content: String): Boolean {
+        if (turn.contains(content)) return true
+        fun preference(text: String) = text.trim().trimEnd('。', '！', '吧', '.')
+            .removePrefix("用户希望").removePrefix("我希望").removePrefix("以后")
+            .replace(Regex("^(答复|回复|回答)请"), "$1")
+            .replace("优先给出", "优先给")
+        val expected = preference(turn)
+        return listOf("答复", "回复", "回答").any { expected.startsWith(it) } && expected == preference(content)
+    }
 
     private fun matchesHumanEvidence(quote: String, humanTurn: String): Boolean {
         if (humanTurn.contains(quote)) return true

@@ -39,9 +39,7 @@ object MemoryDecisionWriter {
         } else {
             emptyList()
         }
-        val recent = repo.active(scopes)
-            .sortedWith(compareByDescending<MemoryEntry> { it.layer == "core" }.thenByDescending { it.updatedAt })
-            .take(limit)
+        val recent = repo.recent(scopes, limit)
         return (relevant + recent).distinctBy { it.id }.take(limit)
     }
 
@@ -59,9 +57,10 @@ object MemoryDecisionWriter {
         existing: List<MemoryEntry>,
     ): List<MemoryEntry>? {
         val savedEntries = mutableListOf<MemoryEntry>()
-        if (dao.job(working.id) != working) return null
+        if (dao.job(working.id) != working || job.source != working.source || job.text != working.text) return null
         val applyNow = System.currentTimeMillis()
         for (decision in decisions) {
+            if (!grounded(job, decision)) continue
             val saved = applyDecisionInTx(
                 db = db,
                 dao = dao,
@@ -82,6 +81,19 @@ object MemoryDecisionWriter {
         return savedEntries
     }
 
+    // The only production entry is commitExtractionInTx. Validate before any state change,
+    // including invalidation. Older jobs mixed assistant history into the same text.
+    internal fun grounded(job: MemoryJob, decision: MemoryExtractionDecision): Boolean {
+        if (!job.source.startsWith(MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX)) return false
+        val item = decision.item
+        if (item.evidence.isBlank() || item.content.isBlank()) return false
+        return job.text.split("\n---\n【后续用户原话】\n").any { turn ->
+            MemoryJobQueue.isTrustedUserStatement(turn) && item.evidence in turn && item.content in turn &&
+                (decision.action != MemoryExtractionAction.INVALIDATE ||
+                    MemoryAutomationPolicy.looksLikeCorrection(turn))
+        }
+    }
+
     /** Applies a single extraction decision inside an active Room transaction, honoring `targetId` and procedures. */
     suspend fun applyDecisionInTx(
         db: RoomDatabase,
@@ -97,6 +109,7 @@ object MemoryDecisionWriter {
         presentedTarget: MemoryEntry?,
         now: Long = System.currentTimeMillis(),
     ): MemoryEntry? {
+        if (MemoryProvenance.external(jobSource)) return null
         val item = decision.item
         val target = MemoryExtractionRouting.resolveDecisionTarget(decision, scopeKeys, knownProjects, contextText) ?: return null
         val targetId = decision.targetId

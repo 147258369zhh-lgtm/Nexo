@@ -80,14 +80,14 @@ class AgentLocalMemoryScopeTest {
 
     private suspend fun request(executor: AgentLocalTools, name: String, args: JSONObject): JSONObject {
         if (name == "memory_write") args.put("topic", "项目验收约定").put("content", content)
-            .put("evidence", "请将项目验收约定记录为离线使用小样例完成验证。").put("kind", "stated")
+            .put("evidence", "请记录：$content").put("kind", "stated")
         return JSONObject(executor.execute(AgentToolProtocol.ToolCall(name, name, args.toString())).content)
     }
 
     private fun tools(projectScope: AgentMemoryScope? = project, global: Boolean = true, enabled: Boolean = true, writable: Boolean = true) = AgentLocalTools(
         context = context, logger = NoOpLogger, browserRunId = "scope-repair-test",
         memoryToolsEnabled = { enabled }, memoryWritable = writable, allowGlobalMemoryScope = global,
-        memoryWriteSource = "conversation:scope_repair_conversation/run:test", memoryWriteEvidence = "请将项目验收约定记录为离线使用小样例完成验证。",
+        memoryWriteSource = "conversation:scope_repair_conversation/run:test", memoryWriteEvidence = "请记录：$content",
         projectMemoryScope = projectScope, runMemoryScope = current, rootAvailable = { false },
     )
 

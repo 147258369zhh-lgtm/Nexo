@@ -22,6 +22,11 @@ interface LearningDao {
     )
     suspend fun candidates(limit: Int = 300): List<LearningCandidateEntity>
 
+    @Query("SELECT * FROM learning_candidates WHERE kind = 'failure_fix' AND source_ref = 'automation:tool_failure' " +
+        "AND status IN ('butler_approved', 'confirmed', 'promoted') AND updated_at >= :since AND updated_at <= :now " +
+        "ORDER BY updated_at DESC")
+    suspend fun recentFailureCandidates(since: Long, now: Long): List<LearningCandidateEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCandidate(candidate: LearningCandidateEntity)
 

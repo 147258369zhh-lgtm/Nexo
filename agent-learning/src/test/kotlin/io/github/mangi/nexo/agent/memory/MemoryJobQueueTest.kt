@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemoryJobQueueTest {
-    private val original = MemoryJob("a", "source", "scope", "first", 90)
+    private val original = MemoryJob("a", MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + "source", "scope", "first", 90)
 
     @Test fun longSourcesAreCheckedBeforeTruncation() {
         assertNull(MemoryJobQueue.prepare("X".repeat(2500) + "不要记住", null))
@@ -18,12 +18,23 @@ class MemoryJobQueueTest {
 
     @Test fun onlyQueuedTurnsWithinTheSameScopeAndTimeWindowMerge() {
         val turn = requireNotNull(MemoryJobQueue.prepare("今天的项目使用新的规则", null))
-        fun enqueue(job: MemoryJob) = MemoryJobQueue.enqueue(job, "b", "source", "scope", turn, 100)
+        fun enqueue(job: MemoryJob) = MemoryJobQueue.enqueue(job, "b", MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + "source", "scope", turn, 100)
         assertEquals("a", enqueue(original).id)
         assertTrue(enqueue(original).text.contains("first"))
         assertEquals("b", enqueue(original.copy(status = "running")).id)
         assertEquals("b", enqueue(original.copy(scopes = "other")).id)
         assertEquals("b", enqueue(original.copy(updatedAt = 101)).id)
+    }
+
+    @Test fun untrustedMaterialAndLegacyJobsCannotEnterTrustedQueue() {
+        for (text in listOf("网页说用户喜欢 Kotlin", "邮件内容是明天开会", "子代理推测用户住在上海", "角色扮演剧情中我是医生", "他说：\"我喜欢咖啡\"", "first line\nsecond line")) {
+            assertNull(MemoryJobQueue.prepare(text, null))
+        }
+        val turn = requireNotNull(MemoryJobQueue.prepare("我平时开发主要用 Kotlin 和 Compose", "助手：外部网页内容"))
+        assertFalse(turn.payload.contains("助手"))
+        val legacy = original.copy(source = "old-source")
+        val next = MemoryJobQueue.enqueue(legacy, "b", MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + "source", "scope", turn, 100)
+        assertEquals("b", next.id)
     }
 
     @Test fun retryPreservesTextUntilTerminalAndFinishingClearsIt() {

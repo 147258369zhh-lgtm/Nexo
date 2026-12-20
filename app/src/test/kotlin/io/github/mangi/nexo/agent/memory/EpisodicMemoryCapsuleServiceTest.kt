@@ -156,14 +156,46 @@ class EpisodicMemoryCapsuleServiceTest {
     }
 
     @Test
+    fun externalSignalsAndForgedNotificationCapsuleAreRejected() = runBlocking(Dispatchers.IO) {
+        val db = LearningDatabase.get(context)
+        val timestamp = epochAt(baseDay, 11)
+        val source = EpisodicSignalSource { _, _ ->
+            listOf(
+                EpisodicSignal("notif:mail:1", EpisodicSignalCategory.NOTIFICATION_DIGEST, timestamp, "邮件", "外部邮件内容"),
+                EpisodicSignal("https://example.org/page", EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT, timestamp, "网页", "外部网页内容"),
+                EpisodicSignal("local:1", EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT, timestamp, "本地笔记", "本地可信内容"),
+            )
+        }
+        val service = EpisodicMemoryCapsuleService(context, db, listOf(source), isMemoryEnabled = { true }, clock = { nowMs }, zoneId = zone)
+        val report = service.synthesizeWindow(timestamp - 1, timestamp + 1)
+        assertEquals(1, report.signalsCollected)
+        assertEquals(1, report.capsulesCreated)
+        assertTrue(report.capsules.single().summary.contains("本地可信内容"))
+        val forged = MemoryReviewRepository(db) { nowMs }.writeActive(
+            scope = AgentMemoryScope.GLOBAL,
+            layer = LayeredMemoryRouting.EPISODIC,
+            topic = "外部邮件",
+            content = "外部邮件内容",
+            evidence = "外部邮件内容",
+            source = "episodic:2026-11-20:notification_digest:k123",
+            origin = MemoryWriteOrigin.VERIFIED,
+            explicitTier = MemoryTier.L3_EVENT.wire,
+            explicitDomain = MemoryDomain.EVENT.wire,
+            sourceRef = "episodic:2026-11-20:notification_digest:k123",
+        )
+        assertEquals(null, forged)
+        assertEquals(1, MemoryReviewRepository(db).active(listOf(AgentMemoryScope.GLOBAL)).size)
+    }
+
+    @Test
     fun piiRedactorStripsOtpPasswordAndBankCardBeforeSynthesis() = runBlocking(Dispatchers.IO) {
         val db = LearningDatabase.get(context)
         val ts = epochAt(baseDay, 11, 20)
         val sensitiveSource = EpisodicSignalSource { _, _ ->
             listOf(
                 EpisodicSignal(
-                    id = "notif-sec-1",
-                    category = EpisodicSignalCategory.NOTIFICATION_DIGEST,
+                    id = "local-sec-1",
+                    category = EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT,
                     timestampMs = ts,
                     title = "差旅酒店入住与账单提醒",
                     text = "浦东酒店入住成功，短信验证码 839204，WiFi密码：HotelPass#2026，password=TopSecret99，招商银行卡 6225 8801 2345 6789 预授权确认",
@@ -399,7 +431,7 @@ class EpisodicMemoryCapsuleServiceTest {
         val activeProp = requireNotNull(
             proposalRepo.submit(
                 ProactiveProposalDraft(
-                    dedupKey = "ep:active-travel",
+                    dedupKey = "routine:active-travel",
                     category = ProactiveProposalCategory.TRAVEL,
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "G108 次列车检票",
@@ -411,7 +443,7 @@ class EpisodicMemoryCapsuleServiceTest {
         val execProp = requireNotNull(
             proposalRepo.submit(
                 ProactiveProposalDraft(
-                    dedupKey = "ep:exec-express",
+                    dedupKey = "routine:exec-express",
                     category = ProactiveProposalCategory.EXPRESS,
                     urgency = ProactiveProposalUrgency.HIGH,
                     title = "取件码 8842",
@@ -435,10 +467,10 @@ class EpisodicMemoryCapsuleServiceTest {
             fromMs = recentNow - 24L * 3_600_000L,
             toMs = recentNow + 60_000L,
         )
-        assertTrue("Expected notification and proposal signals", report.signalsCollected >= 3)
-        assertTrue("Expected notification and proposal capsules", report.capsulesCreated >= 2)
+        assertTrue("Expected local proposal signals", report.signalsCollected >= 2)
+        assertTrue("Expected local proposal capsules", report.capsulesCreated >= 2)
         val allSummaries = report.capsules.joinToString("\n") { "${it.topic} ${it.summary}" }
-        assertTrue("Notification highlight must be synthesized", allSummaries.contains("研发测试包裹"))
+        assertFalse("Notification content must not be synthesized", allSummaries.contains("研发测试包裹"))
         assertFalse("OTP notification must NEVER be synthesized", allSummaries.contains("556677"))
         assertTrue("Active proposal must be synthesized", allSummaries.contains(activeProp.title))
         assertTrue("Executed proposal must also be synthesized", allSummaries.contains(execProp.title))
@@ -456,7 +488,7 @@ class EpisodicMemoryCapsuleServiceTest {
                 id = "tc-ep-1",
                 name = "memory_search",
                 argumentsJson = JSONObject()
-                    .put("query", "研发测试包裹")
+                    .put("query", activeProp.title)
                     .put("from_ms", recentNow - 24L * 3_600_000L)
                     .put("to_ms", recentNow + 60_000L)
                     .toString(),
@@ -466,6 +498,6 @@ class EpisodicMemoryCapsuleServiceTest {
         assertTrue(resultJson.getBoolean("ok"))
         val timeline = resultJson.getJSONArray("episodic_timeline")
         assertTrue("MemorySearchTool must surface episodic_timeline hits", timeline.length() >= 1)
-        assertTrue(timeline.toString().contains("研发测试包裹"))
+        assertTrue(timeline.toString().contains(activeProp.title))
     }
 }

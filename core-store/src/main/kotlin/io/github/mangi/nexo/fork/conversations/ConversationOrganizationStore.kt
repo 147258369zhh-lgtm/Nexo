@@ -2,7 +2,7 @@ package io.github.mangi.nexo.fork.conversations
 
 import androidx.room.RoomDatabase
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine

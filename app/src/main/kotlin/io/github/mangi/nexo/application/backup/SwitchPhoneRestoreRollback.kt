@@ -2,7 +2,7 @@ package io.github.mangi.nexo.application.backup
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.auth.EncryptedProviderCredentialStorage
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType

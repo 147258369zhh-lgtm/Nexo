@@ -11,7 +11,12 @@ import org.json.JSONObject
 
 /** Shared by the parent, delegated calls and child runs, after policy authorization. */
 internal object RunToolAdmission {
-    suspend fun execute(call: ToolCall, owner: AgentRunController, dispatch: suspend () -> ToolResult): ToolResult {
+    suspend fun execute(
+        call: ToolCall,
+        owner: AgentRunController,
+        onResourceBusy: suspend () -> Unit = {},
+        dispatch: suspend () -> ToolResult,
+    ): ToolResult {
         owner.throwIfCancelled()
         val args = try {
             JSONObject(call.argumentsJson.ifBlank { "{}" })
@@ -33,6 +38,7 @@ internal object RunToolAdmission {
                 normalizeFailure(result)
             }
         } catch (busy: ToolResourceBusy) {
+            if (read) onResourceBusy()
             error("TOOL_RESOURCE_BUSY", requireNotNull(busy.message))
         }
     }

@@ -91,6 +91,7 @@ object MemoryHybridRetriever {
         now: Long,
         limit: Int,
         semanticScorer: MemorySemanticScorer<E>? = null,
+        lexicalRanks: Map<String, Int> = emptyMap(),
     ): MemoryRetrievalResult<E> {
         val queryTokens = MemoryRetrievalText.tokens(query)
         val compactQuery = MemoryRetrievalText.compact(query)
@@ -123,7 +124,11 @@ object MemoryHybridRetriever {
             val sourceTokens = MemoryRetrievalText.tokens(entry.source)
             val keywordTerms = queryTokens.filter { it in textTokens }
             val sourceTerms = queryTokens.filter { it in sourceTokens }
-            val keyword = lexicalScore(queryTokens, textTokens, compactQuery, text)
+            val lexical = lexicalScore(queryTokens, textTokens, compactQuery, text)
+            val keyword = lexicalRanks[entry.id]?.let { rank ->
+                // Bounded reciprocal rank preserves BM25 ordering while keeping the time and source signals.
+                0.7 * lexical + 0.3 * 8.0 / (8.0 + rank)
+            } ?: lexical
             val source = if (queryTokens.isEmpty()) 0.0 else sourceTerms.size.toDouble() / queryTokens.size
             val semanticValue = semantic.values?.get(entry.id)
                 ?.takeIf { it.isFinite() && it in 0.0..1.0 }

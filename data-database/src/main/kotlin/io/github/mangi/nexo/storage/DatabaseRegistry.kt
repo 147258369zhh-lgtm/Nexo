@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.storage
 
+import androidx.room.support.getSupportWrapper
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.mangi.nexo.AppProcessPolicy
 import io.github.mangi.nexo.fork.a2a.A2ADatabase
@@ -14,7 +15,7 @@ import java.io.File
 
 object DatabaseRegistry {
     const val CORE_DB_NAME: String = ProcessOwnership.CORE_DB_NAME
-    const val CORE_DB_VERSION: Int = 7
+    const val CORE_DB_VERSION: Int = 8
 
     const val RUN_DB_NAME: String = ProcessOwnership.RUN_DB_NAME
     const val RUN_DB_VERSION: Int = 1
@@ -116,7 +117,7 @@ object DatabaseRegistry {
             val fileBytes = databaseDiskBytes(dbFile)
             val counts = runCatching {
                 val roomDb = openDatabaseForStats(appContext, name)
-                readTableRowCounts(roomDb.openHelper.readableDatabase)
+                readTableRowCounts(roomDb.getSupportWrapper())
             }.getOrDefault(emptyMap())
             result[name] = DatabaseTableStats(
                 databaseName = name,
@@ -209,6 +210,7 @@ object DatabaseRegistry {
 
     private fun readTableRowCounts(db: SupportSQLiteDatabase): Map<String, Long> {
         val tables = mutableListOf<String>()
+        val derived = Regex("""(?:memory_fts|kb_knowledge_fts)(?:_(?:data|idx|content|docsize|config))?|memory_fts_keys|kb_fts_keys""")
         db.query(
             "SELECT name FROM sqlite_master WHERE type = 'table' " +
                 "AND name NOT LIKE 'sqlite_%' " +
@@ -218,7 +220,7 @@ object DatabaseRegistry {
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val name = cursor.getString(0)
-                if (!name.isNullOrBlank()) tables += name
+                if (!name.isNullOrBlank() && !derived.matches(name)) tables += name
             }
         }
         val counts = linkedMapOf<String, Long>()

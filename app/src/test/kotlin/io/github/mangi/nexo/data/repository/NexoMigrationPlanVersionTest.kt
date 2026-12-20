@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import io.github.mangi.nexo.fork.a2a.A2ADatabase
 import io.github.mangi.nexo.storage.DatabaseRegistry
@@ -28,7 +29,7 @@ class NexoMigrationPlanVersionTest {
     @Test
     fun migrationInventoryMatchesActualFourPlusOneRoomVersions() {
         assertEquals(
-            NexoCoreDatabase.get(context).openHelper.readableDatabase.version,
+            NexoCoreDatabase.get(context).getSupportWrapper().version,
             NexoMigrationPlan.entries.single { it.databaseName == DatabaseRegistry.CORE_DB_NAME }.currentVersion,
         )
         assertEquals(

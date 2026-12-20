@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.application.conversation.AgentConversationPersistence
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
@@ -185,7 +186,7 @@ class AgentConversationPersistenceTest {
         val persistence = AgentConversationPersistence()
         val initial = snapshot(mapOf("active" to state("active")))
         persistence.save(context, initial)
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER reject_test_message BEFORE INSERT ON conversation_messages " +
             "WHEN NEW.id = 'rejected-user' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
         val next = initial.copy(conversationsById = mapOf("active" to initial.conversationsById.getValue("active").copy(
@@ -224,7 +225,7 @@ class AgentConversationPersistenceTest {
         val dao = NexoDatabase.get(context).conversationDao()
         assertEquals(listOf("active"), dao.conversations().map { it.id })
         assertEquals(0, events("conversation_messages", "active-thinking"))
-        val count = NexoDatabase.get(context).openHelper.readableDatabase.query(
+        val count = NexoDatabase.get(context).getSupportWrapper().query(
             "SELECT COUNT(*) FROM agent_text_chunks WHERE owner_id IN ('deleted', 'deleted-thinking')",
         ).use { it.moveToFirst(); it.getInt(0) }
         assertEquals(0, count)
@@ -392,7 +393,7 @@ class AgentConversationPersistenceTest {
     )
 
     private fun installAudit() {
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TABLE mutation_log (table_name TEXT, owner_id TEXT, field TEXT)")
         for ((table, key) in mapOf("conversations" to "id", "conversation_messages" to "id", "conversation_context_checkpoints" to "conversation_id")) {
             for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
@@ -416,6 +417,6 @@ class AgentConversationPersistenceTest {
 
     private fun allEvents(): Int = count("SELECT COUNT(*) FROM mutation_log", emptyArray())
 
-    private fun count(sql: String, args: Array<Any?>): Int = NexoDatabase.get(context).openHelper.readableDatabase
+    private fun count(sql: String, args: Array<Any?>): Int = NexoDatabase.get(context).getSupportWrapper()
         .query(sql, args).use { it.moveToFirst(); it.getInt(0) }
 }

@@ -406,6 +406,14 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                     io.github.mangi.nexo.data.repository.AutoBackupScheduler.sync(this@NexoApp)
                 }
             }
+            applicationScope.launch(Dispatchers.IO) {
+                runStartupStep("Personal profile synchronization unavailable") {
+                    io.github.mangi.nexo.agent.memory.CoreProfileDocument.observe(this@NexoApp)
+                }
+            }
+            runStartupStep("Knowledge source reconciliation unavailable") {
+                io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository.reconcileSources(this@NexoApp)
+            }
             runStartupStep("Memory scheduler unavailable") {
                 StartupFirstFrame.optional("Nexo/memory schedule") {
                     io.github.mangi.nexo.agent.memory.MemoryMaintenanceScheduler.sync(this@NexoApp)

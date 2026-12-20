@@ -7,7 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.util.Base64
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -50,7 +50,7 @@ abstract class KnowledgeLibrary<DB : RoomDatabase>(
 
     fun observeRows(context: Context, tableId: String): Flow<List<KbTableRowEntity>> = dao(context).observeRows(tableId)
 
-    suspend fun ingestMarkdown(
+    open suspend fun ingestMarkdown(
         context: Context,
         title: String,
         markdown: String,
@@ -111,7 +111,7 @@ abstract class KnowledgeLibrary<DB : RoomDatabase>(
         doc
     }
 
-    suspend fun deleteDocument(context: Context, documentId: String) = withContext(Dispatchers.IO) {
+    open suspend fun deleteDocument(context: Context, documentId: String) = withContext(Dispatchers.IO) {
         dao(context).deleteDocument(documentId)
     }
 
@@ -137,21 +137,21 @@ abstract class KnowledgeLibrary<DB : RoomDatabase>(
         val needle = query.trim()
         if (needle.isEmpty()) return@withContext emptyList()
         val kbDao = dao(context)
-        val docs = kbDao.allDocuments().associateBy { it.id }
-        if (docs.isEmpty()) return@withContext emptyList()
-        val chunks = kbDao.recentChunks(limit = 2500)
+        val embedProvider = embedding()?.takeIf { optionalEmbedding { it.isReady() } == true }
+        val queryVec = if (embedProvider != null) optionalEmbedding { embedProvider.embed(needle.take(500)) } else null
+        val matches = KnowledgeFullText.search(kbDao, needle)
+        val ranks = matches.mapIndexed { index, chunk -> chunk.id to index }.toMap()
+        val chunks = if (queryVec == null) matches else (matches + kbDao.embeddedChunks()).distinctBy { it.id }
         if (chunks.isEmpty()) return@withContext emptyList()
+        val docs = kbDao.searchDocuments(chunks.map { it.documentId }.distinct()).associateBy { it.id }
 
         val queryTokens = tokens(needle).toSet()
         val lowerNeedle = needle.lowercase()
-        val embedProvider = embedding()?.takeIf { optionalEmbedding { it.isReady() } == true }
-        val queryVec = if (embedProvider != null) optionalEmbedding { embedProvider.embed(needle.take(500)) } else null
-
         val cancellation = currentCoroutineContext()
         chunks.mapNotNull { chunk ->
             cancellation.ensureActive()
             val doc = docs[chunk.documentId] ?: return@mapNotNull null
-            var lexical = 0.0
+            var lexical = ranks[chunk.id]?.let { 1.5 * 10.0 / (10 + it) } ?: 0.0
             if (chunk.content.lowercase().contains(lowerNeedle)) lexical += 3.0
             if (doc.title.lowercase().contains(lowerNeedle) || chunk.heading.lowercase().contains(lowerNeedle)) lexical += 2.0
             if (doc.tags.contains(needle, ignoreCase = true)) lexical += 2.0

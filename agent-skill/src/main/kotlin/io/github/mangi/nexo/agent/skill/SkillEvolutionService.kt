@@ -4,7 +4,7 @@ import io.github.mangi.nexo.agent.capability.NexoToolDiscoveryCatalog
 import io.github.mangi.nexo.agent.memory.sanitizeMemoryForStorage
 
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import androidx.room.RoomDatabase
 import io.github.zhh_lgtm.nexo.memory.MemoryAutomationPolicy
 import io.github.mangi.nexo.agent.model.*
@@ -448,8 +448,13 @@ abstract class SkillEvolutionService<DB : RoomDatabase>(
 
     fun readReviewResponse(raw: String, source: SkillExperience, read: List<SkillRecipe>): SkillRecipe? {
         require(raw.length <= 16000)
-        val response = JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-        if (!response.getBoolean("reusable")) return null
+        val response = try {
+            JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
+        } catch (_: org.json.JSONException) {
+            // A prose review supplies no verifiable proposal. Continue processing the queue.
+            return null
+        }
+        if (response.opt("reusable") != true) return null
         val id = response.optString("target_id")
         val existing = id.takeIf(String::isNotBlank)?.let { candidate ->
             requireNotNull(read.singleOrNull { it.id == candidate && it.scope == source.scope }) { "目标 Skill 未读取或范围不符" }
@@ -662,7 +667,7 @@ abstract class SkillEvolutionService<DB : RoomDatabase>(
         if (recipe.version > 0) args.put("expectedRevision", recipe.revision)
         // Run filesystem/SkillRegistryStore authoring outside NexoCoreDatabase.withTransaction to avoid
         // re-entering Room's single-threaded TransactionExecutor via SkillRegistryStore.write().
-        val result = authoringFor(context).manage(args, requireEnabledOnUpdate = automatic, beforeInstall = { revision ->
+        val result = authoringFor(context).manage(args, requireEnabledOnUpdate = automatic, markdownOnly = automatic, beforeInstall = { revision ->
             // An exact expected digest prevents crash recovery from adopting a hand-edited file
             // with matching body but different metadata/tool declarations.
             journal.prepare(context, recipe, next.body, args.getString("bodyMarkdown"), next,
@@ -717,7 +722,7 @@ abstract class SkillEvolutionService<DB : RoomDatabase>(
                     .put("description", next.description)
                     .put("bodyMarkdown", "${next.body}\n\n## 来源\n作用域：${recipe.scope}\n$originNote；版本：${next.version}")
                     .put("expectedRevision", recipe.revision)
-                val result = authoringFor(context).manage(args, beforeInstall = { rev ->
+                val result = authoringFor(context).manage(args, markdownOnly = true, beforeInstall = { rev ->
                     journal.prepare(context, recipe, next.body, args.getString("bodyMarkdown"), next,
                         expectedRevision = rev, enableOnCommit = false)
                 })

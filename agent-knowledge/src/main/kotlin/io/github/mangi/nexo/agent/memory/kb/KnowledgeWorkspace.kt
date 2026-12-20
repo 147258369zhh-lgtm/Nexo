@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.memory.kb
 
 import android.content.Context
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingProvider
 import io.github.mangi.nexo.agent.memory.MemoryLexicalIndex
 import kotlinx.coroutines.CancellationException

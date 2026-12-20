@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import androidx.room.support.getSupportWrapper
 import android.content.Context
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.db.ConversationEntity
@@ -147,7 +148,7 @@ class NexoBackupStreamingTest {
         val dao = NexoDatabase.get(context).conversationDao()
         dao.insertConversations(listOf(conversation("broken")))
         dao.insertMessages(listOf(ConversationMessageEntity("broken-message", "broken", 0, "user", "x".repeat(40_000))))
-        NexoDatabase.get(context).openHelper.writableDatabase.execSQL(
+        NexoDatabase.get(context).getSupportWrapper().execSQL(
             "DELETE FROM agent_text_chunks WHERE owner_table = 'conversation_messages' AND chunk_index = 0",
         )
         val output = ByteArrayOutputStream()

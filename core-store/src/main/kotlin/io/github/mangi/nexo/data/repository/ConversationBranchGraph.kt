@@ -4,7 +4,7 @@ import io.github.mangi.nexo.data.db.ConversationMessageEntity
 import io.github.mangi.nexo.data.db.openTextStream
 import androidx.room.RoomDatabase
 import io.github.mangi.nexo.data.db.ConversationDao
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.data.db.ConversationBranchEntity
 import java.io.IOException
 import java.io.OutputStream

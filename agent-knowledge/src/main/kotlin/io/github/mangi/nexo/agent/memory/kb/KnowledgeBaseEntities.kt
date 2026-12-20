@@ -118,8 +118,14 @@ interface KnowledgeBaseDao {
     @Query("SELECT * FROM kb_chunks WHERE document_id = :documentId ORDER BY chunk_index ASC")
     suspend fun chunksForDocument(documentId: String): List<KbChunkEntity>
 
-    @Query("SELECT * FROM kb_chunks ORDER BY updated_at DESC LIMIT :limit")
-    suspend fun recentChunks(limit: Int = 2000): List<KbChunkEntity>
+    @androidx.room.RawQuery
+    suspend fun rankedChunks(query: androidx.room.RoomRawQuery): List<KbChunkEntity>
+
+    @Query("SELECT * FROM kb_chunks WHERE embedding_base64 IS NOT NULL ORDER BY updated_at DESC LIMIT 100")
+    suspend fun embeddedChunks(): List<KbChunkEntity>
+
+    @Query("SELECT id, title, tags, source_uri AS sourceUri, updated_at AS updatedAt FROM kb_documents WHERE id IN (:ids)")
+    suspend fun searchDocuments(ids: List<String>): List<KnowledgeGraphDocument>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChunks(chunks: List<KbChunkEntity>)

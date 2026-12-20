@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.application.backup
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.ApprovalPreferenceBackupTransfer
 import io.github.mangi.nexo.agent.control.SettingsGrantStore
@@ -72,7 +73,7 @@ internal object SwitchPhoneBackupRestorer : SwitchPhoneRestore<BackupSecretStore
             selected = selectedModules,
             snapshots = payloads.mapValues { it.value.tables },
             includeNotepad = includeNotepad,
-            core = { NexoCoreDatabase.get(context).openHelper.writableDatabase },
+            core = { NexoCoreDatabase.get(context).getSupportWrapper() },
             automation = { NexoAutomationDatabase.get(context).openHelper.writableDatabase },
             a2a = { A2ADatabase.get(context).openHelper.writableDatabase },
             chunkMarkdown = KnowledgeBaseRepository::chunkMarkdown,

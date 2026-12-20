@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.storage
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.agent.approval.pluginBridgeAudit
 import io.github.mangi.nexo.agent.approval.executionAudit
 import android.app.Application
@@ -72,7 +73,7 @@ class DatabaseRegistryAndConsolidationTest {
         ConversationExtensionDatabase.get(context).conversationExtensionDao().extensions()
         ProjectDatabase.get(context).projectDao().allBindings()
         LearningDatabase.get(context).memoryDao().entries()
-        NexoCoreDatabase.get(context).openHelper.writableDatabase
+        NexoCoreDatabase.get(context).getSupportWrapper().version
         MemoryPromptUsage.recent(context)
 
         NexoRunDatabase.get(context).runtimeRunDao().runtimeResults()
@@ -100,7 +101,7 @@ class DatabaseRegistryAndConsolidationTest {
 
         val versions = DatabaseRegistry.currentVersions()
         assertEquals(DatabaseRegistry.CORE_DB_VERSION, versions[DatabaseRegistry.CORE_DB_NAME])
-        assertEquals(7, DatabaseRegistry.CORE_DB_VERSION)
+        assertEquals(8, DatabaseRegistry.CORE_DB_VERSION)
         assertEquals(1, versions[DatabaseRegistry.RUN_DB_NAME])
         assertEquals(DatabaseRegistry.AUTOMATION_DB_VERSION, versions[DatabaseRegistry.AUTOMATION_DB_NAME])
         assertEquals(2, versions[DatabaseRegistry.METRICS_DB_NAME])
@@ -142,7 +143,7 @@ class DatabaseRegistryAndConsolidationTest {
         assertNotNull(db.projectDao().binding(ProjectSubjectType.MEETING, "conv-1"))
         assertFalse(db.conversationExtensionDao().hasBranchSetupReceipt("setup-1"))
         assertFalse(db.projectDao().hasBranchSetupReceipt("setup-1"))
-        val archiveEvents = db.openHelper.readableDatabase
+        val archiveEvents = db.getSupportWrapper()
             .query("SELECT COUNT(*) FROM conversation_archive_events WHERE conversation_id = 'conv-1'")
             .use { it.moveToFirst(); it.getInt(0) }
         assertEquals(0, archiveEvents)
@@ -150,7 +151,7 @@ class DatabaseRegistryAndConsolidationTest {
 
     @Test
     fun cleanupRetiredDatabasesRemovesLegacyFilesAndPreservesActiveAndPluginMiniappDbs() {
-        NexoCoreDatabase.get(context).openHelper.writableDatabase
+        NexoCoreDatabase.get(context).getSupportWrapper().version
         val retiredFiles = listOf("nexo.db", "nexo_fork.db", "nexo_execution.db", "nexo_notification_history.db")
         retiredFiles.forEach { name ->
             val base = context.getDatabasePath(name)
@@ -180,7 +181,7 @@ class DatabaseRegistryAndConsolidationTest {
 
     @Test
     fun compositeIndicesExistAndServeHotQueries() {
-        val coreSql = NexoCoreDatabase.get(context).openHelper.readableDatabase
+        val coreSql = NexoCoreDatabase.get(context).getSupportWrapper()
         val coreIndices = readIndexNames(coreSql)
         assertTrue("index_conversations_updated_at_id" in coreIndices)
         assertTrue("index_conversations_is_pinned_updated_at" in coreIndices)
@@ -257,11 +258,17 @@ class DatabaseRegistryAndConsolidationTest {
             db.conversationDao().insertConversations(
                 listOf(ConversationEntity(id = "c-stat", title = "Stat", thinkingEnabled = false, createdAt = 1L, updatedAt = 1L)),
             )
+            // The same connection must see uncommitted DAO changes during logical export.
+            db.getSupportWrapper().query("SELECT count(*) FROM conversations WHERE id='c-stat'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.getInt(0))
+            }
         }
         val stats = DatabaseRegistry.snapshotStats(context)
         val coreStats = requireNotNull(stats[DatabaseRegistry.CORE_DB_NAME])
         assertTrue(coreStats.fileBytes > 0L)
         assertEquals(1L, coreStats.rowCount("conversations"))
+        assertFalse(coreStats.tableRowCounts.keys.any { it.startsWith("memory_fts") || it.startsWith("kb_knowledge_fts") })
         assertEquals(0L, stats[DatabaseRegistry.METRICS_DB_NAME]?.totalRows)
     }
 

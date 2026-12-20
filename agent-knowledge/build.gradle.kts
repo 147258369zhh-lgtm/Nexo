@@ -45,5 +45,8 @@ dependencies {
     kspTest(libs.room.compiler)
     testImplementation(libs.robolectric)
     testImplementation(libs.junit)
+    testImplementation(libs.sqlite.bundled)
     testImplementation(libs.json)
 }
+
+apply(from = rootProject.file("gradle/bundled-sqlite-tests.gradle.kts"))

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.db
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.data.model.ModelSource
@@ -38,7 +39,7 @@ class NexoDatabaseMigrationTest {
     @Test
     fun coreDatabaseStartsAtCleanV1WithEncryptedProviderAndPromptOptimizationColumns() = runBlocking(Dispatchers.IO) {
         val db = NexoCoreDatabase.get(context)
-        assertEquals(NEXO_DATABASE_VERSION, db.openHelper.readableDatabase.version)
+        assertEquals(NEXO_DATABASE_VERSION, db.getSupportWrapper().version)
         assertEquals(DatabaseRegistry.CORE_DB_VERSION, NEXO_DATABASE_VERSION)
 
         db.providerDao().upsertProvider(
@@ -112,7 +113,7 @@ class NexoDatabaseMigrationTest {
         assertNull(message.promptOptimizationPendingRunId)
 
         // Verify model_providers has no plaintext api_key column in clean v1 schema.
-        val columns = reopened.openHelper.readableDatabase.query("PRAGMA table_info(model_providers)").use { c ->
+        val columns = reopened.getSupportWrapper().query("PRAGMA table_info(model_providers)").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(1)) }
         }
         assertTrue("api_key_ciphertext" in columns)

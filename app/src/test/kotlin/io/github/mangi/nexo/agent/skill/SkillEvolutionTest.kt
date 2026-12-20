@@ -134,6 +134,12 @@ class SkillEvolutionTest {
         assertTrue(SkillEvolutionWorker.reviewInstruction(digest).contains("verified_gui_recovery"))
     }
 
+    @Test fun proseOrMissingDecisionCannotProduceAnAutomaticSkill() {
+        assertNull(SkillEvolution.readReviewResponse("证据不足，暂不演进", source, emptyList()))
+        assertNull(SkillEvolution.readReviewResponse("{}", source, emptyList()))
+        assertNull(SkillEvolution.readReviewResponse(JSONObject(raw).put("reusable", "true").toString(), source, emptyList()))
+    }
+
     @Test fun modelCannotUseSchemaPlaceholderAsItsVerificationProcedure() {
         val emptyCheck = JSONObject(raw).put("verification", "成功验证。").toString()
         assertThrows(IllegalArgumentException::class.java) {

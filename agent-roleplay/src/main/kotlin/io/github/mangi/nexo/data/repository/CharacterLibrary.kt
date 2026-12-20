@@ -7,7 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.util.AtomicFile
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.roleplay.CharacterCard
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.CharacterCardException

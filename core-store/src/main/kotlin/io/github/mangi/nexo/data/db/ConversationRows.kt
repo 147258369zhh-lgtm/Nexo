@@ -64,3 +64,16 @@ data class ConversationMessageCountRow(
     val conversationId: String,
     val messageCount: Int,
 )
+
+/** Search reads one message at a time to bound the retained payload. */
+data class ConversationSearchRow(
+    @ColumnInfo(name = "row_id") val rowId: Long,
+    val id: String,
+    @ColumnInfo(name = "conversation_id") val conversationId: String,
+    val type: String,
+    val content: String,
+    @ColumnInfo(name = "tool_name") val toolName: String?,
+    @ColumnInfo(name = "arguments_summary") val argumentsSummary: String?,
+    @ColumnInfo(name = "result_summary") val resultSummary: String?,
+    @ColumnInfo(name = "tools_json") val toolsJson: String,
+)

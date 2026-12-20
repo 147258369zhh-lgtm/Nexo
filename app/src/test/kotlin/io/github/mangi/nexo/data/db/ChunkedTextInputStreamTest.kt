@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.db
 
+import androidx.room.support.getSupportWrapper
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -39,7 +40,7 @@ class ChunkedTextInputStreamTest {
     fun missingChunksFailInsteadOfReturningAPartialPayload() = runBlocking<Unit>(Dispatchers.IO) {
         val dao = NexoDatabase.get(context).conversationDao()
         val stored = dao.storeText("conversations", "test", "roleplay", "x".repeat(40_000))
-        NexoDatabase.get(context).openHelper.writableDatabase.execSQL(
+        NexoDatabase.get(context).getSupportWrapper().execSQL(
             "DELETE FROM agent_text_chunks WHERE owner_id = 'test' AND chunk_index = 1",
         )
 

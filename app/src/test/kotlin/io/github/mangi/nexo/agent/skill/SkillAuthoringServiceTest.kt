@@ -56,6 +56,35 @@ class SkillAuthoringServiceTest {
     }
 
     @Test
+    fun automaticUpdateAcceptsMarkdownOnlySkill() {
+        val service = SkillAuthoringService(index, installer)
+        assertTrue(service.manage(createRequest("first body")).getBoolean("ok"))
+
+        val result = service.manage(updateRequest("second body"), markdownOnly = true)
+
+        assertTrue(result.toString(), result.getBoolean("ok"))
+        assertTrue(File(skillsRoot, "authoring-demo/SKILL.md").readText().contains("second body"))
+    }
+
+    @Test
+    fun automaticUpdateRejectsAttachedScriptsWithoutChangingFiles() {
+        val service = SkillAuthoringService(index, installer)
+        assertTrue(service.manage(createRequest("first body")).getBoolean("ok"))
+        val skillFile = File(skillsRoot, "authoring-demo/SKILL.md")
+        val script = File(skillsRoot, "authoring-demo/run.sh").apply { writeText("#!/bin/sh\necho existing\n") }
+        val before = skillFile.readBytes()
+        var backupCalled = false
+        val updating = SkillAuthoringService(index, installer) { backupCalled = true }
+
+        val result = updating.manage(updateRequest("second body"), markdownOnly = true)
+
+        assertFalse(result.getBoolean("ok"))
+        assertTrue(before.contentEquals(skillFile.readBytes()))
+        assertEquals("#!/bin/sh\necho existing\n", script.readText())
+        assertFalse(backupCalled)
+    }
+
+    @Test
     fun backupFailureStopsUpdateAndLeavesExistingContentUntouched() {
         val service = SkillAuthoringService(index, installer)
         assertTrue(service.manage(createRequest("first body")).getBoolean("ok"))

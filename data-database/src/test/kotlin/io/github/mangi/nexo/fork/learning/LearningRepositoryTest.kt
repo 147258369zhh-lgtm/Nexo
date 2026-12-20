@@ -40,6 +40,22 @@ class LearningRepositoryTest {
     }
 
     @Test
+    fun `runtime failure reminders are deduplicated scoped and expire`() = runBlocking {
+        var now = 1_000_000_000L
+        val store = LearningRepository(database, clock = { now })
+        val first = store.recordFailure("TOOL_RESOURCE_BUSY", "observe_screen", "automation:tool_failure")
+        assertTrue(first is LearningProposalResult.Created)
+        assertTrue(store.recordFailure("TOOL_RESOURCE_BUSY", "observe_screen", "automation:tool_failure") is LearningProposalResult.Existing)
+        assertEquals(1, store.recentFailureReminders("observe_screen").size)
+        assertTrue(store.recentFailureReminders("other_tool").isEmpty())
+        assertTrue(store.recentFailureReminders("observe_screen", setOf("project:other")).isEmpty())
+        now += 7L * 24 * 60 * 60 * 1000 + 2
+        assertTrue(store.recentFailureReminders("observe_screen").isEmpty())
+        assertTrue(runCatching { store.recordFailure("TOOL_RESOURCE_BUSY", "secret=abc", "automation:tool_failure") }.isFailure)
+        assertTrue(runCatching { store.recordFailure("OTHER", "observe_screen", "automation:tool_failure") }.isFailure)
+    }
+
+    @Test
     fun `concurrent confirmations produce one transition and one feedback row`() = runBlocking {
         val candidate = (repository.propose(
             LearningProposalInput(

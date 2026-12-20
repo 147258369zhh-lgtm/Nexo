@@ -7,12 +7,13 @@ import io.github.zhh_lgtm.nexo.memory.MemoryRetrievalResult
 import io.github.zhh_lgtm.nexo.memory.MemorySemanticScorer
 import io.github.zhh_lgtm.nexo.memory.SubjectMemory
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.zhh_lgtm.nexo.kernel.api.MemoryConflictResolution
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScopeType
 import io.github.zhh_lgtm.nexo.memory.MemoryGraphTriple
 import io.github.zhh_lgtm.nexo.memory.MemoryTaxonomy
+import io.github.zhh_lgtm.nexo.memory.MemoryDomain
 import io.github.zhh_lgtm.nexo.memory.MemoryTier
 import io.github.mangi.nexo.fork.learning.LearningPolicy
 import io.github.mangi.nexo.fork.learning.SedimentReviewPolicy
@@ -65,6 +66,7 @@ abstract class MemoryReviewStore(
         explicitTier: String = "", explicitDomain: String = "", importance: Double? = null,
         sourceRef: String = "", extraTriples: List<MemoryGraphTriple> = emptyList(),
     ): MemoryEntry? {
+        if (MemoryProvenance.external(source, sourceRef) && origin != MemoryWriteOrigin.USER) return null
         return db.withTransaction {
             val combined = "$topic\n$content\n$evidence"
             if (!MemoryAutomationPolicy.allowed(combined) || MemoryAutomationPolicy.sensitive(combined) ||
@@ -79,12 +81,17 @@ abstract class MemoryReviewStore(
             val all = dao.entriesInScope(scope.key)
             val fingerprint = LearningPolicy.evidenceHash(scope.key + MemoryAutomationPolicy.dedupKey(safeContent))
             if (origin != MemoryWriteOrigin.USER && all.any { it.status == "forgotten" && it.fingerprint == fingerprint }) return@withTransaction null
-            val sameKind = all.filter { (it.layer == LayeredMemoryRouting.EXPERIENCE) == (layer == LayeredMemoryRouting.EXPERIENCE) }
+            val sameKind = all.filter {
+                (it.layer == LayeredMemoryRouting.EXPERIENCE) == (layer == LayeredMemoryRouting.EXPERIENCE) &&
+                    (it.layer == LayeredMemoryRouting.EPISODIC) == (layer == LayeredMemoryRouting.EPISODIC)
+            }
             val current = sameKind.filter { it.status == "active" && (it.expiresAt == null || it.expiresAt > now) }
             val sameTopic = current.filter { topicKey(it.topic) == key }
             val expected = expectedVersion?.let { id -> current.singleOrNull { it.id == id } ?: return@withTransaction null }
             val replaced = (listOfNotNull(expected) + sameTopic).distinctBy { it.id }
-            val matchingCandidate = if (origin == MemoryWriteOrigin.USER && replaced.isEmpty()) {
+            val profileEdit = origin == MemoryWriteOrigin.USER && source == "local-profile-editor"
+            if (profileEdit && replaced.any { it.id != expectedVersion }) return@withTransaction null
+            val matchingCandidate = if (!profileEdit && origin == MemoryWriteOrigin.USER && replaced.isEmpty()) {
                 all.firstOrNull { candidate ->
                     candidate.status in memoryReviewStatuses &&
                         (candidate.layer == LayeredMemoryRouting.EXPERIENCE) == (layer == LayeredMemoryRouting.EXPERIENCE) &&
@@ -200,6 +207,7 @@ abstract class MemoryReviewStore(
             val command = if (explicitlyRequested) (SubjectMemory.command(evidence, listOf(scope)) as? SubjectMemory.Command.Write)
                 ?: workingCommand else null
             val humanCommand = userCuratedImport || trustedPreference || command != null && command.topic == topic && command.content == content && command.correction == correction
+            if (MemoryProvenance.external(source, sourceRef) && !userCuratedImport && command == null) return@withTransaction null
             if (safeTopic.isBlank() || safeContent.length < (if (humanCommand) 1 else 4)) return@withTransaction null
             val now = clock()
             val all = dao.entriesInScope(scope.key)
@@ -640,31 +648,31 @@ abstract class MemoryReviewStore(
     }
 
     suspend fun searchLibrary(query: String, scope: String, layer: String, filter: Int): List<MemoryEntry> {
-        val terms = MemoryLexicalIndex.query(query)
-        if (terms.isEmpty()) return emptyList()
+        val terms = MemoryFullTextQuery(query)
+        if (terms.empty) return emptyList()
         searchIndex.ensureReady()
-        return dao.searchLibrary(terms, scope, layer, filter, clock())
+        return terms.library(dao, scope, layer, filter, clock())
     }
 
     private suspend fun indexed(scopes: List<AgentMemoryScope>, query: String, limit: Int): List<MemoryEntry> {
-        val terms = MemoryLexicalIndex.query(query)
+        val terms = MemoryFullTextQuery(query)
         val keys = scopes.map { it.key }.distinct()
-        if (keys.isEmpty() || terms.isEmpty()) return emptyList()
+        if (keys.isEmpty() || terms.empty) return emptyList()
         searchIndex.ensureReady()
-        return keys.chunked(400).flatMap { dao.searchActive(terms, it, clock(), limit) }
+        return keys.chunked(400).flatMap { terms.active(dao, it, clock(), limit) }
     }
 
     suspend fun forPrompt(scopes: List<AgentMemoryScope>, query: String): List<MemoryEntry> {
         val keys = scopes.map { it.key }.distinct()
         if (keys.isEmpty()) return emptyList()
-        val terms = MemoryLexicalIndex.query(query)
-        if (terms.isNotEmpty()) searchIndex.ensureReady() // index mutex must not be acquired inside the read transaction
+        val terms = MemoryFullTextQuery(query)
+        if (!terms.empty) searchIndex.ensureReady() // index mutex must not be acquired inside the read transaction
         return db.withTransaction {
             // A correction cannot commit between the resident and keyword reads and inject both versions.
             val now = clock()
             val resident = keys.flatMap { dao.activeResident(it, now, 24) }
-            val matching = if (terms.isEmpty()) emptyList()
-                else keys.chunked(400).flatMap { dao.searchActive(terms, it, now, 48) }
+            val matching = if (terms.empty) emptyList()
+                else keys.chunked(400).flatMap { terms.active(dao, it, now, 48) }
             (resident + matching).distinctBy { it.id }
         }
     }
@@ -826,7 +834,14 @@ abstract class MemoryReviewStore(
         }.distinctBy { it.id }
     }
 
-    suspend fun context(scopes: List<AgentMemoryScope>, maxChars: Int = 4000): String = active(scopes)
+    internal suspend fun recent(scopes: List<AgentMemoryScope>, limit: Int): List<MemoryEntry> {
+        val now = clock()
+        return scopes.map { it.key }.distinct().chunked(400).flatMap { dao.recent(it, now, limit) }
+            .sortedWith(compareByDescending<MemoryEntry> { it.layer == "core" }.thenByDescending { it.updatedAt })
+            .take(limit)
+    }
+
+    suspend fun context(scopes: List<AgentMemoryScope>, maxChars: Int = 4000): String = recent(scopes, 120)
         .sortedBy { if (it.layer == "core") 0 else 1 }.joinToString("\n") { "[${it.scope}] ${it.topic}: ${it.content}" }.take(maxChars)
 
     suspend fun search(scopes: List<AgentMemoryScope>, query: String, limit: Int = 12): List<MemoryEntry> =
@@ -837,14 +852,15 @@ abstract class MemoryReviewStore(
         query: String,
         limit: Int = 12,
         semanticScorer: MemorySemanticScorer<MemoryEntry>? = null,
-    ): MemoryRetrievalResult<MemoryEntry> = MemoryHybridRetriever.retrieve(
-        entries = if (semanticScorer != null) active(scopes) else indexed(scopes, query, (limit * 8).coerceIn(48, 240)),
-        query = query,
-        scopes = scopes,
-        now = clock(),
-        limit = limit,
-        semanticScorer = semanticScorer,
-    )
+    ): MemoryRetrievalResult<MemoryEntry> {
+        val matches = indexed(scopes, query, limit.coerceIn(6, 30) * 8)
+        val candidates = if (semanticScorer == null) matches else (matches + recent(scopes, 160)).distinctBy { it.id }
+        return MemoryHybridRetriever.retrieve(
+            entries = candidates, query = query, scopes = scopes, now = clock(), limit = limit,
+            semanticScorer = semanticScorer,
+            lexicalRanks = matches.mapIndexed { index, entry -> entry.id to index }.toMap(),
+        )
+    }
 
     fun conflictEntries(entry: MemoryEntry, entries: List<MemoryEntry>): List<MemoryEntry> =
         conflicts(entries.filter { it.scope == entry.scope && it.id != entry.id }, entry.topic, entry.content, clock())

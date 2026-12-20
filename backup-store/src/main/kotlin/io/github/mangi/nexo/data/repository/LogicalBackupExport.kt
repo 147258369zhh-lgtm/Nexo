@@ -2,7 +2,7 @@ package io.github.mangi.nexo.data.repository
 
 import android.content.Context
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.memory.MemoryEntry
 import io.github.mangi.nexo.data.db.ConversationBranchEntity
 import io.github.mangi.nexo.data.db.ConversationBranchSetupEntity

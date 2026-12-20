@@ -11,8 +11,26 @@ import kotlinx.coroutines.flow.Flow
 internal fun MemoryLexicalIndex.forEntry(entry: MemoryEntry): List<MemorySearchToken> =
     indexTokens(entry).map { MemorySearchToken(it, entry.id) }
 
+private const val PROFILE_SQL = """SELECT * FROM memory_entries
+    WHERE scope = 'global' AND layer = 'core' AND domain IN ('','user') AND status = 'active'
+    ORDER BY createdAt, id"""
+
 @Dao
 abstract class MemoryAutomationDao {
+    @Query(PROFILE_SQL)
+    abstract fun observeProfile(): Flow<List<MemoryEntry>>
+
+    @Query(PROFILE_SQL)
+    abstract suspend fun profile(): List<MemoryEntry>
+
+    @androidx.room.RawQuery
+    abstract suspend fun ranked(query: androidx.room.RoomRawQuery): List<MemoryEntry>
+
+    @Query("""SELECT * FROM memory_entries WHERE status = 'active' AND scope IN (:scopes)
+        AND (expiresAt IS NULL OR expiresAt > :now) AND (validTo IS NULL OR validTo > :now)
+        ORDER BY (layer = 'core') DESC, updatedAt DESC, id LIMIT :limit""")
+    abstract suspend fun recent(scopes: List<String>, now: Long, limit: Int): List<MemoryEntry>
+
     @Query("SELECT * FROM memory_entries WHERE id NOT IN (SELECT entryId FROM memory_search_tokens WHERE token = '') LIMIT 128")
     abstract suspend fun unindexedEntries(): List<MemoryEntry>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -22,7 +40,7 @@ abstract class MemoryAutomationDao {
 
     @Query("""SELECT m.* FROM memory_search_tokens t JOIN memory_entries m ON m.id = t.entryId
         WHERE t.token IN (:terms) AND m.scope IN (:scopes) AND m.status = 'active'
-          AND (m.expiresAt IS NULL OR m.expiresAt > :now)
+          AND (m.expiresAt IS NULL OR m.expiresAt > :now) AND (m.validTo IS NULL OR m.validTo > :now)
         GROUP BY m.id ORDER BY count(*) DESC, m.updatedAt DESC, m.id LIMIT :limit""")
     abstract suspend fun searchActive(terms: List<String>, scopes: List<String>, now: Long, limit: Int): List<MemoryEntry>
 
@@ -30,14 +48,14 @@ abstract class MemoryAutomationDao {
         WHERE t.token IN (:terms) AND (:scope = 'all' OR m.scope = :scope) AND (:layer = 'all' OR m.layer = :layer)
           AND m.status <> 'forgotten' AND CASE :filter
           WHEN 0 THEN m.status IN ('butler_approved','pending','butler_review','conflict') AND (m.expiresAt IS NULL OR m.expiresAt > :now)
-          WHEN 1 THEN m.status = 'active' AND (m.expiresAt IS NULL OR m.expiresAt > :now)
+          WHEN 1 THEN m.status = 'active' AND (m.expiresAt IS NULL OR m.expiresAt > :now) AND (m.validTo IS NULL OR m.validTo > :now)
           WHEN 2 THEN (m.status = 'conflict' OR m.conflictIds <> '') AND m.status IN ('butler_approved','pending','butler_review','conflict') AND (m.expiresAt IS NULL OR m.expiresAt > :now)
           WHEN 3 THEN m.status IN ('archived','rejected','superseded')
           ELSE m.expiresAt <= :now END
         GROUP BY m.id ORDER BY count(*) DESC, m.updatedAt DESC, m.id LIMIT 100""")
     abstract suspend fun searchLibrary(terms: List<String>, scope: String, layer: String, filter: Int, now: Long): List<MemoryEntry>
 
-    @Query("SELECT * FROM memory_entries WHERE scope = :scope AND status = 'active' AND ((scope != 'global' AND layer IN ('core','working','project')) OR (scope = 'global' AND layer IN ('core','long_term') AND domain != 'project')) AND (expiresAt IS NULL OR expiresAt > :now) ORDER BY updatedAt DESC, id LIMIT :limit")
+    @Query("SELECT * FROM memory_entries WHERE scope = :scope AND status = 'active' AND ((scope != 'global' AND layer IN ('core','working','project')) OR (scope = 'global' AND layer IN ('core','long_term') AND domain != 'project')) AND (expiresAt IS NULL OR expiresAt > :now) AND (validTo IS NULL OR validTo > :now) ORDER BY updatedAt DESC, id LIMIT :limit")
     abstract suspend fun activeResident(scope: String, now: Long, limit: Int): List<MemoryEntry>
 
     @Query("SELECT * FROM memory_entries WHERE status <> 'forgotten' ORDER BY updatedAt DESC LIMIT 1000")

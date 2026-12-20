@@ -1,11 +1,10 @@
 package io.github.mangi.nexo.data.repository
 
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.data.db.ConversationDao
 import io.github.mangi.nexo.data.db.openTextStream
 import java.io.Reader
-import android.database.Cursor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -18,7 +17,7 @@ class ConversationSearchRepository(private val database: RoomDatabase, private v
     suspend fun searchArchivedIds(query: String, ids: List<String>): Set<String> = withContext(Dispatchers.IO) {
         if (query.isBlank() || ids.isEmpty()) return@withContext emptySet()
         database.withTransaction {
-            searchMessageStreams(query, dao.archiveMessageSearchCursor(ids))
+            searchMessageStreams(query, ids)
         }
     }
 
@@ -30,27 +29,29 @@ class ConversationSearchRepository(private val database: RoomDatabase, private v
         }
     }
 
-    private suspend fun searchMessageStreams(query: String, input: Cursor = dao.messageSearchCursor()): Set<String> {
+    private suspend fun searchMessageStreams(query: String, ids: List<String>? = null): Set<String> {
         val matches = mutableSetOf<String>()
         val cancellation = currentCoroutineContext()
-        input.use { cursor ->
-            while (cursor.moveToNext()) {
-                cancellation.ensureActive()
-                val conversationId = cursor.getString(1)
-                if (conversationId in matches) continue
-                val type = cursor.getString(2)
-                val contentMatches = type in textMessageTypes &&
-                    dao.openTextStream("conversation_messages", cursor.getString(0), "content", cursor.getString(3))
+        var after = Long.MIN_VALUE
+        while (true) {
+            cancellation.ensureActive()
+            val page = if (ids == null) dao.messageSearchPage(after)
+                else dao.archiveMessageSearchPage(ids, after)
+            if (page.isEmpty()) break
+            for (row in page) {
+                after = row.rowId
+                if (row.conversationId in matches) continue
+                val contentMatches = row.type in textMessageTypes &&
+                    dao.openTextStream("conversation_messages", row.id, "content", row.content)
                         .reader(Charsets.UTF_8).use { it.containsText(query, cancellation::ensureActive) }
-                val detailMatches = when (type) {
-                    "tool" -> (4..6).any { column -> cursor.getString(column)?.contains(query, ignoreCase = true) == true }
-                    "system_notice" -> cursor.getString(6)?.contains(query, ignoreCase = true) == true
-                    "tool_summary" -> toolNamesMatch(cursor.getString(7), query)
+                val detailMatches = when (row.type) {
+                    "tool" -> listOf(row.toolName, row.argumentsSummary, row.resultSummary)
+                        .any { it?.contains(query, ignoreCase = true) == true }
+                    "system_notice" -> row.resultSummary?.contains(query, ignoreCase = true) == true
+                    "tool_summary" -> toolNamesMatch(row.toolsJson, query)
                     else -> false
                 }
-                if (contentMatches || detailMatches) {
-                    matches += conversationId
-                }
+                if (contentMatches || detailMatches) matches += row.conversationId
             }
         }
         return matches

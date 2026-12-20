@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.data.db
 
-import android.database.Cursor
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -19,9 +18,9 @@ interface ConversationDao : ChunkedTextDao {
     @Query("SELECT id, title, created_at, updated_at, is_pinned FROM conversations WHERE id IN (:ids)")
     suspend fun archiveIdentities(ids: List<String>): List<ConversationIdentity>
 
-    @Query("SELECT id, conversation_id, type, content, tool_name, arguments_summary, result_summary, tools_json " +
-        "FROM conversation_messages WHERE conversation_id IN (:ids) ORDER BY conversation_id, sort_index")
-    fun archiveMessageSearchCursor(ids: List<String>): Cursor
+    @Query("SELECT rowid AS row_id, id, conversation_id, type, content, tool_name, arguments_summary, result_summary, tools_json " +
+        "FROM conversation_messages WHERE conversation_id IN (:ids) AND rowid > :after ORDER BY rowid LIMIT 16")
+    suspend fun archiveMessageSearchPage(ids: List<String>, after: Long): List<ConversationSearchRow>
 
     @Query("SELECT COALESCE((SELECT substr(content, 1, 240) FROM agent_text_chunks " +
         "WHERE owner_table = 'conversation_messages' AND owner_id = m.id AND field = 'content' AND chunk_index = 0), " +
@@ -253,9 +252,9 @@ interface ConversationDao : ChunkedTextDao {
     @Query("SELECT DISTINCT conversation_id FROM conversation_messages WHERE type = 'system_notice' AND content IN (:codes)")
     suspend fun searchSystemNotices(codes: List<String>): List<String>
 
-    @Query("SELECT id, conversation_id, type, content, tool_name, arguments_summary, result_summary, tools_json " +
-        "FROM conversation_messages ORDER BY conversation_id, sort_index")
-    fun messageSearchCursor(): Cursor
+    @Query("SELECT rowid AS row_id, id, conversation_id, type, content, tool_name, arguments_summary, result_summary, tools_json " +
+        "FROM conversation_messages WHERE rowid > :after ORDER BY rowid LIMIT 16")
+    suspend fun messageSearchPage(after: Long): List<ConversationSearchRow>
 
     @Query("SELECT id, content FROM conversation_messages WHERE conversation_id = :conversationId AND id IN (:messageIds)")
     suspend fun messageContents(conversationId: String, messageIds: List<String>): List<ConversationMessageContent>

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -232,7 +233,7 @@ class McpCredentialRecoveryTest {
     @Test fun failedSettingsWriteRestoresOriginalUnreadableCiphertext() = runBlocking(Dispatchers.IO) {
         seed()
         val target = McpServerRepository.oauthAuthorizationTarget(server.id)
-        NexoDatabase.get(context).openHelper.writableDatabase.execSQL(
+        NexoDatabase.get(context).getSupportWrapper().execSQL(
             "CREATE TRIGGER reject_mcp_update BEFORE UPDATE ON mcp_servers BEGIN SELECT RAISE(ABORT, 'test'); END",
         )
         val failure = runCatching {
@@ -248,7 +249,7 @@ class McpCredentialRecoveryTest {
 
     @Test fun failedDeleteRestoresOriginalUnreadableCiphertext() = runBlocking(Dispatchers.IO) {
         seed()
-        NexoDatabase.get(context).openHelper.writableDatabase.execSQL(
+        NexoDatabase.get(context).getSupportWrapper().execSQL(
             "CREATE TRIGGER reject_mcp_delete BEFORE DELETE ON mcp_servers BEGIN SELECT RAISE(ABORT, 'test'); END",
         )
         assertNotNull(runCatching { McpServerRepository.delete(server.id) }.exceptionOrNull())

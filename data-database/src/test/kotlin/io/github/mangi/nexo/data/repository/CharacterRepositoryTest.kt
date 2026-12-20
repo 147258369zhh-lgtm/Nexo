@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.agent.roleplay.CharacterCardCodec
 import io.github.mangi.nexo.agent.roleplay.UserPersona
 import io.github.mangi.nexo.data.db.ConversationEntity
@@ -44,7 +45,7 @@ class CharacterRepositoryTest {
         dao.insertConversations(listOf(row))
         assertEquals(description, dao.roleplayJson(row.id))
         assertEquals(description, dao.conversationEntities().single().revisionsJson)
-        NexoCoreDatabase.get(context).openHelper.readableDatabase.query(
+        NexoCoreDatabase.get(context).getSupportWrapper().query(
             "SELECT card_json FROM roleplay_characters WHERE id = ?", arrayOf(profile.id),
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())

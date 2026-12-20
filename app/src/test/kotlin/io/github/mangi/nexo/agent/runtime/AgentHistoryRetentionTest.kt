@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import android.app.Application
 import android.content.Context
@@ -59,7 +60,7 @@ class AgentHistoryRetentionTest {
         val state = AgentChatUiState(messages = listOf(UserMessageUi("u", text)), history = listOf(summary),
             journal = journal, input = "", isStreaming = false, thinkingEnabled = false, appliedRuntimeRunIds = listOf("run"))
         runBlocking { AgentConversationStore.save(context, "c", mapOf("c" to state), mapOf("c" to "历史"), mapOf("c" to 1L)) }
-        val db = NexoDatabase.get(context).openHelper.readableDatabase
+        val db = NexoDatabase.get(context).getSupportWrapper()
         db.query("SELECT MAX(length(content)) FROM agent_text_chunks").use {
             assertTrue(it.moveToFirst())
             assertTrue(it.getInt(0) <= 16_384)
@@ -74,7 +75,7 @@ class AgentHistoryRetentionTest {
         runBlocking { AgentConversationStore.save(context, "c", mapOf("c" to restored), mapOf("c" to "历史"), mapOf("c" to 2L)) }
         assertEquals(journal, AgentConversationStore.load(context).conversationsById.getValue("c").journal)
         runBlocking { AgentConversationStore.save(context, null, emptyMap(), emptyMap(), emptyMap()) }
-        NexoDatabase.get(context).openHelper.readableDatabase.query("SELECT COUNT(*) FROM agent_text_chunks").use {
+        NexoDatabase.get(context).getSupportWrapper().query("SELECT COUNT(*) FROM agent_text_chunks").use {
             assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
         }
     }

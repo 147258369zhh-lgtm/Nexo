@@ -1,9 +1,11 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.application.conversation.RoleplayConversationReducer
 import io.github.mangi.nexo.application.conversation.AgentConversationPersistence
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
+import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentEvent
@@ -56,7 +58,19 @@ class AgentConversationStoreTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        val shadow = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+        shadow.declareActionUnbindable(io.github.mangi.nexo.agent.runtime.AgentRuntimeWire.ACTION_BIND)
+        shadow.setUnbindServiceCallsOnServiceDisconnected(false)
+        shadow.declareComponentUnbindable(
+            android.content.ComponentName(context, "androidx.room.MultiInstanceInvalidationService"),
+        )
         DatabaseRegistry.deleteAllForTests(context)
+        io.github.mangi.nexo.config.Prefs.initLocal(context)
+        SettingsDataStore.init(context)
+        io.github.mangi.nexo.data.repository.ProviderRepository.init(
+            context, io.github.mangi.nexo.data.repository.testProviderApiKeyCipher(),
+        )
+        io.github.mangi.nexo.data.repository.AgentMemoryRepository.init(context)
     }
 
     @Test
@@ -836,7 +850,7 @@ class AgentConversationStoreTest {
         assertEquals(correction, dao.contextCheckpoint(id)!!.historyJson)
 
         // A journal-only update can share the existing history without rewriting any history chunk.
-        val sql = database.openHelper.writableDatabase
+        val sql = database.getSupportWrapper()
         for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
             val row = if (operation == "DELETE") "OLD" else "NEW"
             sql.execSQL("CREATE TEMP TRIGGER preserve_history_$operation BEFORE $operation ON agent_text_chunks " +

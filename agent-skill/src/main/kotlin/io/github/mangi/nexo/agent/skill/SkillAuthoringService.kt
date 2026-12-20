@@ -18,6 +18,7 @@ class SkillAuthoringService(
     private val backupCurrent: (String) -> Unit = {},
 ) {
     fun manage(args: JSONObject, requireEnabledOnUpdate: Boolean = false,
+        markdownOnly: Boolean = false,
         beforeInstall: (String) -> Unit = {}, isCancelled: () -> Boolean = { false },
     ): JSONObject =
         index.withMutationLock {
@@ -71,6 +72,7 @@ class SkillAuthoringService(
                                     Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)
                         ) { "技能包含特殊文件" }
                         if (file.isFile && file != skillFile) {
+                            require(!markdownOnly) { "自动演进不能重新写入附带资源的技能" }
                             require(file.name != "SKILL.md") { "不能覆盖嵌套的其他技能" }
                             total += file.length()
                             require(file.length() <= MAX_RESOURCE_BYTES && total <= MAX_RESOURCE_BYTES && files.size < 200) { "技能资源超过编辑上限" }

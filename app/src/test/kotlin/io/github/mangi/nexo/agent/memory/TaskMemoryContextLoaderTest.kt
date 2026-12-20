@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.agent.memory
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
-import android.database.sqlite.SQLiteConstraintException
+import android.database.SQLException
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.data.repository.AgentMemoryException
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
@@ -110,14 +111,15 @@ class TaskMemoryContextLoaderTest {
 
         val db = LearningDatabase.get(context)
         val repo = MemoryReviewRepository(db)
-        val sql = db.openHelper.writableDatabase
+        val sql = db.getSupportWrapper()
         // Fail the successor insert after the correction has attempted to supersede the old row.
         sql.execSQL("""CREATE TRIGGER reject_context_revision BEFORE INSERT ON memory_entries
             WHEN NEW.supersedes = '${first.id}' BEGIN SELECT RAISE(ABORT, 'fixture revision rejected'); END""")
         try {
             repo.correct(first.id, first.updatedAt, "juniper finish")
             fail("Expected the successor insert to fail")
-        } catch (failure: SQLiteConstraintException) {
+        } catch (failure: SQLException) {
+            assertTrue(failure.toString(), failure.message.orEmpty().contains("Error code: 1811"))
             assertTrue(failure.toString(), failure.message.orEmpty().contains("fixture revision rejected"))
         } finally {
             sql.execSQL("DROP TRIGGER reject_context_revision")

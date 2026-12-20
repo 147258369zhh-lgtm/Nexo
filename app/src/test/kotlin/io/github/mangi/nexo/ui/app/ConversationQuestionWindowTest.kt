@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
@@ -101,7 +102,7 @@ class ConversationQuestionWindowTest {
         listOf("conversations", "conversation_messages", "conversation_context_checkpoints",
             "conversation_state", "agent_text_chunks").forEach { table ->
             listOf("INSERT", "UPDATE", "DELETE").forEach { operation ->
-                database.openHelper.writableDatabase.execSQL(
+                database.getSupportWrapper().execSQL(
                     "CREATE TRIGGER reject_navigation_${table}_${operation.lowercase()} BEFORE $operation ON $table " +
                         "BEGIN SELECT RAISE(ABORT, 'question navigation must be read only'); END",
                 )

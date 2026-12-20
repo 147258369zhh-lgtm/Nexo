@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.fork.learning
 
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -486,17 +486,30 @@ abstract class LearningStore protected constructor(
         message: String,
         sourceRef: String,
         scope: String = "global",
-    ): LearningProposalResult = propose(LearningProposalInput(
-        kind = LearningKind.FAILURE_FIX,
-        title = LearningPolicy.sanitizeForStorage("运行时失败：$errorCode", 120),
-        content = LearningPolicy.sanitizeForStorage(
-            "遇到 $errorCode 时先保留原始状态并检查恢复条件。观察：${message.take(500)}",
-            1_200,
-        ),
-        evidence = LearningPolicy.sanitizeForStorage(message, 1_000),
-        sourceRef = sourceRef,
-        scope = scope,
-    ))
+    ): LearningProposalResult {
+        // Only runtime-owned categories and built-in tool identifiers may be persisted.
+        require(errorCode == "TOOL_RESOURCE_BUSY")
+        require(message.matches(Regex("[a-z][a-z0-9_]{0,79}")))
+        require(sourceRef == "automation:tool_failure")
+        return propose(LearningProposalInput(
+            kind = LearningKind.FAILURE_FIX,
+            title = "工具 $message 资源繁忙",
+            content = "工具 $message 失败，资源繁忙时检查占用并等待任务结束后再重试。",
+            evidence = "工具 $message 返回 TOOL_RESOURCE_BUSY。",
+            sourceRef = sourceRef,
+            scope = scope,
+        ))
+    }
+
+    suspend fun recentFailureReminders(query: String, scopes: Set<String> = setOf("global")): List<String> {
+        if (query.isBlank()) return emptyList()
+        val now = clock()
+        return dao.recentFailureCandidates(now - 7L * 24 * 60 * 60 * 1000, now + 1)
+            .filter { it.scope in scopes && LearningScope.valid(it.scope) }
+            .filter { query.contains(it.title.removePrefix("工具 ").removeSuffix(" 资源繁忙"), ignoreCase = true) }
+            .take(5)
+            .map { it.content }
+    }
 
     private suspend fun candidateView(
         candidate: LearningCandidateEntity,

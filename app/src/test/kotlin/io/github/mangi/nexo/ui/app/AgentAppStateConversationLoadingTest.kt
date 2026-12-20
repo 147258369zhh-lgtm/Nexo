@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.room.support.getSupportWrapper
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import android.app.Application
 import android.content.Context
@@ -271,7 +272,7 @@ class AgentAppStateConversationLoadingTest {
         val longMessage = UserMessageUi("first-100", "历史正文".repeat(6_000))
         seed("first" to original.copy(messages = original.messages.map { if (it.id == longMessage.id) longMessage else it }))
         val state = AgentAppState(context, scope)
-        NexoDatabase.get(context).openHelper.writableDatabase.execSQL(
+        NexoDatabase.get(context).getSupportWrapper().execSQL(
             "DELETE FROM agent_text_chunks WHERE owner_table = 'conversation_messages' AND owner_id = 'first-100'",
         )
 

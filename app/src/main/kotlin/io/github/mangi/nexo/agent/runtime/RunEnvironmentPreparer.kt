@@ -277,7 +277,17 @@ internal object RunEnvironmentPreparer {
 
         val memoryContext = if (roleplayContext != null || memoryScopes.isEmpty()) AgentMemoryContext.DISABLED else {
             runCatching {
-                TaskMemoryContextLoader.build(appContext, memoryScopes, request.prompt, request.config.contextWindow)
+                TaskMemoryContextLoader.build(appContext, memoryScopes, request.prompt, request.config.contextWindow).let { context ->
+                    if (!context.enabled || !io.github.mangi.nexo.fork.learning.LearningSettingsStore.isEnabled(appContext)) context
+                    else {
+                        val reminders = io.github.mangi.nexo.fork.learning.LearningRepository.get(appContext)
+                            .recentFailureReminders(request.prompt)
+                        if (reminders.isEmpty()) context else context.copy(
+                            scopedContent = listOf(context.scopedContent, "近期工具失败观察（需重新核实）\n" + reminders.joinToString("\n"))
+                                .filter { it.isNotBlank() }.joinToString("\n"),
+                        )
+                    }
+                }
             }.getOrElse { throwable ->
                 if (throwable is CancellationException || throwable is AgentRunCancelledException || throwable is AgentRunPauseException) throw throwable
                 runController.throwIfStopped()

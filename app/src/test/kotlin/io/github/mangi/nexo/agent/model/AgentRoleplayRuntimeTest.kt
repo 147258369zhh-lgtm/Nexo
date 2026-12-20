@@ -18,8 +18,11 @@ class AgentRoleplayRuntimeTest {
         val provider = provider { request ->
             val users = (0 until request.messages.length()).map { request.messages.getJSONObject(it) }
                 .filter { it.optString("role") == "user" }
+            val supplements = users.filter { it.has("_nexo_message_id") }
             assertEquals(listOf("user-next-supplement-7", "user-next-supplement-8"),
-                users.map { it.getString("_nexo_message_id") })
+                supplements.map { it.getString("_nexo_message_id") })
+            assertEquals(3, users.size)
+            assertFalse(users.last().has("_nexo_message_id"))
             reply("完成补充")
         }
         val result = AgentModelClient.complete(

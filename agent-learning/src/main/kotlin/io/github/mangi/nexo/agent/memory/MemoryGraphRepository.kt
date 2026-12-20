@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.agent.memory
 
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import androidx.room.RoomDatabase
 import io.github.mangi.nexo.fork.learning.LearningPolicy
 import io.github.zhh_lgtm.nexo.kernel.api.TemporalKnowledgeEdge

@@ -454,7 +454,7 @@ open class SkillDraftEngine(private val service: SkillEvolutionService<*>) {
             val desc = target.description.trim().ifBlank { target.title.trim().ifBlank { target.skillId } }.take(1000)
             val args = JSONObject().put("action", "update").put("skillId", target.skillId)
                 .put("description", desc).put("bodyMarkdown", body).put("expectedRevision", target.installedRevision)
-            val res = service.authoringFor(context).manage(args)
+            val res = service.authoringFor(context).manage(args, markdownOnly = true)
             if (res.optBoolean("ok")) null
             else fail(res.optString("code", "SKILL_UPDATE_FAILED"), res.optString("message", "更新已安装 Skill 失败"), target.skillId)
         }

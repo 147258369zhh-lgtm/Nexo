@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.skill
 
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import androidx.work.*
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.model.*

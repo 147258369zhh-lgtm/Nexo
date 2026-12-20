@@ -52,8 +52,11 @@ dependencies {
     implementation(project(":agent-runtime-core"))
     implementation(project(":agent-workflow"))
     api(libs.room.runtime)
+    implementation(libs.sqlite.bundled)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
+
+apply(from = rootProject.file("gradle/bundled-sqlite-tests.gradle.kts"))

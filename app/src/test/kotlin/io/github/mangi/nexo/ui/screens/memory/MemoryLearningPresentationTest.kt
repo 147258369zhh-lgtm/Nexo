@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.memory.MemoryReviewRepository
 import io.github.mangi.nexo.agent.memory.MemoryWriteOrigin
 import io.github.mangi.nexo.agent.skill.SkillRecipe

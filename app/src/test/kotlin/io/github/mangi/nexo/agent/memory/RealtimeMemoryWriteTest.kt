@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import androidx.room.Room
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import kotlinx.coroutines.runBlocking
@@ -26,10 +25,7 @@ class RealtimeMemoryWriteTest {
 
     @Before
     fun setUp() {
-        db = Room.inMemoryDatabaseBuilder(
-            RuntimeEnvironment.getApplication(),
-            LearningDatabase::class.java,
-        ).allowMainThreadQueries().build()
+        db = LearningDatabase.inMemoryForTests(RuntimeEnvironment.getApplication())
         repository = MemoryReviewRepository(db, clock = { 1_000L })
     }
 

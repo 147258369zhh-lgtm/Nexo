@@ -3,7 +3,6 @@ package io.github.mangi.nexo.agent.memory
 import android.app.Application
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeDocumentGraph
-import io.github.mangi.nexo.agent.memory.kb.LegacyKnowledgeGraphRepair
 import io.github.mangi.nexo.fork.learning.LearningPolicy
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoCoreDatabase
@@ -78,11 +77,12 @@ class KnowledgeDocumentGraphTest {
         val legacy = entity.copy(id = "kb:" + doc.id, kind = "knowledge_doc")
         dao.upsertEntities(listOf(legacy))
         dao.insertEdges(listOf(MemoryEntityEdge("linkedLater", other.id, legacy.id, "使用", entryId = "owner", scope = "global", validFrom = 10, createdAt = 10)))
-        val sqlite = db.openHelper.writableDatabase
-        LegacyKnowledgeGraphRepair.run(sqlite)
-        LegacyKnowledgeGraphRepair.run(sqlite)
-        assertEquals(stableId, dao.entitiesByCanonicalNames(listOf(canonical)).single().id)
-        assertTrue(dao.allEdges().all { (it.sourceEntityId == stableId || it.targetEntityId == stableId) })
-        assertEquals(2, dao.allEdges().size)
+        repeat(2) {
+            NexoCoreDatabase.closeForTests()
+            val repaired = NexoCoreDatabase.get(context).memoryDao()
+            assertEquals(stableId, repaired.entitiesByCanonicalNames(listOf(canonical)).single().id)
+            assertTrue(repaired.allEdges().all { it.sourceEntityId == stableId || it.targetEntityId == stableId })
+            assertEquals(2, repaired.allEdges().size)
+        }
     }
 }

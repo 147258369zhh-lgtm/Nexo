@@ -9,6 +9,8 @@ import java.nio.file.LinkOption
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
+import java.util.zip.ZipException
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -209,6 +211,15 @@ class PublicGitHubSkillSource(
 
     fun inspect(repository: GitHubSkillRepository, includePluginManifests: Boolean = false): GitHubSkillInspection {
         ensureOpen()
+        return try {
+            inspectApi(repository, includePluginManifests)
+        } catch (failure: GitHubSkillSourceException) {
+            if (failure.code != "GITHUB_RATE_LIMITED") throw failure
+            inspectArchive(repository, includePluginManifests)
+        }
+    }
+
+    private fun inspectApi(repository: GitHubSkillRepository, includePluginManifests: Boolean): GitHubSkillInspection {
         val ref = repository.ref ?: resolveDefaultBranch(repository)
         val commit = resolveCommit(repository, ref)
         val tree = getJson(
@@ -294,8 +305,15 @@ class PublicGitHubSkillSource(
 
     fun downloadArchive(repository: GitHubSkillRepository): DownloadedGitHubArchive {
         ensureOpen()
-        val ref = repository.ref ?: resolveDefaultBranch(repository)
-        val commitSha = resolveCommit(repository, ref).sha
+        val ref: String
+        val commitSha: String
+        try {
+            ref = repository.ref ?: resolveDefaultBranch(repository)
+            commitSha = resolveCommit(repository, ref).sha
+        } catch (failure: GitHubSkillSourceException) {
+            if (failure.code != "GITHUB_RATE_LIMITED") throw failure
+            return downloadArchiveWithoutApi(repository)
+        }
         ensureSafeCacheDirectory()
         cleanupStaleArchives()
         val target = File.createTempFile(ARCHIVE_PREFIX, ".zip", cacheDirectory)
@@ -311,6 +329,81 @@ class PublicGitHubSkillSource(
         } catch (throwable: Throwable) {
             target.delete()
             throw throwable
+        }
+    }
+
+    private fun downloadArchiveWithoutApi(repository: GitHubSkillRepository): DownloadedGitHubArchive {
+        val ref = repository.ref ?: "HEAD"
+        ensureSafeCacheDirectory()
+        cleanupStaleArchives()
+        val target = File.createTempFile(ARCHIVE_PREFIX, ".zip", cacheDirectory)
+        try {
+            downloadTo(codeloadUrl(repository, ref), target)
+            val sha = readArchiveCommit(target)
+            if (COMMIT_SHA_PATTERN.matches(ref) && !sha.equals(ref, ignoreCase = true)) {
+                throw GitHubSkillSourceException("GITHUB_COMMIT_MISMATCH", "归档 commit 与已检查版本不一致")
+            }
+            return DownloadedGitHubArchive(target, repository.slug, ref, sha)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
+    }
+
+    private fun readArchiveCommit(file: File): String = try {
+        ZipFile(file).use { zip ->
+            zip.comment?.takeIf { COMMIT_SHA_PATTERN.matches(it) }?.lowercase(Locale.ROOT)
+                ?: throw GitHubSkillSourceException("INVALID_GITHUB_RESPONSE", "GitHub 归档缺少有效 commit SHA")
+        }
+    } catch (failure: ZipException) {
+        throw GitHubSkillSourceException("INVALID_GITHUB_RESPONSE", "GitHub 归档无效", failure)
+    }
+
+    private fun inspectArchive(repository: GitHubSkillRepository, includePluginManifests: Boolean): GitHubSkillInspection {
+        downloadArchiveWithoutApi(repository).use { archive ->
+            val prefix = repository.path?.takeUnless { it == "." }?.trimEnd('/')
+            val candidates = mutableListOf<GitHubSkillCandidate>()
+            var pluginFound = false
+            val paths = mutableSetOf<String>()
+            ZipFile(archive.file).use { zip ->
+                val entries = zip.entries()
+                var count = 0
+                var envelope: String? = null
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (++count > SkillPackageLimits().maxEntries) {
+                        throw GitHubSkillSourceException("REPOSITORY_TREE_TOO_LARGE", "仓库归档条目过多")
+                    }
+                    val raw = entry.name.trimEnd('/')
+                    val path = try {
+                        GitHubSkillRepositoryParser.normalizeRelativePath(raw)
+                    } catch (failure: GitHubSkillSourceException) {
+                        throw GitHubSkillSourceException("INVALID_GITHUB_RESPONSE", "仓库归档包含无效路径", failure)
+                    }
+                    if (!paths.add(path.lowercase(Locale.ROOT))) {
+                        throw GitHubSkillSourceException("INVALID_GITHUB_RESPONSE", "仓库归档包含重复路径")
+                    }
+                    val root = path.substringBefore('/')
+                    if (envelope == null) envelope = root
+                    if (root != envelope) throw GitHubSkillSourceException("INVALID_GITHUB_RESPONSE", "仓库归档目录无效")
+                    if (entry.isDirectory || '/' !in path) continue
+                    val relative = path.substringAfter('/')
+                    val name = relative.substringAfterLast('/')
+                    if (name != SKILL_FILE_NAME && !(includePluginManifests && name == "plugin.json")) continue
+                    val directory = relative.substringBeforeLast('/', missingDelimiterValue = ".")
+                    if (prefix != null && directory != prefix && !directory.startsWith("$prefix/")) continue
+                    if (name == "plugin.json") {
+                        pluginFound = true
+                    } else {
+                        candidates += GitHubSkillCandidate(if (directory == ".") repository.repository else directory.substringAfterLast('/'), directory)
+                        if (candidates.size > MAX_CANDIDATES) {
+                            throw GitHubSkillSourceException("TOO_MANY_SKILL_CANDIDATES", "候选 Skill 超过 $MAX_CANDIDATES 个，请缩小仓库路径")
+                        }
+                    }
+                }
+            }
+            return GitHubSkillInspection(repository.slug, archive.ref, archive.commitSha, prefix,
+                candidates.sortedBy { it.path }, pluginManifestsTruncated = pluginFound)
         }
     }
 

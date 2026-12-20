@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.ui.app
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
-import android.database.sqlite.SQLiteConstraintException
+import android.database.SQLException
 import io.github.mangi.nexo.application.conversation.ConversationBranchDraft
 import io.github.mangi.nexo.application.conversation.AgentConversationPersistence
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
@@ -44,7 +45,8 @@ class AgentConversationBranchPersistenceTest {
             save()
         } catch (failure: Exception) {
             if (generateSequence<Throwable>(failure) { it.cause }.any {
-                    it is SQLiteConstraintException && it.message.orEmpty().contains("test rejection")
+                    it is SQLException && it.message.orEmpty().contains("Error code: 1811") &&
+                        it.message.orEmpty().contains("test rejection")
                 }) return
             throw failure
         }
@@ -57,7 +59,7 @@ class AgentConversationBranchPersistenceTest {
         writer.save(context, initial)
         val plan = plan()
         val next = snapshot(mapOf("root" to source(), "child" to plan.state), listOf(plan.draft))
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER reject_branch BEFORE INSERT ON conversation_branches WHEN NEW.conversation_id = 'child' BEGIN SELECT RAISE(ABORT, 'test rejection'); END")
         assertTriggerRejected { writer.save(context, next) }
         val dao = NexoDatabase.get(context).conversationDao()
@@ -79,7 +81,7 @@ class AgentConversationBranchPersistenceTest {
         val setup = ConversationBranchSetupEntity("child", "frozen-generation", folderId = "folder", contextWindow = 8192,
             projectId = "project", createdAt = 2)
         val next = snapshot(mapOf("root" to source(), "child" to plan.state), listOf(plan.draft.copy(setup = setup)))
-        val sql = NexoDatabase.get(context).openHelper.writableDatabase
+        val sql = NexoDatabase.get(context).getSupportWrapper()
         sql.execSQL("CREATE TRIGGER reject_setup BEFORE INSERT ON conversation_branch_setups BEGIN SELECT RAISE(ABORT, 'test rejection'); END")
         assertTriggerRejected { writer.save(context, next) }
         val dao = NexoDatabase.get(context).conversationDao()
@@ -145,7 +147,7 @@ class AgentConversationBranchPersistenceTest {
         val database = NexoDatabase.get(context)
         val dao = database.conversationDao()
         assertEquals(2, dao.messageCount("root"))
-        assertEquals(NEXO_DATABASE_VERSION, database.openHelper.writableDatabase.version)
+        assertEquals(NEXO_DATABASE_VERSION, database.getSupportWrapper().version)
         assertEquals("原回答", dao.messagesPage("root", 2, 0).last().content)
         assertNotNull(dao.contextCheckpoint("root"))
         assertTrue(dao.branchesPage(8, 0).isEmpty())

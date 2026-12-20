@@ -36,6 +36,7 @@ dependencies {
     api(project(":application-api"))
     api(project(":core-runtime"))
     api(libs.room.runtime)
+    api(libs.room.sqlite.wrapper)
     api(libs.room.ktx)
     implementation(libs.kotlinx.serialization.json)
     api("org.jetbrains.kotlinx:kotlinx-serialization-core:${libs.versions.kotlinx.serialization.get()}")

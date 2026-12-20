@@ -32,8 +32,10 @@ internal object LayeredMemoryImport {
 
     suspend fun fromArchive(scope: AgentMemoryScope): Preview = withContext(Dispatchers.IO) {
         val snapshot = AgentMemoryRepository.snapshot(scope)
-        require(snapshot.byteSize <= MAX_BYTES) { "MEMORY_IMPORT_SIZE" }
-        preview(snapshot.content, "legacy:${scope.key}")
+        val archive = if (scope == AgentMemoryScope.GLOBAL) CoreProfileDocument.legacyText(snapshot.content)
+            else snapshot.content
+        require(archive.toByteArray().size <= MAX_BYTES) { "MEMORY_IMPORT_SIZE" }
+        preview(archive, "legacy:${scope.key}")
     }
 
     suspend fun fromFile(context: Context, uri: Uri): Preview = withContext(Dispatchers.IO) {
@@ -127,6 +129,7 @@ internal object LayeredMemoryImport {
                 val layer = when {
                     domain != Domain.Facts -> "experience"
                     scope.type == AgentMemoryScopeType.PROJECT -> "project"
+                    preview.source.startsWith("legacy:global:") -> "core"
                     else -> "long_term"
                 }
                 val existing = repository.active(listOf(scope)).filter { (it.layer == "experience") == (layer == "experience") }.toMutableList()
@@ -137,7 +140,10 @@ internal object LayeredMemoryImport {
                     if (existing.any { MemoryAutomationPolicy.equivalent(it.content, row.content) }) { duplicates++; continue }
                     // Import is additive. A user's current notes aren't replaced by an older file.
                     if (existing.any { MemoryAutomationPolicy.equivalent(it.topic, topic) }) { rejected++; continue }
-                    val saved = repository.writeActive(scope, layer, topic, row.content, "用户选择导入", preview.source, MemoryWriteOrigin.USER)
+                    val saved = repository.writeActive(
+                        scope, layer, topic, row.content, "用户选择导入", preview.source, MemoryWriteOrigin.USER,
+                        explicitDomain = if (layer == "core") "user" else "",
+                    )
                     if (saved == null) rejected++ else { added++; existing += saved }
                 }
                 Receipt(added, duplicates, 0, rejected)

@@ -8,9 +8,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.data.repository.NexoBackupOperations
-import io.github.mangi.nexo.data.repository.NotificationHistoryRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
-import io.github.mangi.nexo.fork.tasks.ProactiveNotificationClassifier
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalStatus
@@ -101,13 +99,6 @@ internal class EpisodicMemoryCapsuleService(
 
         fun defaultLocalSources(context: Context): List<EpisodicSignalSource> {
             val appCtx = context.applicationContext ?: context
-            val notificationSource = EpisodicNotificationSource(
-                search = { ageHours, limit ->
-                    NotificationHistoryRepository(appCtx).search("", "", ageHours, limit)
-                },
-                isOtp = ProactiveNotificationClassifier::isOtpNotification,
-            )
-
             // 3. Both active AND recently executed ProactiveProposalRepository items
             val proactiveSource = EpisodicSignalSource { fromMs, toMs ->
                 episodicResult {
@@ -120,7 +111,10 @@ internal class EpisodicMemoryCapsuleService(
                     )
                     val combined = (repo.listActive(limit = 50) + repo.listRecent(limit = 60))
                         .distinctBy { it.id }
-                        .filter { it.createdAt in fromMs..toMs && it.status in eligibleStatuses }
+                        .filter {
+                            it.createdAt in fromMs..toMs && it.status in eligibleStatuses &&
+                                it.dedupKey.startsWith("routine:") && it.sourcePackage.isNullOrBlank()
+                        }
                     combined.map { item ->
                         val category = when (item.parsedCategory()) {
                             ProactiveProposalCategory.TRAVEL, ProactiveProposalCategory.MEETING -> EpisodicSignalCategory.CALENDAR_TRAVEL
@@ -142,7 +136,7 @@ internal class EpisodicMemoryCapsuleService(
                 }.getOrDefault(emptyList())
             }
 
-            return listOf(notificationSource, proactiveSource)
+            return listOf(proactiveSource)
         }
     }
 }

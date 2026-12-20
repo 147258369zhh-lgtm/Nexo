@@ -2,7 +2,7 @@ package io.github.mangi.nexo.fork.conversations
 
 import android.content.Context
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.data.db.ConversationDao
 import io.github.mangi.nexo.data.db.ConversationIdentity
 import kotlinx.coroutines.CancellationException

@@ -41,7 +41,11 @@ abstract class EpisodicCapsuleEngine(
         val rawSignals = sources.flatMap { source ->
             ensureActive()
             episodicResult { source.collect(windowStart, windowEnd) }.getOrDefault(emptyList())
-        }.filter { it.timestampMs in windowStart..windowEnd && (it.title.isNotBlank() || it.text.isNotBlank()) }
+        }.filter {
+            it.timestampMs in windowStart..windowEnd && (it.title.isNotBlank() || it.text.isNotBlank()) &&
+                it.category != EpisodicSignalCategory.NOTIFICATION_DIGEST &&
+                !MemoryProvenance.external(it.id, it.sourceLabel)
+        }
         ensureActive()
         if (rawSignals.isEmpty()) {
             recordRun(clock(), 0)

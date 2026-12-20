@@ -3,7 +3,7 @@ package io.github.mangi.nexo.agent.memory
 import android.content.Context
 import android.os.PowerManager
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.ModelCallControl
 import io.github.mangi.nexo.agent.model.ModelConfig

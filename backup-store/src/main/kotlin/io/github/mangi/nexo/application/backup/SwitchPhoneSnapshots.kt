@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.application.backup
 
+import androidx.room.support.getSupportWrapper
 import android.content.Context
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
@@ -40,7 +41,7 @@ class SwitchPhoneSnapshots<Core : RoomDatabase, Automation : RoomDatabase>(
 
         if (coreModules.isNotEmpty()) {
             withCoreReadSnapshot(context) { coreDb ->
-                val sqlite = coreDb.openHelper.readableDatabase
+                val sqlite = coreDb.getSupportWrapper()
                 coreModules.forEach { module ->
                     val redactions = if (module == BackupModuleId.MODELS_AND_CREDENTIALS) {
                         mapOf("model_providers" to setOf("api_key", "api_key_ciphertext"))

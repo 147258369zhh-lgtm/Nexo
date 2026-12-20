@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
-import androidx.room.Room
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.SimpleModelCallControl
@@ -24,7 +23,7 @@ class MemoryMaintenanceEngineTest {
     private lateinit var db: LearningDatabase
     private val dao get() = db.memoryDao()
     private val job = MemoryJob(
-        "job", "conversation:chat-1/msg:1", "global\nconversation:chat-1",
+        "job", "${MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX}conversation:chat-1/msg:1", "global\nconversation:chat-1",
         "Nexo 项目发布前必须跑 checkNexoArchitecture", System.currentTimeMillis(),
     )
     private val decision = MemoryExtractionDecision(
@@ -44,7 +43,7 @@ class MemoryMaintenanceEngineTest {
 
     @Before
     fun setup() {
-        db = Room.inMemoryDatabaseBuilder(context, LearningDatabase::class.java).allowMainThreadQueries().build()
+        db = LearningDatabase.inMemoryForTests(context)
     }
 
     @After

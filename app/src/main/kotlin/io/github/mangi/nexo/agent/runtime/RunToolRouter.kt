@@ -496,7 +496,21 @@ internal class RunToolRouter(
             phoneMacros.invalidateRecording()
         }
         return try {
-            RunToolAdmission.execute(call, runController) { dispatchAuthorized(call, onDispatch) }.also { result ->
+            RunToolAdmission.execute(call, runController, onResourceBusy = {
+                if (env.roleplayContext == null && env.memoryEnabled &&
+                    io.github.mangi.nexo.fork.learning.LearningSettingsStore.automaticCaptureEnabled(appContext) &&
+                    io.github.mangi.nexo.agent.capability.NexoToolDescriptors.describe(call.name) != null &&
+                    call.name.matches(Regex("[a-z][a-z0-9_]{0,79}"))) {
+                    try {
+                        io.github.mangi.nexo.fork.learning.LearningRepository.get(appContext).recordFailure(
+                            "TOOL_RESOURCE_BUSY", call.name, "automation:tool_failure",
+                        )
+                    } catch (failure: Exception) {
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        android.util.Log.w("RunToolRouter", "Failure learning unavailable", failure)
+                    }
+                }
+            }) { dispatchAuthorized(call, onDispatch) }.also { result ->
                 if (recording && call.name == "tap_element") {
                     if (frame == null) phoneMacros.invalidateRecording() else {
                         val args = runCatching { JSONObject(call.argumentsJson) }.getOrNull()

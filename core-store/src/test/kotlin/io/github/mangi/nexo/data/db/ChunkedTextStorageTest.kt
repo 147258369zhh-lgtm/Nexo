@@ -1,7 +1,5 @@
 package io.github.mangi.nexo.data.db
 
-import android.database.Cursor
-import android.database.MatrixCursor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,10 +68,9 @@ class ChunkedTextStorageTest {
             offset: Int,
         ): List<AgentTextChunkEntity> = rows(table, owner, field).drop(offset).take(limit)
 
-        override fun textChunkCursor(table: String, owner: String, field: String): Cursor =
-            MatrixCursor(arrayOf("chunk_index", "content")).apply {
-                rows(table, owner, field).forEach { addRow(arrayOf<Any>(it.chunkIndex, it.content)) }
-            }
+        override fun textChunkBlocking(
+            table: String, owner: String, field: String, next: Int,
+        ): AgentTextChunkEntity? = rows(table, owner, field).firstOrNull { it.chunkIndex >= next }
 
         fun rows(table: String, owner: String, field: String): List<AgentTextChunkEntity> =
             chunks.values.filter { it.ownerTable == table && it.ownerId == owner && it.field == field }

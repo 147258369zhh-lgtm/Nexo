@@ -2,7 +2,7 @@ package io.github.mangi.nexo.application.conversation
 
 import io.github.mangi.nexo.data.db.replaceMessageSuffix
 import android.content.Context
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.model.ConversationHistoryStore
 import io.github.mangi.nexo.data.db.loadBranchPrefix

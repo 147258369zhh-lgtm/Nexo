@@ -3,7 +3,8 @@ package io.github.mangi.nexo.storage
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -16,10 +17,10 @@ import org.json.JSONObject
 object NotebookExport {
     private val names = listOf("notes", "folders", "versions", "notebook_metadata")
 
-    internal fun export(context: Context, db: SupportSQLiteDatabase) {
+    internal fun export(context: Context, db: SQLiteConnection) {
         val records = JSONObject()
         names.forEach { name ->
-            records.put(name, readRows(db.query("SELECT * FROM `$name` ORDER BY rowid")))
+            records.put(name, readRows(db.prepare("SELECT * FROM `$name` ORDER BY rowid")))
         }
         publish(context, records, File(context.filesDir, "independent-notepad"), includeWorkflow = true)
     }
@@ -188,6 +189,27 @@ object NotebookExport {
     private fun JSONObject.rows(name: String): List<JSONObject> {
         val array = optJSONArray(name) ?: return emptyList()
         return List(array.length()) { array.getJSONObject(it) }
+    }
+
+    private fun readRows(input: SQLiteStatement): JSONArray {
+        val rows = JSONArray()
+        input.use { cursor ->
+            while (cursor.step()) {
+                val row = JSONObject()
+                for (column in 0 until cursor.getColumnCount()) {
+                    val value: Any = when (cursor.getColumnType(column)) {
+                        androidx.sqlite.SQLITE_DATA_NULL -> JSONObject.NULL
+                        androidx.sqlite.SQLITE_DATA_INTEGER -> cursor.getLong(column)
+                        androidx.sqlite.SQLITE_DATA_FLOAT -> cursor.getDouble(column)
+                        androidx.sqlite.SQLITE_DATA_TEXT -> cursor.getText(column)
+                        else -> android.util.Base64.encodeToString(cursor.getBlob(column), android.util.Base64.NO_WRAP)
+                    }
+                    row.put(cursor.getColumnName(column), value)
+                }
+                rows.put(row)
+            }
+        }
+        return rows
     }
 
     private fun readRows(input: Cursor): JSONArray {

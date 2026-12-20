@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.memory
 
 import android.content.Context
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.zhh_lgtm.nexo.memory.LayeredMemoryRouting
@@ -53,9 +53,9 @@ abstract class MemoryCaptureEngine<DB : RoomDatabase>(
         // Commands from the human turn do not depend on an extraction model or idle conditions.
         // A durable, content-free receipt makes replay idempotent, even after a later forget.
         val direct = SubjectMemory.isCommand(humanTurn)
-        val preference = if (!direct && allowExplicitNote && allowsAutomatic && s.capturePreferences)
+        val preference = if (!direct && MemoryJobQueue.isTrustedUserStatement(humanTurn) && allowExplicitNote && allowsAutomatic && s.capturePreferences)
             LayeredMemoryRouting.preference(humanTurn, scopes) else null
-        val working = if (!direct && allowExplicitNote && allowsAutomatic && s.captureDecisions)
+        val working = if (!direct && MemoryJobQueue.isTrustedUserStatement(humanTurn) && allowExplicitNote && allowsAutomatic && s.captureDecisions)
             LayeredMemoryRouting.workingNote(humanTurn, scopes) else null
         val command = if (allowExplicitNote && direct) SubjectMemory.command(humanTurn, scopes) else preference ?: working
         if (command != null || direct && !memoryEnabled) {
@@ -121,7 +121,7 @@ abstract class MemoryCaptureEngine<DB : RoomDatabase>(
                     val jobId = "auto:$runId"
                     if (dao.job(jobId) != null || dao.job(runId) != null) return@withTransaction
                     val queued = dao.queuedJobForScopes(encodedScopes)
-                    val next = MemoryJobQueue.enqueue(queued, jobId, safeSource, encodedScopes, turn, now)
+                    val next = MemoryJobQueue.enqueue(queued, jobId, MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + safeSource, encodedScopes, turn, now)
                     if (next.id == queued?.id) dao.updateJob(next) else dao.insertJob(next)
                 }
             }

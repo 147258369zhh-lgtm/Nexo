@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.storage
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -78,8 +79,8 @@ class NotebookMigrationTest {
 
     @Test fun migratesRealSchemaAndPreservesEveryRecordAndAttachment() {
         createV6()
-        val db = NexoCoreDatabase.get(context).openHelper.writableDatabase
-        assertEquals(7, db.version)
+        val db = NexoCoreDatabase.get(context).getSupportWrapper()
+        assertEquals(8, db.version)
         tables.forEach { table ->
             db.query("SELECT 1 FROM sqlite_master WHERE tbl_name='$table'").use { assertFalse(it.moveToFirst()) }
         }
@@ -103,7 +104,7 @@ class NotebookMigrationTest {
         }
         assertEquals("# 旧标题\n\n历史版本\n", File(directory, index.getJSONObject(6).getString("path")).readText())
         NexoCoreDatabase.closeForTests()
-        assertEquals(7, NexoCoreDatabase.get(context).openHelper.writableDatabase.version)
+        assertEquals(8, NexoCoreDatabase.get(context).getSupportWrapper().version)
         assertEquals(directory, exportRoot.listFiles()!!.single())
     }
 
@@ -112,7 +113,7 @@ class NotebookMigrationTest {
         exportRoot.parentFile!!.mkdirs()
         exportRoot.writeText("blocked")
         val failure = try {
-            NexoCoreDatabase.get(context).openHelper.writableDatabase
+            NexoCoreDatabase.get(context).getSupportWrapper().version
             null
         } catch (e: Exception) { e }
         assertTrue(generateSequence(failure as Throwable?) { it.cause }.any { it.message?.contains("notebook export") == true })
@@ -124,7 +125,7 @@ class NotebookMigrationTest {
         check(exportRoot.delete())
         createInterruptedMigration()
         val before = exportRoot.listFiles()!!.single()
-        assertEquals(7, NexoCoreDatabase.get(context).openHelper.writableDatabase.version)
+        assertEquals(8, NexoCoreDatabase.get(context).getSupportWrapper().version)
         assertEquals(before, exportRoot.listFiles()!!.single())
     }
 
@@ -159,7 +160,7 @@ class NotebookMigrationTest {
         val session = File(context.filesDir, "workflow-state/session.json")
         session.parentFile!!.mkdirs()
         session.writeText("""{"scope_id":"s1","notepad":{"content":"会话原文"}}""")
-        assertEquals(7, NexoCoreDatabase.get(context).openHelper.writableDatabase.version)
+        assertEquals(8, NexoCoreDatabase.get(context).getSupportWrapper().version)
         val directory = exportRoot.listFiles()!!.single()
         val bodies = directory.walkTopDown().filter { it.extension == "md" }.map { it.readText() }.toList()
         assertEquals(3, bodies.size)

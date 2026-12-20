@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.learning
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import io.github.mangi.nexo.agent.memory.MemoryEntry
 import io.github.mangi.nexo.agent.memory.MemoryGraphRepository
@@ -40,7 +41,7 @@ class LearningMigrationTest {
     @Test
     fun coreV1SchemaPersistsScopedMemoryRulesGraphAndJobsAcrossReopen() = runBlocking(Dispatchers.IO) {
         val db = LearningDatabase.get(context)
-        assertEquals(LEARNING_DATABASE_VERSION, db.openHelper.readableDatabase.version)
+        assertEquals(LEARNING_DATABASE_VERSION, db.getSupportWrapper().version)
         assertEquals(DatabaseRegistry.CORE_DB_VERSION, LEARNING_DATABASE_VERSION)
 
         val owner = SubjectMemory.access(conversationId = "scope-a")

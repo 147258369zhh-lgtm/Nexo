@@ -526,3 +526,5 @@ fun registerAarSha256Check(taskName: String, artifactFiles: FileCollection, expe
             check(actual == expected) { "${artifact.name} SHA-256 mismatch: $actual" }
         }
     }
+
+apply(from = rootProject.file("gradle/bundled-sqlite-tests.gradle.kts"))

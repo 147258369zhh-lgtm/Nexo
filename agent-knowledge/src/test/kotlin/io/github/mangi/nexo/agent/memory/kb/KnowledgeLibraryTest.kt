@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import io.github.mangi.nexo.storage.DriverBackedStore
 import io.github.mangi.nexo.agent.memory.MemoryEmbeddingProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -19,7 +21,7 @@ import org.robolectric.annotation.Config
     version = 1,
     exportSchema = false,
 )
-abstract class LibraryDatabase : RoomDatabase() {
+abstract class LibraryDatabase : RoomDatabase(), DriverBackedStore {
     abstract fun knowledge(): KnowledgeBaseDao
 }
 
@@ -28,7 +30,13 @@ abstract class LibraryDatabase : RoomDatabase() {
 class KnowledgeLibraryTest {
     @Test fun lexicalFallbackReplacementAndMicroTablePatches() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(app, LibraryDatabase::class.java).build()
+        val db = Room.inMemoryDatabaseBuilder(app, LibraryDatabase::class.java)
+            .setDriver(BundledSQLiteDriver())
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(connection: androidx.sqlite.SQLiteConnection) {
+                    KnowledgeFullText.install(connection)
+                }
+            }).build()
         val unavailable = object : MemoryEmbeddingProvider {
             override val modelId = "offline"
             override suspend fun embed(text: String): FloatArray = throw java.io.IOException("offline")

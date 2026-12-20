@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.memory
 import io.github.zhh_lgtm.nexo.memory.MemoryAutomationPolicy
 
 object MemoryJobQueue {
+    const val TRUSTED_USER_SOURCE_PREFIX = "trusted-user-turn:"
     private const val COALESCE_WINDOW_MS = 30L * 60_000L
     private const val COALESCE_MAX_CHARS = 3_600
     private val trivialTurn = Regex("^(?:好的|收到|谢谢|明白了|行|可以|嗯|ok|yes|no|thanks)[。！!.]?$", RegexOption.IGNORE_CASE)
@@ -12,20 +13,23 @@ object MemoryJobQueue {
     private fun safe(text: String): Boolean = MemoryAutomationPolicy.allowed(text) &&
         !MemoryAutomationPolicy.sensitive(text) && !MemoryAutomationPolicy.attemptsContextOverride(text)
 
+    private val externalOrQuoted = Regex(
+        "(?i)https?://|www\\.|网页|网站|文档|文件|邮件|邮箱|引用|引文|原文|摘录|复制|粘贴|转述|据报道|子代理|其他代理|助手说|模型说|角色扮演|剧情|小说|故事|```|[\"“”‘’《》]|\\n",
+    )
+
+    fun isTrustedUserStatement(text: String): Boolean =
+        text.length in 8..500 && !externalOrQuoted.containsMatchIn(text)
+
     /** Apply the storage rules before clipping. An opt-out or a secret can appear at the tail. */
     fun prepare(humanTurn: String, recentContext: String?): Turn? {
         val raw = humanTurn.trim()
-        if (raw.length < 8 || trivialTurn.matches(raw) || !safe(raw)) return null
-        val text = raw.take(2400)
-        val recent = recentContext?.trim()?.takeIf { it.isNotEmpty() && safe(it) }?.take(900)
-        val payload = if (recent != null) {
-            "【近期对话参考】\n$recent\n\n【本轮用户原话】\n$text".take(3200)
-        } else text
-        return Turn(text, payload)
+        if (!isTrustedUserStatement(raw) || trivialTurn.matches(raw) || !safe(raw)) return null
+        return Turn(raw, raw)
     }
 
     fun enqueue(queued: MemoryJob?, id: String, source: String, scopes: String, turn: Turn, now: Long): MemoryJob {
-        if (queued != null && queued.status == "queued" && queued.scopes == scopes &&
+        if (queued != null && queued.status == "queued" && queued.source.startsWith(TRUSTED_USER_SOURCE_PREFIX) &&
+            source.startsWith(TRUSTED_USER_SOURCE_PREFIX) && queued.scopes == scopes &&
             now - queued.updatedAt in 0L..COALESCE_WINDOW_MS &&
             queued.text.length + turn.text.length + 12 <= COALESCE_MAX_CHARS
         ) {

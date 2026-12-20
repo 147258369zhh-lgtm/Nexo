@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.storage
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.application.conversation.AgentConversationPersistence
@@ -57,7 +58,7 @@ class MediaArtifactPersistenceIntegrationTest {
         )
         AgentConversationPersistence().save(context, snapshot)
 
-        val storedJson = NexoCoreDatabase.get(context).openHelper.readableDatabase
+        val storedJson = NexoCoreDatabase.get(context).getSupportWrapper()
             .query("SELECT images_json FROM conversation_messages WHERE id = 'msg-1'")
             .use { cursor ->
                 assertTrue(cursor.moveToFirst())

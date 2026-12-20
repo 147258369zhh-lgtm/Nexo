@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.storage
 
+import androidx.room.support.getSupportWrapper
 import android.app.Application
 import org.junit.Assert.*
 import org.junit.Test
@@ -70,7 +71,7 @@ class MigratedPreferencesTest {
         prefs.edit().clear().putString("existing", "before").commit()
         val db = NexoCoreDatabase.get(context)
         onWorker {
-            db.openHelper.writableDatabase.execSQL(
+            db.getSupportWrapper().execSQL(
                 "CREATE TRIGGER fail_preference_test BEFORE INSERT ON migrated_preferences " +
                     "WHEN NEW.namespace = 'rollback-test' AND NEW.`key` = 'fail' " +
                     "BEGIN SELECT RAISE(ABORT, 'test failure'); END",
@@ -86,7 +87,7 @@ class MigratedPreferencesTest {
             assertEquals("before", prefs.getString("existing", null))
             assertFalse(prefs.contains("fail"))
         } finally {
-            onWorker { db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_preference_test") }
+            onWorker { db.getSupportWrapper().execSQL("DROP TRIGGER fail_preference_test") }
         }
         NexoCoreDatabase.closeForTests()
         val reopened = MigratedPreferences.open(context, name)

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
+import io.github.mangi.nexo.agent.memory.CoreProfileDocument
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
@@ -50,7 +51,7 @@ internal class AgentMemoryStore(
         memoryState = memoryState.copy(isLoading = true, notice = null)
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val snapshot = AgentMemoryRepository.snapshot(selectedScope)
+                val snapshot = CoreProfileDocument.open(appContext, selectedScope)
                 val enabled = try { AgentMemoryRepository.isEnabled() }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) {
@@ -193,10 +194,10 @@ internal class AgentMemoryStore(
                         withContext(Dispatchers.Main) {
                             memoryState = memoryState.copy(
                                 isSaving = false,
-                                draft = "",
-                                savedContent = "",
+                                draft = snapshot.content,
+                                savedContent = snapshot.content,
                                 savedRevision = snapshot.revision,
-                                draftBytes = 0,
+                                draftBytes = snapshot.content.toByteArray(Charsets.UTF_8).size,
                                 notice = appContext.getString(R.string.state_ui_memory_cleared_b415bb),
                             )
                         }
@@ -220,9 +221,6 @@ internal class AgentMemoryStore(
         memoryState = memoryState.copy(notice = null)
     }
 
-    private fun replaceIfCurrent(scope: AgentMemoryScope, content: String, revision: String): io.github.mangi.nexo.data.repository.AgentMemorySnapshot =
-        when (val result = AgentMemoryRepository.replaceAllIfRevision(scope, content, revision)) {
-            is io.github.mangi.nexo.data.repository.AgentMemoryWriteResult.Success -> result.snapshot
-            is io.github.mangi.nexo.data.repository.AgentMemoryWriteResult.Conflict -> throw IllegalStateException("记忆已由其他会话更新，当前草稿已保留。请重新打开文档核对后保存。")
-        }
+    private suspend fun replaceIfCurrent(scope: AgentMemoryScope, content: String, revision: String) =
+        CoreProfileDocument.save(appContext, scope, content, revision)
 }

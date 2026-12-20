@@ -15,9 +15,11 @@ internal object ProviderCredentialRepository {
 
     @Synchronized
     fun init(context: Context) {
-        if (sessions != null) return
-        appContext = context.applicationContext
-        sessions = ProviderCredentialSessions(context)
+        val app = context.applicationContext ?: context
+        if (sessions != null && appContext === app) return
+        val current = ProviderCredentialSessions(app)
+        appContext = app
+        sessions = current
     }
 
     fun account(providerId: String, authMode: String): ProviderAccountSummary? =

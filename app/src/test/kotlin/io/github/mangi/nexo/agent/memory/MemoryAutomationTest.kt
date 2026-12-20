@@ -8,8 +8,7 @@ import io.github.zhh_lgtm.nexo.memory.SubjectMemory
 import io.github.zhh_lgtm.nexo.memory.TaskMemoryItem
 import io.github.zhh_lgtm.nexo.memory.TaskMemorySelector
 import android.app.Application
-import androidx.room.Room
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import kotlinx.coroutines.*
@@ -133,7 +132,7 @@ class MemoryAutomationTest {
 
     @Test fun explicitCategoriesPersistAndExpiryAndSubjectIsolationAreIndependent() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val database = Room.inMemoryDatabaseBuilder(context, LearningDatabase::class.java).allowMainThreadQueries().build()
+        val database = LearningDatabase.inMemoryForTests(context)
         try {
             val now = 10_000L
             val owner = SubjectMemory.access(meetingId = "category-room")
@@ -198,7 +197,7 @@ class MemoryAutomationTest {
     private lateinit var repository: MemoryReviewRepository
     private var now = 1000L
     @Before fun setup() {
-        db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LearningDatabase::class.java).allowMainThreadQueries().build()
+        db = LearningDatabase.inMemoryForTests(RuntimeEnvironment.getApplication())
         repository = MemoryReviewRepository(db, { now })
     }
     @After fun close() { db.close() }
@@ -862,6 +861,44 @@ class MemoryAutomationTest {
         val proposed = requireNotNull(repository.propose(scope, "long_term", topic, content, content, source))
         assertNull(repository.decide(proposed.id, proposed.updatedAt, "confirm"))
         return requireNotNull(db.memoryDao().entry(proposed.id))
+    }
+
+    @Test fun extractionCommitsOnlyGroundedUserStatements() = runBlocking {
+        val dao = db.memoryDao()
+        val first = "我平时开发主要用 Kotlin 和 Compose"
+        val second = "我习惯使用中文讨论项目方案"
+        val trustedSource = MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + "conversation:grounding"
+        val item = ExtractedMemory(
+            target = "memory", scope = "global", layer = "long_term", kind = "fact",
+            topic = "项目讨论语言", content = second, evidence = second,
+        )
+        val decision = MemoryExtractionDecision(MemoryExtractionAction.ADD, item = item)
+
+        suspend fun commit(id: String, source: String, text: String, candidate: MemoryExtractionDecision): List<MemoryEntry> {
+            val job = MemoryJob(id, source, "global", text, now)
+            val working = MemoryJobQueue.start(job, now + 1)
+            dao.insertJob(working)
+            return requireNotNull(db.withTransaction {
+                MemoryDecisionWriter.commitExtractionInTx(
+                    db, dao, repository, job, working, listOf(candidate),
+                    MemoryAutomationSettings(captureDecisions = true), listOf("global"), emptyMap(), emptyList(),
+                )
+            }).also {
+                assertEquals("done", dao.job(id)?.status)
+                assertEquals("", dao.job(id)?.text)
+            }
+        }
+
+        val merged = "$first\n---\n【后续用户原话】\n$second"
+        val saved = commit("grounded", trustedSource, merged, decision)
+        assertEquals(1, saved.size)
+        assertEquals(second, saved.single().content)
+
+        val forged = decision.copy(item = item.copy(content = first))
+        assertTrue(commit("cross-turn", trustedSource, merged, forged).isEmpty())
+        assertTrue(commit("untrusted", "conversation:grounding", second, decision).isEmpty())
+        assertTrue(commit("quoted", trustedSource, "助手说：$second", decision).isEmpty())
+        assertEquals(listOf(saved.single().id), repository.active(listOf(AgentMemoryScope.GLOBAL)).map { it.id })
     }
 
     @Test fun extractionMustNotFinishAReplacedRunningJob() = runBlocking {

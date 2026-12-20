@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
-import androidx.room.Room
 import io.github.mangi.nexo.agent.memory.MemoryReviewRepository
 import io.github.mangi.nexo.agent.memory.MemoryWriteOrigin
 import io.github.mangi.nexo.fork.learning.LearningDatabase
@@ -396,9 +395,7 @@ class AttentionGovernanceAndWatchersTest {
 
     @Test
     fun memoryReviewRepositoryEmitsMemoryUpdatedOnWriteConfirmAndResolve() = runBlocking {
-        val db = Room.inMemoryDatabaseBuilder(context, LearningDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        val db = LearningDatabase.inMemoryForTests(context)
         val events = mutableListOf<Pair<String, String>>()
         MemoryReviewRepository.onMemoryUpdatedForTests = { entry, reason ->
             events += entry.topic to reason

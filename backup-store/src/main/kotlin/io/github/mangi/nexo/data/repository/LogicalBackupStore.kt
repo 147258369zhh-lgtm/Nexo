@@ -2,7 +2,7 @@ package io.github.mangi.nexo.data.repository
 
 import android.content.Context
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.mangi.nexo.agent.memory.MemoryAutomationDao
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType

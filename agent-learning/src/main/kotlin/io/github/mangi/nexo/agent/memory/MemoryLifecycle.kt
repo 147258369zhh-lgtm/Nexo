@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.agent.memory
 
 import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import io.github.mangi.nexo.storage.withTransaction
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
 import io.github.zhh_lgtm.nexo.memory.LayeredMemoryRouting
 import io.github.zhh_lgtm.nexo.memory.MemoryLifecycleScorer
