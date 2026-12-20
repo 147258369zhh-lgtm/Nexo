@@ -39,6 +39,13 @@ abstract class MeetingStore<DB : RoomDatabase>(
             MeetingHostOverride.decode(JSONObject(event.payloadJson).optJSONObject("host_override"))
         }
 
+    suspend fun blindComparison(context: Context, roomId: String): Boolean? =
+        storage(context).dao.latestEvent(roomId, "room_created")?.let { event ->
+            val payload = JSONObject(event.payloadJson)
+            if (payload.has("blind_comparison") && !payload.isNull("blind_comparison"))
+                payload.getBoolean("blind_comparison") else null
+        }
+
     suspend fun firstActiveRoomId(context: Context): String? =
         storage(context).dao.firstActiveRoomId()
 
@@ -93,6 +100,7 @@ abstract class MeetingStore<DB : RoomDatabase>(
         templateVersion: Int = 1,
         hostOverride: MeetingHostOverride? = null,
         systemSuppliedTitle: Boolean = false,
+        blindComparison: Boolean? = null,
     ): String {
         require(title.isNotBlank()) { "会议室名称不能为空" }
         require(host.profileName.isNotBlank()) { "主持人不能为空" }
@@ -108,6 +116,7 @@ abstract class MeetingStore<DB : RoomDatabase>(
                 .filter { it.profileName.isNotBlank() && it.profileName != host.profileName }
                 .forEach { add(it.copy(isHost = false)) }
         }.distinctBy { it.profileName }
+        require(blindComparison != true || (normalizedParticipants.size >= 3 && templateId == null)) { "盲比需要至少两位协作者且不能选择会议用途" }
         val (database, dao) = storage(context)
         database.withTransaction {
             dao.insertRoom(
@@ -145,6 +154,7 @@ abstract class MeetingStore<DB : RoomDatabase>(
                         .put("participants", JSONArray(normalizedParticipants.map { it.profileName }))
                         .apply {
                             hostOverride?.let { put("host_override", it.encode()) }
+                            blindComparison?.let { put("blind_comparison", it) }
                             if (systemSuppliedTitle) put(TITLE_PLACEHOLDER_KEY, title.trim())
                         }
                         .toString(),

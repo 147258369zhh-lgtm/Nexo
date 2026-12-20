@@ -15,12 +15,28 @@ enum class RemoteEndpointEvidence { LAN_SERVICE, TAILSCALE_PEER }
 
 data class RemoteEndpointCandidate(val url: String, val evidence: RemoteEndpointEvidence)
 
+data class DiscoveredRemotePeer(val name: String, val host: String, val port: Int?, val scheme: String?, val evidence: RemoteEndpointEvidence)
+
+internal fun discoveredTailscalePeers(peers: List<TailscalePeer>): List<DiscoveredRemotePeer> =
+    peers.filter { it.online && it.ip.isNotBlank() }
+        .map { DiscoveredRemotePeer(it.name, it.ip, null, null, RemoteEndpointEvidence.TAILSCALE_PEER) }
+
+internal fun shouldStartTailscaleDiscovery(enabled: Boolean, scopeEnabled: Boolean, discoverPeers: Boolean, hasTailnetEndpoint: Boolean): Boolean =
+    enabled && scopeEnabled && (discoverPeers || hasTailnetEndpoint)
+
+internal fun discoveredLanPeer(name: String, type: String, host: String?, port: Int): DiscoveredRemotePeer? {
+    if (host == null || port !in 1..65535 || !NexoNetworkProxyProvider.isPrivateLanHost(host)) return null
+    val scheme = if (type.startsWith("_https.")) "https" else "http"
+    return DiscoveredRemotePeer(name, host, port, scheme, RemoteEndpointEvidence.LAN_SERVICE)
+}
+
 data class RemoteEndpointDiscoveryUpdate(
     val candidates: List<RemoteEndpointCandidate>,
     val errors: List<String> = emptyList(),
+    val peers: List<DiscoveredRemotePeer> = emptyList(),
 )
 
-/** Discovery only reports evidence for configured endpoints. It does not connect to them. */
+/** Reports network discovery evidence without connecting to or authorizing endpoints. */
 class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGlobalTailscaleManager) {
     private val nsd = (context.applicationContext ?: context).getSystemService(Context.NSD_SERVICE) as NsdManager
 
@@ -32,6 +48,13 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
         onUpdate: (RemoteEndpointDiscoveryUpdate) -> Unit,
     ): Closeable = Session(owner, nsd, tailscale, configuredUrls, scope, onUpdate).also { it.start() }
 
+    /** Discovers network services and tailnet nodes without connecting or granting access. */
+    fun discoverPeers(
+        owner: CoroutineScope,
+        enableLan: Boolean = true,
+        onUpdate: (RemoteEndpointDiscoveryUpdate) -> Unit,
+    ): Closeable = Session(owner, nsd, tailscale, emptyList(), TailscaleTrafficScope.CONNECTORS, onUpdate, true, enableLan).also { it.start() }
+
     private class Session(
         private val owner: CoroutineScope,
         private val nsd: NsdManager,
@@ -39,6 +62,8 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
         urls: List<String>,
         private val trafficScope: TailscaleTrafficScope,
         private val onUpdate: (RemoteEndpointDiscoveryUpdate) -> Unit,
+        private val discoverPeers: Boolean = false,
+        private val enableLan: Boolean = true,
     ) : Closeable {
         private data class ServiceKey(val name: String, val type: String)
 
@@ -50,13 +75,15 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
         private val present = mutableSetOf<ServiceKey>()
         private val lan = mutableMapOf<ServiceKey, Set<RemoteEndpointCandidate>>()
         private var peers = emptySet<RemoteEndpointCandidate>()
+        private val discoveredLan = mutableMapOf<ServiceKey, DiscoveredRemotePeer>()
+        private var discoveredTailscale = emptyList<DiscoveredRemotePeer>()
         private val errors = mutableSetOf<String>()
         private var resolving = false
         private var closed = false
 
         fun start() {
             publish()
-            if (endpoints.isEmpty()) return
+            if (endpoints.isEmpty() && !discoverPeers) return
             monitor = owner.launch(Dispatchers.IO) {
                 try {
                     observeTailscale()
@@ -66,7 +93,7 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
                     recordError("Tailscale: ${error.javaClass.simpleName}")
                 }
             }
-            if (endpoints.none { NexoNetworkProxyProvider.isPrivateLanHost(it.host) }) return
+            if (!enableLan || (!discoverPeers && endpoints.none { NexoNetworkProxyProvider.isPrivateLanHost(it.host) })) return
             listOf("_https._tcp.", "_http._tcp.").forEach { type ->
                 val listener = discoveryListener()
                 synchronized(lock) { listeners.add(listener) }
@@ -87,13 +114,14 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
                 TailscaleTrafficScope.REMOTE_DEV -> settings.routeRemoteDev
                 TailscaleTrafficScope.GENERAL -> true
             }
-            if (settings.enabled && scopeEnabled && endpoints.any { NexoNetworkProxyProvider.isTailnetHost(it.host) }) {
+            if (shouldStartTailscaleDiscovery(settings.enabled, scopeEnabled, discoverPeers, endpoints.any { NexoNetworkProxyProvider.isTailnetHost(it.host) })) {
                 tailscale.startIfEnabled()
             }
             tailscale.snapshot.collect { snapshot ->
                 synchronized(lock) {
                     if (closed) return@collect
                     peers = matchTailscalePeers(endpoints, snapshot.peers)
+                    if (discoverPeers) discoveredTailscale = discoveredTailscalePeers(snapshot.peers)
                 }
                 publish()
             }
@@ -116,6 +144,7 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
                 synchronized(lock) {
                     present.remove(service.key())
                     lan.remove(service.key())
+                    discoveredLan.remove(service.key())
                 }
                 publish()
             }
@@ -143,6 +172,10 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
                             resolving = false
                             if (!closed && service.key() in present) {
                                 lan[service.key()] = matchLanEndpoints(endpoints, serviceInfo.host?.hostAddress, serviceInfo.port)
+                                if (discoverPeers) {
+                                    discoveredLanPeer(service.serviceName, service.serviceType, serviceInfo.host?.hostAddress, serviceInfo.port)
+                                        ?.let { discoveredLan[service.key()] = it }
+                                }
                             }
                             resolveNextLocked()
                         }
@@ -166,7 +199,7 @@ class RemoteEndpointDiscovery(context: Context, private val tailscale: NexoGloba
         private fun publish() {
             val update = synchronized(lock) {
                 if (closed) return
-                RemoteEndpointDiscoveryUpdate((lan.values.flatten() + peers).distinct(), errors.toList())
+                RemoteEndpointDiscoveryUpdate((lan.values.flatten() + peers).distinct(), errors.toList(), (discoveredLan.values + discoveredTailscale).distinct())
             }
             onUpdate(update)
         }

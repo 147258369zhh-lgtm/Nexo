@@ -7,6 +7,23 @@ import org.junit.Test
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 
 class MeetingRoomCreationBridgeTest {
+    @Test fun blindComparisonRequiresTwoNonHostParticipantsAndNoWorkflow() {
+        val draft = MeetingRoomSelectionDraft("Compare", "host", setOf("host", "one"), blindComparison = true)
+        assertTrue(!draft.validate())
+        assertTrue(draft.copy(participantProfiles = setOf("host", "one", "two")).validate())
+        assertTrue(!draft.copy(participantProfiles = setOf("one", "two"), templateId = "M12").validate())
+        assertTrue(draft.copy(blindComparison = null).validate())
+    }
+
+    @Test fun blindComparisonDoesNotPreferToolCapabilityForWorkers() {
+        val profiles = listOf("host", "one", "two").map { MeetingProfileOption(it, "", true) }
+        val noTools = MeetingModelOption("p", "Provider", "plain", "plain", "Plain", supportsTools = false, inModelPool = true)
+        val toolModel = noTools.copy(modelId = "tool", modelName = "tool", supportsTools = true, inModelPool = false)
+        val draft = MeetingRoomSelectionDraft("Compare", "host", setOf("one", "two"), blindComparison = true)
+        val bindings = MeetingRoomCreationBridge.automaticBindings(draft, MeetingRoomCreationOptions(profiles, listOf(noTools, toolModel)))
+        assertEquals("plain", bindings["one"]?.modelId)
+    }
+
     @Test fun generatedRemoteProfileCannotOverwriteALocalOrUniqueRemoteName() {
         val first = remote("peer", "one")
         val second = remote("peer", "two")

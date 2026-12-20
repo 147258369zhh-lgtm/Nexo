@@ -428,6 +428,8 @@ internal fun MagpieRoutingAndCheckinCard(
                         MagpieRoutingConfig.STRATEGY_LEAST_INFLIGHT to "最少并发并行",
                         MagpieRoutingConfig.STRATEGY_ROUND_ROBIN to "轮询均衡",
                         MagpieRoutingConfig.STRATEGY_FILL_FIRST to "优先填满主号",
+                        MagpieRoutingConfig.STRATEGY_SMART to "智能额度",
+                        MagpieRoutingConfig.STRATEGY_PACE to "周额度节奏",
                     )
                     strategies.forEach { (id, label) ->
                         SelectablePillChip(
@@ -543,6 +545,8 @@ internal fun MagpiePoolAccountRow(
             val bonus = if ((checkinRecord?.credit ?: 0.0) > 0.0) " +${checkinRecord!!.credit.toInt()}" else ""
             "已签$bonus"
         }
+        checkinRecord?.outcome == "action_required" -> "需处理"
+        checkinRecord?.outcome == "pending" -> "待确认"
         checkinRecord?.outcome == "own-app" -> "官方端"
         checkinRecord?.outcome == "ineligible" -> "不可签"
         checkinRecord?.outcome == "failed" -> "重试"
@@ -550,7 +554,7 @@ internal fun MagpiePoolAccountRow(
     }
     val checkinTint = when {
         checkinDone -> Color(0xFF10B981)
-        checkinRecord?.outcome == "failed" -> colors.error
+        checkinRecord?.outcome == "failed" || checkinRecord?.outcome == "action_required" -> colors.error
         checkinRecord?.outcome == "own-app" -> Color(0xFF6366F1)
         checkinRecord?.outcome == "ineligible" || !account.enabled -> colors.onSurfaceVariantSummary
         else -> colors.primary
@@ -567,6 +571,8 @@ internal fun MagpiePoolAccountRow(
     }
     val quotaText = remember(quotaCard, checkinRecord, account.plan, account.user) {
         when {
+            checkinRecord?.outcome == "action_required" -> checkinRecord.message.ifBlank { "请前往官方平台完成签到" }
+            checkinRecord?.outcome == "pending" -> "签到结果待确认，请查看官方平台"
             quotaCard != null && (quotaCard.primaryLabel.isNotBlank() || quotaCard.balance.isNotBlank()) ->
                 quotaCard.primaryLabel.ifBlank { quotaCard.balance }
             quotaCard != null && quotaCard.error.isNotBlank() -> "额度暂不可读"
@@ -580,7 +586,7 @@ internal fun MagpiePoolAccountRow(
         quotaCard?.lowWarning == true -> Color(0xFFF59E0B)
         quotaCard != null && (quotaCard.primaryLabel.isNotBlank() || quotaCard.balance.isNotBlank()) -> colors.primary
         checkinDone -> Color(0xFF10B981)
-        checkinRecord?.outcome == "failed" -> colors.error
+        checkinRecord?.outcome == "failed" || checkinRecord?.outcome == "action_required" -> colors.error
         else -> colors.onSurfaceVariantSummary
     }
 

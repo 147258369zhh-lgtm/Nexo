@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.NexoApp
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
+import io.github.mangi.nexo.ui.components.NexoEqualButtonRow
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.agent.auth.ProviderAuthException
 import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
@@ -144,7 +146,7 @@ internal fun ProviderModelsTab(
     var modelPendingDelete by remember { mutableStateOf<Model?>(null) }
     var selectionMode by remember(provider.id) { mutableStateOf(false) }
     var selectedModelIds by remember(provider.id) { mutableStateOf(setOf<String>()) }
-    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var pendingSelection by remember(provider.id) { mutableStateOf<List<Model>?>(null) }
     var modelSearchQuery by remember(provider.id) { mutableStateOf("") }
     var pendingImport by remember(provider.id) { mutableStateOf<RemoteModelImport?>(null) }
     val listState = rememberLazyListState()
@@ -254,7 +256,7 @@ internal fun ProviderModelsTab(
                             )
                             if (showUnavailableAction) {
                                 DestructiveCompactAction(
-                                    text = "删不可用($unavailableCount)",
+                                    text = "处理不可用($unavailableCount)",
                                     icon = NexoIcons.DeleteOutline,
                                     enabled = !isFetching && !isMutatingModel,
                                     horizontalPadding = 8.dp,
@@ -487,7 +489,7 @@ internal fun ProviderModelsTab(
                 selectedCount = selectedModelIds.size,
                 enabled = !isFetching && !isMutatingModel,
                 onCancel = { selectionMode = false },
-                onDelete = { showBatchDeleteDialog = true },
+                onDelete = { pendingSelection = provider.models.filter { it.id in selectedModelIds } },
             )
         }
     }
@@ -557,8 +559,9 @@ internal fun ProviderModelsTab(
                     scope.launch {
                         isMutatingModel = true
                         try {
-                            NexoModelCatalog.deleteModel(provider.id, model.id)
-                            message = context.getString(R.string.provider_model_deleted, model.displayName)
+                            val count = NexoModelCatalog.cleanLocalSelection(provider.id, listOf(model), delete = true)
+                            message = if (count == 0) "模型状态已变更，未删除"
+                            else context.getString(R.string.provider_model_deleted, model.displayName)
                             modelPendingDelete = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -577,50 +580,38 @@ internal fun ProviderModelsTab(
         }
     }
 
-    if (showBatchDeleteDialog) {
+    pendingSelection?.let { selected ->
+        fun applySelection(delete: Boolean) {
+            if (isMutatingModel) return
+            isMutatingModel = true
+            scope.launch {
+                try {
+                    val count = NexoModelCatalog.cleanLocalSelection(provider.id, selected, delete)
+                    val action = if (delete) "删除" else "隐藏"
+                    message = if (count == 0) "模型状态已变更，未处理" else "已$action $count 个模型"
+                    selectionMode = false
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    message = "本地处理失败，请检查列表后重试"
+                } finally {
+                    pendingSelection = null
+                    isMutatingModel = false
+                }
+            }
+        }
         OverlayDialog(
             show = true,
-            title = stringResource(R.string.ui_delete_model_cf24da),
-            summary = pluralStringResource(
-                R.plurals.provider_selected_delete_summary,
-                selectedModelIds.size,
-                selectedModelIds.size,
-            ),
-            onDismissRequest = { if (!isMutatingModel) showBatchDeleteDialog = false },
+            title = "本地处理 (${selected.size})",
+            summary = "隐藏仅停用，可重新启用。强制删除会移除本地配置及相关绑定，无法撤销。",
+            onDismissRequest = { if (!isMutatingModel) pendingSelection = null },
         ) {
-            MiuixDialogActions(
-                confirmText = if (isMutatingModel) context.getString(R.string.page_deleting_6f941d)
-                else context.getString(R.string.page_delete_3755f5),
-                cancelEnabled = !isMutatingModel,
-                confirmEnabled = !isMutatingModel,
-                destructive = true,
-                onCancel = { showBatchDeleteDialog = false },
-                onConfirm = {
-                    scope.launch {
-                        val deletedCount = selectedModelIds.size
-                        isMutatingModel = true
-                        try {
-                            NexoModelCatalog.deleteModels(provider.id, selectedModelIds)
-                            message = context.resources.getQuantityString(
-                                R.plurals.provider_models_deleted,
-                                deletedCount,
-                                deletedCount,
-                            )
-                            showBatchDeleteDialog = false
-                            selectionMode = false
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (throwable: Throwable) {
-                            message = context.getString(
-                                R.string.provider_error,
-                                throwable.message ?: context.getString(R.string.provider_delete_failed),
-                            )
-                            showBatchDeleteDialog = false
-                        } finally {
-                            isMutatingModel = false
-                        }
-                    }
-                },
+            NexoEqualButtonRow(
+                listOf(
+                    NexoDialogActionSpec("本地隐藏", { applySelection(false) }, !isMutatingModel, primary = true),
+                    NexoDialogActionSpec("取消", { pendingSelection = null }, !isMutatingModel),
+                    NexoDialogActionSpec("强制删除", { applySelection(true) }, !isMutatingModel, destructive = true),
+                ),
             )
         }
     }
@@ -711,11 +702,7 @@ private fun ModelDeleteBar(
                 horizontalPadding = 16.dp,
             )
             TextButton(
-                text = if (selectedCount > 0) {
-                    pluralStringResource(R.plurals.provider_delete_models_action, selectedCount, selectedCount)
-                } else {
-                    stringResource(R.string.page_delete_3755f5)
-                },
+                text = "本地处理 ($selectedCount)",
                 enabled = active,
                 onClick = onDelete,
                 cornerRadius = FloatingToolbarDefaults.CornerRadius,

@@ -4,8 +4,6 @@ import io.github.mangi.nexo.data.repository.ProviderLoginPhase
 import io.github.mangi.nexo.data.repository.ProviderLoginState
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -108,32 +106,16 @@ internal fun ProviderAccountControls(
 }
 
 internal fun openProviderAccountLink(context: Context, url: String): String? {
-    val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return "授权链接无效"
-    val needsNewTask = context !is android.app.Activity
-    val customTabIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-        val extras = android.os.Bundle().apply {
-            putBinder("android.support.customtabs.extra.SESSION", null)
-        }
-        putExtras(extras)
-        putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
-        putExtra("android.support.customtabs.extra.SHARE_MENU_ITEM", true)
-        if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
     return try {
-        context.startActivity(customTabIntent)
+        io.github.mangi.nexo.agent.browser.AuthorizationCoordinator.openOAuth(context, url.trim())
         null
-    } catch (_: Exception) {
-        try {
-            val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(fallback)
-            null
-        } catch (_: ActivityNotFoundException) {
-            "未找到可用系统浏览器，请点击复制链接后在外部浏览器中打开"
-        } catch (_: SecurityException) {
-            "无法拉起系统浏览器，请检查浏览器权限或复制链接手动打开"
-        }
+    } catch (_: IllegalArgumentException) {
+        "授权链接无效"
+    } catch (_: java.net.URISyntaxException) {
+        "授权链接无效"
+    } catch (_: ActivityNotFoundException) {
+        "未找到可用系统浏览器，请点击复制链接后在外部浏览器中打开"
+    } catch (_: SecurityException) {
+        "无法拉起系统浏览器，请检查浏览器权限或复制链接手动打开"
     }
 }

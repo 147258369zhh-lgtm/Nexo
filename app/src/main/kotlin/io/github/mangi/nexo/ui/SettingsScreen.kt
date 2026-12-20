@@ -33,7 +33,6 @@ import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.accessibility.AccessibilityConnectionStatus
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
-import io.github.mangi.nexo.agent.plugin2.Plugin2ScreenEntry
 import io.github.mangi.nexo.agent.terminal.DebianEnvironmentState
 import io.github.mangi.nexo.agent.terminal.LinuxDistribution
 import io.github.mangi.nexo.agent.terminal.LinuxEnvironmentSettingsRepository
@@ -108,7 +107,6 @@ internal fun SettingsScreen(
     context: Context,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") settingsTakeover: Plugin2ScreenEntry? = null,
 ) {
     // 扩展中心的插件仅归属「扩展中心」，禁止接管或注入设置首页。
 
@@ -422,12 +420,12 @@ internal fun SettingsScreen(
                         )
                     },
                     onClick = {
-                        SettingsNavigationHints.requestPermissionsTab(SettingsNavigationHints.PERMISSIONS_TAB_APPROVAL)
+                        SettingsNavigationHints.requestPermissionsTab(SettingsNavigationHints.PERMISSIONS_TAB_SYSTEM)
                         onNavigate(AppRoute.Permissions)
                     },
                 )
                 ArrowPreference(
-                    title = "Linux 环境与远程开发",
+                    title = "系统与环境",
                     summary = linuxSummary,
                     startAction = { SettingsIcon(NexoIcons.Terminal, tint = SettingsIconColors.Orange) },
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },

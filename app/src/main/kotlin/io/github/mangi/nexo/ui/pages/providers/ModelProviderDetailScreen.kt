@@ -319,18 +319,20 @@ internal fun ModelProviderDetailScreen(
             refs = unavailableModels,
             deleting = deletingUnavailable,
             onDismiss = { showDeleteUnavailableDialog = false },
-            onConfirm = {
+            onConfirm = { delete ->
                 if (deletingUnavailable) return@UnavailableModelsConfirmDialog
                 deletingUnavailable = true
                 scope.launch {
                     try {
-                        val deleted = NexoModelCatalog.deleteUnavailableModels(context, unavailableModels)
+                        val count = NexoModelCatalog.cleanUnavailableModels(unavailableModels, delete)
                         showDeleteUnavailableDialog = false
-                        NexoNotice.show(context, "已删除 $deleted 个不可用模型", NexoNotice.SHORT)
+                        val action = if (delete) "删除" else "隐藏"
+                        val message = if (count == 0) "模型状态已变更，未处理" else "已$action $count 个不可用模型"
+                        NexoNotice.show(context, message, NexoNotice.SHORT)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        NexoNotice.show(context, "删除失败，请稍后重试", NexoNotice.LONG)
+                        NexoNotice.show(context, "本地处理失败，请检查列表后重试", NexoNotice.LONG)
                     } finally {
                         deletingUnavailable = false
                     }
@@ -434,7 +436,7 @@ private fun ProviderDetailStatusCard(
             }
             if (unavailableCount > 0 && !probingModels) {
                 DestructiveCompactAction(
-                    text = if (deletingUnavailable) "正在删除不可用模型…" else "删除不可用 ($unavailableCount)",
+                    text = if (deletingUnavailable) "正在处理不可用模型…" else "处理不可用 ($unavailableCount)",
                     icon = NexoIcons.DeleteOutline,
                     enabled = !checking && !deletingUnavailable,
                     onClick = onDeleteUnavailable,

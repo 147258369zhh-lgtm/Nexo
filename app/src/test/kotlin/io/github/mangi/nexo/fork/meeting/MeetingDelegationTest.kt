@@ -46,6 +46,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class MeetingDelegationTest {
+    @Test fun roomComparisonSettingIsIsolatedAndLegacyRoomsInherit() = runBlocking(Dispatchers.IO) {
+        val host = MeetingParticipantDraft("host", "Host", "", isHost = true)
+        val members = listOf(MeetingParticipantDraft("one", "One", ""), MeetingParticipantDraft("two", "Two", ""))
+        val blind = MeetingRepository.createRoom(context, "Blind", host, members, blindComparison = true)
+        val task = MeetingRepository.createRoom(context, "Task", host, members, blindComparison = false)
+        val legacy = MeetingRepository.createRoom(context, "Legacy", host, members)
+        assertEquals(true, MeetingRepository.blindComparison(context, blind))
+        assertEquals(false, MeetingRepository.blindComparison(context, task))
+        assertNull(MeetingRepository.blindComparison(context, legacy))
+        val failure = runCatching { MeetingRepository.createRoom(context, "Invalid", host, members.take(1), blindComparison = true) }
+        assertTrue(failure.isFailure)
+    }
+
     @Test fun blindComparisonRunsIndependentWorkersAndSummarizesAbsence() = runBlocking(Dispatchers.IO) {
         val room = room()
         MeetingSettingsStore.get(context).update { it.copy(blindComparisonEnabled = true) }

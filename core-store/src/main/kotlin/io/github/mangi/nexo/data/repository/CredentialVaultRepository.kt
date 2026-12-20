@@ -86,6 +86,37 @@ class CredentialVaultRepository(
         return toModel(dao().saveIfUnchanged(entity, existing?.encryptedPayload))
     }
 
+    fun saveWebSession(
+        entryId: String,
+        label: String,
+        host: String,
+        originUrl: String,
+        cookies: String,
+        storageTokens: Map<String, String>,
+    ): CredentialVaultEntry {
+        val cookieCount = countCookies(cookies)
+        val explicitAuth = storageTokens.entries
+            .firstOrNull { it.key.equals("authorization", ignoreCase = true) }
+            ?.value
+            .orEmpty()
+        return upsert(
+            CredentialVaultDraft(
+                id = entryId,
+                label = label,
+                kind = CredentialVaultKind.WEB_SESSION,
+                hostOrUrl = host,
+                originUrl = originUrl,
+                payload = CredentialVaultPayload(
+                    cookies = cookies,
+                    authorization = explicitAuth,
+                    storageTokens = storageTokens,
+                ),
+                cookieCount = cookieCount,
+                notes = "网页会话捕获（Cookie $cookieCount 项，令牌 ${storageTokens.size} 项）",
+            ),
+        )
+    }
+
     fun delete(id: String): Boolean {
         val clean = id.trim()
         if (clean.isEmpty()) return false

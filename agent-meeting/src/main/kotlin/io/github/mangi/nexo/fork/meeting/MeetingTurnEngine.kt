@@ -106,7 +106,10 @@ abstract class MeetingTurnEngine(
             val includePrivate = kotlin.coroutines.coroutineContext[MeetingToolBoundary]?.restrictedOutput?.get() == true
             val visibleMessages = if (includePrivate) snapshot.messages
                 else store.shareableMeetingMessages(context, roomId, snapshot.messages)
-            val meetingSettings = MeetingSettingsStore.get(context).current
+            val globalSettings = MeetingSettingsStore.get(context).current
+            val meetingSettings = globalSettings.copy(
+                blindComparisonEnabled = store.blindComparison(context, roomId) ?: globalSettings.blindComparisonEnabled,
+            )
             // Capture history before appending the current user message. The current request is sent
             // as the new prompt, while this snapshot supplies only established room memory.
             val participantHistory = mutableMapOf<String, List<ConversationMessage>>()

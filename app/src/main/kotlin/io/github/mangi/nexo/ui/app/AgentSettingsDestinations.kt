@@ -1,12 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import android.content.Context
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.ui.AppearanceSettingsScreen
 import io.github.mangi.nexo.ui.SettingsScreen
 import io.github.mangi.nexo.ui.components.NexoSettingsTheme
@@ -43,20 +38,8 @@ internal fun NavEntryBuilder.registerSettingsDestinations(
         }
     }
     entry<AppRoute.Settings>(swipeDismiss = swipeDismiss, transition = transition) {
-        val appContext = context.applicationContext
-        val selections = remember { Plugin2Store.settingsTakeoverFlow() }
-        val selection by selections.collectAsStateWithLifecycle()
-        // Restored navigation may compose this destination before the app's prewarm finishes.
-        LaunchedEffect(appContext) { Plugin2Store.awaitSettingsTakeover(appContext) }
-        selection?.takeIf { it.appContext === appContext }?.let { resolved ->
-            NexoSettingsTheme {
-                SettingsScreen(
-                    context = context,
-                    onNavigate = { route -> pushRoute(route) },
-                    onBack = popRoute,
-                    settingsTakeover = resolved.entry,
-                )
-            }
+        NexoSettingsTheme {
+            SettingsScreen(context = context, onNavigate = pushRoute, onBack = popRoute)
         }
     }
     entry<AppRoute.DigitalAssistantSettings>(swipeDismiss = swipeDismiss, transition = transition) {

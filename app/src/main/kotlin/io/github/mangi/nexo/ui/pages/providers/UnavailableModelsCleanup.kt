@@ -32,7 +32,8 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
-import io.github.mangi.nexo.ui.components.MiuixDialogActions
+import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
+import io.github.mangi.nexo.ui.components.NexoEqualButtonRow
 import io.github.mangi.nexo.ui.components.NexoSculptedIcon
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonCornerRadius
@@ -135,7 +136,7 @@ internal fun UnavailableModelsBanner(
             color = MiuixTheme.colorScheme.onSurface,
         )
         DestructiveCompactAction(
-            text = if (busy) "删除中…" else "一键删除",
+            text = if (busy) "处理中…" else "本地处理",
             enabled = !busy,
             onClick = onDeleteClick,
             horizontalPadding = 12.dp,
@@ -148,30 +149,29 @@ internal fun UnavailableModelsConfirmDialog(
     refs: List<UnavailableModelRef>,
     deleting: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (delete: Boolean) -> Unit,
 ) {
     if (refs.isEmpty()) return
     val summary = buildString {
-        append("将删除 ${refs.size} 个不可用模型")
+        append("共 ${refs.size} 个探测失败的模型")
         val providers = unavailableProvidersSummary(refs)
         if (providers.isNotBlank()) {
             append("（$providers）")
         }
-        append("，并同步清理全局模型顺序中的失效绑定。")
+        append("。隐藏仅停用，可重新启用。强制删除会移除本地配置及相关绑定，无法撤销。")
     }
     OverlayDialog(
         show = true,
-        title = "删除不可用模型",
+        title = "处理不可用模型",
         summary = summary,
         onDismissRequest = { if (!deleting) onDismiss() },
     ) {
-        MiuixDialogActions(
-            confirmText = if (deleting) "删除中…" else "删除 (${refs.size})",
-            cancelEnabled = !deleting,
-            confirmEnabled = !deleting,
-            destructive = true,
-            onCancel = onDismiss,
-            onConfirm = onConfirm,
+        NexoEqualButtonRow(
+            actions = listOf(
+                NexoDialogActionSpec("本地隐藏", { onConfirm(false) }, enabled = !deleting, primary = true),
+                NexoDialogActionSpec("取消", onDismiss, enabled = !deleting),
+                NexoDialogActionSpec("强制删除", { onConfirm(true) }, enabled = !deleting, destructive = true),
+            ),
         )
     }
 }

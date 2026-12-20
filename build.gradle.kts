@@ -508,6 +508,12 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         check(presentationViolations.isEmpty()) {
             "UI must access databases/DAOs and protected model repositories through application services:\n" + presentationViolations.joinToString("\n")
         }
+        val settingsPlugin = Regex("""\b(?:Plugin2Store|Plugin2ScreenEntry|Plugin2SlotHost|Plugin2ScreenHost|settingsTakeoverFlow)\b""")
+        listOf("ui/SettingsScreen.kt", "ui/app/AgentSettingsDestinations.kt", "ui/app/AgentRootController.kt").forEach { path ->
+            check(!settingsPlugin.containsMatchIn(appRoot.resolve(path).readText())) {
+                "$path: settings navigation and content belong to the app, never a plugin slot"
+            }
+        }
         val forbiddenMutations = Regex("""(?:AgentRunMetricsStore\s*\.\s*clear\s*\(|AutomationRepository\s*\([^)]*\)\s*\.\s*(?:save|setEnabled|delete)\s*\()""")
         val directMutations = appRoot.resolve("ui/screens").walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { forbiddenMutations.containsMatchIn(it.readText()) }.map { it.relativeTo(appRoot) }.toList()
@@ -536,7 +542,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val httpOwner = "agent-network/src/main/kotlin/io/github/mangi/nexo/agent/network/NexoHttpClient.kt"
         val transportViolations = mutableListOf<String>()
         val channelFactory = "agent-android/src/main/kotlin/io/github/mangi/nexo/core/notification/NexoNotificationChannels.kt"
-        val channelCreation = Regex("""NotificationChannel\s*(?:\(|as)|::\s*NotificationChannel""")
+        val channelCreation = Regex("""\bNotificationChannel\s*(?:\(|as\b)|::\s*NotificationChannel\b""")
         val platformPrompts = Regex("""\bAlertDialog\b|\bToast\s*\.\s*makeText\b""")
         for (file in mainKtFiles) {
             val path = file.relativeTo(repoRoot).invariantSeparatorsPath

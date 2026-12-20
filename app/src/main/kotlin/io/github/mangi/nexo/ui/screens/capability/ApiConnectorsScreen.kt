@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.ui.pages.providers.CookieLoginActivity
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -578,7 +579,7 @@ private fun EditApiConnectorDialog(
 
     val webLoginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_VAULT_ENTRY_ID)?.takeIf(String::isNotBlank)?.let {
+            result.data?.getStringExtra(CookieLoginActivity.RESULT_VAULT_ENTRY_ID)?.takeIf(String::isNotBlank)?.let {
                 vaultEntryId = it
                 authType = ApiConnectorAuthType.WEB_SESSION
             }
@@ -629,7 +630,7 @@ private fun EditApiConnectorDialog(
                     onSelect = { vaultEntryId = it },
                     onWebLogin = {
                         webLoginLauncher.launch(
-                            ConnectorWebLoginActivity.createIntent(
+                            CookieLoginActivity.createIntent(
                                 context, connector.baseUrl, name,
                                 CredentialVaultRepository.normalizeHost(connector.baseUrl),
                                 vaultEntryId.orEmpty(),
@@ -721,7 +722,7 @@ private fun AddApiConnectorDialog(
 
     val webLoginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_VAULT_ENTRY_ID)?.takeIf(String::isNotBlank)?.let {
+            result.data?.getStringExtra(CookieLoginActivity.RESULT_VAULT_ENTRY_ID)?.takeIf(String::isNotBlank)?.let {
                 vaultEntryId = it
                 authType = ApiConnectorAuthType.WEB_SESSION
                 onReloadVault()
@@ -813,7 +814,7 @@ private fun AddApiConnectorDialog(
                             onSelect = { vaultEntryId = it },
                             onWebLogin = {
                                 webLoginLauncher.launch(
-                                    ConnectorWebLoginActivity.createIntent(
+                                    CookieLoginActivity.createIntent(
                                         context, candidateUrl, name,
                                         CredentialVaultRepository.normalizeHost(candidateUrl),
                                         vaultEntryId.orEmpty(),

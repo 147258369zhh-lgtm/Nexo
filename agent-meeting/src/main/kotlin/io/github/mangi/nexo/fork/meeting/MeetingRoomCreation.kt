@@ -61,9 +61,11 @@ data class MeetingRoomSelectionDraft(
     val templateVersion: Int = 1,
     val hostOverride: MeetingHostOverride? = null,
     val systemSuppliedTitle: Boolean = false,
+    val blindComparison: Boolean? = null,
 ) {
     fun validate(): Boolean =
-        title.isNotBlank() && hostProfile.isNotBlank() && hostOverride?.validate() != false
+        title.isNotBlank() && hostProfile.isNotBlank() && hostOverride?.validate() != false &&
+            (blindComparison != true || (participantProfiles - hostProfile).size >= 2 && templateId == null)
 }
 
 abstract class MeetingRoomCreation(private val store: MeetingStore<*>) {
@@ -173,6 +175,7 @@ abstract class MeetingRoomCreation(private val store: MeetingStore<*>) {
             templateVersion = draft.templateVersion,
             hostOverride = draft.hostOverride,
             systemSuppliedTitle = draft.systemSuppliedTitle,
+            blindComparison = draft.blindComparison,
         )
     }
 
@@ -191,7 +194,7 @@ abstract class MeetingRoomCreation(private val store: MeetingStore<*>) {
         }
         selected.filterNot(result::containsKey).forEach { name ->
             result[name] = chooseModel(options.models, name, name == draft.hostProfile, result.values.toList(),
-                requiresTools = name != draft.hostProfile || draft.templateId == "M12")
+                requiresTools = draft.blindComparison != true && (name != draft.hostProfile || draft.templateId == "M12"))
                 ?: error("没有已启用且连接配置可用的模型，请先配置提供商")
         }
         return result

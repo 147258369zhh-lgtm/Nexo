@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.ui.pages.providers.CookieLoginActivity
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -92,14 +93,14 @@ internal fun CredentialVaultScreen(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val savedLabel = result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_LABEL).orEmpty()
-            val cookies = result.data?.getIntExtra(ConnectorWebLoginActivity.RESULT_COOKIE_COUNT, 0) ?: 0
+            val savedLabel = result.data?.getStringExtra(CookieLoginActivity.RESULT_LABEL).orEmpty()
+            val cookies = result.data?.getIntExtra(CookieLoginActivity.RESULT_COOKIE_COUNT, 0) ?: 0
             feedback = "已加密保存「${savedLabel.ifBlank { "网页会话" }}」（Cookie $cookies 项）"
             feedbackError = false
             reloadKey++
             onChanged()
-        } else if (result.resultCode == ConnectorWebLoginActivity.RESULT_ERROR) {
-            feedback = result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_ERROR_MESSAGE)
+        } else if (result.resultCode == CookieLoginActivity.RESULT_ERROR) {
+            feedback = result.data?.getStringExtra(CookieLoginActivity.RESULT_ERROR_MESSAGE)
                 ?: "网页登录未完成"
             feedbackError = true
         }
@@ -248,7 +249,7 @@ internal fun CredentialVaultScreen(
             onLaunch = { url, label ->
                 showWebLoginDialog = false
                 webLoginLauncher.launch(
-                    ConnectorWebLoginActivity.createIntent(
+                    CookieLoginActivity.createIntent(
                         context = context,
                         initialUrl = url,
                         label = label,
@@ -312,7 +313,7 @@ internal fun CredentialVaultScreen(
             onRelogin = {
                 inspecting = null
                 webLoginLauncher.launch(
-                    ConnectorWebLoginActivity.createIntent(
+                    CookieLoginActivity.createIntent(
                         context = context,
                         initialUrl = detail.entry.originUrl,
                         label = detail.entry.label,

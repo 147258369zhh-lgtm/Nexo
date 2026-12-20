@@ -32,8 +32,8 @@ internal fun defaultSettingsSearchEntries(
     mcpTitle: String = "MCP 服务",
     a2aTitle: String = "A2A Agent",
     toolsTitle: String = "工具能力清单",
-    linuxTitle: String = "Linux 环境与远程开发",
-    permissionsTitle: String = "系统通道与授权",
+    linuxTitle: String = "系统与环境",
+    permissionsTitle: String = "系统权限健康体检",
     enhanceTitle: String = "Root 与系统增强",
     assistantTitle: String = "系统助理与手势",
     meetingTitle: String = "会议室设置",
@@ -101,7 +101,7 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = "语音识别 (ASR)",
         group = "模型与语音 / 语音与多模态",
-        keywords = "语音识别 听写 转文字 麦克风 asr stt speech recognition",
+        keywords = "语音识别 Silero VAD Smart Turn 模型下载 听写 转文字 麦克风 asr stt speech recognition",
         target = SettingsSearchTarget.Route(AppRoute.SpeechRecognition),
     ),
     SettingsSearchEntry(
@@ -199,7 +199,7 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = a2aTitle,
         group = "智能体与扩展 / 扩展中心",
-        keywords = "a2a 远程 远程智能体 智能体 配对 协作 remote agent",
+        keywords = "a2a 电脑协同 电脑配对 mDNS Tailscale 局域网 远程 远程智能体 智能体 配对 协作 remote agent",
         target = SettingsSearchTarget.Route(AppRoute.A2AAgents),
     ),
     SettingsSearchEntry(
@@ -258,7 +258,7 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = permissionsTitle,
         group = "安全、系统与环境 / 权限与安全",
-        keywords = "系统权限 授权 通道 3级 无障碍 悬浮窗 通知权限 无线adb root permission channel accessibility overlay adb",
+        keywords = "系统权限 授权 系统通道 精确闹钟 电池白名单 所有文件访问 live updates 提升通知 无障碍 悬浮窗 通知权限 无线adb root permission channel accessibility overlay adb",
         target = SettingsSearchTarget.Route(
             route = AppRoute.Permissions,
             permissionsTab = SettingsNavigationHints.PERMISSIONS_TAB_SYSTEM,
@@ -267,7 +267,7 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = "工具权限与精细边界",
         group = "安全、系统与环境 / 权限与安全",
-        keywords = "工具权限 工具边界 精细控权 自定义权限 单个工具 数据处理范围 仅本地处理 链接打开方式 静音保活 运行上限 资源配额 虚拟屏 虚拟屏幕 小悬浮框 设备直控 浏览器 tools boundary permission",
+        keywords = "工具权限 工具边界 精细控权 自定义权限 单个工具 数据处理范围 仅本地处理 链接打开方式 强模型 极简 CLI 优先档 运行上限 资源配额 虚拟屏 虚拟屏幕 小悬浮框 设备直控 浏览器 tools boundary permission",
         target = SettingsSearchTarget.Route(
             route = AppRoute.Permissions,
             permissionsTab = SettingsNavigationHints.PERMISSIONS_TAB_TOOLS,
@@ -294,18 +294,18 @@ internal fun defaultSettingsSearchEntries(
     SettingsSearchEntry(
         title = linuxTitle,
         group = "安全、系统与环境",
-        keywords = "linux linux环境 ubuntu debian chroot proot selinux 能力包 音视频 科学计算 终端 环境 rootfs",
+        keywords = "linux linux环境 ubuntu Go 守护进程 网络代理 tailscale 远程开发 chroot proot selinux 能力包 音视频 科学计算 终端 环境 rootfs",
         target = SettingsSearchTarget.Route(AppRoute.LinuxEnvironment),
     ),
     SettingsSearchEntry(
         title = "远程开发 SSH / WebDAV",
-        group = "安全、系统与环境 / Linux 环境与远程开发",
+        group = "安全、系统与环境 / 系统与环境",
         keywords = "远程开发 ssh webdav sftp remote dev 端口 映射",
         target = SettingsSearchTarget.Route(AppRoute.LinuxEnvironment),
     ),
     SettingsSearchEntry(
         title = "内置终端",
-        group = "安全、系统与环境 / Linux 环境与远程开发",
+        group = "安全、系统与环境 / 系统与环境",
         keywords = "终端 命令行 shell bash ubuntu terminal",
         target = SettingsSearchTarget.Route(AppRoute.Terminal),
     ),

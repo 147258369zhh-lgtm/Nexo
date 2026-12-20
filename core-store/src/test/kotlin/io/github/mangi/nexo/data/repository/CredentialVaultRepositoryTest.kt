@@ -85,6 +85,39 @@ class CredentialVaultRepositoryTest {
         assertTrue(vault.resolveRequestHeadersForUrl("https://evil-example.com").isEmpty())
     }
 
+    @Test fun saveWebSessionEncryptsSecretsAndSanitizesOriginMetadata() = withVault { dao, vault ->
+        val cookies = "sid=web-secret"
+        val storage = mapOf("access_token" to "storage-secret")
+        val entry = vault.saveWebSession(
+            entryId = "web-session",
+            label = " Example login ",
+            host = "example.com",
+            originUrl = "https://example.com/login?code=private#token=private",
+            cookies = cookies,
+            storageTokens = storage,
+        )
+
+        val stored = requireNotNull(dao.findById(entry.id))
+        assertEquals("https://example.com/login", entry.originUrl)
+        assertEquals(entry.originUrl, stored.originUrl)
+        assertFalse(stored.encryptedPayload.contains("web-secret"))
+        assertFalse(stored.encryptedPayload.contains("storage-secret"))
+        assertEquals(cookies, vault.readPayload(entry.id)?.cookies)
+        assertEquals(storage, vault.readPayload(entry.id)?.storageTokens)
+    }
+
+    @Test fun saveWebSessionRejectsEmptyCredentialsAndCrossDomainOrigins() = withVault { _, vault ->
+        assertTrue(runCatching {
+            vault.saveWebSession("empty", "Example", "example.com", "https://example.com/login", "", emptyMap())
+        }.isFailure)
+        assertTrue(runCatching {
+            vault.saveWebSession(
+                "cross-domain", "Example", "example.com", "https://other.org/login", "sid=secret", emptyMap(),
+            )
+        }.isFailure)
+        assertEquals(0, vault.count())
+    }
+
     @Test fun tenantSuffixesMalformedAuthoritiesAndDifferentIpAddressesAreNeverShared() {
         assertFalse(CredentialVaultRepository.hostMatches("co.uk", "bank.co.uk"))
         assertFalse(CredentialVaultRepository.hostMatches("github.io", "any.github.io"))

@@ -2,6 +2,10 @@ package io.github.mangi.nexo.agent.voice
 
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.robolectric.RuntimeEnvironment
+import android.content.Context
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -13,6 +17,52 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class SpeechEndpointDetectorTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun installWaitsForModelCheckInsteadOfDroppingUserRequest() = runBlocking {
+        val field = SpeechEndpointModels::class.java.getDeclaredField("installing")
+        field.isAccessible = true
+        val lock = field.get(SpeechEndpointModels) as kotlinx.coroutines.sync.Mutex
+        lock.lock()
+        try {
+            val job = launch { SpeechEndpointModels.install(RuntimeEnvironment.getApplication()) }
+            kotlinx.coroutines.yield()
+            assertTrue(job.isActive)
+            job.cancel()
+            job.join()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    @Test
+    fun individualDownloadDoesNotTouchTheOtherModelAndCanBeRetried() = runBlocking {
+        val models = SpeechEndpointModels
+        val initialTurn = models.states.value.turn
+        val requests = mutableListOf<String>()
+        models.installModels(SpeechEndpointModel.SILERO_VAD) {
+            requests += it.name
+            assertEquals(SpeechModelStatus.DOWNLOADING, models.states.value.vad.status)
+            throw java.io.IOException("offline")
+        }
+        assertEquals(SpeechModelState(SpeechModelStatus.FAILED, "offline"), models.states.value.vad)
+        models.installModels(SpeechEndpointModel.SILERO_VAD) { requests += it.name }
+        assertEquals(listOf("silero_vad.onnx", "silero_vad.onnx"), requests)
+        assertEquals(SpeechModelStatus.READY, models.states.value.vad.status)
+        assertEquals(initialTurn, models.states.value.turn)
+        val result = runCatching {
+            models.installModels(SpeechEndpointModel.SMART_TURN) {
+                assertEquals("smart-turn-v3.2-cpu.onnx", it.name)
+                throw kotlinx.coroutines.CancellationException("leave settings")
+            }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(initialTurn, models.states.value.turn)
+        assertEquals(SpeechModelStatus.READY, models.states.value.vad.status)
+        models.installModels(null) { requests += it.name }
+        assertEquals(listOf("silero_vad.onnx", "smart-turn-v3.2-cpu.onnx"), requests.takeLast(2))
+        assertEquals(SpeechModelStatus.READY, models.states.value.turn.status)
+    }
 
     @Test
     fun missingModelUsesEnergyAndPreservesPartialFrames() {
@@ -30,6 +80,19 @@ class SpeechEndpointDetectorTest {
         val corrupt = temporary.newFile("silero.onnx")
         corrupt.writeText("invalid")
         assertFalse(SileroVadModel.verified(corrupt))
+    }
+
+    @Test
+    fun modelStatusReportsMissingAndCorruptFiles() = runBlocking {
+        val base = RuntimeEnvironment.getApplication()
+        val context = object : android.content.ContextWrapper(base) {
+            override fun getNoBackupFilesDir(): File = temporary.root
+        }
+        val directory = File(temporary.root, "speech-endpoints").apply { mkdirs() }
+        File(directory, "silero_vad.onnx").writeText("corrupt")
+        SpeechEndpointModels.refresh(context)
+        assertEquals(SpeechModelStatus.MISSING, SpeechEndpointModels.states.value.vad.status)
+        assertEquals(SpeechModelStatus.MISSING, SpeechEndpointModels.states.value.turn.status)
     }
 
     private val voice = FloatArray(512) { 0.2f }

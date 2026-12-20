@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,9 @@ import io.github.mangi.nexo.data.model.AppearanceSkin
 import io.github.mangi.nexo.data.model.AppearanceThemeMode
 import io.github.mangi.nexo.ui.app.AgentAppTheme
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
+import io.github.mangi.nexo.ui.model.PermissionHealthItemUi
+import io.github.mangi.nexo.ui.model.PermissionHealthUiState
+import io.github.mangi.nexo.ui.model.PermissionStatusUi
 import java.time.Duration
 import kotlin.math.max
 import kotlin.math.min
@@ -234,6 +238,71 @@ class NexoControlsUnificationTest {
                         io.github.zhh_lgtm.nexo.ui.chat.ArtifactSelection(listOf("a", "b"), "a", {})) {
                         NexoSingleLineText("报告内容")
                     }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun permissionHealthCardKeepsRowsClickableAndInsideNarrowWidthForBothSkins() {
+        val opened = mutableListOf<String>()
+        val state = PermissionHealthUiState(
+            items = listOf(
+                "accessibility" to "无障碍",
+                "exact_alarm" to "精确闹钟",
+                "all_files" to "所有文件访问",
+                "overlay" to "悬浮窗",
+                "background" to "电池白名单",
+                "notifications" to "通知",
+                "live_updates" to "Live Updates",
+            ).map { (id, title) ->
+                PermissionHealthItemUi(id, title, "测试状态", PermissionStatusUi.Missing, "设置")
+            },
+        )
+        for (skin in listOf(AppearanceSkin.CLASSIC, AppearanceSkin.LIQUID_GLASS)) {
+            renderInTheme(AppearanceSettings(skin = skin, blurEnabled = false), capture = "health-$skin",
+                inspect = { nodes ->
+                    val alarm = findClickableButtonBounds(nodes, "精确闹钟")
+                    val liveUpdates = findClickableButtonBounds(nodes, "Live Updates")
+                    assertTrue("Exact alarm target is too small for $skin: $alarm", alarm.height >= 48 * 3f)
+                    assertTrue("Exact alarm row exceeds 288dp for $skin: $alarm", alarm.right <= 288 * 3f)
+                    assertTrue("Last row exceeds 288dp for $skin: $liveUpdates", liveUpdates.right <= 288 * 3f)
+                    assertTrue("Last row should follow alarm row for $skin", liveUpdates.top > alarm.top)
+                    val alarmNode = nodes.first { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "精确闹钟" }
+                    }
+                    val alarmClick = generateSequence(alarmNode) { it.parent }
+                        .mapNotNull { it.config.getOrNull(SemanticsActions.OnClick) }
+                        .first()
+                    assertTrue("Exact alarm click was not handled for $skin", requireNotNull(alarmClick.action).invoke())
+                }) {
+                Column(Modifier.width(288.dp).height(1600.dp).background(MiuixTheme.colorScheme.background)) {
+                    PermissionHealthCard(state) { opened += it }
+                }
+            }
+        }
+        assertEquals(listOf("exact_alarm", "exact_alarm"), opened)
+    }
+
+    @Test
+    fun cookieAuthorizationAndMeetingActionsFitNarrowWindows() {
+        for (skin in listOf(AppearanceSkin.CLASSIC, AppearanceSkin.LIQUID_GLASS)) {
+            renderInTheme(AppearanceSettings(skin = skin, blurEnabled = false), capture = "login-$skin",
+                inspect = { nodes ->
+                    val save = findClickableButtonBounds(nodes, "完成并保存凭证")
+                    val desktop = findClickableButtonBounds(nodes, "桌面版")
+                    val blind = findClickableButtonBounds(nodes, "多模型平行盲出方案对比模式")
+                    assertTrue(save.right <= 288 * 3f && save.height >= 48 * 3f)
+                    assertTrue(desktop.right <= save.left && desktop.bottom <= blind.top)
+                    assertTrue(blind.right <= 288 * 3f && blind.height >= 48 * 3f)
+                }) {
+                Column(Modifier.width(288.dp).background(MiuixTheme.colorScheme.background)) {
+                    io.github.zhh_lgtm.nexo.ui.providers.CookieLoginToolbar(
+                        io.github.zhh_lgtm.nexo.ui.providers.CookieLoginHeader(
+                            "网页会话登录".repeat(8), "仅保存 example.com 的登录凭证", true, true, false, 45,
+                        ), false, {}, {}, {}, {}, {},
+                    )
+                    io.github.zhh_lgtm.nexo.ui.chat.MeetingModeSelector(true, true) {}
                 }
             }
         }

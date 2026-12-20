@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.mangi.nexo.agent.browser.BrowserSessionRegistry
-import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSummaryRow
 import io.github.mangi.nexo.ui.components.ConversationFolderDialogRequest
@@ -105,8 +104,8 @@ internal class AgentRootController(
     private val onClearFocus: () -> Unit = {},
     private val onFinishActivity: () -> Unit = {},
     private val onOpenBrowserActivity: () -> Unit = {},
-    private val hasCachedSettingsTakeover: () -> Boolean = { true },
-    private val awaitSettingsTakeover: suspend () -> Unit = {},
+    private val isSettingsReady: () -> Boolean = { true },
+    private val awaitSettingsReady: suspend () -> Unit = {},
     private val findFirstActiveMeetingRoomId: suspend () -> String? = { null },
     saved: AgentRootSavedState = AgentRootSavedState(),
 ) {
@@ -138,11 +137,11 @@ internal class AgentRootController(
 
     fun pushRoute(route: AppRoute, restoreConversationPaneOnBack: Boolean = conversationPaneOpen) {
         val keepPaneOpen = if (route is AppRoute.Settings) false else restoreConversationPaneOnBack
-        if (route is AppRoute.Settings && !hasCachedSettingsTakeover()) {
+        if (route is AppRoute.Settings && !isSettingsReady()) {
             if (settingsNavigationJob?.isActive == true) return
             val sourceStack = backStack.toList()
             settingsNavigationJob = scope.launch {
-                awaitSettingsTakeover()
+                awaitSettingsReady()
                 if (backStack.toList() == sourceStack) {
                     conversationPaneOpen = keepPaneOpen
                     navigator.push(route)
@@ -276,8 +275,6 @@ internal fun rememberAgentRootController(
                     ?: BrowserSessionRegistry.MANUAL_SESSION_KEY
                 context.startActivity(AgentBrowserActivity.createIntent(context, sessionKey))
             },
-            hasCachedSettingsTakeover = { Plugin2Store.cachedSettingsTakeover(appContext) != null },
-            awaitSettingsTakeover = { Plugin2Store.awaitSettingsTakeover(appContext) },
             findFirstActiveMeetingRoomId = {
                 withContext(Dispatchers.IO) { MeetingRepository.firstActiveRoomId(appContext) }
             },

@@ -40,6 +40,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.device.LocalNetworkPermission
 import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
+import io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager
+import io.github.mangi.nexo.agent.network.RemoteEndpointDiscovery
+import io.github.mangi.nexo.agent.network.RemoteEndpointEvidence
+import io.github.zhh_lgtm.nexo.ui.capabilities.ComputerPeer
+import io.github.zhh_lgtm.nexo.ui.capabilities.ComputerPeersPanel
+import java.net.URI
 import io.github.mangi.nexo.fork.a2a.A2AAccessPolicyStore
 import io.github.mangi.nexo.fork.a2a.A2AAgentEntity
 import io.github.mangi.nexo.fork.a2a.A2AInboundApprovalRepository
@@ -148,6 +154,36 @@ internal fun A2ASettingsScreen(
         accessStore.observePeers().collect { peerTiers = it }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var discoveredPeers by remember { mutableStateOf(emptyList<ComputerPeer>()) }
+    var discoveryStatus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(context, lifecycleOwner, selectedTab) {
+        if (selectedTab != 0) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val lanAllowed = LocalNetworkPermission.accessState(context) != LocalNetworkPermission.AccessState.DENIED
+            discoveryStatus = if (lanAllowed) null else "局域网权限未开启"
+            val discovery = RemoteEndpointDiscovery(context, NexoGlobalTailscaleManager.get(context))
+            val discoveryScope = this
+            val session = discovery.discoverPeers(discoveryScope, enableLan = lanAllowed) { update ->
+                discoveryScope.launch {
+                    discoveredPeers = update.peers.map { peer ->
+                        val address = peer.port?.let { port ->
+                            URI(peer.scheme, null, peer.host, port, null, null, null).toASCIIString()
+                        } ?: peer.host
+                        ComputerPeer(peer.name, address, if (peer.evidence == RemoteEndpointEvidence.LAN_SERVICE) "mDNS" else "Tailscale")
+                    }
+                    discoveryStatus = when {
+                        !lanAllowed -> "局域网权限未开启"
+                        update.errors.isNotEmpty() -> "部分发现服务不可用"
+                        else -> null
+                    }
+                }
+            }
+            try { kotlinx.coroutines.awaitCancellation() } finally {
+                session.close()
+                discoveredPeers = emptyList()
+            }
+        }
+    }
     LaunchedEffect(inboundStore, accessStore, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -395,6 +431,18 @@ internal fun A2ASettingsScreen(
             )
         },
     ) {
+        if (selectedTab == 0) item(key = "computer_peers") {
+            ComputerPeersPanel(discoveredPeers, discoveryStatus) { peer ->
+                editingAgent = null
+                displayName = peer.name
+                cardUrl = peer.address
+                endpointOverride = ""
+                bearerToken = ""
+                error = null
+                pairingNotice = "请核对 Agent Card 地址并填写所需认证信息。"
+                showAddDialog = true
+            }
+        }
         if (selectedTab == 0) item(key = "a2a_intro") {
             Card(
                 modifier = Modifier

@@ -13,6 +13,7 @@ import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.model.hasUsableConnection
 import io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore
+import io.github.mangi.nexo.data.repository.cleanLocalModels
 import io.github.mangi.nexo.data.repository.ProviderStore
 import io.github.mangi.nexo.data.repository.RemoteModelCatalog
 import io.github.mangi.nexo.data.repository.RemoteModelSyncResult
@@ -22,7 +23,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -275,35 +275,15 @@ class ModelCatalogCoordinator(
     fun isLocalBuiltInProvider(providerId: String?): Boolean =
         LocalEngineKind.isBuiltInLocalProviderId(providerId)
 
-    /**
-     * Deletes every failed model in [refs], clears its persisted health entry, and prunes any orphaned
-     * or deleted bindings from the global fallback chain.
-     */
-    suspend fun deleteUnavailableModels(
-        context: Context,
-        refs: List<UnavailableModelRef>,
-    ): Int {
-        if (refs.isEmpty()) return 0
-        val appContext = context.applicationContext
-        var deletedCount = 0
-        refs.forEach { ref ->
-            deleteModel(ref.providerId, ref.modelId)
-            withContext(Dispatchers.IO) {
-                health.clearModel(appContext, ref.providerId, ref.modelId)
-            }
-            deletedCount += 1
+    suspend fun cleanUnavailableModels(refs: List<UnavailableModelRef>, delete: Boolean): Int =
+        refs.groupBy { it.providerId }.entries.sumOf { (providerId, rows) ->
+            catalog.cleanLocalModels(
+                providerId, rows.associate { it.modelId to it.wireModelId }, delete, failedOnly = true,
+            ).size
         }
-        val snapshot = this.snapshot.value
-        val prunedCandidates = pruneUnavailableAndStaleCandidates(
-            candidates = snapshot.candidateSettings.candidates,
-            providers = snapshot.providers,
-            removedRefs = refs,
-        )
-        if (prunedCandidates != snapshot.candidateSettings.candidates) {
-            updateFallbackChain(prunedCandidates)
-        }
-        return deletedCount
-    }
+
+    suspend fun cleanLocalSelection(providerId: String, selected: List<Model>, delete: Boolean): Int =
+        catalog.cleanLocalModels(providerId, selected.associate { it.id to it.modelId }, delete).size
 
     fun close() {
         synchronized(lock) {

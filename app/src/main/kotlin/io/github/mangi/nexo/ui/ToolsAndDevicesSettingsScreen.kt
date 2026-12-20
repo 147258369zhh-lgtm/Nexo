@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.R
+import io.github.mangi.nexo.data.repository.CliPreferenceRepository
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
 import io.github.mangi.nexo.application.diagnostics.StorageDbHealthSnapshot
 import io.github.mangi.nexo.application.diagnostics.StorageDiagnosticsService
@@ -121,6 +122,7 @@ internal fun ToolsAndDevicesSettingsScreen(onBack: () -> Unit, onNavigate: (AppR
             onOpenBoundaryTools = { showBoundaryTools = true },
             onOpenRuntimeLimits = { showRuntimeLimits = true },
             onOpenToolsCatalog = { onNavigate(AppRoute.Tools) },
+            onOpenSpeechModels = { onNavigate(AppRoute.SpeechRecognition) },
         )
     }
 }
@@ -135,6 +137,7 @@ internal fun LazyListScope.toolBoundarySettingsContent(
     onOpenBoundaryTools: () -> Unit,
     onOpenRuntimeLimits: (() -> Unit)? = null,
     onOpenToolsCatalog: (() -> Unit)? = null,
+    onOpenSpeechModels: (() -> Unit)? = null,
 ) {
     // 首栏直接呈现可自定义的工具权限策略、工具搜索与按分类精细控权开关，不再藏入二级页。
     customizableToolPermissionsContent(
@@ -142,6 +145,46 @@ internal fun LazyListScope.toolBoundarySettingsContent(
         showSectionHeader = true,
         onOpenRuntimeLimits = onOpenRuntimeLimits,
     )
+
+    item(key = "model_tools") {
+        var enabled by remember { mutableStateOf<Boolean?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        var readFailed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            try {
+                enabled = withContext(Dispatchers.IO) { CliPreferenceRepository.enabled() }
+            } catch (_: java.io.IOException) {
+                readFailed = true
+            }
+        }
+        NexoSettingsSectionTitle("模型与工具")
+        NexoSettingsGroup {
+            SwitchPreference(
+                title = "极简 CLI 优先档",
+                summary = if (readFailed) "读取失败，请重新打开此页" else "强模型在 Ubuntu 就绪且获准使用终端时优先使用命令行",
+                checked = enabled == true,
+                enabled = enabled != null && !saving,
+                onCheckedChange = { next ->
+                    if (!saving) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { CliPreferenceRepository.setEnabled(next) }
+                                enabled = next
+                            } catch (_: java.io.IOException) {
+                                NexoNotice.show(context, R.string.settings_write_failed, NexoNotice.SHORT)
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                },
+            )
+            if (onOpenSpeechModels != null) ArrowPreference(
+                title = "语音模型管理", summary = "Silero VAD · Smart Turn", onClick = onOpenSpeechModels,
+            )
+        }
+    }
 
     val (vdBadgeText, vdBadgeTone) = virtualDisplayReadinessBadge(rootGranted, xposedConnected)
     item(key = "access") {

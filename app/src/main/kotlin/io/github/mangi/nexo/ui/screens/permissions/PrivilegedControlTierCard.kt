@@ -37,7 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.device.privileged.NexoPrivilegedServerClient
+import io.github.mangi.nexo.ui.app.reconnectControlChannel
+import io.github.mangi.nexo.ui.app.updateControlChannel
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
@@ -124,12 +125,7 @@ internal fun PrivilegedControlTierCard(
         feedback = null
         scope.launch {
             val health = withContext(Dispatchers.IO) {
-                val client = NexoPrivilegedServerClient.default()
-                val target = client.activeTier(context)
-                if (target.isPrivilegedDaemonCapable && !client.isTierRevoked(target)) {
-                    client.onTierGranted(target)
-                }
-                client.ensureConnected(context)
+                reconnectControlChannel(context)
             }
             busy = false
             feedback = when (health.state) {
@@ -147,12 +143,7 @@ internal fun PrivilegedControlTierCard(
         feedback = null
         scope.launch {
             withContext(Dispatchers.IO) {
-                val client = NexoPrivilegedServerClient.default()
-                if (revoke) {
-                    client.revokeTier(tier, reason = "user_revoked_${tier.wireName}")
-                } else {
-                    client.onTierGranted(tier)
-                }
+                updateControlChannel(tier, revoke)
             }
             busy = false
             val tierName = if (tier == PrivilegedTier.TIER_1_ROOT) "Root" else "无线 ADB"

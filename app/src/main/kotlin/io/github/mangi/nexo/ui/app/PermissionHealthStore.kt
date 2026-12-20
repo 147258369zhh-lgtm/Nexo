@@ -4,6 +4,7 @@ import io.github.mangi.nexo.agent.permission.normalizePairingCode
 import io.github.mangi.nexo.agent.permission.permissionHealthMonitor
 import io.github.mangi.nexo.agent.permission.PermissionHealthSnapshot
 import android.content.Context
+import io.github.mangi.nexo.agent.device.privileged.NexoPrivilegedServerClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -396,3 +397,21 @@ internal fun notificationPolicyPermissionHealthItem(granted: Boolean) = Permissi
     primaryActionLabel = if (granted) null else "设置",
     requiredForCore = false,
 )
+
+internal fun reconnectControlChannel(context: Context): PrivilegedServerHealth {
+    val client = NexoPrivilegedServerClient.default()
+    val target = client.activeTier(context)
+    if (target.isPrivilegedDaemonCapable && !client.isTierRevoked(target)) {
+        client.onTierGranted(target)
+    }
+    return client.ensureConnected(context)
+}
+
+internal fun updateControlChannel(tier: PrivilegedTier, revoke: Boolean) {
+    val client = NexoPrivilegedServerClient.default()
+    if (revoke) {
+        client.revokeTier(tier, reason = "user_revoked_${tier.wireName}")
+    } else {
+        client.onTierGranted(tier)
+    }
+}

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.mangi.nexo.ui.pages.providers.CookieLoginActivity
 import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -175,16 +176,16 @@ internal fun ConnectorCenterScreen(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val savedId = result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_VAULT_ENTRY_ID)
-            val savedLabel = result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_LABEL).orEmpty()
+            val savedId = result.data?.getStringExtra(CookieLoginActivity.RESULT_VAULT_ENTRY_ID)
+            val savedLabel = result.data?.getStringExtra(CookieLoginActivity.RESULT_LABEL).orEmpty()
             if (!savedId.isNullOrBlank()) {
                 configVaultEntryId = savedId
                 message = "已获取并绑定网页凭证「${savedLabel.ifBlank { "网页会话" }}」"
                 error = null
                 reloadKey++
             }
-        } else if (result.resultCode == ConnectorWebLoginActivity.RESULT_ERROR) {
-            error = result.data?.getStringExtra(ConnectorWebLoginActivity.RESULT_ERROR_MESSAGE) ?: "网页登录未完成"
+        } else if (result.resultCode == CookieLoginActivity.RESULT_ERROR) {
+            error = result.data?.getStringExtra(CookieLoginActivity.RESULT_ERROR_MESSAGE) ?: "网页登录未完成"
         }
     }
 
@@ -621,7 +622,7 @@ internal fun ConnectorCenterScreen(
                                             .replaceFirst("wss://", "https://", ignoreCase = true)
                                             .replaceFirst("ws://", "http://", ignoreCase = true)
                                         webLoginLauncher.launch(
-                                            ConnectorWebLoginActivity.createIntent(
+                                            CookieLoginActivity.createIntent(
                                                 context = activityContext,
                                                 initialUrl = loginUrl,
                                                 label = configName.ifBlank { protocolLabel(configProtocol) },

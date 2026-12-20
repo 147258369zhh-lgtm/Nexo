@@ -76,14 +76,23 @@ class AgentRootControllerTest {
     }
 
     @Test
-    fun pushSettingsAwaitsTakeoverOnceAndSkipsWhenStackChanges() {
-        val takeoverGate = CompletableDeferred<Unit>()
+    fun settingsOpenImmediatelyWithoutAnyPluginSelection() {
+        val controller = newController()
+        controller.conversationPaneOpen = true
+        controller.pushRoute(AppRoute.Settings)
+        assertEquals(listOf(AppRoute.Home, AppRoute.Settings), controller.backStack.toList())
+        assertEquals(false, controller.conversationPaneOpen)
+    }
+
+    @Test
+    fun pushSettingsAwaitsReadinessOnceAndSkipsWhenStackChanges() {
+        val readyGate = CompletableDeferred<Unit>()
         var awaitCalls = 0
         val controller = newController(
-            hasCachedSettingsTakeover = { false },
-            awaitSettingsTakeover = {
+            isSettingsReady = { false },
+            awaitSettingsReady = {
                 awaitCalls++
-                takeoverGate.await()
+                readyGate.await()
             },
         )
 
@@ -95,7 +104,7 @@ class AgentRootControllerTest {
         assertEquals(1, awaitCalls)
         assertEquals(listOf(AppRoute.Home), controller.backStack.toList())
 
-        takeoverGate.complete(Unit)
+        readyGate.complete(Unit)
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(AppRoute.Home, AppRoute.Settings), controller.backStack.toList())
@@ -103,8 +112,8 @@ class AgentRootControllerTest {
 
         val cancelledGate = CompletableDeferred<Unit>()
         val cancellingController = newController(
-            hasCachedSettingsTakeover = { false },
-            awaitSettingsTakeover = { cancelledGate.await() },
+            isSettingsReady = { false },
+            awaitSettingsReady = { cancelledGate.await() },
         )
         cancellingController.pushRoute(AppRoute.Settings)
         cancellingController.pushRoute(AppRoute.Tools)
@@ -318,8 +327,8 @@ class AgentRootControllerTest {
         onClearFocus: () -> Unit = {},
         onFinishActivity: () -> Unit = {},
         onOpenBrowserActivity: () -> Unit = {},
-        hasCachedSettingsTakeover: () -> Boolean = { true },
-        awaitSettingsTakeover: suspend () -> Unit = {},
+        isSettingsReady: () -> Boolean = { true },
+        awaitSettingsReady: suspend () -> Unit = {},
         findFirstActiveMeetingRoomId: suspend () -> String? = { null },
     ): AgentRootController = AgentRootController(
         backStack = navBackStackOf(AppRoute.Home),
@@ -329,8 +338,8 @@ class AgentRootControllerTest {
         onClearFocus = onClearFocus,
         onFinishActivity = onFinishActivity,
         onOpenBrowserActivity = onOpenBrowserActivity,
-        hasCachedSettingsTakeover = hasCachedSettingsTakeover,
-        awaitSettingsTakeover = awaitSettingsTakeover,
+        isSettingsReady = isSettingsReady,
+        awaitSettingsReady = awaitSettingsReady,
         findFirstActiveMeetingRoomId = findFirstActiveMeetingRoomId,
     )
 }

@@ -1,132 +1,60 @@
 package io.github.mangi.nexo.ui.components
 
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.model.PermissionHealthUiState
 import io.github.mangi.nexo.ui.model.PermissionStatusUi
-import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedServerState
+import io.github.zhh_lgtm.nexo.kernel.api.PrivilegedTier
+import io.github.zhh_lgtm.nexo.ui.capabilities.SystemHealthPanel
+import io.github.zhh_lgtm.nexo.ui.capabilities.SystemHealthRow
 
-@Composable
-fun PermissionHealthCard(
-    state: PermissionHealthUiState,
-    onOpenPermissions: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalNexoDesignTokens.current
-    val glass = tokens.skin.isGlass
-    val issueCount = state.issueCount
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = tokens.settingsHorizontalInset, vertical = 6.dp)
-            .nexoGlassSurface(cornerRadius = 18.dp, elevated = true, shadowElevation = 4.dp),
-        cornerRadius = 18.dp,
-        colors = if (glass) CardDefaults.defaultColors(color = androidx.compose.ui.graphics.Color.Transparent) else CardDefaults.defaultColors(),
-        onClick = onOpenPermissions,
-    ) {
-        Column(modifier = Modifier.padding(tokens.cardContentPadding)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.ui_permission_health_3048bb),
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.headline1,
-                    color = MiuixTheme.colorScheme.onSurfaceContainer,
-                )
-                Text(
-                    text = if (issueCount == 0) {
-                        stringResource(R.string.permission_health_ok)
-                    } else {
-                        pluralStringResource(R.plurals.permission_health_issues, issueCount, issueCount)
-                    },
-                    style = MiuixTheme.textStyles.body2,
-                    color = if (issueCount == 0) {
-                        MiuixTheme.colorScheme.onSurfaceVariantActions
-                    } else {
-                        MiuixTheme.colorScheme.primary
-                    },
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            state.items.sortedBy { it.status == PermissionStatusUi.Available || !it.requiredForCore }
-                .take(3).forEach { item ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PermissionStatusIcon(item.status)
-                    NexoSingleLineText(
-                        text = item.title,
-                        modifier = Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = statusLabel(item.status),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
+internal val healthCheckTitles = linkedMapOf(
+    "accessibility" to "无障碍",
+    "exact_alarm" to "精确闹钟",
+    "all_files" to "所有文件访问",
+    "overlay" to "悬浮窗",
+    "background" to "电池白名单",
+    "notifications" to "通知",
+    "live_updates" to "Live Updates",
+)
+
+internal fun PermissionHealthUiState.channelSummary(): String {
+    val control = privilegedControl
+    val connected = control.serverState == PrivilegedServerState.CONNECTED
+    val root = when {
+        control.rootRevoked -> "已撤销"
+        connected && control.serverTier == PrivilegedTier.TIER_1_ROOT && control.uid == 0 -> "激活中"
+        control.rootGranted -> "已授权"
+        else -> "未授权"
     }
+    val adb = when {
+        control.wirelessAdbRevoked -> "已撤销"
+        connected && control.serverTier == PrivilegedTier.TIER_2_WIRELESS_ADB && control.uid == 2000 -> "激活中"
+        control.wirelessAdbReady && wirelessAdb.connected -> "备用待命"
+        control.wirelessAdbReady -> "已配对，未连接"
+        wirelessAdb.paired -> "已关闭"
+        else -> "未配对"
+    }
+    val accessibility = if (control.accessibilityAvailable) "可用" else "不可用"
+    return "Root (uid=0) $root\nWireless ADB (uid=2000) $adb\n无障碍 $accessibility"
 }
 
 @Composable
-private fun PermissionStatusIcon(status: PermissionStatusUi) {
-    val tint = when (status) {
-        PermissionStatusUi.Available -> MiuixTheme.colorScheme.primary
-        PermissionStatusUi.Warning -> MiuixTheme.colorScheme.primary
-        PermissionStatusUi.Missing,
-        PermissionStatusUi.Disabled -> MiuixTheme.colorScheme.onSurfaceVariantActions
+internal fun PermissionHealthCard(state: PermissionHealthUiState, onOpen: (String) -> Unit) {
+    val rows = healthCheckTitles.mapNotNull { (id, title) ->
+        val item = state.items.firstOrNull { it.id == id } ?: return@mapNotNull null
+        val status = stringResource(when (item.status) {
+            PermissionStatusUi.Available -> R.string.permission_status_ok
+            PermissionStatusUi.Missing -> R.string.permission_status_missing
+            PermissionStatusUi.Warning -> R.string.permission_status_warning
+            PermissionStatusUi.Disabled -> R.string.permission_status_disabled
+        })
+        SystemHealthRow(id, title, status, item.summary)
     }
-    when (status) {
-        PermissionStatusUi.Available -> Icon(
-            imageVector = NexoIcons.Check,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = tint,
-        )
-        PermissionStatusUi.Warning -> Icon(
-            imageVector = NexoIcons.Warning,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = tint,
-        )
-        PermissionStatusUi.Missing,
-        PermissionStatusUi.Disabled -> Icon(
-            imageVector = NexoIcons.Close,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = tint,
-        )
+    NexoSettingsSectionTitle("系统权限健康体检")
+    NexoSettingsGroup {
+        SystemHealthPanel(if (rows.isEmpty()) "正在检查系统权限…" else state.channelSummary(), rows, onOpen)
     }
 }
-
-@Composable
-private fun statusLabel(status: PermissionStatusUi): String = stringResource(when (status) {
-    PermissionStatusUi.Available -> R.string.permission_status_ok
-    PermissionStatusUi.Missing -> R.string.permission_status_missing
-    PermissionStatusUi.Warning -> R.string.permission_status_warning
-    PermissionStatusUi.Disabled -> R.string.permission_status_disabled
-})

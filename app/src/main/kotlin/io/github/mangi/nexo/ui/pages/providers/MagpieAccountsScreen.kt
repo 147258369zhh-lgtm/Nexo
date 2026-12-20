@@ -8,7 +8,6 @@ import io.github.mangi.nexo.data.repository.providerLoginStore
 import io.github.mangi.nexo.data.repository.providerAccounts
 import android.app.Activity
 import android.content.ClipData
-import android.content.Intent
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +60,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon
 import io.github.mangi.nexo.agent.model.MagpieAccountEntry
+import io.github.mangi.nexo.agent.model.MagpieCheckinSettings
+import io.github.mangi.nexo.agent.model.MagpiePrivacy
+import io.github.zhh_lgtm.nexo.ui.providers.MagpieCheckinOption
+import io.github.zhh_lgtm.nexo.ui.providers.MagpieCheckinOptions
+import io.github.zhh_lgtm.nexo.ui.providers.magpieCheckinAccountKey
 import io.github.mangi.nexo.agent.model.MagpieCheckinSnapshot
 import io.github.mangi.nexo.agent.model.MagpieDailyCheckinScheduler
 import io.github.mangi.nexo.agent.model.MagpiePresetEntry
@@ -327,6 +331,9 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
     var daemonPresets by remember { mutableStateOf<List<MagpiePresetEntry>>(emptyList()) }
     val quotaCards by UnifiedAccountQuotaRepository.magpieCards.collectAsStateWithLifecycle()
     var routingConfig by remember { mutableStateOf(MagpieRoutingConfig()) }
+    var checkinSettings by remember { mutableStateOf<MagpieCheckinSettings?>(null) }
+    var privacyEnabled by remember { mutableStateOf(MagpiePrivacy.enabled(context)) }
+    var savingCheckinSettings by remember { mutableStateOf(false) }
     var checkinSnapshot by remember { mutableStateOf<MagpieCheckinSnapshot?>(null) }
     var checkingInAll by remember { mutableStateOf(false) }
     var checkingInPin by remember { mutableStateOf<String?>(null) }
@@ -362,6 +369,15 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
             daemonProviders = keyProviders
             daemonPresets = presets
             runCatching { EmbeddedMagpieDaemon.getRoutingConfig() }.getOrNull()?.let { routingConfig = it }
+            try {
+                checkinSettings = EmbeddedMagpieDaemon.getCheckinSettings()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                checkinSettings = null
+                isErrorBanner = true
+                busyMessage = "签到范围加载失败：${error.message}"
+            }
             runCatching { EmbeddedMagpieDaemon.getCheckinStatus() }.getOrNull()?.let { checkinSnapshot = it }
             scope.launch { runCatching { UnifiedAccountQuotaRepository.refreshMagpie(force = false) } }
             val total = accounts.size + keyProviders.size
@@ -391,13 +407,13 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val resultSessionId = result.data
-            ?.getStringExtra(MagpieWebLoginActivity.EXTRA_RESULT_SESSION_ID)
+            ?.getStringExtra(CookieLoginActivity.EXTRA_RESULT_SESSION_ID)
             .orEmpty()
         if (MagpieLoginLifecyclePolicy.matchesWebResult(activeSignIn?.id, resultSessionId)) {
             when (result.resultCode) {
                 Activity.RESULT_OK -> {
-                    val user = result.data?.getStringExtra(MagpieWebLoginActivity.EXTRA_RESULT_USER).orEmpty()
-                    val agent = result.data?.getStringExtra(MagpieWebLoginActivity.EXTRA_RESULT_AGENT).orEmpty()
+                    val user = result.data?.getStringExtra(CookieLoginActivity.EXTRA_RESULT_USER).orEmpty()
+                    val agent = result.data?.getStringExtra(CookieLoginActivity.EXTRA_RESULT_AGENT).orEmpty()
                     activeSignIn = null
                     pastedCallbackUrl = ""
                     showCallbackInput = false
@@ -418,8 +434,8 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                         refreshTrigger++
                     }
                 }
-                MagpieWebLoginActivity.RESULT_ERROR -> {
-                    val err = result.data?.getStringExtra(MagpieWebLoginActivity.EXTRA_RESULT_ERROR).orEmpty()
+                CookieLoginActivity.RESULT_ERROR -> {
+                    val err = result.data?.getStringExtra(CookieLoginActivity.EXTRA_RESULT_ERROR).orEmpty()
                     isErrorBanner = true
                     busyMessage = "WebView 登录未完成：${err.ifBlank { "请重试或切换外部浏览器" }}"
                     activeSignIn = null
@@ -431,14 +447,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
 
     fun launchWebViewLogin(session: MagpieSignInSessionState, title: String, clearCookies: Boolean = false) {
         if (session.url.isBlank()) return
-        val intent = Intent(context, MagpieWebLoginActivity::class.java).apply {
-            putExtra(MagpieWebLoginActivity.EXTRA_SESSION_ID, session.id)
-            putExtra(MagpieWebLoginActivity.EXTRA_URL, session.url)
-            putExtra(MagpieWebLoginActivity.EXTRA_TITLE, title)
-            putExtra(MagpieWebLoginActivity.EXTRA_USE_DESKTOP_UA, true)
-            putExtra(MagpieWebLoginActivity.EXTRA_CLEAR_COOKIES, clearCookies)
-        }
-        webLoginLauncher.launch(intent)
+        webLoginLauncher.launch(CookieLoginActivity.magpieIntent(context, session.id, session.url, title, clearCookies))
     }
 
     fun formatCheckinSummary(snap: MagpieCheckinSnapshot): String {
@@ -446,11 +455,15 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
         val done = snap.records.count { it.outcome == "done" }
         val ownApp = snap.records.count { it.outcome == "own-app" }
         val failed = snap.records.count { it.outcome == "failed" }
+        val actionRequired = snap.records.count { it.outcome == "action_required" }
+        val pending = snap.records.count { it.outcome == "pending" }
         val parts = buildList {
             if (claimed > 0) add("成功 $claimed")
             if (done > 0) add("今日已签 $done")
             if (ownApp > 0) add("需官方端 $ownApp")
             if (failed > 0) add("失败 $failed")
+            if (actionRequired > 0) add("需处理 $actionRequired")
+            if (pending > 0) add("结果待确认 $pending")
         }
         return if (parts.isEmpty()) "${snap.day} · 暂无可签到账号" else "${snap.day} · ${parts.joinToString(" · ")}"
     }
@@ -1515,11 +1528,12 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                 }
                             },
                             onUpdateRouting = { next ->
+                                val previous = routingConfig
                                 routingConfig = next
                                 scope.launch {
                                     runCatching { EmbeddedMagpieDaemon.setRoutingConfig(next) }
                                         .onSuccess { routingConfig = it }
-                                        .onFailure { isErrorBanner = true; busyMessage = "路由策略保存失败：${it.message}" }
+                                        .onFailure { routingConfig = previous; isErrorBanner = true; busyMessage = "路由策略保存失败：${it.message}" }
                                 }
                             },
                             onToggleAutoCheckin = { enabled ->
@@ -1533,6 +1547,44 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                 MagpieDailyCheckinScheduler.setIncludeGrowthTasks(context, enabled)
                             },
                         )
+                    }
+                    item(key = "pool-checkin-options") {
+                        val eligible = daemonAccounts.filter { it.supportsCheckin }
+                        val platforms = eligible.distinctBy { it.agent }.map { account ->
+                            MagpieCheckinOption(account.agent, "", agentDisplayName(account.agent), checkinSettings?.platforms?.get(account.agent) ?: true)
+                        }
+                        val accounts = eligible.map { account ->
+                            val key = magpieCheckinAccountKey(account.agent, account.uid, account.user)
+                            MagpieCheckinOption(account.agent, account.pin.ifBlank { account.uid.ifBlank { account.user } }, account.displayLabel, checkinSettings?.accounts?.get(key) ?: true)
+                        }
+                        NexoSettingsCard(modifier = Modifier.fillMaxWidth().padding(horizontal = pageHorizontal, vertical = 4.dp), insideMargin = PaddingValues(0.dp)) {
+                            MagpieCheckinOptions(platforms, accounts, privacyEnabled, checkinSettings != null && !savingCheckinSettings,
+                                onCheckinChanged = { option, enabled ->
+                                    savingCheckinSettings = true
+                                    scope.launch {
+                                        try {
+                                            checkinSettings = EmbeddedMagpieDaemon.setCheckinEnabled(option.agent, option.selector, enabled)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (error: Throwable) {
+                                            isErrorBanner = true
+                                            busyMessage = "签到范围保存失败：${error.message}"
+                                        } finally {
+                                            savingCheckinSettings = false
+                                        }
+                                    }
+                                },
+                                onPrivacyChanged = { enabled ->
+                                    try {
+                                        MagpiePrivacy.setEnabled(context, enabled)
+                                        privacyEnabled = MagpiePrivacy.enabled(context)
+                                    } catch (error: Exception) {
+                                        isErrorBanner = true
+                                        busyMessage = "隐私脱敏设置失败：${error.message}"
+                                    }
+                                },
+                            )
+                        }
                     }
                     item(key = "pool-oauth-title") {
                         NexoSettingsSmallTitle("OAuth 与国内软件账号池（${daemonAccounts.size}）")

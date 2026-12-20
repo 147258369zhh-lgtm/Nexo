@@ -10,4 +10,9 @@ internal val CloudToolsSettingsRepository = CloudToolsStore(
     unreadable = ::McpCredentialsUnavailable,
 )
 
+internal object CliPreferenceRepository {
+    suspend fun enabled() = SettingsDataStore.cliFirstEnabled()
+    suspend fun setEnabled(enabled: Boolean) = SettingsDataStore.setCliFirstEnabled(enabled)
+}
+
 internal val WebToolsSettingsRepository = WebToolsStore(SettingsDataStore) { ProviderRepository.allProviders() }

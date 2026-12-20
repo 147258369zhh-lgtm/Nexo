@@ -37,6 +37,8 @@ import io.github.mangi.nexo.ui.app.rememberDeviceCapabilities
 import io.github.mangi.nexo.ui.app.sortedByActionPriority
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
+import io.github.mangi.nexo.ui.components.PermissionHealthCard
+import io.github.mangi.nexo.ui.components.healthCheckTitles
 import io.github.mangi.nexo.ui.components.NexoIconTile
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsArrowPreference as ArrowPreference
@@ -139,7 +141,7 @@ fun PermissionHealthScreen(
     }
     val coreItems = remember(state.items) {
         state.items
-            .filter { it.requiredForCore && it.id != "accessibility" }
+            .filter { it.requiredForCore && it.id !in healthCheckTitles }
             .sortedByActionPriority()
     }
     val commonItems = remember(state.items) {
@@ -147,7 +149,7 @@ fun PermissionHealthScreen(
             .filter {
                 !it.requiredForCore &&
                     !it.id.startsWith(NexoAndroidPermissionRegistry.INDIVIDUAL_PERMISSION_PREFIX) &&
-                    it.id != "root"
+                    it.id != "root" && it.id !in healthCheckTitles
             }
             .sortedByActionPriority()
     }
@@ -165,7 +167,7 @@ fun PermissionHealthScreen(
         },
         aboveContent = {
             NexoSettingsTabs(
-                tabs = listOf("审批与收件箱", "系统通道", "工具边界"),
+                tabs = listOf("审批与收件箱", "权限体检", "工具边界"),
                 selectedTab = activeTab,
                 onTabSelected = { category = it },
             )
@@ -227,6 +229,9 @@ fun PermissionHealthScreen(
                 }
             }
             PERMISSIONS_UI_TAB_SYSTEM -> {
+                item(key = "system_health") {
+                    PermissionHealthCard(state) { onAction(PermissionHealthAction.OpenItemAction(it)) }
+                }
                 item(key = "privileged_control_tiers") {
                     PrivilegedControlTierCard(
                         control = state.privilegedControl,
@@ -350,6 +355,7 @@ fun PermissionHealthScreen(
                     onOpenBoundaryTools = { showBoundaryTools = true },
                     onOpenRuntimeLimits = { showRuntimeLimits = true },
                     onOpenToolsCatalog = navigator?.let { nav -> { nav(AppRoute.Tools) } },
+                    onOpenSpeechModels = navigator?.let { nav -> { nav(AppRoute.SpeechRecognition) } },
                 )
             }
         }

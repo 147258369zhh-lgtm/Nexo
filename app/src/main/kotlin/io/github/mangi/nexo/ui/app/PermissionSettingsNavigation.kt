@@ -130,11 +130,9 @@ internal fun dispatchPermissionItemAction(
                 appDetailsIntent,
             ),
         )
-        "accessibility" -> {
-            runCatching {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        }
+        "accessibility" -> openFirstAvailableSettings(
+            context, listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), appDetailsIntent),
+        )
         NexoAndroidPermissionRegistry.RUNTIME_EXTENDED_ID -> {
             val missing = NexoAndroidPermissionRegistry.missingRuntimePermissions(context)
             if (missing.isEmpty()) {
@@ -177,16 +175,9 @@ internal fun dispatchPermissionItemAction(
                 actionState.launchPermissionRequest(arrayOf(Manifest.permission.RECORD_AUDIO))
             }
         }
-        "overlay" -> {
-            runCatching {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        "package:${context.packageName}".toUri(),
-                    ),
-                )
-            }
-        }
+        "overlay" -> openFirstAvailableSettings(
+            context, listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()), appDetailsIntent),
+        )
         "background" -> {
             uiScope.launch {
                 openBackgroundPermissionSettings(context)
@@ -232,12 +223,9 @@ internal fun dispatchPermissionItemAction(
                 context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
         }
-        "notifications", "live_updates" -> {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-            )
-        }
+        "notifications", "live_updates" -> openFirstAvailableSettings(
+            context, listOf(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName), appDetailsIntent),
+        )
         "root" -> pushRoute(AppRoute.SystemEnhance)
         else -> {
             if (itemId.startsWith(NexoAndroidPermissionRegistry.INDIVIDUAL_PERMISSION_PREFIX)) {

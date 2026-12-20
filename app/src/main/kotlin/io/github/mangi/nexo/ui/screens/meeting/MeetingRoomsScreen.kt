@@ -51,6 +51,7 @@ import io.github.mangi.nexo.agent.subagent.SubagentProfileCatalog
 import io.github.mangi.nexo.fork.meeting.MeetingProfileOption
 import io.github.mangi.nexo.fork.meeting.MeetingRoomCreationBridge
 import io.github.mangi.nexo.fork.meeting.MeetingRoomCreationOptions
+import io.github.zhh_lgtm.nexo.ui.chat.MeetingModeSelector
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSelectionDraft
 import io.github.mangi.nexo.fork.meeting.MeetingRoomStatus
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSummaryRow
@@ -254,6 +255,7 @@ internal fun MeetingRoomCreateDialog(
     var showRoomTemplates by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
     var presetNote by remember { mutableStateOf<String?>(null) }
+    var blindComparison by rememberSaveable { mutableStateOf(false) }
     var workflowId by rememberSaveable { mutableStateOf<String?>(null) }
     val roomTemplates by remember(context) { MeetingRepository.rooms(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -290,10 +292,11 @@ internal fun MeetingRoomCreateDialog(
     val selectedWorkflow = workflowId?.let(MeetingWorkflowCatalog::find)
     val bindingPreview = loadedOptions?.let { loaded -> runCatching {
         MeetingRoomCreationBridge.automaticBindings(MeetingRoomSelectionDraft(title, hostProfile, selectedProfiles + hostProfile,
-            modelOverrides, workflowId), loaded)
+            modelOverrides, if (blindComparison) null else workflowId, blindComparison = blindComparison), loaded)
     }.getOrNull() }.orEmpty()
     val canConfirmCreate = !loading && !creating && !templateLoading &&
-        loadedOptions != null && title.isNotBlank() && hostProfile.isNotBlank()
+        loadedOptions != null && title.isNotBlank() && hostProfile.isNotBlank() &&
+        (!blindComparison || (selectedProfiles - hostProfile).size >= 2)
     fun submitCreateRoom() {
         if (!canConfirmCreate) return
         val profiles = loadedOptions?.profiles.orEmpty()
@@ -303,8 +306,9 @@ internal fun MeetingRoomCreateDialog(
             hostProfile = hostProfile,
             participantProfiles = selectedProfiles + hostProfile,
             modelOverrides = modelOverrides,
-            templateId = workflowId,
+            templateId = if (blindComparison) null else workflowId,
             hostOverride = hostOverride,
+            blindComparison = blindComparison,
         )
         if (!draft.validate()) {
             error = invalidDraftMessage
@@ -356,6 +360,22 @@ internal fun MeetingRoomCreateDialog(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(key = "mode") {
+                    Column {
+                        MeetingModeSelector(blindComparison, enabled = !creating) { selected ->
+                            blindComparison = selected
+                            if (selected) workflowId = null
+                        }
+                        if (blindComparison && (selectedProfiles - hostProfile).size < 2) {
+                            Text(
+                                text = "请选择至少两位协作者",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
+                    }
+                }
                 item(key = "basic_card") {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -383,7 +403,7 @@ internal fun MeetingRoomCreateDialog(
                             )
                         }
                         if (!loading && loadedOptions != null) {
-                            ArrowPreference(
+                            if (!blindComparison) ArrowPreference(
                                 title = selectedWorkflow?.title ?: "选择会议用途",
                                 summary = selectedWorkflow?.description ?: presetNote ?: "${MeetingWorkflowCatalog.CURATED_TEMPLATES.size} 种精选协作流程 · 阶段、材料共享与结束规则",
                                 enabled = !creating && !templateLoading,
@@ -651,7 +671,7 @@ internal fun MeetingRoomCreateDialog(
                                         hostOverrideName = copiedHostOverride?.displayName.orEmpty()
                                         hostOverrideInstruction = copiedHostOverride?.instruction.orEmpty()
                                         selectedProfiles = members.filter { compatible(it) && !it.isHost }.map { it.profileName }.toSet()
-                                        workflowId = snapshot.room.workflowSnapshotJson?.let { MeetingWorkflowTemplate.decode(it).id }
+                                        workflowId = if (blindComparison) null else snapshot.room.workflowSnapshotJson?.let { MeetingWorkflowTemplate.decode(it).id }
                                         presetNote = "从 ${room.title} 复制"
                                         selectModels(members.mapNotNull { member ->
                                             loadedOptions?.models?.firstOrNull {

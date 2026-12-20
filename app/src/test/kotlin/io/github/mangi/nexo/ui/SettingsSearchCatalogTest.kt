@@ -166,4 +166,23 @@ class SettingsSearchCatalogTest {
             },
         )
     }
+
+    @Test
+    fun computerCollaborationSystemEnvironmentAndCliSearchReachTheirRoutes() {
+        assertTrue(
+            filterSettingsSearchEntries(entries, "电脑协同 配对").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.A2AAgents
+            },
+        )
+        assertTrue(
+            filterSettingsSearchEntries(entries, "系统与环境 Linux").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.LinuxEnvironment
+            },
+        )
+        assertTrue(
+            filterSettingsSearchEntries(entries, "CLI 优先档").any {
+                (it.target as? SettingsSearchTarget.Route)?.route == AppRoute.Permissions
+            },
+        )
+    }
 }

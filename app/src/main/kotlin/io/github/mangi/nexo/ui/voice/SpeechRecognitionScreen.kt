@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,6 +18,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.AsrProvider
+import io.github.mangi.nexo.agent.voice.SpeechEndpointModels
+import io.github.mangi.nexo.agent.voice.SpeechEndpointModel
+import io.github.mangi.nexo.agent.voice.SpeechModelState
+import io.github.mangi.nexo.agent.voice.SpeechModelStatus
+import io.github.zhh_lgtm.nexo.ui.capabilities.SpeechEndpointModelsPanel
+import io.github.zhh_lgtm.nexo.ui.capabilities.SpeechEndpointModelRow
+import kotlinx.coroutines.launch
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.StatusError
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -39,6 +47,8 @@ internal fun SpeechRecognitionScreen(
     val store = remember { SpeechSettingsStore(context, scope) }
     SpeechLifecycle { store.stop() }
     val settings = store.settings
+    val endpointModels by SpeechEndpointModels.states.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { SpeechEndpointModels.refresh(context.applicationContext) }
     val serviceListState = rememberLazyListState()
     val recognitionState by store.recognition.state.collectAsStateWithLifecycle()
     val showRecognitionStatus = recognitionState.active || recognitionState.error != null ||
@@ -145,6 +155,24 @@ internal fun SpeechRecognitionScreen(
                 SpeechNote(stringResource(R.string.speech_recognition_disabled_note))
             }
         }
+        item(key = "endpoint_models") {
+            SmallTitle("自动断句模型")
+            Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+                val downloading = listOf(endpointModels.vad, endpointModels.turn).any { it.status == SpeechModelStatus.DOWNLOADING }
+                fun row(name: String, model: SpeechEndpointModel, state: SpeechModelState): SpeechEndpointModelRow {
+                    val available = !downloading && state.status in setOf(SpeechModelStatus.MISSING, SpeechModelStatus.FAILED)
+                    return SpeechEndpointModelRow(name, endpointModelLabel(state, available), if (available) {
+                        { scope.launch { SpeechEndpointModels.install(context.applicationContext, model) } }
+                    } else null)
+                }
+                SpeechEndpointModelsPanel(
+                    rows = listOf(
+                        row("Silero VAD", SpeechEndpointModel.SILERO_VAD, endpointModels.vad),
+                        row("Smart Turn", SpeechEndpointModel.SMART_TURN, endpointModels.turn),
+                    ),
+                )
+            }
+        }
         item(key = "save") {
             SpeechSaveBlock(store, synthesis = false)
         }
@@ -191,4 +219,12 @@ private fun SpeechRecognitionTestSection(store: SpeechSettingsStore, compact: Bo
         }
         if (!compact) SpeechNote(stringResource(R.string.speech_test_note))
     }
+}
+
+private fun endpointModelLabel(state: SpeechModelState, available: Boolean): String = when (state.status) {
+    SpeechModelStatus.CHECKING -> "正在检查"
+    SpeechModelStatus.MISSING -> if (available) "点按下载" else "未下载"
+    SpeechModelStatus.DOWNLOADING -> "下载中"
+    SpeechModelStatus.READY -> "已就绪"
+    SpeechModelStatus.FAILED -> if (available) "下载失败，点按重试" else "下载失败"
 }

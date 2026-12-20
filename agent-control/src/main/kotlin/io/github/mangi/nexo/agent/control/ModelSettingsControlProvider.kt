@@ -2,6 +2,7 @@ package io.github.mangi.nexo.agent.control
 
 import io.github.mangi.nexo.data.model.Model
 import io.github.mangi.nexo.data.repository.ProviderModelStore
+import io.github.mangi.nexo.data.repository.cleanLocalModels
 import io.github.mangi.nexo.data.repository.ProviderStore
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
@@ -48,10 +49,18 @@ class ModelSettingsControlProvider(
                     }
                     snapshot(JSONObject().put("providerId", providerId).put("modelId", id))
                 },
-                execute = { _, parameters ->
+                execute = configure@{ _, parameters ->
                     val providerId = parameters.getString("providerId")
-                    val current = requireNotNull(model(providerId, parameters.getString("modelId"))) { "MODEL_NOT_FOUND" }
+                    val id = parameters.getString("modelId")
                     val patch = parameters.getJSONObject("value")
+                    val found = model(providerId, id)
+                    if (patch.length() == 1 && patch.opt("isEnabled") == false) {
+                        val hidden = found?.let {
+                            providers.cleanLocalModels(providerId, mapOf(it.id to it.modelId), delete = false).singleOrNull()
+                        }
+                        return@configure hidden?.let(::publicModel) ?: absent(providerId, id)
+                    }
+                    val current = requireNotNull(found) { "MODEL_NOT_FOUND" }
                     require(patch.keys().asSequence().all { it in publicFields }) { "MODEL_PARAMETER_UNSUPPORTED" }
                     val next = JSONObject(codec.encodeToString(current))
                     patch.keys().forEach { next.put(it, patch.get(it)) }
@@ -74,10 +83,12 @@ class ModelSettingsControlProvider(
                     }
                     snapshot(JSONObject().put("providerId", providerId).put("modelId", id))
                 },
-                execute = { _, parameters ->
+                execute = remove@{ _, parameters ->
                     val providerId = parameters.getString("providerId")
-                    val current = requireNotNull(model(providerId, parameters.getString("modelId"))) { "MODEL_NOT_FOUND" }
-                    models.deleteModel(providerId, current.id)
+                    val id = parameters.getString("modelId")
+                    val current = model(providerId, id) ?: return@remove absent(providerId, id)
+                    val removed = providers.cleanLocalModels(providerId, mapOf(current.id to current.modelId), delete = true)
+                    if (removed.isEmpty()) return@remove absent(providerId, id)
                     JSONObject()
                         .put("providerId", providerId)
                         .put("deletedId", current.id)
@@ -87,6 +98,10 @@ class ModelSettingsControlProvider(
             ),
         )
     }
+
+    private fun absent(providerId: String, id: String) = JSONObject()
+        .put("providerId", providerId).put("modelId", id)
+        .put("exists", false).put("deleted", false).put("alreadyAbsent", true)
 
     private suspend fun model(providerId: String, id: String): Model? {
         val provider = requireNotNull(providers.providerById(providerId)) { "PROVIDER_NOT_FOUND" }
