@@ -12,4 +12,17 @@ class NexoAnimationGateTest {
         assertFalse(foregroundAnimationActive(resumed = true, animatorEnabled = false))
         assertFalse(foregroundAnimationActive(resumed = false, animatorEnabled = false))
     }
+    @Test
+    fun independentBlockersRemainActiveUntilEachIsRemoved() {
+        val gate = MotionGate()
+        val first = Any()
+        val second = Any()
+        assertFalse(gate.blocked)
+        gate.blockers[first] = true
+        gate.blockers[second] = true
+        gate.blockers.remove(first)
+        assertTrue(gate.blocked)
+        gate.blockers.remove(second)
+        assertFalse(gate.blocked)
+    }
 }

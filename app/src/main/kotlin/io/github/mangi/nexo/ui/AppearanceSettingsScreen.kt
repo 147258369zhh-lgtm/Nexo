@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui
 
+import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +77,7 @@ internal fun AppearanceSettingsScreen(
     val screenHeight = LocalConfiguration.current.screenHeightDp
     var compactPreview by rememberSaveable(screenHeight < 520) { mutableStateOf(screenHeight < 520) }
     val mainListState = rememberLazyListState()
+    ReportNexoMotionBlock(mainListState.isScrollInProgress)
 
     var localPreview by remember { mutableStateOf<AppearanceSettings?>(null) }
     var localPreviewIsDiscrete by remember { mutableStateOf(false) }

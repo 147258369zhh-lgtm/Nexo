@@ -171,7 +171,7 @@ fun rememberChatReadingPosition(
         hasEarlier = displayEarlier,
         loadState = historyLoadState,
         enabled = (!displayStreaming || pageWhileStreaming) && !editingMessage,
-        canReleasePages = { pageWhileStreaming || (!currentIsTailRendering && !isBottomSettlingState.value) },
+        canReleasePages = { !currentDisplayStreaming && !currentIsTailRendering && !isBottomSettlingState.value },
         keepBottomAnchored = displayAnchored,
         onBottomAnchorChanged = onBottomAnchorChanged,
         onLoadEarlier = onLoadEarlierMessages,

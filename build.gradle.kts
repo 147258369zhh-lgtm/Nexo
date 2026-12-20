@@ -539,6 +539,14 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             val path = file.relativeTo(repoRoot).invariantSeparatorsPath
             val text = file.readText()
             check(!legacyIcons.containsMatchIn(text)) { "$path: use NexoIcons from :ui-foundation" }
+            val chatStream = file.name in setOf("AgentChatBody.kt", "ChatMessageItem.kt", "SearchSuggestionsView.kt") ||
+                file.name.startsWith("ChatRichBlock") || (path.startsWith("ui-chat/") &&
+                    (file.name.startsWith("Chat") || file.name.startsWith("AgentTimeline")))
+            if (chatStream) {
+                check(!Regex("""\bandroid\.webkit\.WebView\b|\b\w*WebView\s*\(""").containsMatchIn(text)) {
+                    "$path: live WebViews are forbidden in chat lists. Open the dedicated artifact canvas."
+                }
+            }
             val actual = scopeConstructor.findAll(text).count()
             if (actual > (scopes[path] ?: 0)) transportViolations += "$path: new unmanaged CoroutineScope ($actual)"
             val created = httpConstructor.findAll(text).count()

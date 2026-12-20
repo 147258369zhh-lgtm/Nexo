@@ -4,7 +4,6 @@ import android.graphics.Path as AndroidPath
 import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Region
-import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,13 +34,9 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.ui.layout.horizontalCutoutPadding
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.atomic.AtomicInteger
@@ -124,7 +118,7 @@ internal enum class NexoParticleStageKind(val index: Int) {
 
 /**
  * 首页新建会话空白态专属视觉舞台：
- * 内置 6 套不同几何拓扑、材质光泽与色彩张力的 3D/4D 交互粒子物理场，
+ * 内置 20 套不同几何拓扑、材质光泽与色彩张力的 3D/4D 交互粒子物理场，
  * 采用零帧间分配的原生弹簧物理场与前台生命周期门控，兼顾可玩性与 120Hz 低功耗流畅度。
  */
 @Composable
@@ -134,49 +128,26 @@ internal fun NexoLogoParticleStage(
     contentDescriptionText: String = "Nexo",
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.42f
     val primary = scheme.primary
-
-    var isResumed by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, _ ->
-            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val animationsEnabled = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) > 0f
-        }.getOrDefault(true)
-    }
 
     val stageKind = NexoParticleStageKind.fromIndex(stageIndex)
     val model = remember(stageKind) { buildNexoParticleFieldModel(stageKind) }
     val sim = remember(model) { NexoParticleSimulation(model) }
 
     var frameTick by remember { mutableLongStateOf(0L) }
-    val shouldAnimate = active && isResumed && animationsEnabled
+    val shouldAnimate = active && nexoRenderingActive()
 
     LaunchedEffect(shouldAnimate, sim) {
         if (!shouldAnimate) {
-            sim.settleImmediately()
-            frameTick++
             return@LaunchedEffect
         }
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
+                // Keep native refresh for touch and the shock wave. Idle poses need no more than 60 updates/s.
+                if (!sim.interactive && lastNanos != 0L && now - lastNanos < 16_000_000L) return@withFrameNanos
                 val dt = if (lastNanos == 0L) {
                     1f / 60f
                 } else {
@@ -193,6 +164,13 @@ internal fun NexoLogoParticleStage(
         buildStagePalette(stageKind, dark, primary)
     }
 
+    val particleAccents = remember(model, palette) {
+        Array(model.count) { i ->
+            val mix = model.colorWeight[i]
+            if (mix < 0.5f) lerp(palette.accentA, palette.accentB, mix * 2f)
+            else lerp(palette.accentB, palette.accentC, (mix - 0.5f) * 2f)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -312,7 +290,6 @@ internal fun NexoLogoParticleStage(
                 val pz = sim.posZ[i] // [-1.2, +1.2]，正值代表朝向屏幕前景
                 val tier = model.tier[i]
                 val ph = model.phase[i]
-                val colorMix = model.colorWeight[i]
                 val nx = model.normX[i]
                 val ny = model.normY[i]
 
@@ -331,10 +308,7 @@ internal fun NexoLogoParticleStage(
                 val baseRadiusPx = model.sizeDp[i].dp.toPx()
                 val radiusPx = baseRadiusPx * depthFactor * (0.86f + 0.26f * wave + 0.38f * pulseBoost)
 
-                val particleAccent = when {
-                    colorMix < 0.5f -> lerp(palette.accentA, palette.accentB, colorMix * 2f)
-                    else -> lerp(palette.accentB, palette.accentC, (colorMix - 0.5f) * 2f)
-                }
+                val particleAccent = particleAccents[i]
 
                 val color = when (tier) {
                     TIER_RIM -> {
@@ -1179,6 +1153,7 @@ internal class NexoParticleSimulation(private val model: NexoParticleFieldModel)
     private var lastWordmarkHalfW = 0f
     private var lastWordmarkHalfH = 0f
 
+    val interactive: Boolean get() = pointerActive || pulseAgeSeconds <= 1.45f
     private var pointerActive = false
     private var pointerX = 0f
     private var pointerY = 0f

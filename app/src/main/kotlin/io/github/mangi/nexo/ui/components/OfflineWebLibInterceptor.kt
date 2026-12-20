@@ -48,6 +48,8 @@ internal object OfflineWebLibInterceptor {
 
         if (host == "nexo-weblibs.invalid") {
             return when (path) {
+                "/mermaid/mermaid-11.17.2.min.js" -> MERMAID_LIBRARY
+                "/mermaid/render.js" -> MERMAID_BOOTSTRAP
                 "/three.min.js", "/three.js" -> ASSET_THREE_UMD
                 "/orbitcontrols.js", "/orbitcontrols.min.js" -> ASSET_ORBIT_UMD
                 "/three.module.min.js", "/three.module.js" -> ASSET_THREE_ESM

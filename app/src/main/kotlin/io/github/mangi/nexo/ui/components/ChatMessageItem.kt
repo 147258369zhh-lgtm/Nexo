@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.chat.searchReferences
+
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -840,9 +842,23 @@ private fun AgentMessageBlock(
             }
         }
 
-        message.searchSuggestionsHtml.forEach { html ->
-            SearchSuggestionsView(html = html, modifier = Modifier.padding(top = 8.dp))
-        }
+        val references = if (message.isStreaming) emptyList() else remember(message.content) { searchReferences(message.content) }
+        val referenceContext = androidx.compose.ui.platform.LocalContext.current
+        var referenceError by remember { mutableStateOf<String?>(null) }
+        io.github.zhh_lgtm.nexo.ui.chat.ChatReferences(
+            references = references,
+            modifier = Modifier.padding(top = 8.dp),
+            onOpen = { url ->
+                try {
+                    referenceContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    referenceError = "没有可打开链接的浏览器"
+                } catch (_: SecurityException) {
+                    referenceError = "当前无法打开链接"
+                }
+            },
+        )
+        referenceError?.let { Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
         imagePreview?.let { (uri, label, artifactId) ->
             NexoImagePreview(uri = uri, label = label, show = true,
                 artifactId = artifactId.takeIf(String::isNotBlank), onDismiss = { imagePreview = null })

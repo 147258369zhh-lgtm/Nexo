@@ -1,22 +1,24 @@
 package io.github.mangi.nexo.ui.markdown
 
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
-/**
- * 面向追加式模型输出的 GFM 解析会话。
- *
- * 每次提交都在调用线程完成一次完整 GFM 解析，再转换为 [MarkdownDocument]；调用方应把
- * 会话限制在后台串行 dispatcher。完整解析让块级语法遵循同一套 CommonMark/GFM 规则，
- * 而不是由 UI 猜测节点类型。流尚未结束时，仅在虚拟 EOF 上补齐仍在等待闭合的结构，
- * 虚拟字符不会写回消息，也不会进入最终快照。
- */
+/** A serial parsing session for append-only streaming output. */
 class StreamingGfmParserSession {
     private val parser = MarkdownParser(GFMFlavourDescriptor())
     private val documentBuilder = MarkdownDocumentBuilder()
     private var lastInput: ParserInput? = null
     private var lastSnapshot: StreamingGfmSnapshot? = null
+    private var lockedSource = ""
+    private var lockedRendered = ""
+    private var lockedBlocks = emptyList<MarkdownBlock>()
+    internal var parsedCharacters: Long = 0
+        private set
 
     fun parse(
         source: String,
@@ -25,43 +27,109 @@ class StreamingGfmParserSession {
     ): StreamingGfmSnapshot {
         val input = ParserInput(source, isComplete, style)
         if (input == lastInput) return requireNotNull(lastSnapshot)
-        val renderedSource = StreamingGfmProjection.project(
-            source = TexMathDelimiters.normalize(source),
-            isComplete = isComplete,
-        )
-        val root = parser.buildMarkdownTreeFromString(renderedSource)
-        // Only build LinkMap on completion when reference link definitions actually exist;
-        // otherwise keep `null` so MarkdownDocumentBuilder preserves 100% of its block cache with zero completion hitch.
+        // Completion must resolve reference definitions across the entire document.
+        if (isComplete || lastInput?.style != style || !source.startsWith(lockedSource) ||
+            (lastInput != null && !source.startsWith(lastInput!!.source))) {
+            lockedSource = ""
+            lockedRendered = ""
+            lockedBlocks = emptyList()
+        }
+        val base = lockedSource.length
+        val tail = source.substring(base)
+        val normalizedTail = TexMathDelimiters.normalize(tail)
+        val projected = StreamingGfmProjection.project(normalizedTail, isComplete)
+        val renderedSource = lockedRendered + projected
+        parsedCharacters += projected.length
+        val localRoot = parser.buildMarkdownTreeFromString(projected)
+        val root = if (base == 0) localRoot else OffsetNode(localRoot, base, null)
         val links = if (isComplete && root.hasLinkDefinition()) {
             LinkMap.buildLinkMap(root, renderedSource)
         } else {
             null
         }
-        val snapshot = StreamingGfmSnapshot(
-            originalSource = source,
-            renderedSource = renderedSource,
-            isComplete = isComplete,
-            document = documentBuilder.build(root, renderedSource, links, style, source),
-        )
+        val tailDocument = documentBuilder.build(root, renderedSource, links, style, source)
+        val blocks = lockedBlocks + tailDocument.blocks
+        val document = MarkdownDocument(blocks, blocks.revealKeys(), style)
+        val snapshot = StreamingGfmSnapshot(source, renderedSource, isComplete, document)
+
+        if (!isComplete) {
+            val cut = stablePrefixEnd(root, source, base, projected, normalizedTail)
+            if (cut > base) {
+                lockedSource = source.substring(0, cut)
+                lockedRendered = renderedSource.substring(0, cut)
+                lockedBlocks = blocks.filter { it.offset < cut }
+            }
+        }
         lastInput = input
         lastSnapshot = snapshot
         return snapshot
     }
 
-    private data class ParserInput(
-        val source: String,
-        val isComplete: Boolean,
-        val style: MarkdownInlineStyle,
-    )
-
-    private fun org.intellij.markdown.ast.ASTNode.hasLinkDefinition(): Boolean {
-        if (type == org.intellij.markdown.MarkdownElementTypes.LINK_DEFINITION) return true
-        for (child in children) {
-            if (child.type == org.intellij.markdown.MarkdownElementTypes.LINK_DEFINITION) return true
-            if (child.children.isNotEmpty() && child.hasLinkDefinition()) return true
+    /** Only lock top-level blocks whose blank-line boundary is already present in real input. */
+    private fun stablePrefixEnd(
+        root: ASTNode, source: String, base: Int, projected: String, normalizedTail: String,
+    ): Int {
+        var cut = base
+        for (node in root.children) {
+            if (node.type == MarkdownTokenTypes.EOL || node.type == MarkdownTokenTypes.WHITE_SPACE) continue
+            val list = node.type == MarkdownElementTypes.UNORDERED_LIST ||
+                node.type == MarkdownElementTypes.ORDERED_LIST
+            val heading = node.type in setOf(
+                MarkdownElementTypes.ATX_1, MarkdownElementTypes.ATX_2, MarkdownElementTypes.ATX_3,
+                MarkdownElementTypes.ATX_4, MarkdownElementTypes.ATX_5, MarkdownElementTypes.ATX_6,
+                MarkdownElementTypes.SETEXT_1, MarkdownElementTypes.SETEXT_2,
+            )
+            val eligible = heading || list || node.type == MarkdownElementTypes.PARAGRAPH ||
+                node.type == MarkdownElementTypes.CODE_FENCE || node.type == GFMElementTypes.TABLE
+            if (!eligible || node.endOffset > base + projected.length || node.endOffset > source.length) break
+            if (node.type == MarkdownElementTypes.CODE_FENCE &&
+                node.children.none { it.type == MarkdownTokenTypes.CODE_FENCE_END && it.endOffset <= source.length }) break
+            var lineStart = source.lastIndexOf('\n', (node.endOffset - 1).coerceAtLeast(0)) + 1
+            var next = -1
+            while (lineStart < source.length) {
+                val lineEnd = source.indexOf('\n', lineStart)
+                if (lineEnd < 0) break
+                if (lineStart >= node.endOffset && source.substring(lineStart, lineEnd).isBlank()) {
+                    next = lineEnd + 1
+                    break
+                }
+                if (lineStart >= node.endOffset && source.substring(lineStart, lineEnd).isNotBlank()) break
+                lineStart = lineEnd + 1
+            }
+            if (next < 0 || next > base + projected.length) break
+            // A list can continue after blank lines when a later line is indented.
+            if (list) {
+                val following = source.substring(next).lineSequence().firstOrNull { it.isNotBlank() }
+                if (following == null || following.first().isWhitespace() ||
+                    following.first() in "-+*0123456789") break
+            }
+            val localCut = next - base
+            val prefix = normalizedTail.substring(cut - base, localCut)
+            // Projection tracks fences, links, and inline delimiters across lines. Only
+            // detach a prefix when all of that state has closed at the boundary.
+            if (StreamingGfmProjection.project(prefix, false) != prefix ||
+                !projected.regionMatches(cut - base, prefix, 0, prefix.length)) break
+            cut = next
         }
-        return false
+        return cut
     }
+
+    private data class ParserInput(val source: String, val isComplete: Boolean, val style: MarkdownInlineStyle)
+
+    private fun ASTNode.hasLinkDefinition(): Boolean =
+        type == MarkdownElementTypes.LINK_DEFINITION || children.any { it.hasLinkDefinition() }
+}
+
+/** Preserve global source offsets while parsing just the active suffix. */
+private class OffsetNode(
+    private val node: ASTNode,
+    private val base: Int,
+    override val parent: ASTNode?,
+) : ASTNode {
+    override val type get() = node.type
+    override val startOffset get() = node.startOffset + base
+    override val endOffset get() = node.endOffset + base
+    override val children: List<ASTNode> by lazy { node.children.map { OffsetNode(it, base, this) } }
 }
 
 data class StreamingGfmSnapshot(

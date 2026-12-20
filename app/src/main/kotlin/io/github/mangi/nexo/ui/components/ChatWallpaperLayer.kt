@@ -44,10 +44,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.repository.ChatWallpaperStorage
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
@@ -260,35 +256,17 @@ private fun StaticImageWallpaper(uriString: String, blurDp: Float) {
 private fun AnimatedDrawableWallpaper(uriString: String, blurDp: Float) {
     if (uriString.isBlank()) return
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val motionActive = nexoRenderingActive()
     val blurPx = with(LocalDensity.current) { blurDp.dp.toPx() }
     val drawable by produceState<Drawable?>(null, context, uriString) {
         value = withContext(Dispatchers.IO) { decodeAnimatedWallpaperDrawable(context, uriString) }
     }
     val currentDrawable = drawable ?: return
 
-    DisposableEffect(lifecycleOwner, currentDrawable) {
+    DisposableEffect(currentDrawable, motionActive) {
         val animated = currentDrawable as? AnimatedImageDrawable
-        if (animated != null) {
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                if (!animated.isRunning) animated.start()
-            } else if (animated.isRunning) {
-                animated.stop()
-            }
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> animated?.let { if (!it.isRunning) it.start() }
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY ->
-                    animated?.let { if (it.isRunning) it.stop() }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            animated?.stop()
-        }
+        if (motionActive) animated?.start() else animated?.stop()
+        onDispose { animated?.stop() }
     }
 
     AndroidView(
@@ -302,6 +280,10 @@ private fun AnimatedDrawableWallpaper(uriString: String, blurDp: Float) {
         },
         update = { imageView ->
             if (imageView.drawable !== currentDrawable) imageView.setImageDrawable(currentDrawable)
+            (currentDrawable as? AnimatedImageDrawable)?.let {
+                if (motionActive && !it.isRunning) it.start()
+                if (!motionActive && it.isRunning) it.stop()
+            }
             applyViewBlurEffect(imageView, blurPx)
         },
         onRelease = { imageView ->
@@ -327,7 +309,7 @@ private fun LiveShaderWallpaper(
     darkTheme: Boolean,
     speedScale: Float,
 ) {
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val motionActive = nexoRenderingActive()
     val accent = MiuixTheme.colorScheme.primary
     val base = MiuixTheme.colorScheme.surface
     val clampedSpeed = if (speedScale.isFinite()) speedScale.coerceIn(0.4f, 1.6f) else 1f
@@ -335,8 +317,8 @@ private fun LiveShaderWallpaper(
     // triggers zero recompositions of this composable or any chat timeline siblings.
     val elapsedSecondsState = remember(preset) { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(lifecycleOwner, preset, clampedSpeed) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    LaunchedEffect(motionActive, preset, clampedSpeed) {
+        if (motionActive) {
             var lastFrameNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->

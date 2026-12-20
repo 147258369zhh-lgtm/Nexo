@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRoomEntity
 import io.github.mangi.nexo.ui.IncomingShareRequest
+import io.github.mangi.nexo.ui.components.NexoMotionHost
 import io.github.mangi.nexo.ui.components.NexoGlassWindowHost
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.model.roleplayChatUi
@@ -160,86 +161,88 @@ internal fun AgentAppRoot(
     }
     val pushRoute = remember(controller) { { route: AppRoute -> controller.pushRoute(route) } }
 
-    NexoGlassWindowHost {
-        val decisionDock = remember { RunInputDockState() }
-        CompositionLocalProvider(
-            LocalRunInputDock provides decisionDock,
-            LocalPlugin2Navigator provides pushRoute,
-            LocalSubpageBackRegistry provides subpageBackRegistry,
-        ) {
-            key(controller.navigationResetKey) {
-                NavDisplay(
-                    backStack = backStack,
-                    modifier = Modifier.subpageSwipeBack(
-                        enabled = swipeDismissSettingEnabled && hasActiveSubpageBack,
-                        direction = swipeBackDirection,
-                        onCommit = onSubpageSwipeCommit,
-                    ),
-                    onBack = onNavBack,
-                    transition = SettingsNavTransition,
-                    effects = AgentNavDisplayEffects,
-                ) {
-                    registerHomeDestination(
-                        controller = controller,
-                        agentState = agentState,
-                        activeMeetingRoom = activeMeetingRoom,
-                        selectedChatId = selectedChatId,
-                        chatCharacter = chatCharacter,
-                        exportLaunchers = exportLaunchers,
-                        requestExecutionNotifications = requestExecutionNotifications,
-                        uiScope = uiScope,
-                    )
-                    registerCoreDestinations(
-                        context = context,
-                        appViewModel = appViewModel,
-                        controller = controller,
-                        agentState = agentState,
-                        skills = skills,
-                        memory = memory,
-                        characterStore = characterStore,
-                        activeMeetingRoom = activeMeetingRoom,
-                        chatCharacter = chatCharacter,
-                        exportLaunchers = exportLaunchers,
-                        requestExecutionNotifications = requestExecutionNotifications,
-                        uiScope = uiScope,
-                        swipeDismiss = swipeDismiss,
+    NexoMotionHost {
+        NexoGlassWindowHost {
+            val decisionDock = remember { RunInputDockState() }
+            CompositionLocalProvider(
+                LocalRunInputDock provides decisionDock,
+                LocalPlugin2Navigator provides pushRoute,
+                LocalSubpageBackRegistry provides subpageBackRegistry,
+            ) {
+                key(controller.navigationResetKey) {
+                    NavDisplay(
+                        backStack = backStack,
+                        modifier = Modifier.subpageSwipeBack(
+                            enabled = swipeDismissSettingEnabled && hasActiveSubpageBack,
+                            direction = swipeBackDirection,
+                            onCommit = onSubpageSwipeCommit,
+                        ),
+                        onBack = onNavBack,
                         transition = SettingsNavTransition,
-                    )
-                    registerSettingsDestinations(
-                        context = context,
-                        swipeDismiss = swipeDismiss,
-                        transition = SettingsNavTransition,
-                        pushRoute = pushRoute,
-                        popRoute = controller::popRoute,
-                        onOpenArchivedConversation = controller::selectConversation,
-                        onOpenArchivedMeeting = controller::openArchivedMeeting,
-                    )
-                    registerFeatureAndProviderDestinations(
-                        context = context,
-                        controller = controller,
-                        permissionHealth = permissionHealth,
-                        permissionActionState = permissionActionState,
-                        communityCatalogStore = communityCatalogStore,
-                        uiScope = uiScope,
-                        swipeDismiss = swipeDismiss,
-                        transition = SettingsNavTransition,
-                    )
+                        effects = AgentNavDisplayEffects,
+                    ) {
+                        registerHomeDestination(
+                            controller = controller,
+                            agentState = agentState,
+                            activeMeetingRoom = activeMeetingRoom,
+                            selectedChatId = selectedChatId,
+                            chatCharacter = chatCharacter,
+                            exportLaunchers = exportLaunchers,
+                            requestExecutionNotifications = requestExecutionNotifications,
+                            uiScope = uiScope,
+                        )
+                        registerCoreDestinations(
+                            context = context,
+                            appViewModel = appViewModel,
+                            controller = controller,
+                            agentState = agentState,
+                            skills = skills,
+                            memory = memory,
+                            characterStore = characterStore,
+                            activeMeetingRoom = activeMeetingRoom,
+                            chatCharacter = chatCharacter,
+                            exportLaunchers = exportLaunchers,
+                            requestExecutionNotifications = requestExecutionNotifications,
+                            uiScope = uiScope,
+                            swipeDismiss = swipeDismiss,
+                            transition = SettingsNavTransition,
+                        )
+                        registerSettingsDestinations(
+                            context = context,
+                            swipeDismiss = swipeDismiss,
+                            transition = SettingsNavTransition,
+                            pushRoute = pushRoute,
+                            popRoute = controller::popRoute,
+                            onOpenArchivedConversation = controller::selectConversation,
+                            onOpenArchivedMeeting = controller::openArchivedMeeting,
+                        )
+                        registerFeatureAndProviderDestinations(
+                            context = context,
+                            controller = controller,
+                            permissionHealth = permissionHealth,
+                            permissionActionState = permissionActionState,
+                            communityCatalogStore = communityCatalogStore,
+                            uiScope = uiScope,
+                            swipeDismiss = swipeDismiss,
+                            transition = SettingsNavTransition,
+                        )
+                    }
                 }
-            }
 
-            AgentRootDialogsAndSheets(
-                controller = controller,
-                agentState = agentState,
-                characterStore = characterStore,
-                uiScope = uiScope,
-            )
-            NexoAppControlConfirmationHost()
-            AgentRootRunInputHost(
-                backStack = backStack,
-                selectedChatId = selectedChatId,
-                activeMeetingRoomId = controller.activeMeetingRoomId,
-                agentState = agentState,
-            )
+                AgentRootDialogsAndSheets(
+                    controller = controller,
+                    agentState = agentState,
+                    characterStore = characterStore,
+                    uiScope = uiScope,
+                )
+                NexoAppControlConfirmationHost()
+                AgentRootRunInputHost(
+                    backStack = backStack,
+                    selectedChatId = selectedChatId,
+                    activeMeetingRoomId = controller.activeMeetingRoomId,
+                    agentState = agentState,
+                )
+            }
         }
     }
 }

@@ -240,6 +240,31 @@ class AgentAppStateConversationLoadingTest {
     }
 
     @Test
+    fun streamingPagesKeepAllHistoryAndDoNotReleaseTheTailUntilCompletion() {
+        seed("first" to conversation("first", count = 600))
+        val state = AgentAppState(context, scope, runBlocking { AgentConversationStore.loadForUi(context) })
+        awaitLoaded(state, "first")
+        state.registerRunForTest("run-a", "first")
+        repeat(3) {
+            state.loadEarlierMessages()
+            awaitCondition { !state.isLoadingEarlierMessages }
+        }
+        assertTrue(state.homeState.isStreaming)
+        assertEquals(512, state.homeState.messages.size)
+        assertEquals("first-88", state.homeState.messages.first().id)
+        state.updateHistoryViewport(atLatest = true)
+        assertFalse(state.isLoadingEarlierMessages)
+        assertEquals("first-599", state.homeState.messages.last().id)
+        state.completeRunForTest("run-a", "流式分页结果")
+        awaitCondition { !state.homeState.isStreaming }
+        state.updateHistoryViewport(atLatest = true)
+        awaitCondition { !state.isLoadingEarlierMessages }
+        assertEquals(128, state.homeState.messages.size)
+        assertEquals("流式分页结果", (state.homeState.messages.last() as AgentMessageUi).content)
+        assertEquals(601, runBlocking { NexoDatabase.get(context).conversationDao().messageCount("first") })
+    }
+
+    @Test
     fun repeatedPrefetchRequestsLoadOnlyOnePage() {
         seed("first" to conversation("first", count = 600))
         val state = AgentAppState(context, scope, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) })

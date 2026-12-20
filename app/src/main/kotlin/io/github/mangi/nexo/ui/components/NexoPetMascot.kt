@@ -53,9 +53,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.repository.AppearanceSettingsRepository
@@ -142,18 +139,13 @@ fun NexoPetMascot(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            targetState = mood,
-            transitionSpec = {
-                (fadeIn(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
-                    scaleIn(
-                        initialScale = 0.90f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                    )) togetherWith
-                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
-            },
-            label = "nexo_pet_mood_crossfade",
-        ) { targetMood ->
+        // Keep the same drawable owner while scrolling. Queue mood changes until rendering resumes.
+        val active = inspectionMode || nexoRenderingActive()
+        var displayedMood by remember { mutableStateOf(mood) }
+        if (active && displayedMood != mood) {
+            androidx.compose.runtime.SideEffect { displayedMood = mood }
+        }
+        val frame: @Composable (NexoPetMood) -> Unit = { targetMood ->
             if (inspectionMode) {
                 Image(
                     painter = painterResource(targetMood.fallbackDrawableRes),
@@ -166,9 +158,22 @@ fun NexoPetMascot(
                     mood = targetMood,
                     size = size,
                     contentDescription = contentDescription,
-                    alwaysAnimateWhenAttached = alwaysAnimateWhenAttached,
                 )
             }
+        }
+        AnimatedContent(
+            targetState = displayedMood,
+            transitionSpec = {
+                (fadeIn(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
+                    scaleIn(
+                        initialScale = 0.90f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    )) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
+            },
+            label = "nexo_pet_mood_crossfade",
+        ) { targetMood ->
+            frame(targetMood)
         }
     }
 }
@@ -320,11 +325,9 @@ private fun NexoPetAnimatedFrame(
     mood: NexoPetMood,
     size: Dp,
     contentDescription: String?,
-    alwaysAnimateWhenAttached: Boolean,
 ) {
     val appContext = LocalContext.current.applicationContext
     val density = LocalDensity.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val targetPx = remember(size, density) {
         with(density) { (size.toPx() * 1.35f).toInt().coerceIn(72, 256) }
     }
@@ -333,25 +336,8 @@ private fun NexoPetAnimatedFrame(
     var fallbackBitmap by remember(mood.assetPath) {
         mutableStateOf(NexoPetAssetCache.peekFallbackBitmap(mood.assetPath))
     }
-    var lifecycleActive by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-    val shouldAnimate = alwaysAnimateWhenAttached || lifecycleActive
+    val shouldAnimate = nexoRenderingActive()
     val latestShouldAnimate by rememberUpdatedState(shouldAnimate)
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> lifecycleActive = true
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> lifecycleActive = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
 
     LaunchedEffect(appContext, mood.assetPath, targetPx) {
         val drawable = NexoPetAssetCache.decodeAnimatedDrawable(

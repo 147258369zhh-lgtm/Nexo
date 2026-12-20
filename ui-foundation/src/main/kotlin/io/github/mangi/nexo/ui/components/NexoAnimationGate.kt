@@ -1,46 +1,120 @@
 package io.github.mangi.nexo.ui.components
 
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Velocity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/**
- * 无限循环视觉动画（脉冲、骨架扫光、输入等待圆点等）的统一前台门控：
- * 仅在 Activity/页面处于 `RESUMED` 前台可见态且系统未关闭动画缩放时激活帧时钟，
- * 避免后台挂起执行长任务时持续产生无效 UI 渲染唤醒。
- */
+internal class MotionGate {
+    val blockers = mutableStateMapOf<Any, Boolean>()
+    val blocked: Boolean get() = blockers.values.any { it }
+}
+
+private val LocalMotionGate = staticCompositionLocalOf<MotionGate?> { null }
+
+/** Shares window, lifecycle and motion state across all renderers in the host. */
 @Composable
-fun rememberIsForegroundAnimationActive(): Boolean {
+fun NexoMotionHost(content: @Composable () -> Unit) {
+    val gate = remember { MotionGate() }
+    val scope = rememberCoroutineScope()
+    val scrollToken = remember { Any() }
+    val connection = remember(gate, scope) {
+        object : NestedScrollConnection {
+            var idleJob: Job? = null
+            fun markScrolling() {
+                gate.blockers[scrollToken] = true
+                idleJob?.cancel()
+                idleJob = scope.launch {
+                    delay(150)
+                    gate.blockers.remove(scrollToken)
+                }
+            }
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available != Offset.Zero) markScrolling()
+                return Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                markScrolling()
+                return Velocity.Zero
+            }
+        }
+    }
+    val environmentActive = rememberMotionEnvironmentActive()
+    CompositionLocalProvider(LocalMotionGate provides gate) {
+        ReportNexoMotionBlock(!environmentActive)
+        Box(Modifier.nestedScroll(connection)) { content() }
+    }
+}
+
+/** Registers an independent blocker for the lifetime of the calling composition. */
+@Composable
+fun ReportNexoMotionBlock(blocked: Boolean) {
+    val gate = LocalMotionGate.current ?: return
+    val token = remember(gate) { Any() }
+    DisposableEffect(gate, token, blocked) {
+        if (blocked) gate.blockers[token] = true else gate.blockers.remove(token)
+        onDispose { gate.blockers.remove(token) }
+    }
+}
+
+@Composable
+fun nexoRenderingActive(): Boolean {
+    val gate = LocalMotionGate.current
+    return if (gate != null) !gate.blocked else rememberMotionEnvironmentActive()
+}
+
+@Composable
+fun rememberIsForegroundAnimationActive(): Boolean = nexoRenderingActive()
+
+@Composable
+private fun rememberMotionEnvironmentActive(): Boolean {
     val context = LocalContext.current
+    val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, _ ->
+    var focused by remember(view) { mutableStateOf(view.hasWindowFocus()) }
+    fun animatorEnabled(): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
+    var enabled by remember(context) { mutableStateOf(animatorEnabled()) }
+    DisposableEffect(lifecycleOwner, view, context) {
+        val lifecycleObserver = LifecycleEventObserver { _, _ ->
             resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        val focusObserver = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused = it }
+        val scaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { enabled = animatorEnabled() }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusObserver)
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, scaleObserver,
+        )
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(focusObserver)
+            context.contentResolver.unregisterContentObserver(scaleObserver)
+        }
     }
-    val animatorEnabled = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) > 0f
-        }.getOrDefault(true)
-    }
-    return foregroundAnimationActive(resumed, animatorEnabled)
+    return foregroundAnimationActive(resumed, enabled) && focused
 }
 
 internal fun foregroundAnimationActive(resumed: Boolean, animatorEnabled: Boolean): Boolean =

@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
+
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -50,6 +53,8 @@ internal fun NavEntryBuilder.registerHomeDestination(
 ) {
     // 首页拥有自己的中央模式切换与右侧详情手势，导航返回滑动不能参与竞争。
     entry<AppRoute.Home>() {
+        val transition = LocalNavTransitionScope.current
+        ReportNexoMotionBlock(transition?.isRunning == true)
         val context = LocalContext.current
         val insightMeetingRoomId = controller.activeMeetingRoomId.orEmpty()
         val insightConversationId = selectedChatId.orEmpty()

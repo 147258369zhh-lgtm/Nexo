@@ -83,6 +83,7 @@ internal fun glassRenderPolicy(
 
 @Composable
 internal fun rememberGlassRenderPolicy(): GlassRenderPolicy {
+    if (!nexoRenderingActive()) return GlassRenderPolicy(sampleBackdrop = false, refract = false)
     val context = LocalContext.current
     val appearance = LocalAppearanceSettings.current
     val skin = LocalNexoDesignTokens.current.skin
@@ -422,7 +423,7 @@ internal fun Modifier.nexoGlassSurface(
     val scaledRadius = if (scaleCorner) cornerRadius.scaledNexoCorner(tokens.cornerRadiusScale) else cornerRadius.coerceAtLeast(4.dp)
     val shape = remember(scaledRadius) { smoothShape(scaledRadius) }
     val shadowMul = appearance.shadowIntensity.coerceIn(0f, 1.8f)
-    val allowShadow = tokens.surfaceShadowEnabled &&
+    val allowShadow = tokens.surfaceShadowEnabled && (!glass || nexoRenderingActive()) &&
         shadowMul > 0.02f &&
         appearance.performanceMode != AppearancePerformanceMode.ULTRA_SMOOTH &&
         shadowElevation > 0.dp

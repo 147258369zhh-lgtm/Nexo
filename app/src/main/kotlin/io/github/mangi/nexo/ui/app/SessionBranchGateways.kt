@@ -298,6 +298,42 @@ internal class ConversationMessageWindowHost(
         ChatConversationLoading.Direction.Latest -> storage.loadRecentMessages(conversationId)
     }
 
+    override suspend fun prependWhileStreaming(
+        conversationId: String,
+        source: ConversationHistorySource,
+        page: AgentConversationStore.MessagePage,
+        isCurrent: () -> Boolean,
+    ) {
+        val saved = source.state
+        if (page.startIndex + page.messages.size != saved.messageStartIndex) return
+        fun latestWindow(): AgentChatHomeUiState? {
+            if (!isCurrent()) return null
+            val latest = readConversation(conversationId) ?: return null
+            if (!latest.isConversationLoaded || latest.messageEdit != null ||
+                latest.messageStartIndex != saved.messageStartIndex ||
+                latest.messages.firstOrNull()?.id != saved.messages.firstOrNull()?.id ||
+                latest.roleplay != saved.roleplay || latest.roleplayMessages != saved.roleplayMessages
+            ) return null
+            return RoleplayConversationReducer.decorate(
+                latest.copy(
+                    messages = page.messages + latest.messages,
+                    messageStartIndex = page.startIndex,
+                    hasEarlierMessages = page.hasEarlierMessages,
+                ),
+            )
+        }
+        val window = latestWindow() ?: return
+        val ids = RoleplayConversationReducer.requiredOriginalContentIds(window)
+        if (ids.isEmpty()) {
+            applyWindow(conversationId, window)
+        } else {
+            val originals = storage.loadRoleplayMessageContents(conversationId, ids)
+            // Re-read the tail after the suspension. Leave the persisted baseline unchanged.
+            val refreshed = latestWindow() ?: return
+            applyWindow(conversationId, refreshed.copy(roleplayOriginalContents = originals))
+        }
+    }
+
     override fun stillMatches(conversationId: String, source: ConversationHistorySource): Boolean =
         readConversation(conversationId)?.canReplaceMessageWindowOf(source.state) == true
 

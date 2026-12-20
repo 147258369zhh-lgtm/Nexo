@@ -24,6 +24,7 @@ class ChatConversationLoading<Source : Any, Page : Any, Window : Any>(
         fun capture(conversationId: String): Source?
         suspend fun flushChanges(): Boolean
         suspend fun readPage(conversationId: String, source: Source, direction: Direction): Page
+        suspend fun prependWhileStreaming(conversationId: String, source: Source, page: Page, isCurrent: () -> Boolean)
         fun stillMatches(conversationId: String, source: Source): Boolean
         suspend fun prepareWindow(conversationId: String, source: Source, page: Page, direction: Direction): Window
         suspend fun adoptWindow(conversationId: String, source: Source, window: Window, isCurrent: () -> Boolean): Boolean
@@ -98,7 +99,8 @@ class ChatConversationLoading<Source : Any, Page : Any, Window : Any>(
         streaming: Boolean,
         editing: Boolean,
     ) {
-        if (conversationId == null || pageJob?.isActive == true || !loaded || streaming || editing ||
+        if (conversationId == null || pageJob?.isActive == true || !loaded || editing ||
+            (streaming && direction == Direction.Latest) ||
             (direction == Direction.Earlier && !hasEarlier)
         ) return
         val version = ++pageVersion
@@ -107,6 +109,13 @@ class ChatConversationLoading<Source : Any, Page : Any, Window : Any>(
         fun isCurrent() = pageVersion == version
         pageJob = scope.launch {
             try {
+                if (streaming) {
+                    // Read only the committed prefix. A flush/adopt would race incoming tokens.
+                    val source = pages.capture(conversationId) ?: return@launch
+                    val page = pages.readPage(conversationId, source, direction)
+                    if (isCurrent()) pages.prependWhileStreaming(conversationId, source, page, ::isCurrent)
+                    return@launch
+                }
                 contentLock.withLock {
                     // Save the current window before reading or releasing an older page.
                     val source = pages.capture(conversationId) ?: return@withLock

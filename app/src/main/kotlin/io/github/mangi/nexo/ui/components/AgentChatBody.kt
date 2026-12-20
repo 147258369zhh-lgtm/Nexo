@@ -169,6 +169,7 @@ internal fun AgentChatBody(
 ) {
     val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = messages.size + if (hasEarlierMessages) 1 else 0)
     ObserveStartupScrollActivity(scrollState)
+    ReportNexoMotionBlock(scrollState.isScrollInProgress || pauseEmptyStage || isDrawerOpen)
     val keyboard = LocalSoftwareKeyboardController.current
     // Browser frames carry image/viewport state, which must not invalidate the whole chat.
     val browserSession = LocalAgentBrowserSession.current
@@ -469,9 +470,6 @@ private fun AgentChatScaffold(
                 .then(if (frostEnabled && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier)
                 .then(if (glassSkin && !hasActiveWallpaper) Modifier.nexoPageAtmosphere() else Modifier),
         ) {
-            if (frostEnabled && LocalHomeWallpaperHostedInShell.current && hasActiveChatWallpaper(appearance)) {
-                ChatWallpaperLayer(!hasMessages, Modifier.matchParentSize(), renderClock = false, appearanceOverride = appearance)
-            }
             ChatWallpaperLayer(isConversationEmpty = !hasMessages, modifier = Modifier.matchParentSize())
             if (!hasMessages) {
                 EmptyChatState(active = !pauseEmptyStage, modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding))
@@ -500,6 +498,7 @@ private fun AgentChatScaffold(
                     hasEarlierMessages = hasEarlierMessages,
                     messageStartIndex = messageStartIndex,
                     historyLoadState = historyLoadState,
+                    pageWhileStreaming = true,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
                     modifier = Modifier.fillMaxSize(),
@@ -678,91 +677,93 @@ internal fun AgentConversationMessages(
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     Box(modifier = modifier.clipToBounds()) {
-        ChatTimelineList(
-            entries = timelineEntries,
-            scrollState = scrollState,
-            scrollConnection = readingPosition.scrollConnection,
-            topPadding = 8.dp,
-            bottomInset = bottomInset,
-            scrollEndFeedback = { scrollEndHaptic() },
-            overscroll = { overScrollVertical() },
-            historyBoundary = if (displayEarlier) ({
-                AgentHistoryLoadStatus(
-                    state = historyLoadState,
-                    enabled = !displayStreaming && editTargetMessageId == null,
-                    onRetry = readingPosition.retry,
-                )
-            }) else null,
-            messageItem = { message, itemModifier ->
-                val canCreateTask = if (!assistantOverlay && message is UserMessageUi) {
-                    remember(message.content) {
-                        io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec.parse(message.content).request.isNotBlank()
-                    }
-                } else {
-                    false
-                }
-                ChatMessageItem(
-                    message = message,
-                    assistantOverlay = assistantOverlay,
-                    retainedStreamingState = (message as? AgentMessageUi)
-                        ?.takeIf { it.isStreaming || streamingMarkdownStates.containsKey(it.id) }
-                        ?.let { agentMessage ->
-                            streamingMarkdownCache.getOrCreate(agentMessage.id)
-                        },
-                    onSuggestionClick = onSuggestionClick,
-                    onRunTraceClick = onRunTraceClick,
-                    onOpenPermissions = onOpenPermissions,
-                    onStopWaiting = onStopWaiting,
-                    onOpenBrowser = onOpenBrowser,
-                    showBrowserShortcut = message is ToolActivityMessageUi &&
-                        message.toolName == "browser_use" &&
-                        message.id == currentBrowserMessageId,
-                    showCopyAction = message !is AgentMessageUi ||
-                        message.characterEditable || message.id in finalResultMessageIds,
-                    showMessageActions = !assistantOverlay && (
-                        message.id in finalResultMessageIds ||
-                            (message is AgentMessageUi && message.characterEditable)
-                        ),
-                    messageActionsEnabled = displayActions,
-                    lastInChat = !assistantOverlay && historyPreview == null && message === renderedMessages.lastOrNull(),
-                    isEditing = message.id == editTargetMessageId,
-                    onEditMessage = onEditMessage,
-                    onDeleteMessage = onDeleteMessage,
-                    onRegenerateMessage = onRegenerateMessage,
-                    onForkMessage = onForkMessage?.takeIf {
-                        !assistantOverlay && (message is UserMessageUi || message.id in finalResultMessageIds)
-                    },
-                    onCreateTaskFromMessage = if (canCreateTask) onCreateTaskFromMessage else null,
-                    onSelectReplyCandidate = onSelectReplyCandidate,
-                    allowMessageChanges = allowMessageChanges,
-                    identity = messageIdentities[message.id],
-                    modifier = itemModifier,
-                )
-            },
-            workProcessItem = { entry, itemModifier ->
-                entry.messages.forEach { message ->
-                    if (message is ThinkingMessageUi && message.isStreaming) {
-                        streamingMarkdownCache.getOrCreate(message.id)
-                    }
-                }
-                Column(modifier = itemModifier) {
-                    messageIdentities[entry.messages.first().id]?.let { ConversationAuthorHeader(it) }
-                    AgentWorkProcess(
-                        id = entry.key,
-                        active = if (messageIdentities.isEmpty()) entry.key == activeWorkProcessKey else
-                            displayStreaming && entry.messages.any { message ->
-                                (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) ||
-                                    (message is ThinkingMessageUi && message.isStreaming)
-                            },
-                        messages = entry.messages,
-                        assistantOverlay = assistantOverlay,
-                        onOpenBrowser = onOpenBrowser,
-                        currentBrowserMessageId = currentBrowserMessageId,
-                        retainedStreamingStates = streamingMarkdownStates,
+        CompositionLocalProvider(LocalNexoBackdrop provides null) {
+            ChatTimelineList(
+                entries = timelineEntries,
+                scrollState = scrollState,
+                scrollConnection = readingPosition.scrollConnection,
+                topPadding = 8.dp,
+                bottomInset = bottomInset,
+                scrollEndFeedback = { scrollEndHaptic() },
+                overscroll = { overScrollVertical() },
+                historyBoundary = if (displayEarlier) ({
+                    AgentHistoryLoadStatus(
+                        state = historyLoadState,
+                        enabled = (!displayStreaming || pageWhileStreaming) && editTargetMessageId == null,
+                        onRetry = readingPosition.retry,
                     )
-                }
-            },
-        )
+                }) else null,
+                messageItem = { message, itemModifier ->
+                    val canCreateTask = if (!assistantOverlay && message is UserMessageUi) {
+                        remember(message.content) {
+                            io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec.parse(message.content).request.isNotBlank()
+                        }
+                    } else {
+                        false
+                    }
+                    ChatMessageItem(
+                        message = message,
+                        assistantOverlay = assistantOverlay,
+                        retainedStreamingState = (message as? AgentMessageUi)
+                            ?.takeIf { it.isStreaming || streamingMarkdownStates.containsKey(it.id) }
+                            ?.let { agentMessage ->
+                                streamingMarkdownCache.getOrCreate(agentMessage.id)
+                            },
+                        onSuggestionClick = onSuggestionClick,
+                        onRunTraceClick = onRunTraceClick,
+                        onOpenPermissions = onOpenPermissions,
+                        onStopWaiting = onStopWaiting,
+                        onOpenBrowser = onOpenBrowser,
+                        showBrowserShortcut = message is ToolActivityMessageUi &&
+                            message.toolName == "browser_use" &&
+                            message.id == currentBrowserMessageId,
+                        showCopyAction = message !is AgentMessageUi ||
+                            message.characterEditable || message.id in finalResultMessageIds,
+                        showMessageActions = !assistantOverlay && (
+                            message.id in finalResultMessageIds ||
+                                (message is AgentMessageUi && message.characterEditable)
+                            ),
+                        messageActionsEnabled = displayActions,
+                        lastInChat = !assistantOverlay && historyPreview == null && message === renderedMessages.lastOrNull(),
+                        isEditing = message.id == editTargetMessageId,
+                        onEditMessage = onEditMessage,
+                        onDeleteMessage = onDeleteMessage,
+                        onRegenerateMessage = onRegenerateMessage,
+                        onForkMessage = onForkMessage?.takeIf {
+                            !assistantOverlay && (message is UserMessageUi || message.id in finalResultMessageIds)
+                        },
+                        onCreateTaskFromMessage = if (canCreateTask) onCreateTaskFromMessage else null,
+                        onSelectReplyCandidate = onSelectReplyCandidate,
+                        allowMessageChanges = allowMessageChanges,
+                        identity = messageIdentities[message.id],
+                        modifier = itemModifier,
+                    )
+                },
+                workProcessItem = { entry, itemModifier ->
+                    entry.messages.forEach { message ->
+                        if (message is ThinkingMessageUi && message.isStreaming) {
+                            streamingMarkdownCache.getOrCreate(message.id)
+                        }
+                    }
+                    Column(modifier = itemModifier) {
+                        messageIdentities[entry.messages.first().id]?.let { ConversationAuthorHeader(it) }
+                        AgentWorkProcess(
+                            id = entry.key,
+                            active = if (messageIdentities.isEmpty()) entry.key == activeWorkProcessKey else
+                                displayStreaming && entry.messages.any { message ->
+                                    (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) ||
+                                        (message is ThinkingMessageUi && message.isStreaming)
+                                },
+                            messages = entry.messages,
+                            assistantOverlay = assistantOverlay,
+                            onOpenBrowser = onOpenBrowser,
+                            currentBrowserMessageId = currentBrowserMessageId,
+                            retainedStreamingStates = streamingMarkdownStates,
+                        )
+                    }
+                },
+            )
+        }
 
         if (historyPreview != null || previewLoading || previewError != null) {
             Column(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {

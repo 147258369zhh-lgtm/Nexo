@@ -410,6 +410,7 @@ private fun MeetingRoomContent(
     val appearance = LocalAppearanceSettings.current
     val hasWallpaper = hasActiveChatWallpaper(appearance)
     val wallpaperInShell = LocalHomeWallpaperHostedInShell.current
+    io.github.mangi.nexo.ui.components.ReportNexoMotionBlock(listState.isScrollInProgress || showParticipantDetails || managementOpen)
     val isGlassSkin = LocalNexoDesignTokens.current.skin.isGlass
     val meetingGlassBackdrop = isGlassSkin && !hasWallpaper && !wallpaperInShell
     val sampleMessages = isGlassSkin && rememberGlassRenderPolicy().sampleBackdrop
@@ -490,14 +491,6 @@ private fun MeetingRoomContent(
                         .matchParentSize()
                         .then(if (sampleMessages && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier),
                 ) {
-                    if (sampleMessages && wallpaperInShell && hasWallpaper) {
-                        ChatWallpaperLayer(
-                            isConversationEmpty = false,
-                            renderClock = false,
-                            appearanceOverride = appearance,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
                     val currentTimeline = timeline
                     if (currentTimeline == null) {
                     MeetingRoomLoading(modifier = Modifier.align(Alignment.Center).padding(bottom = composerBottomInset))

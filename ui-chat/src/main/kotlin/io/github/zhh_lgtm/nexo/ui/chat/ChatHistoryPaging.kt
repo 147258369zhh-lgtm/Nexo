@@ -113,6 +113,10 @@ internal fun rememberChatHistoryPaging(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 // 惯性滚动可继续预取；requestScrollToItem 的布局恢复不经过此路径。
                 demand.onScroll(consumed.y)
+                // Mouse wheels and remote input may scroll without a DragInteraction.Start.
+                if (consumed.y > 0f && source == NestedScrollSource.UserInput && scrollState.canScrollForward &&
+                    configuration.keepBottomAnchored
+                ) changeBottomAnchor(false)
                 if (readingPosition.anchor != null) readingPosition.anchor = captureAnchor()
                 return Offset.Zero
             }

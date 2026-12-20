@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +41,7 @@ internal fun AgentRootRoutedShell(
     homeGesturesEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    ReportNexoMotionBlock(LocalNavTransitionScope.current?.isRunning == true)
     val context = LocalContext.current
     val resources = LocalResources.current
     val characterId = if (route is AppRoute.Home && controller.activeMeetingRoomId == null && chatCharacter != null) {
