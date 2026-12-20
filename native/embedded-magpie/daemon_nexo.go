@@ -26,9 +26,11 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/nexosecure"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
 )
 
 type daemonStartup struct {
+	RedactionKey  string `json:"redactionKey"`
 	Capability    string `json:"capability"`
 	Proxy         string `json:"proxy,omitempty"`
 	CredentialKey string `json:"credentialKey"`
@@ -56,9 +58,10 @@ func runDaemon() {
 	var cfg daemonStartup
 	decoder := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&cfg) != nil {
+	if decoder.Decode(&cfg) != nil || (cfg.RedactionKey != "" && !redact.NexoInitialize(cfg.RedactionKey)) {
 		os.Exit(2)
 	}
+	cfg.RedactionKey = ""
 	if len(cfg.Capability) != 64 || strings.Trim(cfg.Capability, "0123456789abcdef") != "" {
 		os.Exit(2)
 	}
@@ -131,6 +134,13 @@ func daemonGateway(host, capability string, next http.Handler) http.Handler {
 				"/v1/responses", "/responses",
 				"/v1/messages", "/messages",
 				"/v1/messages/count_tokens":
+				var finish func()
+				var ok bool
+				w, finish, ok = privateModelRequest(w, r, 64<<20)
+				if !ok {
+					return
+				}
+				defer finish()
 				if derivedPin := rewriteAccountScopedModelBody(r); derivedPin != "" && accountPin == "" {
 					accountPin = derivedPin
 				}
@@ -467,6 +477,19 @@ func buildDaemonUpstreamAccountIndex() map[string][]daemonAccountSummary {
 	return out
 }
 
+// A truncated body or misspelled account field must not turn a single
+// account action into a bulk operation. The Android caller sends an explicit
+// empty user for a bulk operation.
+func decodeCheckinAction(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF
+}
+
+func validCheckinTarget(user *string) bool {
+	return user != nil && (*user == "" || strings.TrimSpace(*user) != "")
+}
+
 func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/nexo-magpie/health":
@@ -490,23 +513,55 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 			InFlight        int    `json:"inFlight,omitempty"`
 			CooldownUntil   int64  `json:"cooldownUntil,omitempty"`
 			SupportsCheckin bool   `json:"supportsCheckin,omitempty"`
+			RoutingOrder    *int   `json:"routingOrder,omitempty"`
+			RoutingSticky   bool   `json:"routingSticky,omitempty"`
+			RoutingStrategy string `json:"routingStrategy,omitempty"`
 		}
+		provider.NexoRefreshRoutingQuotas()
+		strategy := provider.NexoCNGetRoutingConfig().Strategy
 		all := make([]daemonAccountDTO, 0)
 		for _, agent := range daemonAgents {
-			for _, l := range provider.Logins(agent) {
+			logins := provider.Logins(agent)
+			pins, sticky := provider.NexoNativeRoutingOrder(agent, logins)
+			orders := make(map[string]int, len(pins))
+			for i, pin := range pins {
+				orders[pin] = i
+			}
+			for _, l := range logins {
+				var order *int
+				if rank, ok := orders[l.Agent+"/"+l.User]; ok {
+					order = &rank
+				}
 				all = append(all, daemonAccountDTO{
-					Agent:        l.Agent,
-					ProviderName: provider.NexoCNDisplayName(l.Agent),
-					User:         l.User,
-					Pin:          l.Agent + "/" + l.User,
-					Plan:         l.Plan,
-					Active:       l.Active,
-					On:           l.On,
-					Lapsed:       l.Lapsed,
+					Agent:           l.Agent,
+					ProviderName:    provider.NexoCNDisplayName(l.Agent),
+					User:            l.User,
+					Pin:             l.Agent + "/" + l.User,
+					Plan:            l.Plan,
+					Active:          l.Active,
+					On:              l.On,
+					Lapsed:          l.Lapsed,
+					RoutingOrder:    order,
+					RoutingSticky:   sticky,
+					RoutingStrategy: strategy,
 				})
 			}
 		}
+		orders := map[string]map[string]int{}
+		sticky := map[string]bool{}
 		for _, c := range provider.NexoCNRecordsDetail() {
+			if _, ok := orders[c.Agent]; !ok {
+				pins, enabled := provider.NexoCNRoutingOrder(c.Agent)
+				orders[c.Agent] = map[string]int{}
+				sticky[c.Agent] = enabled
+				for i, pin := range pins {
+					orders[c.Agent][pin] = i
+				}
+			}
+			var order *int
+			if rank, ok := orders[c.Agent][c.Pin]; ok {
+				order = &rank
+			}
 			all = append(all, daemonAccountDTO{
 				Agent:           c.Agent,
 				ProviderName:    c.ProviderName,
@@ -521,6 +576,9 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 				InFlight:        c.InFlight,
 				CooldownUntil:   c.CooldownUntil,
 				SupportsCheckin: provider.NexoAgentSupportsCheckin(c.Agent),
+				RoutingOrder:    order,
+				RoutingSticky:   sticky[c.Agent],
+				RoutingStrategy: strategy,
 			})
 		}
 		writeDaemonJSON(w, http.StatusOK, map[string]any{
@@ -585,17 +643,45 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 			"checkins": items,
 		})
 
+	case r.URL.Path == "/nexo-magpie/checkin/settings" && r.Method == http.MethodGet:
+		settings, err := provider.NexoGetCheckinSettings()
+		if err != nil {
+			writeDaemonError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeDaemonJSON(w, http.StatusOK, settings)
+
+	case r.URL.Path == "/nexo-magpie/checkin/settings" && r.Method == http.MethodPost:
+		var req struct {
+			Agent   string  `json:"agent"`
+			User    *string `json:"user"`
+			Enabled *bool   `json:"enabled"`
+		}
+		if !decodeCheckinAction(w, r, &req) || !validCheckinTarget(req.User) || req.Enabled == nil {
+			writeDaemonError(w, http.StatusBadRequest, "invalid check-in settings payload")
+			return
+		}
+		settings, err := provider.NexoSetCheckinEnabled(req.Agent, *req.User, *req.Enabled)
+		if err != nil {
+			writeDaemonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeDaemonJSON(w, http.StatusOK, settings)
+
 	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/checkin/run":
 		var req struct {
-			Agent              string `json:"agent"`
-			User               string `json:"user"`
-			Force              bool   `json:"force"`
-			IncludeGrowthTasks bool   `json:"includeGrowthTasks"`
+			Agent              string  `json:"agent"`
+			User               *string `json:"user"`
+			Force              bool    `json:"force"`
+			IncludeGrowthTasks bool    `json:"includeGrowthTasks"`
 		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req)
+		if !decodeCheckinAction(w, r, &req) || !validCheckinTarget(req.User) {
+			writeDaemonError(w, http.StatusBadRequest, "invalid check-in payload")
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		results := provider.NexoCNRunCheckins(ctx, req.Agent, req.User, req.Force, req.IncludeGrowthTasks)
+		results := provider.NexoCNRunCheckins(ctx, req.Agent, *req.User, req.Force, req.IncludeGrowthTasks)
 		if results == nil {
 			results = []provider.NexoCheckinRecord{}
 		}
@@ -606,12 +692,12 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 
 	case r.Method == http.MethodPost && r.URL.Path == "/nexo-magpie/quota-action":
 		var req struct {
-			Provider           string `json:"provider"`
-			Action             string `json:"action"`
-			User               string `json:"user"`
-			IncludeGrowthTasks bool   `json:"includeGrowthTasks"`
+			Provider           string  `json:"provider"`
+			Action             string  `json:"action"`
+			User               *string `json:"user"`
+			IncludeGrowthTasks bool    `json:"includeGrowthTasks"`
 		}
-		if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil || strings.TrimSpace(req.Provider) == "" {
+		if !decodeCheckinAction(w, r, &req) || !validCheckinTarget(req.User) || strings.TrimSpace(req.Provider) == "" {
 			writeDaemonError(w, http.StatusBadRequest, "invalid quota action payload")
 			return
 		}
@@ -619,7 +705,7 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		switch strings.ToLower(strings.TrimSpace(req.Action)) {
 		case "", "checkin":
-			results := provider.NexoCNRunCheckins(ctx, req.Provider, req.User, true, req.IncludeGrowthTasks)
+			results := provider.NexoCNRunCheckins(ctx, req.Provider, *req.User, true, req.IncludeGrowthTasks)
 			writeDaemonJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
 		case "refresh":
 			cards := provider.NexoAllQuotas(ctx, true)

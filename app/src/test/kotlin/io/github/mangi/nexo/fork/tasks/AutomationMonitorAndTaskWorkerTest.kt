@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
@@ -26,7 +28,12 @@ import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -95,6 +102,53 @@ class AutomationMonitorAndTaskWorkerTest {
         companion object {
             var rejectAllForeground = false
             var rejectLocationOnly = false
+        }
+    }
+
+    @Test
+    fun disableQueuesStopCommand() {
+        var action: String? = null
+        val wrapped = object : ContextWrapper(context) {
+            override fun startService(service: Intent): ComponentName {
+                action = service.action
+                return ComponentName(this, TestAutomationMonitorService::class.java)
+            }
+            override fun stopService(service: Intent): Boolean = error("Stop must be queued")
+        }
+        AutomationMonitorService.setEnabled(wrapped, false)
+        assertEquals("stop", action)
+        assertFalse(AutomationMonitorService.enabled(context))
+    }
+
+    @Test
+    fun rejectedBackgroundStopFallsBackWithoutThrowing() {
+        var stopped = false
+        val wrapped = object : ContextWrapper(context) {
+            override fun startService(service: Intent): ComponentName =
+                throw IllegalStateException("background start prohibited")
+            override fun stopService(service: Intent): Boolean {
+                stopped = true
+                return true
+            }
+        }
+        AutomationMonitorService.setEnabled(wrapped, false)
+        assertTrue(stopped)
+        assertFalse(AutomationMonitorService.enabled(context))
+    }
+
+    @Test
+    fun queuedStopDoesNotDisableMonitorAfterReenable() {
+        context.getSharedPreferences("automation-monitor", Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", true).commit()
+        val controller = Robolectric.buildService(TestAutomationMonitorService::class.java).create()
+        try {
+            val service = controller.get()
+            val stop = Intent().setAction("stop").putExtra("queued_stop", true)
+            service.onStartCommand(stop, 0, 1)
+            assertTrue(AutomationMonitorService.enabled(context))
+            assertFalse(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
         }
     }
 
@@ -181,11 +235,11 @@ class AutomationMonitorAndTaskWorkerTest {
         val service = controller.get()
         try {
             assertFalse(AutomationMonitorService.running.value)
-            assertTrue(shadowOf(service).isStoppedBySelf)
             assertTrue(service.registeredReceiverFlags.isEmpty())
 
             val result = service.onStartCommand(Intent(context, TestAutomationMonitorService::class.java), 0, 5)
             assertEquals(Service.START_NOT_STICKY, result)
+            assertTrue(shadowOf(service).isStoppedBySelf)
         } finally {
             // onDestroy must not throw IllegalArgumentException when receiver/callback were never registered.
             controller.destroy()
@@ -258,6 +312,109 @@ class AutomationMonitorAndTaskWorkerTest {
         }
     }
 
+    @Test
+    @Config(application = PendingTaskTestApplication::class)
+    fun foregroundHandoffReturnsBeforeRunnerAndStopCancelsWithoutReplay() = runBlocking {
+        val manager = androidx.work.WorkManager.getInstance(context)
+        manager.cancelAllWork().result.get(5, TimeUnit.SECONDS)
+        AgentTaskDatabase.closeForTests()
+        io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(context)
+        val dao = AgentTaskDatabase.get(context).agentTaskDao()
+        val now = System.currentTimeMillis()
+        val entered = CompletableDeferred<Unit>()
+        val runnerExited = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val stopCallback = CompletableDeferred<() -> Unit>()
+        val executions = AtomicInteger()
+        val promotions = AtomicInteger()
+        val exited = AtomicInteger()
+        val cancellations = AtomicInteger()
+        val runner = AgentTaskRunner {
+            if (executions.incrementAndGet() == 2) entered.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                if (exited.incrementAndGet() == 2) runnerExited.complete(Unit)
+            }
+        }
+        val canceller = AgentTaskRuntimeCanceller {
+            if (cancellations.incrementAndGet() == 1) throw CancellationException("runtime already gone")
+        }
+        val worker = object : AgentTaskWorker(context, workerParams(
+            ForegroundUpdater { _, _, _ ->
+                promotions.incrementAndGet()
+                ImmediateListenableFuture<Void>(value = null)
+            },
+            Data.Builder().putBoolean("ready_dispatch", true).build(),
+        )) {
+            override fun createTaskRunner() = runner
+            override fun createCanceller() = canceller
+            override suspend fun acquireExecution(id: String, onStop: () -> Unit): Boolean {
+                stopCallback.complete(onStop)
+                return true
+            }
+            override fun releaseExecution(id: String) { released.complete(Unit) }
+            override fun createCoordinator(
+                dao: AgentTaskDao,
+                foregroundRunner: AgentTaskRunner,
+                runtimeCanceller: AgentTaskRuntimeCanceller,
+                maxConcurrentRuns: Int,
+            ) = AgentTaskCoordinator(
+                dao = dao,
+                runner = foregroundRunner,
+                runtimeCanceller = runtimeCanceller,
+                maxConcurrentRuns = maxConcurrentRuns,
+            )
+        }
+        val previousLimit = AgentTaskSchedulerSettings.maxConcurrentRuns(context)
+        AgentTaskSchedulerSettings.setMaxConcurrentRuns(context, 2)
+        try {
+            val repository = AgentTaskRepository(dao)
+            val draft = AgentTaskDraft(
+                title = "Handoff", runKind = AgentTaskRunKind.CHAT, targetId = "default",
+                promptTemplate = "Task", schedule = AgentScheduleRule(
+                    AgentScheduleKind.DAILY, now + TimeUnit.DAYS.toMillis(1),
+                    localHour = 9, localMinute = 30, timeZoneId = "UTC",
+                ), missedRunPolicy = MissedRunPolicy.RUN_ONCE, paused = true,
+            )
+            val runs = List(2) { index ->
+                val ids = repository.create(draft.copy(title = "Handoff $index"))
+                requireNotNull(repository.runNow(ids.definitionId))
+            }
+            val result = withTimeout(5_000) { worker.doWork() }
+            assertEquals(androidx.work.ListenableWorker.Result.success(), result)
+            withTimeout(5_000) { entered.await() }
+            assertEquals(1, promotions.get())
+            assertEquals(2, executions.get())
+            assertFalse(runnerExited.isCompleted)
+            runs.forEach { assertEquals(AgentTaskState.RUNNING, dao.run(it)?.state) }
+
+            withTimeout(5_000) {
+                withContext(Dispatchers.IO) { stopCallback.await().invoke() }
+                runnerExited.await()
+                released.await()
+            }
+            assertEquals(2, cancellations.get())
+            runs.forEach {
+                assertEquals(AgentTaskState.CANCELED, dao.run(it)?.state)
+                assertEquals(null, dao.lease(it))
+            }
+            withTimeout(5_000) { AgentTaskCoordinator(dao, runner).tick() }
+            assertEquals(2, executions.get())
+            runs.forEach { assertEquals(AgentTaskState.CANCELED, dao.run(it)?.state) }
+        } finally {
+            AgentTaskSchedulerSettings.setMaxConcurrentRuns(context, previousLimit)
+            if (stopCallback.isCompleted && !released.isCompleted) {
+                withTimeout(5_000) {
+                    withContext(Dispatchers.IO) { stopCallback.await().invoke() }
+                    released.await()
+                }
+            }
+            manager.cancelAllWork().result.get(5, TimeUnit.SECONDS)
+            AgentTaskDatabase.closeForTests()
+        }
+    }
+
     private class ImmediateListenableFuture<V>(
         private val value: V? = null,
         private val failure: Throwable? = null,
@@ -272,7 +429,7 @@ class AutomationMonitorAndTaskWorkerTest {
         override fun addListener(listener: Runnable, executor: Executor) = executor.execute(listener)
     }
 
-    private fun workerParams(foregroundUpdater: ForegroundUpdater): WorkerParameters {
+    private fun workerParams(foregroundUpdater: ForegroundUpdater, input: Data = Data.EMPTY): WorkerParameters {
         val executor = Executor { it.run() }
         val taskExecutor = WorkManagerTaskExecutor(executor)
         val factory: WorkerFactory = DefaultWorkerFactory
@@ -281,7 +438,7 @@ class AutomationMonitorAndTaskWorkerTest {
         val args = ctor.parameterTypes.map { type ->
             when (type) {
                 UUID::class.java -> UUID.randomUUID()
-                Data::class.java -> Data.EMPTY
+                Data::class.java -> input
                 Collection::class.java -> emptyList<String>()
                 WorkerParameters.RuntimeExtras::class.java -> WorkerParameters.RuntimeExtras()
                 Int::class.javaPrimitiveType, Int::class.java -> 0

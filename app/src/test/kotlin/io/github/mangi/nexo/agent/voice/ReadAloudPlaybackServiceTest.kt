@@ -129,6 +129,17 @@ class ReadAloudPlaybackServiceTest {
         runBlocking { second.await() }
     }
 
+    @Test fun closingPendingRequestDoesNotStopTheServiceBeforeItsStartCallback() {
+        val pending = scope.async { ReadAloudPlaybackService.start(context) {} }
+        val late = intent()
+        pending.cancel()
+        idle()
+        assertNull(shadowOf(context as Application).nextStoppedService)
+        service.onStartCommand(late, 0, 1)
+        assertEquals(1, service.promotions)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     @Test fun oldHandleAndOldStopNotificationDoNotStopReplacement() {
         var oldStopped = 0
         var newStopped = 0
@@ -150,6 +161,22 @@ class ReadAloudPlaybackServiceTest {
         service.onStartCommand(shadowOf(newNotification.actions.single().actionIntent).savedIntent, 0, 4)
         assertEquals(1, newStopped)
         runBlocking { second.await() }
+    }
+
+    @Test fun naturalCompletionAfterAStaleStopUsesTheLatestServiceStartId() {
+        val first = scope.async { ReadAloudPlaybackService.start(context) {}.also(handles::add) }
+        service.onStartCommand(intent(), 0, 1)
+        idle()
+        runBlocking { first.await() }
+        val oldStop = shadowOf(checkNotNull(shadowOf(service).lastForegroundNotification)
+            .actions.single().actionIntent).savedIntent
+        val next = scope.async { ReadAloudPlaybackService.start(context) {}.also(handles::add) }
+        service.onStartCommand(intent(), 0, 2)
+        idle()
+        service.onStartCommand(oldStop, 0, 3)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        runBlocking { next.await() }.close()
+        assertEquals(3, shadowOf(service).stopSelfResultId)
     }
 
     @Test fun serviceDestructionInterruptsOnlyItsActivePlayback() {

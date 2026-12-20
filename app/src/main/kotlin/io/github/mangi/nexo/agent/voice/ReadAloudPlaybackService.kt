@@ -24,15 +24,23 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 播放本身仍由聊天页的控制器持有；通知上的“停止”按所属会话交回控制器。
  */
 internal open class ReadAloudPlaybackService : Service() {
+    private var latestStartId = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Even a stale notification consumes a service startId, without owning playback.
+        latestStartId = startId
         if (intent?.action == ACTION_STOP) {
-            active?.takeIf { it.id == intent.getLongExtra(EXTRA_SESSION, -1) }?.let { request ->
-                release(this, request)
+            val request = active
+            if (request == null) {
+                stopIfCurrent()
+            } else if (request.id == intent.getLongExtra(EXTRA_SESSION, -1)) {
+                val pending = request.service == null
+                release(request)
+                if (pending) stopIfCurrent()
                 request.onStop()
             }
-            if (active == null) stopSelfResult(startId)
             return START_NOT_STICKY
         }
         try {
@@ -46,18 +54,21 @@ internal open class ReadAloudPlaybackService : Service() {
                 request.ready.completeExceptionally(foregroundFailure(this))
                 if (request.service != null) request.onStop()
             }
-            stopSelf()
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
         val request = active
         if (request == null) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelfResult(startId)
+            stopIfCurrent()
         } else if (request.id == intent?.getLongExtra(EXTRA_SESSION, -1)) {
             request.service = this
             request.ready.complete(Unit)
         }
         return START_NOT_STICKY
+    }
+
+    private fun stopIfCurrent() {
+        if (stopSelfResult(latestStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     internal open fun promotePlayback() {
@@ -133,19 +144,18 @@ internal open class ReadAloudPlaybackService : Service() {
                 }
                 withTimeoutOrNull(START_TIMEOUT_MS) { request.ready.await() }
                     ?: throw SpeechFailure(SpeechErrorCode.TIMEOUT, context.getString(R.string.read_aloud_start_timeout))
-                Closeable { release(context, request) }
+                Closeable { release(request) }
             } catch (failure: Throwable) {
-                release(context, request)
+                release(request)
                 throw failure
             }
         }
 
-        private fun release(context: Context, request: Request) {
+        private fun release(request: Request) {
             if (active !== request) return
             active = null
             request.ready.cancel()
-            request.service?.stopForeground(STOP_FOREGROUND_REMOVE)
-            context.stopService(Intent(context, io.github.mangi.nexo.agent.voice.ReadAloudPlaybackService::class.java))
+            request.service?.stopIfCurrent()
         }
 
         private fun foregroundFailure(context: Context) = SpeechFailure(

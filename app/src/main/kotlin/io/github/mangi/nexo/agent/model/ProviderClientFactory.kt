@@ -70,8 +70,9 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
         val group = group(runController, request)
         val accounts = mutableMapOf<ModelConfig, MagpieAttemptRouter>()
         var current: MagpieAttemptRouter? = null
+        var successfulRequest: ProviderRequest? = null
         val context = currentCoroutineContext()
-        return ProviderClientFactory.gateway.execute(
+        val response = ProviderClientFactory.gateway.execute(
             request, group, runController.isOnDeviceOnly,
             pool = {
                 runController.preferredAlternates + NexoModelCatalog.gatewayPool(request.config, requirements(request), group)
@@ -84,7 +85,11 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
             },
             failedAccount = { current?.failed(it) },
             onAttempt = { runController.onModelAttempt?.invoke(it) }, onEvent = onEvent,
-        ) { actual, emit -> metered(actual.config).completeSuspend(actual, runController, emit) }
+        ) { actual, emit ->
+            metered(actual.config).completeSuspend(actual, runController, emit).also { successfulRequest = actual }
+        }
+        successfulRequest?.let { current?.succeeded(it) }
+        return response
     }
 
     override fun complete(
@@ -93,7 +98,8 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
         val group = group(runController, request)
         val accounts = mutableMapOf<ModelConfig, MagpieAttemptRouter>()
         var current: MagpieAttemptRouter? = null
-        return ProviderClientFactory.gateway.execute(
+        var successfulRequest: ProviderRequest? = null
+        val response = ProviderClientFactory.gateway.execute(
             request, group, runController.isOnDeviceOnly,
             pool = { runController.preferredAlternates + NexoModelCatalog.cachedPool(request.config, requirements(request), group) },
             checkStop = runController::throwIfCancelled,
@@ -104,6 +110,10 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
             },
             failedAccount = { current?.failed(it) },
             onAttempt = { runController.onModelAttempt?.invoke(it) }, onEvent = onEvent,
-        ) { actual, emit -> metered(actual.config).complete(actual, runController, emit) }
+        ) { actual, emit ->
+            metered(actual.config).complete(actual, runController, emit).also { successfulRequest = actual }
+        }
+        successfulRequest?.let { current?.succeeded(it) }
+        return response
     }
 }

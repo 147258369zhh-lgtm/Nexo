@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.agent.network.GoProcessEnvironment
 import java.io.File
 
 /** guest 的 root 只是 UID 映射，宿主进程始终保留 App UID。 */
@@ -68,7 +69,13 @@ object ProotCommandBuilder {
         }
         val adbBinary = File(native, "libnexo_adb_exec.so")
         if (!isolateFromHostStorage && adbBinary.isFile && ':' !in adbBinary.absolutePath) {
-            bind(adbBinary.absolutePath, "/usr/local/bin/adb")
+            tempDirectory.mkdirs()
+            val adbShim = File(tempDirectory, "nexo-guest-adb")
+            val shimScript = "#!/bin/sh\nGOMEMLIMIT=${GoProcessEnvironment.MEMORY_LIMIT} GOGC=${GoProcessEnvironment.GC_PERCENT} exec /usr/local/lib/nexo-adb \"\$@\"\n"
+            if (!adbShim.isFile || adbShim.readText() != shimScript) adbShim.writeText(shimScript)
+            check(adbShim.setExecutable(true, false)) { "Cannot make guest adb shim executable" }
+            bind(adbBinary.absolutePath, "/usr/local/lib/nexo-adb")
+            bind(adbShim.absolutePath, "/usr/local/bin/adb")
         }
         if (!isolateFromHostStorage && publicStorageGranted && File("/storage/emulated/0").canRead()) {
             bind("/storage/emulated/0")

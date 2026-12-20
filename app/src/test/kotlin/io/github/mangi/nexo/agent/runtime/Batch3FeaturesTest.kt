@@ -7,6 +7,7 @@ import io.github.mangi.nexo.agent.control.NexoAppControlRegistry
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository
 import io.github.mangi.nexo.agent.memory.kb.KnowledgeDocumentConverter
 import io.github.mangi.nexo.agent.terminal.ProotCommandBuilder
+import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricModel
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
@@ -38,6 +39,7 @@ class Batch3FeaturesTest {
 
     @Before
     fun setUp() {
+        SettingsDataStore.init(context)
         AgentRunMetricsStore.flush()
         DatabaseRegistry.deleteAllForTests(context)
         AgentTokenPriceStore.resetForTests()
@@ -152,7 +154,8 @@ class Batch3FeaturesTest {
             assertTrue(payload.contains("libproot_exec.so"))
             assertTrue(payload.contains("adb version"))
             if (':' !in adb.absolutePath) {
-                assertTrue(payload.contains("${adb.absolutePath}:/usr/local/bin/adb"))
+                assertTrue(payload.contains("${adb.absolutePath}:/usr/local/lib/nexo-adb"))
+                assertTrue(payload.contains("nexo-guest-adb:/usr/local/bin/adb"))
             }
         } finally {
             proot.delete(); loader.delete(); adb.delete(); fakeNative.delete()

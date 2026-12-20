@@ -14,6 +14,9 @@ data class MagpieAccountEntry(
     val inFlight: Int = 0,
     val cooldownUntil: Long = 0L,
     val supportsCheckin: Boolean = false,
+    val routingOrder: Int? = null,
+    val routingSticky: Boolean = false,
+    val routingStrategy: String = MagpieRoutingConfig.STRATEGY_LEAST_INFLIGHT,
 ) {
     val displayLabel: String
         get() = alias.ifBlank { user }.ifBlank { providerName.ifBlank { agent } }
@@ -28,8 +31,15 @@ data class MagpieRoutingConfig(
         const val STRATEGY_LEAST_INFLIGHT = "least-inflight"
         const val STRATEGY_ROUND_ROBIN = "round-robin"
         const val STRATEGY_FILL_FIRST = "fill-first"
+        const val STRATEGY_SMART = "smart"
+        const val STRATEGY_PACE = "pace"
     }
 }
+
+data class MagpieCheckinSettings(
+    val platforms: Map<String, Boolean>,
+    val accounts: Map<String, Boolean>,
+)
 
 data class MagpieCheckinRecord(
     val agent: String,

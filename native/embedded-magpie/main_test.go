@@ -501,3 +501,14 @@ func TestResolveDaemonUpstreamAccountLabelRequiresMatchingKnownPin(t *testing.T)
 		t.Fatalf("mismatched platform must not yield an account, got %q", got)
 	}
 }
+
+func TestNexoMalformedSingleCheckinCannotBecomeBulk(t *testing.T) {
+	for _, body := range []string{"", "null", "{}", `{"user":null}`, `{"user":" "}`, `{"user":`, `{"user":""}{}`, `{"usr":"one","user":""}`} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/nexo-magpie/checkin/run", strings.NewReader(body))
+		handleDaemonControl(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid body %q returned %d", body, w.Code)
+		}
+	}
+}

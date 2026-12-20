@@ -3,6 +3,7 @@ package io.github.mangi.nexo.fork.tasks
 import io.github.zhh_lgtm.nexo.run.TaskRuntimeReceipt
 import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -61,7 +62,7 @@ class AgentTaskCoordinator(
 
     suspend fun tick(
         maxRuns: Int = DEFAULT_MAX_RUNS_PER_TICK,
-        afterClaims: suspend () -> Unit = {},
+        afterClaims: suspend (List<String>) -> Unit = {},
     ): AgentTaskSchedulerTickSummary {
         require(maxRuns > 0)
         return executionMutex.withLock {
@@ -78,8 +79,10 @@ class AgentTaskCoordinator(
             val failures = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
             supervisorScope {
                 val jobs = mutableListOf<Job>()
-                fun executeOwned(block: suspend () -> Unit) {
-                    jobs += launch(Dispatchers.IO) {
+                val claimed = mutableListOf<String>()
+                fun executeOwned(runId: String, block: suspend () -> Unit) {
+                    claimed += runId
+                    jobs += launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                         try {
                             block()
                         } catch (cancelled: CancellationException) {
@@ -98,7 +101,7 @@ class AgentTaskCoordinator(
                             run, definition, approval, ownerId, dispatch, now,
                             saturatingAdd(now, leaseDurationMillis), maxConcurrentRuns,
                         )) return@reconcileStepDecisions
-                    executeOwned {
+                    executeOwned(run.id) {
                         settleOnCancellation(run.id, dispatch) {
                             executeRunning(run.id, dispatch, "approved:$approval")
                         }
@@ -112,10 +115,11 @@ class AgentTaskCoordinator(
                         leaseExpiresAt = saturatingAdd(now, leaseDurationMillis),
                         maxConcurrentRuns = maxConcurrentRuns,
                     ) ?: break
-                    executeOwned { executeClaimed(claim) }
+                    executeOwned(claim.runId) { executeClaimed(claim) }
                 }
                 // Rearm after the claims are durable, before waiting for any runner to return.
-                afterClaims()
+                afterClaims(claimed)
+                jobs.forEach { it.start() }
                 jobs.forEach { it.join() }
             }
             failures.firstOrNull()?.let { throw it }

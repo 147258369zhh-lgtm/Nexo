@@ -181,28 +181,31 @@ abstract class AutomationEventMonitor(
         commands.logger.warn(
             "AutomationMonitorService foreground start rejected: type=${failure.javaClass.simpleName}",
         )
-        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") {
-            commands.setEnabled(this, false)
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelfResult(startId)
+            if (intent.getBooleanExtra("queued_stop", false) && commands.enabled(this)) return START_NOT_STICKY
+            if (stopSelfResult(startId)) {
+                getSharedPreferences("automation-monitor", 0).edit().putBoolean("enabled", false).apply()
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            }
             return START_NOT_STICKY
         }
-        if (foregroundStartRejected || (intent == null && !commands.enabled(this))) {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelfResult(startId)
+        if (foregroundStartRejected || !commands.enabled(this)) {
+            if (stopSelfResult(startId)) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            }
             return START_NOT_STICKY
         }
         return START_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        commands.running.value = false
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        stopSelf(startId)
+        if (stopSelfResult(startId)) {
+            commands.running.value = false
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        }
         super.onTimeout(startId, fgsType)
     }
 

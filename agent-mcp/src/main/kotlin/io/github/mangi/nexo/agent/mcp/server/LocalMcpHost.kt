@@ -75,7 +75,10 @@ class LocalMcpHost(private val service: Class<out LocalMcpService>) {
         configure(context) { it.copy(tlsAlias = alias) }
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    @Volatile internal var desiredEnabled = false
+        private set
+    @Synchronized fun setEnabled(context: Context, enabled: Boolean) {
+        desiredEnabled = enabled
         val intent = Intent(context, service)
         if (enabled) {
             if (runtime.value.address != null || runtime.value.starting) return
@@ -83,8 +86,9 @@ class LocalMcpHost(private val service: Class<out LocalMcpService>) {
             runCatching { checkNotNull(context.startForegroundService(intent.setAction(LocalMcpService.START))) }
                 .onFailure { stopped("系统未允许启动前台服务") }
         } else {
-            stopped()
-            context.stopService(intent)
+            // Keep the live server and its token until STOP is accepted. Deny access immediately.
+            runCatching { checkNotNull(context.startService(intent.setAction(LocalMcpService.STOP).putExtra("queued_stop", true))) }
+                .onFailure { stopped(); context.stopService(intent) }
         }
     }
     @Synchronized fun token(context: Context, rotate: Boolean = false): String {
@@ -92,7 +96,7 @@ class LocalMcpHost(private val service: Class<out LocalMcpService>) {
         secret = key.toByteArray()
         return key
     }
-    internal fun authorized(supplied: String) = runtime.value.address != null && McpServerAccess.matches(secret, supplied)
+    internal fun authorized(supplied: String) = desiredEnabled && runtime.value.address != null && McpServerAccess.matches(secret, supplied)
     internal fun listening(address: String) { runtime.value = McpHostState(address) }
     @Synchronized internal fun stopped(error: String? = null) {
         secret = byteArrayOf()

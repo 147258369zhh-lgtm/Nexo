@@ -13,6 +13,7 @@ internal class MagpieAttemptRouter(
     private val attempted = mutableSetOf<String>()
     private var returnedOriginal = false
     private var explicitPin = false
+    private var selectedSticky = false
 
     suspend fun select(request: ProviderRequest): ProviderRequest? {
         if (returnedOriginal) return null
@@ -53,20 +54,44 @@ internal class MagpieAttemptRouter(
             it.agent.equals(prefix, true) && it.enabled && it.lapsed.isBlank() && it.pin.isNotBlank() &&
                 it.cooldownUntil <= timestamp && it.pin !in attempted
         }
-        val sessionKey = "$prefix|${request.sessionId}"
+        val session = request.sessionId.trim()
+        val sessionKey = if (session.isEmpty()) null else "$prefix|$session"
         val chosen = synchronized(sharedLock) {
             cooldown.entries.removeAll { it.value <= timestamp }
             val healthy = candidates.filter { (cooldown["$prefix|${it.pin}"] ?: 0L) <= timestamp }
-            healthy.firstOrNull { it.pin == sticky[sessionKey] } ?: healthy.minByOrNull { it.inFlight }
+            val stickyEnabled = healthy.firstOrNull()?.routingSticky == true
+            val remembered = if (stickyEnabled && sessionKey != null) sticky[sessionKey] else null
+            healthy.firstOrNull { it.pin == remembered } ?: when (healthy.firstOrNull()?.routingStrategy) {
+                MagpieRoutingConfig.STRATEGY_ROUND_ROBIN -> {
+                    val cursor = roundRobin[prefix] ?: 0L
+                    if (healthy.isEmpty()) null else healthy[(cursor % healthy.size).toInt()].also {
+                        roundRobin[prefix] = (cursor + 1) % healthy.size
+                    }
+                }
+                MagpieRoutingConfig.STRATEGY_FILL_FIRST -> healthy.firstOrNull()
+                else -> healthy.filter { it.routingOrder != null }.minByOrNull { it.routingOrder!! }
+                    ?: healthy.minByOrNull { it.inFlight }
+            }
         }
         if (chosen == null) return null
         attempted.add(chosen.pin)
-        synchronized(sharedLock) {
-            if (sticky.size >= 512) sticky.clear()
-            sticky[sessionKey] = chosen.pin
-        }
+        selectedSticky = chosen.routingSticky
         val headers = config.customHeaders + CustomHeader("X-Magpie-Account", chosen.pin)
         return request.copy(config = request.config.copy(customHeaders = headers))
+    }
+
+    fun succeeded(request: ProviderRequest) {
+        val session = request.sessionId.trim()
+        if (explicitPin || !selectedSticky || session.isEmpty()) return
+        val pin = request.effectiveConfig.customHeaders.lastOrNull {
+            it.name.equals("X-Magpie-Account", true)
+        }?.value ?: return
+        if (pin !in attempted) return
+        val prefix = request.effectiveConfig.model.substringBefore('/', "").trim().lowercase()
+        synchronized(sharedLock) {
+            if (sticky.size >= 512) sticky.clear()
+            sticky["$prefix|$session"] = pin
+        }
     }
 
     fun failed(request: ProviderRequest) {
@@ -101,5 +126,6 @@ internal class MagpieAttemptRouter(
         val sharedLock = Any()
         val sticky = mutableMapOf<String, String>()
         val cooldown = mutableMapOf<String, Long>()
+        val roundRobin = mutableMapOf<String, Long>()
     }
 }

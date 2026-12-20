@@ -27,6 +27,7 @@ abstract class LocalMcpService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var launched = false
+    private var serverStartId = 0
     private val http by lazy {
         val audit = { tool: String, result: String -> host.audit(applicationContext, tool, result) }
         val dispatcher = McpServerDispatcher(
@@ -39,11 +40,15 @@ abstract class LocalMcpService : Service() {
             audit = audit,
             serverVersion = versionName,
         )
-        McpHttpServer(dispatcher, host::authorized, audit) { scope.launch { stop("本地 MCP 连接已中断") } }
+        McpHttpServer(dispatcher, host::authorized, audit) { scope.launch { stop(serverStartId, "本地 MCP 连接已中断") } }
     }
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != START) { stop(); return START_NOT_STICKY }
+        serverStartId = startId
+        if (intent?.action != START) {
+            if (intent?.getBooleanExtra("queued_stop", false) != true || !host.desiredEnabled) stop(startId)
+            return START_NOT_STICKY
+        }
         if (launched) return START_NOT_STICKY
         launched = true
         try {
@@ -52,7 +57,7 @@ abstract class LocalMcpService : Service() {
             )
             startForeground(ID, notification("正在建立本地连接"))
         } catch (_: Exception) {
-            stop("无法启动前台服务，请检查通知权限")
+            stop(serverStartId, "无法启动前台服务，请检查通知权限")
             return START_NOT_STICKY
         }
         scope.launch {
@@ -81,9 +86,9 @@ abstract class LocalMcpService : Service() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: java.net.BindException) {
-                stop("端口 8791 被占用，请释放端口后重试")
+                stop(serverStartId, "端口 8791 被占用，请释放端口后重试")
             } catch (_: Exception) {
-                stop(if (host.settings.value.tlsAlias != null) "请检查 Wi-Fi 和匹配当前地址的服务器证书" else "服务启动失败，请尝试重置令牌")
+                stop(serverStartId, if (host.settings.value.tlsAlias != null) "请检查 Wi-Fi 和匹配当前地址的服务器证书" else "服务启动失败，请尝试重置令牌")
             }
         }
         return START_NOT_STICKY
@@ -99,11 +104,12 @@ abstract class LocalMcpService : Service() {
             .addAction(Notification.Action.Builder(null, "停止服务", stop).build()).build()
     }
 
-    private fun stop(error: String? = null) {
+    private fun stop(startId: Int, error: String? = null) {
+        if (!stopSelfResult(startId)) return
+        scope.cancel()
         host.stopped(error)
         http.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
     override fun onDestroy() {
         scope.cancel()
@@ -113,7 +119,7 @@ abstract class LocalMcpService : Service() {
     }
     companion object {
         internal const val START = "io.github.zhh_lgtm.nexo.LOCAL_MCP_START"
-        private const val STOP = "io.github.zhh_lgtm.nexo.LOCAL_MCP_STOP"
+        internal const val STOP = "io.github.zhh_lgtm.nexo.LOCAL_MCP_STOP"
         private const val CHANNEL = "nexo_local_mcp"
         private const val ID = 8791
     }

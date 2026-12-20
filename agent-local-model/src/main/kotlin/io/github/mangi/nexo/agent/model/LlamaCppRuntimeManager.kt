@@ -51,12 +51,16 @@ object LlamaCppRuntimeManager : LocalTextEngine {
     @Volatile private var busy: Boolean = false
     @Volatile private var requestJournal: GgufRequestJournal? = null
 
+    @Synchronized
     fun initialize(context: Context) {
-        appContext = context.applicationContext
-        NexoLocalEngines.bindContext(context.applicationContext)
-        NexoLocalEngines.catalog.init(context.applicationContext)
-        NexoLocalEngines.crashGuard.initialize(context.applicationContext)
-        requestJournal = GgufRequestJournal(GgufFileRequestJournalPersistence(context.applicationContext))
+        synchronized(NexoLocalEngines) {
+            if (requestJournal != null) return
+            appContext = context.applicationContext
+            NexoLocalEngines.bindContext(context.applicationContext)
+            NexoLocalEngines.catalog.init(context.applicationContext)
+            NexoLocalEngines.crashGuard.initialize(context.applicationContext)
+            requestJournal = GgufRequestJournal(GgufFileRequestJournalPersistence(context.applicationContext))
+        }
     }
 
     override fun activeRecordId(): String? = active?.takeIf { it.session.alive }?.recordId
@@ -68,6 +72,7 @@ object LlamaCppRuntimeManager : LocalTextEngine {
         recordId: String,
         launchKind: NativeLaunchKind,
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
+        initialize(NexoLocalEngines.requireContext())
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
             LocalModelRuntimeStateHost.runtime.value
@@ -441,6 +446,10 @@ object LlamaCppRuntimeManager : LocalTextEngine {
                     }
                 }
             }.distinct()
+            if (ggufGpuLayers(performance.availableRamBytes) == 0) {
+                candidates = candidates.filterNot { it == LocalRuntimeBackendPolicy.GPU }
+                    .ifEmpty { listOf(LocalRuntimeBackendPolicy.CPU) }
+            }
             if (NexoLocalEngines.crashGuard.gpuRequiresCpuFallback(descriptor.record, NativeModelEngine.LLAMA_CPP)) {
                 candidates = candidates.filterNot { it == LocalRuntimeBackendPolicy.GPU }
                     .ifEmpty { listOf(LocalRuntimeBackendPolicy.CPU) }
@@ -487,7 +496,7 @@ object LlamaCppRuntimeManager : LocalTextEngine {
                     val gpu = candidate == LocalRuntimeBackendPolicy.GPU
                     NexoLocalEngines.crashGuard.phase(attempt, "native-load")
                     val metadata = session.load(descriptor.file.absolutePath, effectiveSettings.contextWindow,
-                        effectiveSettings.threads, if (gpu) GPU_ALL_LAYERS else 0) { percent ->
+                        effectiveSettings.threads, if (gpu) ggufGpuLayers(performance.availableRamBytes) else 0) { percent ->
                         if (!loadContext.isActive || runController?.isCancelled == true) return@load false
                         startup.publish(LocalModelRuntimeSnapshot(
                             recordId = recordId,
@@ -829,8 +838,14 @@ object LlamaCppRuntimeManager : LocalTextEngine {
         val loadDurationMs: Long,
     )
 
-    private const val GPU_ALL_LAYERS = 999
     private const val WARM_UP_TIMEOUT_MS = 60_000L
 }
 
 private fun Double.formatRate(): String = String.format(Locale.US, "%.1f", this)
+
+internal fun ggufGpuLayers(availableRamBytes: Long): Int = when {
+    availableRamBytes >= 8L * 1024 * 1024 * 1024 -> 8
+    availableRamBytes >= 4L * 1024 * 1024 * 1024 -> 4
+    availableRamBytes >= 2L * 1024 * 1024 * 1024 -> 1
+    else -> 0
+}

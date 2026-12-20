@@ -15,7 +15,7 @@ open class AutomationMonitorCommands(
 ) {
     val running = MutableStateFlow(false)
     fun enabled(context: Context) = context.getSharedPreferences("automation-monitor", 0).getBoolean("enabled", false)
-    fun setEnabled(context: Context, enabled: Boolean) {
+    @Synchronized fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences("automation-monitor", 0).edit().putBoolean("enabled", enabled).apply()
         if (enabled) {
             try {
@@ -25,7 +25,10 @@ open class AutomationMonitorCommands(
                 context.getSharedPreferences("automation-monitor", 0).edit().putBoolean("enabled", false).apply()
                 throw failure
             }
-        } else context.stopService(Intent(context, service))
+        } else {
+            val intent = Intent(context, service).setAction("stop").putExtra("queued_stop", true)
+            runCatching { context.startService(intent) }.onFailure { context.stopService(intent) }
+        }
     }
 
     /** Auto-enables real-time monitoring when the user enables an event-driven task. */

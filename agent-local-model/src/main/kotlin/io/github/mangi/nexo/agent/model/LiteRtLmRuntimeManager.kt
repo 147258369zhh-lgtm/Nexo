@@ -56,13 +56,17 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
     @Volatile private var busy: Boolean = false
     @Volatile private var runJournal: LiteRtRunJournal? = null
 
+    @Synchronized
     fun initialize(context: Context) {
-        appContext = context.applicationContext
-        NexoLocalEngines.bindContext(context.applicationContext)
-        NexoLocalEngines.catalog.init(context.applicationContext)
-        NexoLocalEngines.crashGuard.initialize(context.applicationContext)
-        QualcommNpuRuntimeManager.initialize(context.applicationContext)
-        runJournal = LiteRtRunJournal(LiteRtRunFilePersistence(context.applicationContext))
+        synchronized(NexoLocalEngines) {
+            if (runJournal != null) return
+            appContext = context.applicationContext
+            NexoLocalEngines.bindContext(context.applicationContext)
+            NexoLocalEngines.catalog.init(context.applicationContext)
+            NexoLocalEngines.crashGuard.initialize(context.applicationContext)
+            QualcommNpuRuntimeManager.initialize(context.applicationContext)
+            runJournal = LiteRtRunJournal(LiteRtRunFilePersistence(context.applicationContext))
+        }
     }
 
     override fun activeRecordId(): String? = active?.takeIf { it.engine.alive }?.recordId
@@ -74,6 +78,7 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
         recordId: String,
         launchKind: NativeLaunchKind,
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
+        initialize(NexoLocalEngines.requireContext())
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
             LocalModelRuntimeStateHost.runtime.value

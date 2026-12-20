@@ -496,7 +496,7 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
             try {
                 val snap = EmbeddedMagpieDaemon.runCheckins(
                     agent = account.agent,
-                    user = account.user,
+                    user = account.pin.ifBlank { account.uid.ifBlank { account.user } },
                     force = true,
                     includeGrowthTasks = includeGrowthTasks,
                 )

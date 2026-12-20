@@ -54,9 +54,11 @@ class MagpieAttemptRouterTest {
 
     @Test
     fun stickySelectionAndCooldownApplyAcrossCalls() = runBlocking {
-        val entries = listOf(account("workbuddy/sticky-a"), account("workbuddy/sticky-b"))
+        val entries = listOf(account("workbuddy/sticky-a").copy(routingSticky = true), account("workbuddy/sticky-b").copy(routingSticky = true))
         val input = request(session = "sticky-test")
-        val first = MagpieAttemptRouter(accounts = { entries }, now = { 2000L }).select(input)!!
+        val firstRouter = MagpieAttemptRouter(accounts = { entries }, now = { 2000L })
+        val first = firstRouter.select(input)!!
+        firstRouter.succeeded(first)
         val nextRouter = MagpieAttemptRouter(accounts = { entries.reversed() }, now = { 2000L })
         val next = nextRouter.select(input)!!
         assertEquals(first.config.customHeaders.last().value, next.config.customHeaders.last().value)
@@ -85,6 +87,48 @@ class MagpieAttemptRouterTest {
         work.failed(first)
         val qoder = MagpieAttemptRouter(now = { 6000L }, cachedAccounts = { listOf(account(pin, "qoder")) })
         assertEquals(pin, qoder.selectCached(request("qoder/model", "platform-cooldown"))!!.config.customHeaders.last().value)
+    }
+
+    @Test
+    fun daemonRoutingOrderControlsAutomaticPinAndRetry() = runBlocking {
+        val entries = listOf(account("workbuddy/order-a").copy(routingOrder = 1), account("workbuddy/order-b").copy(routingOrder = 0))
+        val router = MagpieAttemptRouter(accounts = { entries }, now = { 9000L })
+        val input = request(session = "routing-order")
+        val first = router.select(input)!!
+        assertEquals("workbuddy/order-b", first.config.customHeaders.last().value)
+        router.failed(first)
+        assertEquals("workbuddy/order-a", router.select(input)!!.config.customHeaders.last().value)
+    }
+
+    @Test
+    fun roundRobinAndStickyRespectConfigurationAndEmptySessions() = runBlocking {
+        val entries = listOf(account("rr/a"), account("rr/b")).map {
+            it.copy(routingStrategy = MagpieRoutingConfig.STRATEGY_ROUND_ROBIN, routingSticky = true)
+        }
+        val firstRouter = MagpieAttemptRouter(accounts = { entries })
+        val first = firstRouter.select(request(session = "rr-session"))!!
+        firstRouter.succeeded(first)
+        val same = MagpieAttemptRouter(accounts = { entries }).select(request(session = "rr-session"))!!
+        assertEquals(first.config.customHeaders.last().value, same.config.customHeaders.last().value)
+        val empty1 = MagpieAttemptRouter(accounts = { entries })
+        val selected1 = empty1.select(request(session = ""))!!
+        empty1.succeeded(selected1)
+        val selected2 = MagpieAttemptRouter(accounts = { entries }).select(request(session = ""))!!
+        org.junit.Assert.assertNotEquals(selected1.config.customHeaders.last().value, selected2.config.customHeaders.last().value)
+        val disabled = entries.map { it.copy(routingSticky = false) }
+        val disabled1 = MagpieAttemptRouter(accounts = { disabled }).select(request(session = "rr-session"))!!
+        val disabled2 = MagpieAttemptRouter(accounts = { disabled }).select(request(session = "rr-session"))!!
+        org.junit.Assert.assertNotEquals(disabled1.config.customHeaders.last().value, disabled2.config.customHeaders.last().value)
+    }
+
+    @Test
+    fun fillFirstDoesNotBindUntilSuccess() = runBlocking {
+        val entries = listOf(account("fill/a"), account("fill/b")).map {
+            it.copy(routingStrategy = MagpieRoutingConfig.STRATEGY_FILL_FIRST, routingSticky = true)
+        }
+        val first = MagpieAttemptRouter(accounts = { entries }).select(request(session = "fill-session"))!!
+        val reversed = MagpieAttemptRouter(accounts = { entries.reversed() }).select(request(session = "fill-session"))!!
+        org.junit.Assert.assertNotEquals(first.config.customHeaders.last().value, reversed.config.customHeaders.last().value)
     }
 
 }

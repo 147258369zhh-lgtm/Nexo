@@ -4,6 +4,7 @@ import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.mangi.nexo.agent.device.RootAccess
+import io.github.mangi.nexo.agent.network.GoProcessEnvironment
 import java.io.File
 
 interface TerminalHost {
@@ -57,7 +58,7 @@ object TerminalRuntime {
             .takeIf { it.isFile } ?: return null
         val binDir = File(context.filesDir, "terminal-bin").apply { mkdirs() }
         val shim = File(binDir, "adb")
-        val script = "#!/system/bin/sh\nexec '${adbExec.absolutePath.replace("'", "'\\''")}' \"\$@\"\n"
+        val script = "#!/system/bin/sh\nGOMEMLIMIT=${GoProcessEnvironment.MEMORY_LIMIT} GOGC=${GoProcessEnvironment.GC_PERCENT} exec '${adbExec.absolutePath.replace("'", "'\\''")}' \"\$@\"\n"
         runCatching {
             if (!shim.isFile || shim.readText() != script) {
                 shim.writeText(script, Charsets.UTF_8)

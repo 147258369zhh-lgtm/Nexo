@@ -19,8 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Optional daily WorkManager job that runs automatic check-ins for eligible Magpie CN accounts
- * (e.g. WorkBuddy CN). The embedded daemon maintains a daily intent fence.
+ * Optional daily WorkManager job for eligible Magpie accounts, including both WorkBuddy regions.
+ * The embedded daemon maintains a daily intent fence.
  */
 internal class MagpieDailyCheckinWorker(
     appContext: Context,
@@ -50,13 +50,21 @@ internal class MagpieDailyCheckinWorker(
             } catch (failure: Exception) {
                 AndroidAgentLogger.warn("Magpie quota refresh failed: ${failure.message}")
             }
-            Result.success()
+            if (shouldRetryCheckins(snap.records.map { it.outcome }, runAttemptCount)) {
+                Result.retry()
+            } else {
+                Result.success()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (err: Throwable) {
             AndroidAgentLogger.warn("MagpieDailyCheckinWorker failed: ${err.message}")
-            Result.retry()
+            if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
         }
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 3
     }
 }
 
@@ -115,3 +123,6 @@ internal object MagpieDailyCheckinScheduler {
         return Duration.between(nowLocal, next).toMillis().coerceAtLeast(60_000L)
     }
 }
+
+internal fun shouldRetryCheckins(outcomes: List<String>, attempt: Int): Boolean =
+    attempt < 3 && outcomes.any { it == "failed" }

@@ -471,6 +471,7 @@ func startNexoTraeCNSignIn(siteParam string) (SignInState, error) {
 	sess, ctx = newNexoCNSignInSession(NexoTraeCNID, authPage, "", true, handleCallbackURL)
 
 	srv := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")

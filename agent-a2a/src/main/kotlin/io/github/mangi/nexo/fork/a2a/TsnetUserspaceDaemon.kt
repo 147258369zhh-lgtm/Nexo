@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.fork.a2a
 
+import io.github.mangi.nexo.agent.network.GoProcessEnvironment
 import io.github.zhh_lgtm.nexo.kernel.api.A2ATunnelConfig
 import io.github.zhh_lgtm.nexo.kernel.api.A2ATunnelKind
 import io.github.zhh_lgtm.nexo.kernel.api.A2ATunnelState
@@ -95,6 +96,7 @@ object SystemTsnetProcessSpawner : TsnetProcessSpawner {
         val pb = ProcessBuilder(command).apply {
             workingDir?.takeIf(File::isDirectory)?.let { directory(it) }
             environment().putAll(env)
+            GoProcessEnvironment.applyTo(environment())
             redirectErrorStream(true)
         }
         val process = pb.start()

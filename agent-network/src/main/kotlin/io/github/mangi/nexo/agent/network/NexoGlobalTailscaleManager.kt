@@ -798,6 +798,7 @@ class NexoGlobalTailscaleManager(
             authKey: String?,
             systemProxyUrl: String?,
         ): Map<String, String> = linkedMapOf<String, String>().apply {
+            GoProcessEnvironment.applyTo(this)
             put("HOME", stateDirPath)
             put("XDG_CONFIG_HOME", stateDirPath)
             put("XDG_CACHE_HOME", cacheDirPath)

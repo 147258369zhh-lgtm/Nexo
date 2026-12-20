@@ -101,6 +101,8 @@ class Wave5PolishAndFixesTest {
             systemProxyUrl = "http://127.0.0.1:7890",
         )
         assertEquals("/system", env["ANDROID_ROOT"])
+        assertEquals("64MiB", env["GOMEMLIMIT"])
+        assertEquals("50", env["GOGC"])
         assertTrue(env["SSL_CERT_DIR"].orEmpty().contains("/apex/com.android.conscrypt/cacerts"))
         assertEquals("http://127.0.0.1:7890", env["HTTPS_PROXY"])
         assertTrue(env["NO_PROXY"].orEmpty().contains("127.0.0.1"))

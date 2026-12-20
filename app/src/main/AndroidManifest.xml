@@ -185,8 +185,7 @@
             <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
         </provider>
 
-        <!-- WorkManager 的 SystemForegroundService 未声明前台服务类型；targetSdk 34+ 下不补这一行
-             setForeground(dataSync) 会被系统拒绝，本地模型下载与后台任务会直接失败。 -->
+        <!-- WorkManager 使用 dataSync 执行模型下载及短时调度，长任务交由执行服务持有。 -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

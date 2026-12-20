@@ -19,6 +19,18 @@ class TsnetUserspaceDaemonTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test fun systemSpawnerAppliesLimitsToActualChild() {
+        org.junit.Assume.assumeTrue(File("/bin/sh").canExecute())
+        val process = SystemTsnetProcessSpawner.spawn(
+            listOf("/bin/sh", "-c", "printf '%s %s %s' \"\$GOMEMLIMIT\" \"\$GOGC\" \"\$NEXO_TEST\""),
+            null,
+            mapOf("GOMEMLIMIT" to "1GiB", "GOGC" to "off", "NEXO_TEST" to "preserved"),
+        )
+        assertEquals("64MiB 50 preserved", process.outputStream().bufferedReader().readText())
+        assertTrue(process.waitFor(5000))
+        assertEquals(0, process.exitCodeOrNull())
+    }
+
     private class FakeTsnetProcess(
         outputLines: List<String>,
         private val stayAlive: Boolean = true,

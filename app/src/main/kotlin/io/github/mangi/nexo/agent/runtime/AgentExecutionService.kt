@@ -22,6 +22,10 @@ import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.core.NexoUiContract
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 只在用户任务存活期间持有前台执行生命周期；进程被系统停止后不重放任务。 */
 internal open class AgentExecutionService : Service() {
@@ -30,6 +34,7 @@ internal open class AgentExecutionService : Service() {
     }
     private val owner = ownerSequence.incrementAndGet()
     private var foregroundActive = false
+    private var latestStartId = 0
     @Volatile private var startRejected = false
     private val petPrefListener: () -> Unit = {
         mainHandler.post { if (instance === this && foregroundActive) refreshNotification() }
@@ -67,6 +72,8 @@ internal open class AgentExecutionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+        leases.attachOwner(owner)
         when (intent?.action) {
             ACTION_STOP -> stopTasks()
             ACTION_GUI_PAUSE, ACTION_GUI_RESUME -> {
@@ -78,6 +85,9 @@ internal open class AgentExecutionService : Service() {
             else -> {
                 startRejected = false
                 ensureForeground()
+                intent?.getStringExtra(EXTRA_HANDOFF_ID)?.let { id ->
+                    pendingHandoffs.remove(id)?.complete(foregroundActive)
+                }
                 refreshNotification()
             }
         }
@@ -97,6 +107,7 @@ internal open class AgentExecutionService : Service() {
     }
 
     private fun stopTasks(startFailed: Boolean = false) {
+        if (startFailed) pendingHandoffs.values.forEach { it.complete(false) }
         val callbacks = leases.drain(startFailed)
         stopQueue.submit(callbacks) {
             mainHandler.post { if (instance === this) refreshNotification() }
@@ -105,9 +116,10 @@ internal open class AgentExecutionService : Service() {
 
     private fun refreshNotification() {
         if (leases.closeOwnerIfIdle(owner)) {
-            foregroundActive = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (latestStartId != 0 && stopSelfResult(latestStartId)) {
+                foregroundActive = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
         } else {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         }
@@ -196,6 +208,8 @@ internal open class AgentExecutionService : Service() {
         private const val ACTION_GUI_PAUSE = "nexo.execution.QUIET_GUI_PAUSE"
         private const val ACTION_GUI_RESUME = "nexo.execution.QUIET_GUI_RESUME"
         private const val ACTION_STOP = "io.github.mangi.nexo.action.STOP_USER_EXECUTION"
+        private const val EXTRA_HANDOFF_ID = "execution_handoff_id"
+        private val pendingHandoffs = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
         private const val BRAND_ACCENT_COLOR = 0xFF3482FF.toInt()
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
@@ -280,6 +294,36 @@ internal open class AgentExecutionService : Service() {
         fun release(id: String) {
             leases.release(id)
             mainHandler.post { instance?.refreshNotification() }
+        }
+
+        internal suspend fun acquireForHandoff(context: Context, id: String, onStop: () -> Unit): Boolean {
+            val acknowledgement = CompletableDeferred<Boolean>()
+            pendingHandoffs[id] = acknowledgement
+            // A failed promotion rejects the pending acknowledgement above. Only a
+            // real stop should consume the durable claims on the stop queue.
+            if (!leases.acquire(id, allowBoundFallback = true, onStop = {
+                    try {
+                        onStop()
+                    } finally {
+                        acknowledgement.complete(false)
+                    }
+                })) {
+                pendingHandoffs.remove(id, acknowledgement)
+                return false
+            }
+            try {
+                val intent = Intent(context.applicationContext, AgentExecutionService::class.java)
+                    .putExtra(EXTRA_HANDOFF_ID, id)
+                context.applicationContext.startForegroundService(intent)
+                return withTimeoutOrNull(10_000L) { acknowledgement.await() } == true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: RuntimeException) {
+                AndroidAgentLogger.warn("Execution service handoff rejected: type=${failure.safeLogType()}")
+                return false
+            } finally {
+                pendingHandoffs.remove(id, acknowledgement)
+            }
         }
     }
 }

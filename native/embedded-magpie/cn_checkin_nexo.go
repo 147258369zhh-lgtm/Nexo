@@ -32,7 +32,7 @@ type NexoCheckinRecord struct {
 	Alias        string  `json:"alias,omitempty"`
 	Pin          string  `json:"pin"`
 	Day          string  `json:"day"`     // local YYYY-MM-DD
-	Outcome      string  `json:"outcome"` // pending, claimed, done, own-app, ineligible, inactive, failed, unsupported
+	Outcome      string  `json:"outcome"` // pending, claimed, done, action_required, own-app, ineligible, inactive, failed, unsupported
 	Credit       float64 `json:"credit,omitempty"`
 	Streak       int     `json:"streak,omitempty"`
 	Message      string  `json:"message,omitempty"`
@@ -59,17 +59,19 @@ func nexoCheckinStatePath() string {
 	return filepath.Join(filepath.Dir(Path()), "nexo-cn-checkin-state.json")
 }
 
-func nexoReadCheckinStateLocked() map[string]NexoCheckinRecord {
+func nexoReadCheckinStateLocked() (map[string]NexoCheckinRecord, error) {
 	out := map[string]NexoCheckinRecord{}
 	raw, err := os.ReadFile(nexoCheckinStatePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return nil, err
 	}
-	_ = json.Unmarshal(raw, &out)
-	if out == nil {
-		return map[string]NexoCheckinRecord{}
+	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
+		return nil, errors.New("invalid check-in state")
 	}
-	return out
+	return out, nil
 }
 
 func nexoWriteCheckinStateLocked(st map[string]NexoCheckinRecord) error {
@@ -88,10 +90,98 @@ func nexoWriteCheckinStateLocked(st map[string]NexoCheckinRecord) error {
 	return os.Rename(tmp, path)
 }
 
+// NexoCheckinSettings stores exclusions from bulk and scheduled check-ins.
+// Missing entries remain enabled for compatibility with existing installations.
+type NexoCheckinSettings struct {
+	Platforms map[string]bool `json:"platforms"`
+	Accounts  map[string]bool `json:"accounts"`
+}
+
+func (s NexoCheckinSettings) platformEnabled(agent string) bool {
+	enabled, present := s.Platforms[agent]
+	return !present || enabled
+}
+
+func (s NexoCheckinSettings) accountEnabled(key string) bool {
+	enabled, present := s.Accounts[key]
+	return !present || enabled
+}
+
+func nexoReadCheckinSettingsLocked() (NexoCheckinSettings, error) {
+	s := NexoCheckinSettings{Platforms: map[string]bool{}, Accounts: map[string]bool{}}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(Path()), "nexo-checkin-settings.json"))
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return s, err
+	}
+	if s.Platforms == nil {
+		s.Platforms = map[string]bool{}
+	}
+	if s.Accounts == nil {
+		s.Accounts = map[string]bool{}
+	}
+	return s, nil
+}
+
+func NexoGetCheckinSettings() (NexoCheckinSettings, error) {
+	nexoCheckinMu.Lock()
+	defer nexoCheckinMu.Unlock()
+	return nexoReadCheckinSettingsLocked()
+}
+
+// NexoSetCheckinEnabled changes one platform or one stable account key atomically.
+func NexoSetCheckinEnabled(agent, user string, enabled bool) (NexoCheckinSettings, error) {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	user = strings.TrimSpace(user)
+	if !NexoAgentSupportsCheckin(agent) {
+		return NexoCheckinSettings{}, errors.New("unsupported check-in platform")
+	}
+	key := ""
+	if user != "" {
+		rec, ok := nexoUniqueAccount(listNexoCNRecords(agent), agent, user)
+		if !ok {
+			return NexoCheckinSettings{}, errors.New("check-in account not found or ambiguous")
+		}
+		key = rec.stableKey()
+	}
+	nexoCheckinMu.Lock()
+	defer nexoCheckinMu.Unlock()
+	s, err := nexoReadCheckinSettingsLocked()
+	if err != nil {
+		return s, err
+	}
+	if key == "" {
+		s.Platforms[agent] = enabled
+	} else {
+		s.Accounts[key] = enabled
+	}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return s, err
+	}
+	path := filepath.Join(filepath.Dir(Path()), "nexo-checkin-settings.json")
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return s, err
+	}
+	tmp := path + ".tmp"
+	if err = os.WriteFile(tmp, raw, 0o600); err != nil {
+		return s, err
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		return s, err
+	}
+	return s, nil
+}
+
 // NexoAgentSupportsCheckin reports whether an agent has a check-in implementation.
 func NexoAgentSupportsCheckin(agent string) bool {
 	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case NexoWorkBuddyID, NexoTraeCNID, NexoQoderCNID, NexoQoderID, NexoZCodeID:
+	case NexoWorkBuddyID, NexoWorkBuddyAIID, NexoTraeCNID, NexoQoderCNID, NexoQoderID, NexoZCodeID:
 		return true
 	default:
 		return false
@@ -105,7 +195,7 @@ func NexoCNCheckinStatus() []NexoCheckinRecord {
 	records := listNexoCNRecords("")
 
 	nexoCheckinMu.Lock()
-	saved := nexoReadCheckinStateLocked()
+	saved, stateErr := nexoReadCheckinStateLocked()
 	nexoCheckinMu.Unlock()
 
 	out := make([]NexoCheckinRecord, 0, len(records))
@@ -123,6 +213,9 @@ func NexoCNCheckinStatus() []NexoCheckinRecord {
 			continue
 		}
 		outcome := "idle"
+		if stateErr != nil {
+			outcome = "pending"
+		}
 		if !supported {
 			outcome = "unsupported"
 		}
@@ -154,13 +247,29 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 	userFilter = strings.TrimSpace(userFilter)
 	today := nexoCheckinNowFunc().In(time.Local).Format("2006-01-02")
 
-	records := listEnabledNexoCNRecords(agentFilter)
+	records := listNexoCNRecords(agentFilter)
+	settings := NexoCheckinSettings{}
+	if userFilter != "" {
+		rec, ok := nexoUniqueAccount(records, agentFilter, userFilter)
+		if !ok || !rec.On || !NexoAgentSupportsCheckin(rec.Agent) {
+			return []NexoCheckinRecord{{Agent: agentFilter, Day: today, Outcome: CheckinFailed, Message: "签到账号不可用或不唯一，未发送领取请求"}}
+		}
+		records = []nexoCNRecord{rec}
+	} else {
+		nexoCheckinMu.Lock()
+		var err error
+		settings, err = nexoReadCheckinSettingsLocked()
+		nexoCheckinMu.Unlock()
+		if err != nil {
+			return []NexoCheckinRecord{{Outcome: CheckinFailed, Message: "无法读取签到设置：" + err.Error()}}
+		}
+	}
 	var targets []nexoCNRecord
 	for _, r := range records {
-		if !NexoAgentSupportsCheckin(r.Agent) {
+		if userFilter == "" && (!settings.platformEnabled(r.Agent) || !settings.accountEnabled(r.stableKey())) {
 			continue
 		}
-		if userFilter != "" && !strings.EqualFold(r.User, userFilter) && !strings.EqualFold(r.UID, userFilter) && !strings.EqualFold(r.Alias, userFilter) {
+		if !r.On || !NexoAgentSupportsCheckin(r.Agent) {
 			continue
 		}
 		targets = append(targets, r)
@@ -179,20 +288,31 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 
 			// Check durable local-day state before hitting the network.
 			nexoCheckinMu.Lock()
-			saved := nexoReadCheckinStateLocked()
+			saved, stateErr := nexoReadCheckinStateLocked()
+			if stateErr != nil {
+				nexoCheckinMu.Unlock()
+				results[idx] = NexoCheckinRecord{Agent: rec.Agent, User: rec.User, Day: today, Outcome: "pending", Message: "无法读取签到保护记录，未发送领取请求", Supported: true}
+				return
+			}
 			prev, hasPrev := saved[key]
 			if nexoCheckinActive[key] {
 				nexoCheckinMu.Unlock()
 				results[idx] = prev
 				return
 			}
-			if hasPrev && prev.Day == today && !force {
+			if hasPrev && prev.Day == today {
 				switch prev.Outcome {
 				case "pending", CheckinClaimed, CheckinDone, CheckinOwnApp, CheckinIneligible, CheckinInactive:
+					// A manual force must never bypass a potentially submitted claim.
 					prev.ProviderName = NexoCNDisplayName(rec.Agent)
 					prev.Alias = rec.Alias
 					prev.Pin = rec.pinID()
 					prev.Supported = true
+					nexoCheckinMu.Unlock()
+					results[idx] = prev
+					return
+				}
+				if prev.Outcome == CheckinActionRequired && !force {
 					nexoCheckinMu.Unlock()
 					results[idx] = prev
 					return
@@ -244,10 +364,13 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 			got.Supported = true
 
 			nexoCheckinMu.Lock()
-			latest := nexoReadCheckinStateLocked()
-			latest[key] = got
-			if err := nexoWriteCheckinStateLocked(latest); err != nil {
-				got.Outcome = CheckinFailed
+			latest, stateErr := nexoReadCheckinStateLocked()
+			if stateErr == nil {
+				latest[key] = got
+				stateErr = nexoWriteCheckinStateLocked(latest)
+			}
+			if stateErr != nil {
+				got.Outcome = "pending"
 				got.Message = "无法保存签到结果，请检查保护记录"
 			}
 			delete(nexoCheckinActive, key)
@@ -274,7 +397,7 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 
 func runSingleNexoCNCheckin(ctx context.Context, rec nexoCNRecord, includeGrowthTasks bool) NexoCheckinRecord {
 	switch rec.Agent {
-	case NexoWorkBuddyID:
+	case NexoWorkBuddyID, NexoWorkBuddyAIID:
 		return runNexoWorkBuddyCheckin(ctx, rec, includeGrowthTasks)
 	case NexoTraeCNID:
 		return runNexoTraeCNCheckin(ctx, rec)
@@ -291,13 +414,16 @@ func runNexoWorkBuddyCheckin(ctx context.Context, rec nexoCNRecord, includeGrowt
 	site := nexoWBSiteFor(rec.Agent)
 	var a nexoWBAuth
 	if json.Unmarshal(rec.Auth, &a) != nil || a.Access == "" {
-		return NexoCheckinRecord{Outcome: CheckinFailed, Message: "缺少 WorkBuddy 登录凭证"}
+		return NexoCheckinRecord{Outcome: CheckinActionRequired, Message: "缺少 WorkBuddy 登录凭证"}
 	}
 	a, err := refreshNexoWBAuth(ctx, site, a, rec.User, false)
 	if err != nil {
 		return NexoCheckinRecord{Outcome: CheckinFailed, Message: err.Error()}
 	}
-	client := cnHTTPClient(15 * time.Second)
+	return runNexoWorkBuddyCheckinWithClient(ctx, site, a, cnHTTPClient(15*time.Second))
+}
+
+func runNexoWorkBuddyCheckinWithClient(ctx context.Context, site nexoWBSite, a nexoWBAuth, client *http.Client) NexoCheckinRecord {
 	doWB := func(path string, dst any) (int, int, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(site.endpointFor(a), "/")+path, bytes.NewReader([]byte("{}")))
 		if err != nil {
@@ -311,22 +437,71 @@ func runNexoWorkBuddyCheckin(ctx context.Context, rec nexoCNRecord, includeGrowt
 			return 0, 0, err
 		}
 		defer res.Body.Close()
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		if readErr != nil {
+			return res.StatusCode, 0, readErr
+		}
 		var env struct {
 			Code json.Number     `json:"code"`
 			Msg  string          `json:"msg"`
 			Data json.RawMessage `json:"data"`
 		}
-		_ = json.Unmarshal(raw, &env)
-		bizCode, _ := env.Code.Int64()
+		if err := json.Unmarshal(raw, &env); err != nil || env.Code == "" {
+			return res.StatusCode, 0, errors.New("无效的 WorkBuddy 响应")
+		}
+		bizCode, err := env.Code.Int64()
+		if err != nil {
+			return res.StatusCode, 0, errors.New("无效的 WorkBuddy 状态码")
+		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			return res.StatusCode, int(bizCode), fmt.Errorf("%s", firstNonEmpty(env.Msg, fmt.Sprintf("HTTP %d", res.StatusCode)))
 		}
 		if bizCode != 0 {
 			return res.StatusCode, int(bizCode), errors.New(firstNonEmpty(env.Msg, fmt.Sprintf("code %d", bizCode)))
 		}
-		if dst != nil && len(env.Data) > 0 && string(env.Data) != "null" {
-			_ = json.Unmarshal(env.Data, dst)
+		if dst != nil && (len(env.Data) == 0 || string(env.Data) == "null") {
+			return res.StatusCode, 0, errors.New("WorkBuddy 响应缺少数据")
+		}
+		if path == "/v2/billing/meter/checkin-activity-status" || path == "/v2/billing/meter/daily-checkin" {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(env.Data, &fields); err != nil || fields == nil {
+				return res.StatusCode, 0, errors.New("WorkBuddy 响应数据无效")
+			}
+			if path == "/v2/billing/meter/checkin-activity-status" {
+				var active *bool
+				if err := json.Unmarshal(fields["active"], &active); err != nil || active == nil {
+					return res.StatusCode, 0, errors.New("WorkBuddy 签到状态不完整")
+				}
+				var checked *bool
+				for _, key := range []string{"today_checked_in", "todayCheckedIn"} {
+					if raw, ok := fields[key]; ok {
+						var value *bool
+						if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+							return res.StatusCode, 0, errors.New("WorkBuddy 签到状态不完整")
+						}
+						if checked == nil || *value {
+							checked = value
+						}
+					}
+				}
+				if checked == nil {
+					return res.StatusCode, 0, errors.New("WorkBuddy 签到状态不完整")
+				}
+				fields["today_checked_in"], _ = json.Marshal(*checked)
+			}
+			for snake, camel := range map[string]string{"daily_credit": "dailyCredit", "today_credit": "todayCredit", "streak_days": "streakDays"} {
+				if _, ok := fields[snake]; !ok {
+					if value, exists := fields[camel]; exists {
+						fields[snake] = value
+					}
+				}
+			}
+			env.Data, _ = json.Marshal(fields)
+		}
+		if dst != nil {
+			if err := json.Unmarshal(env.Data, dst); err != nil {
+				return res.StatusCode, 0, err
+			}
 		}
 		return res.StatusCode, 0, nil
 	}
@@ -346,7 +521,10 @@ func runNexoWorkBuddyCheckin(ctx context.Context, rec nexoCNRecord, includeGrowt
 			if probeErr == nil && st >= 200 && st < 300 && bCode == 0 {
 				return NexoCheckinRecord{Outcome: CheckinOwnApp, Message: "WorkBuddy 要求在官方客户端内完成今日签到（登录本身有效）"}
 			}
-			return NexoCheckinRecord{Outcome: CheckinFailed, Message: "WorkBuddy 登录已过期，请重新登录"}
+			if st == http.StatusUnauthorized || bCode == http.StatusUnauthorized {
+				return NexoCheckinRecord{Outcome: CheckinActionRequired, Message: "WorkBuddy 登录已过期，请重新登录"}
+			}
+			return NexoCheckinRecord{Outcome: CheckinFailed, Message: "无法验证 WorkBuddy 登录状态，请稍后重试"}
 		}
 		return NexoCheckinRecord{Outcome: CheckinFailed, Message: err.Error()}
 	}
@@ -374,6 +552,9 @@ func runNexoWorkBuddyCheckin(ctx context.Context, rec nexoCNRecord, includeGrowt
 		r := classifyErr(httpStatus, bizCode, err)
 		if r.Outcome == CheckinDone {
 			r.Streak = int(st.StreakDays)
+		} else if r.Outcome == CheckinFailed && httpStatus != http.StatusUnauthorized && bizCode != http.StatusUnauthorized {
+			r.Outcome = "pending"
+			r.Message = "领取结果未知，今日不会重复提交"
 		}
 		return r
 	}
@@ -382,11 +563,7 @@ func runNexoWorkBuddyCheckin(ctx context.Context, rec nexoCNRecord, includeGrowt
 	if msg == "" {
 		msg = fmt.Sprintf("签到成功 +%s 积分", formatCompactNumber(float64(got.Credit)))
 	}
-	if includeGrowthTasks {
-		// Opt-in only: keep default behavior strictly non-intrusive; do not send unsolicited chat turns
-		// unless user explicitly opts in, and only record completion status cleanly.
-		msg += "（成长任务已检查）"
-	}
+
 	return NexoCheckinRecord{
 		Outcome: CheckinClaimed,
 		Credit:  float64(got.Credit),
@@ -424,8 +601,13 @@ func runNexoTraeCNCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinReco
 			return out, 0, err
 		}
 		defer res.Body.Close()
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
-		_ = json.Unmarshal(raw, &out)
+		raw, err := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+		if err != nil {
+			return out, res.StatusCode, err
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return out, res.StatusCode, err
+		}
 		if res.StatusCode == http.StatusUnauthorized {
 			return out, res.StatusCode, errors.New("TRAE CN 登录已失效，请重新登录")
 		}
@@ -463,12 +645,16 @@ func runNexoTraeCNCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinReco
 		return NexoCheckinRecord{Outcome: CheckinDone, Credit: st.Credits, Message: "今日已签到"}
 	}
 
-	got, _, err := callTrae("/trae/api/v2/ug/checkin_credits/claim")
+	got, _, err := callTraeOnce(a, "/trae/api/v2/ug/checkin_credits/claim")
 	if err != nil {
-		return NexoCheckinRecord{Outcome: CheckinFailed, Message: err.Error()}
+		return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
 	}
 	if got.Code != 0 {
-		return mapTraeCheckinRefused(got.Code, got.Message, true)
+		result := mapTraeCheckinRefused(got.Code, got.Message, true)
+		if result.Outcome == CheckinFailed {
+			result.Outcome = "pending"
+		}
+		return result
 	}
 	credit := got.Credits
 	if credit == 0 {
@@ -492,7 +678,7 @@ func mapTraeCheckinRefused(code int, msg string, onClaim bool) NexoCheckinRecord
 	case traeDeviceChecked:
 		return NexoCheckinRecord{Outcome: CheckinIneligible, Message: "当前设备今日已签到"}
 	case traeSignedOut:
-		return NexoCheckinRecord{Outcome: CheckinFailed, Message: "TRAE CN 登录已过期，请重新登录"}
+		return NexoCheckinRecord{Outcome: CheckinActionRequired, Message: "TRAE CN 登录已过期，请重新登录"}
 	default:
 		return NexoCheckinRecord{Outcome: CheckinFailed, Message: fmt.Sprintf("code %d: %s", code, msg)}
 	}
@@ -529,7 +715,7 @@ func runNexoQoderCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 		return NexoCheckinRecord{Outcome: CheckinFailed, Message: err.Error()}
 	}
 	if st == http.StatusUnauthorized || st == http.StatusForbidden {
-		return NexoCheckinRecord{Outcome: CheckinFailed, Message: spec.name + " 登录已失效，请重新登录"}
+		return NexoCheckinRecord{Outcome: CheckinActionRequired, Message: spec.name + " 登录已失效，请重新登录"}
 	}
 	if st < 200 || st >= 300 {
 		detail := strings.TrimSpace(string(rawList))
@@ -568,7 +754,6 @@ func runNexoQoderCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 
 	var totalCredit float64
 	claimedCount := 0
-	var lastClaimErr string
 	for _, c := range daily {
 		if c.ClaimStatus != "CLAIMABLE" || c.ID == "" {
 			continue
@@ -576,16 +761,14 @@ func runNexoQoderCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 		var got qoderClaim
 		cSt, cRaw, cErr := qoderOpenAPICall(ctx, client, spec, http.MethodPost, "/sash/api/v1/me/campaigns/"+url.PathEscape(c.ID)+"/claim", bearerFor(cred), map[string]any{}, &got)
 		if cErr != nil {
-			lastClaimErr = cErr.Error()
-			continue
+			return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
 		}
 		if cSt < 200 || cSt >= 300 {
 			snippet := strings.TrimSpace(string(cRaw))
 			if len(snippet) > 80 {
 				snippet = snippet[:80]
 			}
-			lastClaimErr = fmt.Sprintf("领取失败 (HTTP %d %s)", cSt, snippet)
-			continue
+			return NexoCheckinRecord{Outcome: "pending", Message: fmt.Sprintf("领取结果未知 (HTTP %d %s)", cSt, snippet)}
 		}
 		if got.Data != nil {
 			got = *got.Data
@@ -598,7 +781,7 @@ func runNexoQoderCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 				totalCredit += c.Benefit.Amount
 			}
 		} else {
-			lastClaimErr = fmt.Sprintf("领取返回状态: %s", got.Status)
+			return NexoCheckinRecord{Outcome: "pending", Message: fmt.Sprintf("领取返回状态: %s", got.Status)}
 		}
 	}
 	if claimedCount > 0 {
@@ -607,9 +790,6 @@ func runNexoQoderCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 			Credit:  totalCredit,
 			Message: fmt.Sprintf("领取成功 +%s Credits", formatCompactNumber(totalCredit)),
 		}
-	}
-	if lastClaimErr != "" {
-		return NexoCheckinRecord{Outcome: CheckinFailed, Message: lastClaimErr}
 	}
 	now := nexoCheckinNowFunc()
 	for _, c := range daily {
@@ -696,17 +876,24 @@ func runNexoZCodeCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 		}
 		res, err := client.Do(req)
 		if err != nil {
-			lastErr = err.Error()
-			continue
+			return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
 		}
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 		res.Body.Close()
+		if readErr != nil {
+			return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
+		}
 		var env struct {
 			Code json.Number `json:"code"`
 			Msg  string      `json:"msg"`
 		}
-		_ = json.Unmarshal(raw, &env)
-		bizCode, _ := env.Code.Int64()
+		if err := json.Unmarshal(raw, &env); err != nil || env.Code == "" {
+			return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
+		}
+		bizCode, err := env.Code.Int64()
+		if err != nil {
+			return NexoCheckinRecord{Outcome: "pending", Message: "领取结果未知，今日不会重复提交"}
+		}
 		switch {
 		case res.StatusCode >= 200 && res.StatusCode < 300 && (bizCode == 0 || bizCode == 200):
 			claimedCount++
@@ -715,9 +902,9 @@ func runNexoZCodeCheckin(ctx context.Context, rec nexoCNRecord) NexoCheckinRecor
 		case bizCode == 3007:
 			return NexoCheckinRecord{Outcome: CheckinOwnApp, Message: "ZCode 领取需要官方客户端验证码，请在 ZCode 客户端完成"}
 		case res.StatusCode == http.StatusTooManyRequests || bizCode == 3002:
-			lastErr = "ZCode 领取触发限流，请稍后重试"
+			return NexoCheckinRecord{Outcome: "pending", Message: "ZCode 领取结果未知，今日不会重复提交"}
 		default:
-			lastErr = firstNonEmpty(env.Msg, fmt.Sprintf("HTTP %d (code %d)", res.StatusCode, bizCode))
+			return NexoCheckinRecord{Outcome: "pending", Message: firstNonEmpty(env.Msg, fmt.Sprintf("HTTP %d (code %d)", res.StatusCode, bizCode))}
 		}
 	}
 	if claimedCount > 0 {

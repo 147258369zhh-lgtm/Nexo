@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,13 +87,15 @@ func cnPoolReady(ctx context.Context, agent string, records []nexoCNRecord) ([]n
 	var earliest time.Time
 	var ready []nexoCNRecord
 	hint := nexoRequestHintFrom(ctx)
+	if hint.AccountPin != "" {
+		// Resolve before filtering cooldown. A second account with the same
+		// display name must never receive a request intended for the first.
+		records, _ = cnPoolSelectOrder(ctx, agent, records)
+	}
 	now := time.Now()
 	nexoCNPool.mu.Lock()
 	for _, rec := range records {
 		if !rec.On || rec.Agent != agent {
-			continue
-		}
-		if hint.AccountPin != "" && !nexoCNRecordMatchesPin(rec, hint.AccountPin) {
 			continue
 		}
 		until := nexoCNPool.cooldown[rec.stableKey()]
@@ -115,8 +118,11 @@ func cnPoolReady(ctx context.Context, agent string, records []nexoCNRecord) ([]n
 		reply.Header.Set("Retry-After", strconv.FormatInt(seconds, 10))
 		return nil, reply
 	}
-	if len(ready) == 0 && hint.AccountPin != "" {
-		return nil, cnErrorResponse(http.StatusBadRequest, "pinned account unavailable")
+	if hint.AccountPin != "" {
+		if len(ready) == 0 {
+			return nil, cnErrorResponse(http.StatusBadRequest, "pinned account unavailable or ambiguous")
+		}
+		return ready, nil
 	}
 	ordered, _ := cnPoolSelectOrder(ctx, agent, ready)
 	return ordered, nil
@@ -166,6 +172,26 @@ func MatchesNexoCNAccount(pin string) bool {
 	return false
 }
 
+// Resolve the canonical provider/UID first, then accept only an unambiguous
+// legacy name or alias. Account lists may contain duplicate display names.
+func nexoUniqueAccount(records []nexoCNRecord, agent, pin string) (nexoCNRecord, bool) {
+	var match nexoCNRecord
+	matches := 0
+	for _, r := range records {
+		if agent != "" && r.Agent != agent {
+			continue
+		}
+		if r.pinID() == pin {
+			return r, true
+		}
+		if nexoCNRecordMatchesPin(r, pin) {
+			match = r
+			matches++
+		}
+	}
+	return match, matches == 1
+}
+
 func nexoCNRecordMatchesPin(rec nexoCNRecord, pin string) bool {
 	pin = strings.TrimSpace(pin)
 	if pin == "" {
@@ -198,6 +224,8 @@ const (
 	NexoStrategyLeastInFlight = "least-inflight"
 	NexoStrategyRoundRobin    = "round-robin"
 	NexoStrategyFillFirst     = "fill-first"
+	NexoStrategySmart         = "smart"
+	NexoStrategyPace          = "pace"
 )
 
 type NexoCNRoutingConfig struct {
@@ -220,6 +248,8 @@ func normalizeNexoCNRoutingConfig(cfg NexoCNRoutingConfig) NexoCNRoutingConfig {
 		cfg.Strategy = NexoStrategyRoundRobin
 	case NexoStrategyFillFirst:
 		cfg.Strategy = NexoStrategyFillFirst
+	case NexoStrategySmart, NexoStrategyPace:
+		cfg.Strategy = strings.ToLower(strings.TrimSpace(cfg.Strategy))
 	default:
 		cfg.Strategy = NexoStrategyLeastInFlight
 	}
@@ -308,13 +338,11 @@ func NexoCNAccountRuntimeStatus(agent, uid, user string) (inFlight int, cooldown
 func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord) (ordered []nexoCNRecord, pinned bool) {
 	hint := nexoRequestHintFrom(ctx)
 	if hint.AccountPin != "" {
-		var matched []nexoCNRecord
-		for _, r := range records {
-			if r.On && r.Agent == agent && nexoCNRecordMatchesPin(r, hint.AccountPin) {
-				matched = append(matched, r)
-			}
+		r, ok := nexoUniqueAccount(records, agent, hint.AccountPin)
+		if !ok || !r.On {
+			return nil, true
 		}
-		return matched, true
+		return []nexoCNRecord{r}, true
 	}
 	if len(records) <= 1 {
 		return records, false
@@ -333,12 +361,14 @@ func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord
 	}
 
 	type scored struct {
-		rec      nexoCNRecord
-		origIdx  int
-		rotIdx   int
-		inFlight int
-		cooling  bool
-		isSticky bool
+		rec        nexoCNRecord
+		origIdx    int
+		rotIdx     int
+		inFlight   int
+		cooling    bool
+		isSticky   bool
+		quotaKnown bool
+		quotaScore float64
 	}
 	n := len(records)
 	offset := int(cursor % uint64(n))
@@ -348,13 +378,16 @@ func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord
 		inf := nexoCNPool.inFlight[k]
 		until := nexoCNPool.cooldown[k]
 		cooling := until.After(now)
+		known, score := nexoCNQuotaRoutingScore(r, cfg.Strategy, now)
 		items = append(items, scored{
-			rec:      r,
-			origIdx:  i,
-			rotIdx:   (i - offset + n) % n,
-			inFlight: inf,
-			cooling:  cooling,
-			isSticky: stickyKey != "" && k == stickyKey,
+			rec:        r,
+			origIdx:    i,
+			rotIdx:     (i - offset + n) % n,
+			inFlight:   inf,
+			cooling:    cooling,
+			isSticky:   stickyKey != "" && k == stickyKey,
+			quotaKnown: known,
+			quotaScore: score,
 		})
 	}
 	nexoCNPool.mu.Unlock()
@@ -368,6 +401,17 @@ func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord
 			return a.isSticky
 		}
 		switch cfg.Strategy {
+		case NexoStrategySmart, NexoStrategyPace:
+			if a.quotaKnown != b.quotaKnown {
+				return a.quotaKnown
+			}
+			if a.quotaKnown && a.quotaScore != b.quotaScore {
+				return a.quotaScore > b.quotaScore
+			}
+			if a.inFlight != b.inFlight {
+				return a.inFlight < b.inFlight
+			}
+			return a.rotIdx < b.rotIdx
 		case NexoStrategyFillFirst:
 			return a.origIdx < b.origIdx
 		case NexoStrategyRoundRobin:
@@ -388,6 +432,115 @@ func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord
 		out = append(out, it.rec)
 	}
 	return out, false
+}
+
+// NexoCNRoutingOrder exposes the same account ordering to Android, which owns retries.
+func NexoCNRoutingOrder(agent string) ([]string, bool) {
+	cfg := NexoCNGetRoutingConfig()
+	if cfg.Strategy != NexoStrategySmart && cfg.Strategy != NexoStrategyPace {
+		return nil, cfg.StickySession
+	}
+	records, _ := cnPoolSelectOrder(context.Background(), agent, listEnabledNexoCNRecords(agent))
+	pins := make([]string, 0, len(records))
+	for _, record := range records {
+		pins = append(pins, record.pinID())
+	}
+	return pins, cfg.StickySession
+}
+
+// Routing uses only recent, successfully fetched quota readings and never performs
+// a network request on the model dispatch path.
+func nexoCNQuotaRoutingScore(rec nexoCNRecord, strategy string, now time.Time) (bool, float64) {
+	nexoCNQuotaCacheMu.Lock()
+	cached, ok := nexoCNQuotaCache[rec.stableKey()]
+	nexoCNQuotaCacheMu.Unlock()
+	if !ok {
+		return false, 0
+	}
+	return nexoQuotaRoutingScore(cached.card, cached.at, strategy, now)
+}
+
+func nexoQuotaRoutingScore(card NexoQuotaCard, at time.Time, strategy string, now time.Time) (bool, float64) {
+	if strategy != NexoStrategySmart && strategy != NexoStrategyPace {
+		return false, 0
+	}
+	if now.Sub(at) >= nexoCNQuotaTTL || at.After(now) || card.Error != "" {
+		return false, 0
+	}
+	known := false
+	score := 0.0
+	for _, window := range card.Windows {
+		if window.Unlimited || math.IsNaN(window.Used) || math.IsInf(window.Used, 0) || window.Used < 0 || window.Used >= 100 {
+			continue
+		}
+		deadline, _ := time.Parse(time.RFC3339, window.ResetsAt)
+		expiry, _ := time.Parse(time.RFC3339, window.RunsOutAt)
+		expiring := expiry.After(now) && (deadline.IsZero() || expiry.Before(deadline))
+		if strategy == NexoStrategySmart && expiring && (window.Limit <= 0 || window.RunsOut <= 0) {
+			continue
+		}
+		if expiring && strategy == NexoStrategySmart {
+			deadline = expiry
+		}
+		if !deadline.After(now) {
+			continue
+		}
+		hours := deadline.Sub(now).Hours()
+		value := -hours
+		if strategy == NexoStrategyPace {
+			name := strings.ToLower(strings.TrimSpace(window.Name))
+			weekly := window.Span == 7*24*time.Hour || (window.Span == 0 && (strings.Contains(name, "week") || strings.Contains(name, "7 day") || strings.Contains(name, "周")))
+			if !weekly {
+				continue
+			}
+			remaining := 100 - window.Used
+			value = remaining / hours
+		}
+		if !known || value > score {
+			known, score = true, value
+		}
+	}
+	return known, score
+}
+
+// NexoNativeRoutingOrder ranks the same saved logins exposed by /accounts.
+func NexoNativeRoutingOrder(agent string, logins []Login) ([]string, bool) {
+	cfg := NexoCNGetRoutingConfig()
+	if cfg.Strategy != NexoStrategySmart && cfg.Strategy != NexoStrategyPace {
+		return nil, cfg.StickySession
+	}
+	type item struct {
+		pin   string
+		known bool
+		score float64
+	}
+	now := time.Now()
+	items := make([]item, 0, len(logins))
+	nexoNativeQuotaCache.Lock()
+	for _, login := range logins {
+		if !login.On || login.Lapsed != "" {
+			continue
+		}
+		pin := agent + "/" + login.User
+		cached, ok := nexoNativeQuotaCache.cards[agent+"/"+LoginID(agent, login.User)]
+		known, score := false, 0.0
+		if ok {
+			known, score = nexoQuotaRoutingScore(cached.card, cached.at, cfg.Strategy, now)
+		}
+		items = append(items, item{pin, known, score})
+	}
+	nexoNativeQuotaCache.Unlock()
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].known != items[j].known {
+			return items[i].known
+		}
+		return items[i].known && items[i].score > items[j].score
+	})
+	pins := make([]string, 0, len(items))
+	for _, item := range items {
+		pins = append(pins, item.pin)
+	}
+	return pins, cfg.StickySession
 }
 
 func cnPoolAcquire(rec nexoCNRecord) (release func(), inFlightNow int) {

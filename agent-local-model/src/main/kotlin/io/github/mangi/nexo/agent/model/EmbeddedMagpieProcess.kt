@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.network.GoProcessEnvironment
 import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
 import io.github.mangi.nexo.data.model.ProviderAuthModes
 import java.io.File
@@ -35,6 +36,7 @@ object EmbeddedMagpieProcess {
         AgentHttpClient.modelClient(purpose).newBuilder(), "127.0.0.1", session.port,
     )
         .retryOnConnectionFailure(false)
+        .addInterceptor(MagpiePrivacy.interceptor)
         // Don't keep idle sockets (or reuse a stale pooled socket after a port is recycled).
         .addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder().header("Connection", "close").build())
@@ -73,6 +75,7 @@ object EmbeddedMagpieProcess {
                     .apply {
                         environment().apply {
                             clear()
+                            GoProcessEnvironment.applyTo(this)
                             put("HOME", dir.absolutePath)
                             put("XDG_CONFIG_HOME", dir.absolutePath)
                             put("XDG_CACHE_HOME", dir.absolutePath)
@@ -89,7 +92,8 @@ object EmbeddedMagpieProcess {
                 binding = controller.registerCancel { process.destroyForcibly() }
                 controller.throwIfCancelled()
                 val hello = FutureTask {
-                    val payload = JSONObject().put("capability", capability).put("base", base)
+                    val payload = JSONObject().put("capability", capability)
+                        .put("redactionKey", MagpiePrivacy.startupKey(context)).put("base", base)
                         .put("key", config.apiKey).put("models", JSONArray(listOf(config.model)))
                         .put("ips", JSONArray(ips))
                     process.outputStream.write((payload.toString() + "\n").toByteArray(Charsets.UTF_8))

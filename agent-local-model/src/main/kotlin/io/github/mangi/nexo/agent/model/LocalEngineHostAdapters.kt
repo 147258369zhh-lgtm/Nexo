@@ -260,6 +260,8 @@ object NexoLocalEngines {
         arbiter.activeHostPid(kind, recordId)
             ?: defaultHosts[kind]?.takeIf { recordId == null || it.activeRecordId() == recordId }?.activeHostPid()
 
+    internal fun requireContext(): Context = checkNotNull(appContext) { "LOCAL_ENGINE_CONTEXT_UNBOUND" }
+
     fun bindContext(context: Context) {
         appContext = context.applicationContext
     }

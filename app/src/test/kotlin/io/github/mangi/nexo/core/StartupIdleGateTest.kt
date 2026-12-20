@@ -44,4 +44,33 @@ class StartupIdleGateTest {
         val waiting = async(start = CoroutineStart.UNDISPATCHED) { g.runWhenIdle(true) { fail("cancelled") } }
         yield(); waiting.cancelAndJoin(); assertEquals("ok", g.runWhenIdle(false) { "ok" })
     }
+    @Test fun asynchronousWorkWaitsForFrameAndRestoration() = runBlocking {
+        val g = StartupIdleGate({ System.nanoTime() / 1_000_000 }, quietMs = 0, headlessGraceMs = 5_000)
+        g.foreground(window, true)
+        val work = async(start = CoroutineStart.UNDISPATCHED) { g.runWhenIdle(false) { "scheduled" } }
+        yield()
+        assertFalse(work.isCompleted)
+        g.drawn()
+        yield()
+        assertFalse(work.isCompleted)
+        g.restored()
+        assertEquals("scheduled", withTimeout(2_000) { work.await() })
+    }
+
+    @Test fun asynchronousHeadlessWorkRunsAfterGraceAndSerializes() = runBlocking {
+        val g = StartupIdleGate({ System.nanoTime() / 1_000_000 }, quietMs = 0, headlessGraceMs = 50)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            g.runWhenIdle(false) { entered.complete(Unit); release.await() }
+        }
+        assertFalse(entered.isCompleted)
+        withTimeout(2_000) { entered.await() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { g.runWhenIdle(false) { "second" } }
+        assertFalse(second.isCompleted)
+        release.complete(Unit)
+        first.await()
+        assertEquals("second", withTimeout(2_000) { second.await() })
+    }
+
 }

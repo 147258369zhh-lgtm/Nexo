@@ -70,6 +70,7 @@ abstract class NexoRunDatabase : RoomDatabase() {
                     NexoRunDatabase::class.java,
                     DATABASE_NAME,
                 )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             NexoRunLedgerSchema.install(db)

@@ -8,7 +8,7 @@ object EmbeddedMagpieConnection {
     const val GATEWAY_MODE = OpenAiEndpointMode.MAGPIE_GATEWAY
     const val GATEWAY_PROVIDER_ID = "nexo_magpie_gateway"
     const val GATEWAY_DEFAULT_BASE_URL = "https://magpie.local/v1"
-    const val REVISION = "v0.1.6224"
+    const val REVISION = "v0.1.6903"
     const val MODEL_PREFIX = "nexo-upstream/"
 
     fun validEndpoint(value: String): Boolean {

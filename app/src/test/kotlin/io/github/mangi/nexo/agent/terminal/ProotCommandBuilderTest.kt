@@ -44,6 +44,27 @@ class ProotCommandBuilderTest {
         assertTrue(ProotCommandBuilder.permittedSharedSource(temporary.root.path, false))
     }
 
+    @Test fun guestAdbShimLimitsOnlyItsChildAndForwardsArguments() {
+        val native = temporary.newFolder("native-adb")
+        val adb = File(native, "libnexo_adb_exec.so").apply {
+            writeText("#!/bin/sh\nprintf '%s\\n' \"\$GOMEMLIMIT\" \"\$GOGC\" \"\$@\"\n")
+            setExecutable(true)
+        }
+        val tmp = temporary.newFolder("adb-tmp")
+        val payload = ProotCommandBuilder.payload("/rootfs", "true", nativeDirectory = native, tempDirectory = tmp)
+        assertTrue(payload.contains(":/usr/local/bin/adb"))
+        val shim = File(tmp, "nexo-guest-adb")
+        val hostShim = File(tmp, "host-test-shim")
+        hostShim.writeText(shim.readText().replace("/usr/local/lib/nexo-adb", "'${adb.path.replace("'", "'\\''")}'"))
+        val process = ProcessBuilder("sh", hostShim.path, "argument with spaces").apply {
+            environment()["GOMEMLIMIT"] = "999MiB"
+            environment()["GOGC"] = "999"
+        }.start()
+        assertEquals(listOf("64MiB", "50", "argument with spaces"), process.inputStream.bufferedReader().readLines())
+        assertEquals(0, process.waitFor())
+        assertFalse(payload.contains("'GOMEMLIMIT=64MiB'"))
+    }
+
     @Test fun missingNativeComponentsFailBeforeGuestLaunch() {
         val process = ProcessBuilder("sh", "-c", ProotCommandBuilder.payload("/rootfs", "echo hello", nativeDirectory = null)).start()
         assertEquals(127, process.waitFor())

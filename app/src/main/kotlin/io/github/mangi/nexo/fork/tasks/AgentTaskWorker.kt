@@ -10,6 +10,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeClient
+import io.github.mangi.nexo.agent.runtime.AgentExecutionService
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.fork.jobs.jobKernelForContext
 import kotlinx.coroutines.Dispatchers
@@ -25,9 +26,16 @@ internal open class AgentTaskWorker(
         private const val NOTIFICATION_ID = 8142
     }
 
+    override val executionScope get() = io.github.mangi.nexo.NexoApp.scopeFor(applicationContext)
+
     override suspend fun getForegroundInfo(): ForegroundInfo = createForegroundInfo()
 
     override fun createTaskRunner(): AgentTaskRunner = DefaultAgentTaskRunner(applicationContext)
+
+    override suspend fun acquireExecution(id: String, onStop: () -> Unit): Boolean =
+        AgentExecutionService.acquireForHandoff(applicationContext, id, onStop)
+
+    override fun releaseExecution(id: String) = AgentExecutionService.release(id)
 
     override fun createCanceller(): AgentTaskRuntimeCanceller {
         val runtimeClient = AgentRuntimeClient(applicationContext, AndroidAgentLogger)

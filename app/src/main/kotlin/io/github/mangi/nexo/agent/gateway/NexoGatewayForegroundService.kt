@@ -38,12 +38,13 @@ internal class NexoGatewayForegroundService : Service() {
         io.github.mangi.nexo.NexoApp.scopeFor(application).service("NexoGatewayForegroundService")
     }
     private var launched = false
+    private var serverStartId = 0
     private val closing = AtomicBoolean(false)
     private val server by lazy {
         NexoGatewayHttpServer(
             parentJob = scope.coroutineContext[kotlinx.coroutines.Job],
             authorized = NexoGatewayHost::authorized,
-            onFailure = { scope.launch { stopGateway("本地模型网关连接已中断") } },
+            onFailure = { scope.launch { stopGateway(serverStartId, "本地模型网关连接已中断") } },
             modelCatalog = { NexoGatewayModelCatalog.chatRoutes(ProviderRepository.allProviders()) },
             mediaCatalog = { NexoGatewayModelCatalog.mediaRoutes(ProviderRepository.allProviders()) },
             requestBuilder = NexoGatewayRequest(::resolveModelConfig),
@@ -103,7 +104,11 @@ internal class NexoGatewayForegroundService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopGateway(); return START_NOT_STICKY }
+        serverStartId = startId
+        if (intent?.action == STOP) {
+            if (!intent.getBooleanExtra("queued_stop", false) || !NexoGatewayHost.desiredEnabled) stopGateway(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action != START || launched) return START_NOT_STICKY
         launched = true
         try {
@@ -112,7 +117,7 @@ internal class NexoGatewayForegroundService : Service() {
             )
             startForeground(NOTIFICATION_ID, notification("正在建立本机连接"))
         } catch (_: Exception) {
-            stopGateway("无法启动前台服务，请检查通知权限")
+            stopGateway(serverStartId, "无法启动前台服务，请检查通知权限")
             return START_NOT_STICKY
         }
         scope.launch(Dispatchers.IO) {
@@ -124,15 +129,17 @@ internal class NexoGatewayForegroundService : Service() {
                 coroutineContext.ensureActive()
                 val address = NexoGatewayNetwork.loopbackUrl(port)
                 val lanAddresses = if (allowLan) NexoGatewayNetwork.lanUrls(port) else emptyList()
-                NexoGatewayHost.listening(address, lanAddresses)
                 val status = if (lanAddresses.isEmpty()) address else "本机及局域网接入已开启"
-                launch(Dispatchers.Main.immediate) { startForeground(NOTIFICATION_ID, notification(status)) }
+                withContext(Dispatchers.Main.immediate) {
+                    NexoGatewayHost.listening(address, lanAddresses)
+                    startForeground(NOTIFICATION_ID, notification(status))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: BindException) {
-                withContext(Dispatchers.Main.immediate) { stopGateway("端口 ${NexoGatewayHost.PORT} 已被占用") }
+                withContext(Dispatchers.Main.immediate) { stopGateway(serverStartId, "端口 ${NexoGatewayHost.PORT} 已被占用") }
             } catch (_: Exception) {
-                withContext(Dispatchers.Main.immediate) { stopGateway("本机模型网关启动失败") }
+                withContext(Dispatchers.Main.immediate) { stopGateway(serverStartId, "本机模型网关启动失败") }
             }
         }
         return START_NOT_STICKY
@@ -148,11 +155,11 @@ internal class NexoGatewayForegroundService : Service() {
             .addAction(Notification.Action.Builder(null, "停止网关", stop).build()).build()
     }
 
-    private fun stopGateway(error: String? = null) {
+    private fun stopGateway(startId: Int, error: String? = null) {
+        if (!stopSelfResult(startId)) return
         NexoGatewayHost.stopped(error)
         closeServer()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     private fun closeServer() {

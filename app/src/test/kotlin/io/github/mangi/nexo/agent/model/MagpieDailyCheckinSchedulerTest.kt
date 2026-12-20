@@ -19,4 +19,10 @@ class MagpieDailyCheckinSchedulerTest {
         val afterWindow = ZonedDateTime.of(2026, 12, 13, 10, 5, 0, 0, shanghai)
         assertEquals(23L * 60L * 60_000L, MagpieDailyCheckinScheduler.computeInitialDelayMillis(afterWindow))
     }
+    @org.junit.Test
+    fun retriesOnlyFailedOutcomesWithinLimit() {
+        org.junit.Assert.assertTrue(shouldRetryCheckins(listOf("claimed", "failed"), 0))
+        org.junit.Assert.assertFalse(shouldRetryCheckins(listOf("pending", "action_required"), 0))
+        org.junit.Assert.assertFalse(shouldRetryCheckins(listOf("failed"), 3))
+    }
 }

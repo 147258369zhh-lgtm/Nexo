@@ -49,16 +49,49 @@ private data class CachedCharacterImage(
     val lastModified: Long,
 )
 
-private object CharacterImageCache {
+internal object CharacterImageCache {
     private val cache = object : LruCache<String, CachedCharacterImage>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: CachedCharacterImage): Int =
             value.bitmap.width * value.bitmap.height * 4
     }
 
+    private val cacheLock = Any()
+    private var cacheGeneration = 0L
+
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) = synchronized(cacheLock) {
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                cacheGeneration++
+                cache.evictAll()
+            }
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                cacheGeneration++
+                cache.trimToSize(12 * 1024 * 1024)
+            }
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                cacheGeneration++
+                cache.trimToSize(24 * 1024 * 1024)
+            }
+        }
+    }
+
+    fun clear() = synchronized(cacheLock) {
+        cacheGeneration++
+        cache.evictAll()
+    }
+
     // 纯内存 O(1) 命中，严禁在主线程组合阶段触发 File.lastModified() 磁盘 stat()。
     fun peek(path: String, maxPx: Int): ImageBitmap? = cache.get(memoryKey(path, maxPx))?.bitmap
 
-    suspend fun load(path: String, maxPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(
+        path: String,
+        maxPx: Int,
+        beforeCache: suspend () -> Unit = {},
+    ): ImageBitmap? = withContext(Dispatchers.IO) {
+        val generation = synchronized(cacheLock) { cacheGeneration }
         val key = memoryKey(path, maxPx)
         val file = File(path)
         if (!file.isFile) {
@@ -76,7 +109,12 @@ private object CharacterImageCache {
         while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
         val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return@withContext null
-        bitmap.asImageBitmap().also { cache.put(key, CachedCharacterImage(it, modified)) }
+        val image = bitmap.asImageBitmap()
+        beforeCache()
+        synchronized(cacheLock) {
+            if (generation == cacheGeneration) cache.put(key, CachedCharacterImage(image, modified))
+        }
+        image
     }
 
     private fun memoryKey(path: String, maxPx: Int) = "$path#$maxPx"

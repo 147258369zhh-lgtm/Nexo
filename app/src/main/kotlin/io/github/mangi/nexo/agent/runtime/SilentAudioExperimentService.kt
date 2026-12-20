@@ -29,7 +29,6 @@ import kotlin.concurrent.thread
 /** User-started background audio keep-alive experiment. It provides no service-survival guarantee. */
 internal class SilentAudioExperimentService : Service() {
     private var worker: Thread? = null
-    private var track: AudioTrack? = null
     private var mediaSession: MediaSession? = null
     private val stopped = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -43,26 +42,40 @@ internal class SilentAudioExperimentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(this)) {
-            stopExperiment()
-            stopSelf(startId)
+            if (intent?.getBooleanExtra("queued_stop", false) == true && ToolBoundaryPreferencesStore.silentAudioExperimentEnabled(this)) return START_NOT_STICKY
+            if (stopSelfResult(startId)) {
+                ToolBoundaryPreferencesStore.setSilentAudioExperimentEnabled(this, false)
+                stopExperiment()
+            }
             return START_NOT_STICKY
         }
-        createNotificationChannel()
-        val notification = notification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            createNotificationChannel()
+            val notification = notification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            retryAttempts = 0
+            mainHandler.removeCallbacks(retryAudio)
+            startExperiment()
+        } catch (failure: RuntimeException) {
+            android.util.Log.w("NexoKeepAlive", "audio start failed: ${failure.javaClass.simpleName}")
+            if (stopSelfResult(startId)) {
+                ToolBoundaryPreferencesStore.setSilentAudioExperimentEnabled(this, false)
+                stopExperiment()
+            }
         }
-        retryAttempts = 0
-        startExperiment()
         return START_NOT_STICKY
     }
 
     private fun startExperiment() {
         if (worker?.isAlive == true) return
         stopped.set(false)
+        mediaSession?.release()
         val session = MediaSession(this, "NexoSilentAudioExperiment")
+        mediaSession = session
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, "Nexo 后台保护实验")
@@ -74,9 +87,9 @@ internal class SilentAudioExperimentService : Service() {
                 .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build(),
         )
         session.isActive = true
-        mediaSession = session
         val audioManager = getSystemService(AudioManager::class.java)
         worker = thread(name = "nexo-silent-audio-experiment", isDaemon = true) {
+            var localTrack: AudioTrack? = null
             runCatching {
                 val minimum = AudioTrack.getMinBufferSize(
                     SAMPLE_RATE,
@@ -84,7 +97,7 @@ internal class SilentAudioExperimentService : Service() {
                     AudioFormat.ENCODING_PCM_16BIT,
                 )
                 check(minimum > 0) { "AUDIO_FORMAT_UNSUPPORTED" }
-                val localTrack = AudioTrack.Builder()
+                val audioTrack = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -101,27 +114,30 @@ internal class SilentAudioExperimentService : Service() {
                     .setBufferSizeInBytes(maxOf(minimum, PCM_FRAME.size))
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                track = localTrack
-                localTrack.play()
-                while (!stopped.get()) {
+                localTrack = audioTrack
+                audioTrack.play()
+                while (!stopped.get() && !Thread.currentThread().isInterrupted) {
                     val inCall = audioManager.mode in setOf(
                         AudioManager.MODE_IN_CALL,
                         AudioManager.MODE_IN_COMMUNICATION,
                         AudioManager.MODE_RINGTONE,
                     )
                     if (inCall) {
-                        localTrack.pause()
-                        localTrack.flush()
+                        audioTrack.pause()
+                        audioTrack.flush()
                         Thread.sleep(1_000)
                     } else {
-                        if (localTrack.playState != AudioTrack.PLAYSTATE_PLAYING) localTrack.play()
-                        localTrack.write(PCM_FRAME, 0, PCM_FRAME.size, AudioTrack.WRITE_BLOCKING)
+                        if (audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) audioTrack.play()
+                        audioTrack.write(PCM_FRAME, 0, PCM_FRAME.size, AudioTrack.WRITE_BLOCKING)
                     }
                 }
             }.onFailure { failure ->
                 if (!stopped.get()) android.util.Log.w("NexoKeepAlive", "audio experiment failed: ${failure.javaClass.simpleName}")
             }
-            releaseTrack()
+            localTrack?.let { current ->
+                runCatching { if (current.playState == AudioTrack.PLAYSTATE_PLAYING) current.stop() }
+                runCatching { current.release() }
+            }
             val finishedWorker = Thread.currentThread()
             mainHandler.post {
                 if (worker !== finishedWorker) return@post
@@ -187,14 +203,6 @@ internal class SilentAudioExperimentService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    private fun releaseTrack() {
-        track?.let { current ->
-            runCatching { if (current.playState == AudioTrack.PLAYSTATE_PLAYING) current.stop() }
-            runCatching { current.release() }
-        }
-        track = null
-    }
-
     override fun onDestroy() {
         stopExperiment()
         super.onDestroy()
@@ -214,7 +222,7 @@ internal class SilentAudioExperimentService : Service() {
             }
         }
 
-        fun setEnabled(context: Context, enabled: Boolean): Boolean {
+        @Synchronized fun setEnabled(context: Context, enabled: Boolean): Boolean {
             val app = context.applicationContext
             if (!ToolBoundaryPreferencesStore.setSilentAudioExperimentEnabled(app, enabled)) return false
             if (enabled) {
@@ -223,7 +231,8 @@ internal class SilentAudioExperimentService : Service() {
                     ToolBoundaryPreferencesStore.setSilentAudioExperimentEnabled(app, false)
                 }
             } else {
-                app.stopService(Intent(app, SilentAudioExperimentService::class.java).setAction(ACTION_STOP))
+                runCatching { app.startService(Intent(app, SilentAudioExperimentService::class.java).setAction(ACTION_STOP).putExtra("queued_stop", true)) }
+                    .onFailure { app.stopService(Intent(app, SilentAudioExperimentService::class.java)) }
             }
             return true
         }

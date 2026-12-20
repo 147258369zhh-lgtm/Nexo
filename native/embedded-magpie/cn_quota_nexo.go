@@ -19,18 +19,19 @@ import (
 
 // NexoQuotaWindow is a normalized quota or credit bucket returned by /nexo-magpie/quotas.
 type NexoQuotaWindow struct {
-	Name      string   `json:"name"`
-	Used      float64  `json:"used"`
-	Amount    float64  `json:"amount,omitempty"`
-	Limit     float64  `json:"limit,omitempty"`
-	Balance   *float64 `json:"balance,omitempty"`
-	Unit      string   `json:"unit,omitempty"`
-	Display   string   `json:"display,omitempty"`
-	ResetsAt  string   `json:"resetsAt,omitempty"`
-	RunsOut   float64  `json:"runsOut,omitempty"`
-	RunsOutAt string   `json:"runsOutAt,omitempty"`
-	Unlimited bool     `json:"unlimited,omitempty"`
-	Free      bool     `json:"free,omitempty"`
+	Name      string        `json:"name"`
+	Span      time.Duration `json:"-"`
+	Used      float64       `json:"used"`
+	Amount    float64       `json:"amount,omitempty"`
+	Limit     float64       `json:"limit,omitempty"`
+	Balance   *float64      `json:"balance,omitempty"`
+	Unit      string        `json:"unit,omitempty"`
+	Display   string        `json:"display,omitempty"`
+	ResetsAt  string        `json:"resetsAt,omitempty"`
+	RunsOut   float64       `json:"runsOut,omitempty"`
+	RunsOutAt string        `json:"runsOutAt,omitempty"`
+	Unlimited bool          `json:"unlimited,omitempty"`
+	Free      bool          `json:"free,omitempty"`
 }
 
 // NexoQuotaCard is a unified per-account / per-provider quota & balance card
@@ -64,6 +65,44 @@ var (
 
 const nexoCNQuotaTTL = 120 * time.Second
 
+var nexoNativeQuotaCache = struct {
+	sync.Mutex
+	cards map[string]struct {
+		at   time.Time
+		card NexoQuotaCard
+	}
+	refreshing  bool
+	nextRefresh time.Time
+}{cards: make(map[string]struct {
+	at   time.Time
+	card NexoQuotaCard
+})}
+
+// NexoRefreshRoutingQuotas schedules quota reads outside the request dispatch path.
+func NexoRefreshRoutingQuotas() {
+	cfg := NexoCNGetRoutingConfig()
+	if cfg.Strategy != NexoStrategySmart && cfg.Strategy != NexoStrategyPace {
+		return
+	}
+	now := time.Now()
+	nexoNativeQuotaCache.Lock()
+	if nexoNativeQuotaCache.refreshing || now.Before(nexoNativeQuotaCache.nextRefresh) {
+		nexoNativeQuotaCache.Unlock()
+		return
+	}
+	nexoNativeQuotaCache.refreshing = true
+	nexoNativeQuotaCache.nextRefresh = now.Add(nexoCNQuotaTTL)
+	nexoNativeQuotaCache.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		NexoAllQuotas(ctx, true)
+		nexoNativeQuotaCache.Lock()
+		nexoNativeQuotaCache.refreshing = false
+		nexoNativeQuotaCache.Unlock()
+	}()
+}
+
 // NexoAllQuotas returns quota/balance cards for all Magpie built-in providers (OAuth + API keys)
 // and all Nexo pure-Go CN accounts.
 func NexoAllQuotas(ctx context.Context, forceRefresh bool) []NexoQuotaCard {
@@ -84,7 +123,36 @@ func NexoAllQuotas(ctx context.Context, forceRefresh bool) []NexoQuotaCard {
 		if IsNexoCNAgent(q.Provider) {
 			continue
 		}
-		out = append(out, convertQuotaToNexoCard(q, now))
+		card := convertQuotaToNexoCard(q, now)
+		out = append(out, card)
+		if q.Pin != "" && q.Error == "" && q.ReadError == "" && !q.ReadDeferred {
+			at := now
+			if q.ReadAt != nil {
+				at = *q.ReadAt
+			} else if q.AsOf != nil {
+				at = *q.AsOf
+			}
+			card.Windows = nil
+			for _, w := range q.Windows {
+				if w.Text || w.Aside || w.NotReadSince != nil {
+					continue
+				}
+				window := NexoQuotaWindow{Name: w.Name, Span: w.Span, Used: w.Used, Limit: w.Limit, RunsOut: w.RunsOut, Unlimited: w.Unlimited}
+				if w.ResetsAt != nil {
+					window.ResetsAt = w.ResetsAt.Format(time.RFC3339Nano)
+				}
+				if w.RunsOutAt != nil {
+					window.RunsOutAt = w.RunsOutAt.Format(time.RFC3339Nano)
+				}
+				card.Windows = append(card.Windows, window)
+			}
+			nexoNativeQuotaCache.Lock()
+			nexoNativeQuotaCache.cards[q.Pin] = struct {
+				at   time.Time
+				card NexoQuotaCard
+			}{at, card}
+			nexoNativeQuotaCache.Unlock()
+		}
 	}
 
 	// 2. Nexo pure-Go CN accounts fetched concurrently.
@@ -117,7 +185,8 @@ func convertQuotaToNexoCard(q Quota, now time.Time) NexoQuotaCard {
 		Error:       q.Error,
 		FetchedAtMs: now.UnixMilli(),
 	}
-	if q.User != "" {
+	card.Pin = q.Pin
+	if card.Pin == "" && q.User != "" {
 		card.Pin = q.Provider + "/" + q.User
 	}
 	for _, w := range q.Windows {

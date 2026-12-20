@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
 import android.content.Context
+import android.app.ForegroundServiceStartNotAllowedException
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -27,10 +28,12 @@ abstract class ModelDownloadWorker(
 
     final override suspend fun doWork(): Result {
         val primaryUrl = inputData.getString("url") ?: return Result.failure()
-        val sources = (listOf(primaryUrl) + inputData.getStringArray("fallbackUrls").orEmpty())
+        val configuredSources = (listOf(primaryUrl) + inputData.getStringArray("fallbackUrls").orEmpty())
             .distinct()
             .filter(String::isNotBlank)
         store.init(applicationContext)
+        val previousSource = store.download.value.sourceUrl?.takeIf { it in configuredSources }
+        val sources = listOfNotNull(previousSource) + configuredSources.filterNot { it == previousSource }
         val expectedSize = inputData.getLong("expectedSize", 0L).takeIf { it > 0 }
         if (!store.updateDownloadProgress(
             owner = owner,
@@ -38,7 +41,7 @@ abstract class ModelDownloadWorker(
             id = downloadId,
             displayName = name,
             stage = LocalModelDownloadStage.DOWNLOADING,
-            bytesDownloaded = 0L,
+            bytesDownloaded = store.download.value.bytesDownloaded,
             totalBytes = expectedSize,
             sourceUrl = sources.firstOrNull(),
         )) return Result.failure()
@@ -63,17 +66,35 @@ abstract class ModelDownloadWorker(
             store.autoActivateBuiltInIfConfigured(completed.id)
             Result.success(workDataOf("recordId" to completed.id))
         } catch (cancelled: CancellationException) {
+            try {
+                store.updateDownloadProgress(
+                    owner = owner,
+                    context = applicationContext,
+                    id = downloadId,
+                    displayName = name,
+                    stage = LocalModelDownloadStage.QUEUED,
+                    bytesDownloaded = store.download.value.bytesDownloaded,
+                    totalBytes = store.download.value.totalBytes,
+                    message = "queued",
+                )
+            } catch (failure: Exception) {
+                cancelled.addSuppressed(failure)
+                logger.warn("Cannot update stopped download: ${failure.javaClass.simpleName}")
+            }
+            throw cancelled
+        } catch (blocked: ForegroundServiceStartNotAllowedException) {
+            val current = store.download.value
             store.updateDownloadProgress(
                 owner = owner,
                 context = applicationContext,
                 id = downloadId,
                 displayName = name,
                 stage = LocalModelDownloadStage.QUEUED,
-                bytesDownloaded = store.download.value.bytesDownloaded,
-                totalBytes = store.download.value.totalBytes,
-                message = "queued",
+                bytesDownloaded = current.bytesDownloaded,
+                totalBytes = current.totalBytes,
+                message = "等待系统允许后台下载",
             )
-            throw cancelled
+            Result.retry()
         } catch (failure: Exception) {
             failure.rethrowStop()
             recordFailure(failure)
@@ -125,6 +146,7 @@ abstract class ModelDownloadWorker(
                 return record to source
             } catch (failure: Exception) {
                 failure.rethrowStop()
+                if (failure is ForegroundServiceStartNotAllowedException) throw failure
                 sourceFailures += failure
                 val next = sources.getOrNull(index + 1) ?: continue
                 if (!store.updateDownloadProgress(
@@ -177,17 +199,17 @@ abstract class ModelDownloadWorker(
         )
     }
 
-    private var lastForegroundAt = 0L
+    private var lastForegroundAt: Long? = null
 
     /**
      * 前台服务只是“保活”手段：Android 12+ 后台启动受限、Android 14+ 还要求 manifest 声明类型，
-     * 任何一步失败都不应该让下载本身失败。
+     * 系统禁止启动前台服务时通过 WorkManager 退避等待，再从临时文件继续。
      */
     private suspend fun foregroundSafely(progress: Float?) {
         val now = android.os.SystemClock.elapsedRealtime()
         // 进度回调每 4 MiB 一次，这里限制通知刷新频率，避免刷爆 NotificationManager。
-        if (now - lastForegroundAt < 1_000) return
+        if (lastForegroundAt?.let { now - it < 1_000 } == true) return
         lastForegroundAt = now
-        runCatching { setForeground(createForegroundInfo(name, progress)) }.onFailure { if (it is CancellationException) throw it }
+        setForeground(createForegroundInfo(name, progress))
     }
 }

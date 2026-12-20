@@ -10,10 +10,10 @@ import sys
 import tarfile
 import zipfile
 
-REVISION = 'v0.1.6224'
+REVISION = 'v0.1.6903'
 GO_VERSION = 'go1.26.8'
 REPO = Path(__file__).resolve().parents[1]
-SOURCE_SHA = '46bac5892bd87a47f7e676021ff2c1a60ad360a617d8e2c37efdaae64b3d9672'
+SOURCE_SHA = 'b5807a1487cc91483295e90fccd706e3b707d6d0ab65265e6e737e9cad0d9eef'
 GO_ARCHIVES = {
     'win32': ('windows-amd64.zip', 'b92c3b2adae85a11ba71fe7216daf0d84e82af4c8ab6c5625807f28622043a59'),
     'linux': ('linux-amd64.tar.gz', 'd0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b'),
@@ -42,6 +42,45 @@ def patch(path, needle, new):
     if text.count(needle) != 1:
         raise SystemExit(f'Unexpected Magpie patch anchor in {path.name}: {needle}')
     path.write_text(text.replace(needle, new), encoding='utf-8')
+
+
+def patch_redaction(source, bridge):
+    # Preserve the upstream streaming parser. A Nexo writer may only restore
+    # secrets actually masked for its request, even with concurrent sessions.
+    folder = source/'internal/redact'
+    shutil.copyfile(bridge/'redact_nexo.go', folder/'redact_nexo.go')
+    core, body, writer = (folder/name for name in ('redact.go', 'json.go', 'writer.go'))
+    patch(source/'internal/gateway/gateway.go',
+          'redact.SetSentPath(filepath.Join(settings.Dir(), "redact-sent"))',
+          'if !redact.NexoEmbedded() { redact.SetSentPath(filepath.Join(settings.Dir(), "redact-sent")) }')
+    patch(core, 'Seen func(Hit)', 'Seen func(Hit)\n\tnexoValues map[string]string')
+    patch(core, 'func (o Options) put() func(kind, v string) string {',
+          'func (o Options) put() func(kind, v string) string {\n'
+          '\tif o.nexoValues != nil { return o.nexoPut }')
+    for path, signature, result in (
+        (core, 'func restore(s string, escaped bool, put map[string]int, unresolved *int', 'string'),
+        (body, 'func restoreJSON(body []byte, put map[string]int, unresolved *int', '[]byte'),
+    ):
+        patch(path, signature + ') ' + result + ' {',
+              signature + ', scope ...map[string]string) ' + result + ' {')
+    patch(core, 's = restoreShapes(s, put)',
+          'if len(scope) == 0 || scope[0] == nil { s = restoreShapes(s, put) }')
+    patch(core, 'a, z, enc := braces(s, a, z)',
+          'if len(scope) > 0 && scope[0] != nil {\n'
+          '\t\t\tv, ok = scope[0][p]\n\t\t\tif !ok { continue }\n\t\t}\n'
+          '\t\ta, z, enc := braces(s, a, z)')
+    for call in ('restore(s, asJSON(key, typ), put, unresolved)',
+                 'restore(string(body), false, put, unresolved)'):
+        patch(body, call, call[:-1] + ', scope...)')
+    patch(writer, 'type Writer struct {', 'type Writer struct {\n\tnexoValues map[string]string')
+    for call in ('restoreJSON(rw.buf.Bytes(), rw.count(), &rw.missed)',
+                 'restore(rw.buf.String(), false, rw.count(), &rw.missed)',
+                 'restore(string(ev), false, rw.count(), &rw.missed)',
+                 'restoreJSON(data, rw.count(), &rw.missed)',
+                 'restore(s, asJSON(key, typ), rw.count(), nil)'):
+        patch(writer, call, call[:-1] + ', rw.nexoValues)')
+    patch(writer, 'Restore(s[:len(s)-n], asJSON(key, typ))',
+          'restore(s[:len(s)-n], asJSON(key, typ), nil, nil, rw.nexoValues)')
 
 
 def main():
@@ -79,9 +118,10 @@ def main():
     with tarfile.open(archive) as src:
         src.extractall(root, filter='data')
     bridge = REPO/'native/embedded-magpie'
+    patch_redaction(source, bridge)
     entry = source/'cmd/nexo-magpie'
     entry.mkdir(parents=True, exist_ok=True)
-    for name in ('main.go', 'daemon_nexo.go', 'main_test.go'):
+    for name in ('main.go', 'daemon_nexo.go', 'privacy_nexo.go', 'main_test.go', 'privacy_nexo_test.go'):
         shutil.copyfile(bridge/name, entry/name)
     secure = source/'internal/nexosecure'
     secure.mkdir(parents=True, exist_ok=True)
@@ -101,9 +141,17 @@ def main():
         'cn_trae_nexo.go',
         'cn_qoder_nexo.go',
         'cn_nexo_test.go',
+        'cn_checkin_settings_nexo_test.go',
+        'cn_pool_strategy_nexo_test.go',
     ):
         shutil.copyfile(bridge/cn_name, prov/cn_name)
     shutil.copyfile(bridge/'gateway_nexo.go', gateway/'gateway_nexo.go')
+    # The upstream quota report projects away the period. Retain it in memory
+    # so pace can identify weekly allowances without guessing from a label.
+    patch(prov/'quotas.go', 'type QuotaSpan struct {',
+          'type QuotaSpan struct {\n\tSpan time.Duration `json:"-"`')
+    patch(prov/'quotas.go', 's := QuotaSpan{Unlimited: w.Unlimited,',
+          's := QuotaSpan{Span: w.Span, Unlimited: w.Unlimited,')
     patch(
         prov/'account.go',
         '\treturn placeMoved(out, pluginAccounts())',
@@ -151,7 +199,7 @@ def main():
     patch(prov/'fold.go', 'os.ReadFile(Path())', 'steady.ReadFile(Path())')
     patch(gateway/'gateway.go', '\ts.loadSights()\n\treturn s', '\tif nexoUpstream != nil { s.client = nexoEmbeddedClient() } else { s.loadSights() }\n\treturn s')
     for name, anchor in [
-        ('lan.go', 'func appendUsage(r *http.Request, rec usage.Record) {'),
+        ('lan.go', 'func appendUsageWith(r *http.Request, rec usage.Record, x usage.Extra) {'),
         ('vision_cache.go', 'func (s *Server) saveSight(key, text, by string) {'),
     ]:
         patch(gateway/name, anchor, anchor + '\n\tif nexoUpstream != nil { return }')

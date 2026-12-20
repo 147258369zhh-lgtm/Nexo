@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
 import io.github.mangi.nexo.agent.network.DaemonIdleTimeout
+import io.github.mangi.nexo.agent.network.GoProcessEnvironment
 import io.github.mangi.nexo.agent.network.NexoHttpClient
 import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import android.content.Context
@@ -86,7 +87,8 @@ object EmbeddedMagpieDaemon {
     fun modelHttpClient(purpose: ProviderRequestPurpose, session: Session): OkHttpClient =
         leased(
             ModelHttpTransport.loopback(AgentHttpClient.modelClient(purpose).newBuilder(), "127.0.0.1", session.port)
-                .retryOnConnectionFailure(false),
+                .retryOnConnectionFailure(false)
+                .addInterceptor(MagpiePrivacy.interceptor),
             session,
         )
 
@@ -133,6 +135,7 @@ object EmbeddedMagpieDaemon {
                     .apply {
                         environment().apply {
                             clear()
+                            GoProcessEnvironment.applyTo(this)
                             put("HOME", magpieHome.absolutePath)
                             put("XDG_CONFIG_HOME", magpieHome.absolutePath)
                             put("XDG_CACHE_HOME", magpieCache.absolutePath)
@@ -156,6 +159,7 @@ object EmbeddedMagpieDaemon {
                 val handshakeTask = FutureTask {
                     val payload = JSONObject()
                         .put("capability", capability)
+                        .put("redactionKey", MagpiePrivacy.startupKey(context))
                         .put("credentialKey", credentialKey)
                         .put("proxy", proxyUrl)
                     process.outputStream.write((payload.toString() + "\n").toByteArray(Charsets.UTF_8))
@@ -221,6 +225,9 @@ object EmbeddedMagpieDaemon {
                         inFlight = row.optInt("inFlight", 0),
                         cooldownUntil = row.optLong("cooldownUntil", 0L),
                         supportsCheckin = row.optBoolean("supportsCheckin", false),
+                        routingOrder = if (row.has("routingOrder")) row.optInt("routingOrder") else null,
+                        routingSticky = row.optBoolean("routingSticky", false),
+                        routingStrategy = row.optString("routingStrategy", MagpieRoutingConfig.STRATEGY_LEAST_INFLIGHT),
                     ),
                 )
             }
@@ -296,12 +303,33 @@ object EmbeddedMagpieDaemon {
             .put("strategy", config.strategy)
             .put("stickySession", config.stickySession)
             .put("cooldownSec", config.cooldownSec)
-        parseRoutingConfig(postJson("/nexo-magpie/routing", payload))
+        parseRoutingConfig(postJson("/nexo-magpie/routing", payload)).also { accountSnapshot = null }
     }
 
     suspend fun fetchQuotas(refresh: Boolean = false): List<MagpieQuotaCard> = withContext(Dispatchers.IO) {
         val path = if (refresh) "/nexo-magpie/quotas?refresh=1" else "/nexo-magpie/quotas"
         parseMagpieQuotaCards(getJson(path).optJSONArray("quotas"))
+    }
+
+    suspend fun getCheckinSettings(): MagpieCheckinSettings = withContext(Dispatchers.IO) {
+        parseCheckinSettings(getJson("/nexo-magpie/checkin/settings"))
+    }
+
+    suspend fun setCheckinEnabled(agent: String, user: String = "", enabled: Boolean): MagpieCheckinSettings =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("agent", agent.trim())
+                .put("user", user.trim())
+                .put("enabled", enabled)
+            parseCheckinSettings(postJson("/nexo-magpie/checkin/settings", payload))
+        }
+
+    private fun parseCheckinSettings(json: JSONObject): MagpieCheckinSettings {
+        fun readMap(name: String): Map<String, Boolean> {
+            val values = json.optJSONObject(name) ?: return emptyMap()
+            return values.keys().asSequence().associateWith { values.optBoolean(it, true) }
+        }
+        return MagpieCheckinSettings(readMap("platforms"), readMap("accounts"))
     }
 
     suspend fun getCheckinStatus(): MagpieCheckinSnapshot = withContext(Dispatchers.IO) {

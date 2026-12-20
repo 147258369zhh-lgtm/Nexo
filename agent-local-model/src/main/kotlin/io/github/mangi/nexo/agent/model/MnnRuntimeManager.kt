@@ -52,12 +52,16 @@ object MnnRuntimeManager : LocalTextEngine {
     @Volatile private var busy: Boolean = false
     @Volatile private var requestJournal: MnnRequestJournal? = null
 
+    @Synchronized
     fun initialize(context: Context) {
-        appContext = context.applicationContext
-        NexoLocalEngines.bindContext(context.applicationContext)
-        NexoLocalEngines.catalog.init(context.applicationContext)
-        NexoLocalEngines.crashGuard.initialize(context.applicationContext)
-        requestJournal = MnnRequestJournal(MnnFileRequestJournalPersistence(context.applicationContext))
+        synchronized(NexoLocalEngines) {
+            if (requestJournal != null) return
+            appContext = context.applicationContext
+            NexoLocalEngines.bindContext(context.applicationContext)
+            NexoLocalEngines.catalog.init(context.applicationContext)
+            NexoLocalEngines.crashGuard.initialize(context.applicationContext)
+            requestJournal = MnnRequestJournal(MnnFileRequestJournalPersistence(context.applicationContext))
+        }
     }
 
     override fun activeRecordId(): String? = active?.takeIf { it.loaded && it.session.alive }?.recordId
@@ -69,6 +73,7 @@ object MnnRuntimeManager : LocalTextEngine {
         recordId: String,
         launchKind: NativeLaunchKind,
     ): LocalModelRuntimeSnapshot = withContext(inferenceDispatcher) {
+        initialize(NexoLocalEngines.requireContext())
         mutex.withLock {
             acquire(recordId, forceReload = false, launchKind = launchKind)
             LocalModelRuntimeStateHost.runtime.value

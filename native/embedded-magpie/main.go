@@ -20,16 +20,18 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
 )
 
-const revision = "v0.1.6224"
+const revision = "v0.1.6903"
 
 type startup struct {
-	Capability string   `json:"capability"`
-	Base       string   `json:"base"`
-	Key        string   `json:"key"`
-	Models     []string `json:"models"`
-	IPs        []string `json:"ips"`
+	RedactionKey string   `json:"redactionKey"`
+	Capability   string   `json:"capability"`
+	Base         string   `json:"base"`
+	Key          string   `json:"key"`
+	Models       []string `json:"models"`
+	IPs          []string `json:"ips"`
 }
 
 func (cfg startup) upstream() (provider.Provider, error) {
@@ -78,6 +80,13 @@ func privateGateway(host, capability string, ids []string, next http.Handler) ht
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
+			var finish func()
+			var ok bool
+			w, finish, ok = privateModelRequest(w, r, max)
+			if !ok {
+				return
+			}
+			defer finish()
 		default:
 			http.NotFound(w, r)
 			return
@@ -189,9 +198,10 @@ func main() {
 	// environment, or a plaintext file. EOF after the object terminates us.
 	decoder := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&cfg) != nil {
+	if decoder.Decode(&cfg) != nil || (cfg.RedactionKey != "" && !redact.NexoInitialize(cfg.RedactionKey)) {
 		os.Exit(2)
 	}
+	cfg.RedactionKey = ""
 	p, err := cfg.upstream()
 	if err != nil {
 		os.Exit(2)

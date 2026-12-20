@@ -240,6 +240,46 @@ class AutomationRepositoryTest {
         assertTrue(JSONObject(waiting.payloadJson).getString("reason").contains("充电状态"))
     }
 
+    @Test fun claimedWorkWaitsForHandoffAndRejectedHandoffDoesNotExecute() = runBlocking {
+        val id = create()
+        val dao = db.agentTaskDao()
+        AgentTaskRepository(dao, clock = { 1000L }).runNow(id)
+        var executions = 0
+        val coordinator = AgentTaskCoordinator(dao, AgentTaskRunner {
+            executions++
+            AgentTaskExecutionResult.Succeeded("done")
+        }, clock = { 1100L })
+        val failure = runCatching {
+            coordinator.tick { claimed ->
+                assertEquals(listOf(dao.runsForDefinition(id).single().id), claimed)
+                assertEquals(0, executions)
+                assertNotNull(dao.lease(dao.runsForDefinition(id).single().id))
+                error("handoff rejected")
+            }
+        }.exceptionOrNull()
+        assertEquals("handoff rejected", failure?.message)
+        assertEquals(0, executions)
+    }
+
+    @Test fun stoppingAtHandoffCancelsTheClaimAcrossRecovery() = runBlocking {
+        val id = create()
+        val dao = db.agentTaskDao()
+        val run = requireNotNull(AgentTaskRepository(dao, clock = { 1000L }).runNow(id))
+        var starts = 0
+        val coordinator = AgentTaskCoordinator(dao, AgentTaskRunner {
+            starts++
+            AgentTaskExecutionResult.Succeeded("done")
+        }, clock = { 1100L })
+        coordinator.tick { claimed ->
+            assertEquals(listOf(run), claimed)
+            assertTrue(coordinator.cancelRun(run))
+        }
+        assertEquals(AgentTaskState.CANCELED, dao.run(run)?.state)
+        assertNull(dao.lease(run))
+        assertEquals(0, coordinator.tick().executedRuns)
+        assertEquals(0, starts)
+    }
+
     @Test fun monthlyCadenceClampsToShortMonths() {
         val zone = java.time.ZoneId.of("UTC")
         val start = java.time.LocalDate.of(2026, 2, 1).atStartOfDay(zone).toInstant().toEpochMilli()

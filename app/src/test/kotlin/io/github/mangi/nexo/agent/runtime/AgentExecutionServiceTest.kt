@@ -3,11 +3,16 @@ package io.github.mangi.nexo.agent.runtime
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Looper
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.overlay.AgentOverlayStatus
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -23,6 +28,45 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33, 34], application = Application::class)
 class AgentExecutionServiceTest {
+    @Test
+    fun handoffWaitsForStartCommandAcknowledgement() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val leaseId = "test:handoff-ack"
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            AgentExecutionService.acquireForHandoff(context, leaseId) {}
+        }
+        val intent = requireNotNull(shadowOf(context).nextStartedService)
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            assertFalse(pending.isCompleted)
+            controller.get().onStartCommand(intent, 0, 1)
+            yield()
+            assertTrue(pending.await())
+        } finally {
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.destroy()
+        }
+    }
+    @Test
+    fun releasedBeforeStartCallbackKeepsForegroundUntilStartIsDelivered() {
+        val context = RuntimeEnvironment.getApplication()
+        val leaseId = "test:pending-start"
+        assertTrue(AgentExecutionService.acquire(context, leaseId) {})
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            val service = controller.get()
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            assertNotNull(shadowOf(service).lastForegroundNotification)
+            service.onStartCommand(Intent(context, AgentExecutionService::class.java), 0, 1)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
+        }
+    }
+
     @Test
     @Config(sdk = [33, 36])
     fun agentRunPromotionEndsWhileTerminalSessionRemains() {

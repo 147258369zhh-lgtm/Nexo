@@ -9,9 +9,21 @@ import androidx.sqlite.db.SupportSQLiteQueryBuilder
 object NexoRunLedgerSchema {
     fun install(db: SupportSQLiteDatabase) {
         if (!db.inTransaction()) {
-            runCatching { db.setForeignKeyConstraintsEnabled(true) }
-            runCatching { db.execSQL("PRAGMA synchronous=FULL") }
-            runCatching { db.query("PRAGMA busy_timeout=5000").use { it.moveToFirst() } }
+            db.setForeignKeyConstraintsEnabled(true)
+            if (db.isExecPerConnectionSQLSupported) {
+                db.execPerConnectionSQL("PRAGMA synchronous=NORMAL", emptyArray())
+            } else {
+                db.execSQL("PRAGMA synchronous=NORMAL")
+            }
+            // These two PRAGMAs return rows. Pin them to the writer under WAL.
+            db.beginTransactionNonExclusive()
+            try {
+                db.query("PRAGMA busy_timeout=5000").use { check(it.moveToFirst() && it.getInt(0) == 5000) }
+                db.query("PRAGMA wal_autocheckpoint=1000").use { check(it.moveToFirst() && it.getInt(0) == 1000) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
         }
         createExecutionTables(db)
         createInputOutboxTables(db)

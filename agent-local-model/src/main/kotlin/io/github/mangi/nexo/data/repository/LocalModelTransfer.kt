@@ -204,6 +204,7 @@ internal suspend fun LocalModelStore.downloadArtifact(
         throw cancelled
     } catch (failure: Exception) {
         failure.rethrowStop()
+        if (failure is android.app.ForegroundServiceStartNotAllowedException) throw failure
         currentCoroutineContext().ensureActive()
         // 可续传的失败保留 .part；其它失败（格式错、大小不符、文件损坏）立即清理。
         val keepPartial = if (failure is LocalModelException) failure.retryable else failure is IOException && failure !is ModelWriteException
@@ -220,7 +221,7 @@ internal suspend fun LocalModelStore.downloadArtifact(
     }
 }
 
-private suspend fun LocalModelStore.fetchModel(
+internal suspend fun LocalModelStore.fetchModel(
     validated: String, part: File, metaFile: File, id: String,
     offset: Long, metadata: LocalModelPartMeta?, expectedSize: Long?,
     hasExpectedHash: Boolean,

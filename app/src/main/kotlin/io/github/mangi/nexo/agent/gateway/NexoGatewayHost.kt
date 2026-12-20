@@ -33,7 +33,7 @@ internal object NexoGatewayHost {
         return value
     }
 
-    fun authorized(supplied: String): Boolean = NexoGatewayAccess.authorized(activeToken, supplied)
+    fun authorized(supplied: String): Boolean = desiredEnabled && NexoGatewayAccess.authorized(activeToken, supplied)
 
     fun lanEnabled(context: Context): Boolean = context.applicationContext
         .getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
@@ -46,17 +46,21 @@ internal object NexoGatewayHost {
             .edit().putBoolean(ALLOW_LAN, enabled).commit()
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    @Volatile internal var desiredEnabled = false
+        private set
+    @Synchronized fun setEnabled(context: Context, enabled: Boolean) {
+        desiredEnabled = enabled
         val app = context.applicationContext
         val intent = Intent(app, NexoGatewayForegroundService::class.java)
         if (enabled) {
             if (mutableState.value.address != null || mutableState.value.starting) return
             mutableState.value = NexoGatewayState(starting = true)
-            runCatching { app.startForegroundService(intent.setAction(NexoGatewayForegroundService.START)) }
+            runCatching { checkNotNull(app.startForegroundService(intent.setAction(NexoGatewayForegroundService.START))) }
                 .onFailure { stopped("系统未允许启动网关前台服务") }
         } else {
-            stopped()
-            app.stopService(intent)
+            // Keep the live server and its token until STOP is accepted. Deny access immediately.
+            runCatching { checkNotNull(app.startService(intent.setAction(NexoGatewayForegroundService.STOP).putExtra("queued_stop", true))) }
+                .onFailure { stopped(); app.stopService(intent) }
         }
     }
 
@@ -69,7 +73,7 @@ internal object NexoGatewayHost {
         mutableState.value = NexoGatewayState(address = address, lanAddresses = lanAddresses)
     }
 
-    internal fun stopped(error: String? = null) {
+    @Synchronized internal fun stopped(error: String? = null) {
         activeToken = ""
         mutableState.value = NexoGatewayState(error = error)
     }

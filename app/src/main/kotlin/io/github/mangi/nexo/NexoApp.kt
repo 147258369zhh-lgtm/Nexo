@@ -223,10 +223,12 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         }
         applicationScope.launch {
             try {
-                ConversationArchiveScheduler.sync(
-                    context = this@NexoApp,
-                    settings = ConversationExtensionRepository.archiveSettings(this@NexoApp),
-                )
+                StartupFirstFrame.optional("Nexo/conversation archive schedule") {
+                    ConversationArchiveScheduler.sync(
+                        context = this@NexoApp,
+                        settings = ConversationExtensionRepository.archiveSettings(this@NexoApp),
+                    )
+                }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 AndroidAgentLogger.warn(
@@ -307,10 +309,18 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             runStartupStep("Nexo root accessibility recovery initialization unavailable") {
                 RootAccessibilityRecovery.initialize(this@NexoApp)
             }
-            runStartupStep("Nexo local model manager initialization unavailable") {
-                LiteRtLmRuntimeManager.initialize(this@NexoApp)
-                LlamaCppRuntimeManager.initialize(this@NexoApp)
-                MnnRuntimeManager.initialize(this@NexoApp)
+        }
+        applicationScope.launch {
+            StartupFirstFrame.optional("Nexo/local model managers") {
+                runStartupStep("LiteRT local model manager initialization unavailable") {
+                    LiteRtLmRuntimeManager.initialize(this@NexoApp)
+                }
+                runStartupStep("GGUF local model manager initialization unavailable") {
+                    LlamaCppRuntimeManager.initialize(this@NexoApp)
+                }
+                runStartupStep("MNN local model manager initialization unavailable") {
+                    MnnRuntimeManager.initialize(this@NexoApp)
+                }
             }
         }
         applicationScope.launch {
@@ -339,8 +349,8 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             }
         }
         // Sequence startup dependencies so restored credentials and runtime bridges
-        // (terminal, plugin subprocess runner, CLI handlers, local models) are ready
-        // before APP_START automation triggers, scheduled tasks, or meeting recovery fire.
+        // (terminal, plugin subprocess runner, CLI handlers) are ready
+        // before automation monitoring, deadline recovery, or meeting recovery starts.
         applicationScope.launch {
             runOrderedStartupBarrier(
                 awaitPrerequisites = {
@@ -348,19 +358,10 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                     runtimeInitialization.join()
                 },
                 onReady = {
-                    runStartupStep("Nexo task scheduler unavailable") {
-                        AgentTaskWorkScheduler.ensureScheduled(this@NexoApp)
-                    }
                     runStartupStep("Nexo task deadline refresh unavailable") {
                         AgentTaskWorkScheduler.refreshNextDeadline(this@NexoApp)
                     }
-                    runStartupStep("Core automation startup unavailable") {
-                        io.github.mangi.nexo.agent.skill.SkillEvolution.enqueue(this@NexoApp)
-                        io.github.mangi.nexo.fork.tasks.AutomationTriggers.signal(
-                            this@NexoApp,
-                            io.github.mangi.nexo.fork.tasks.AutomationTrigger.APP_START,
-                            java.util.UUID.randomUUID().toString(),
-                        )
+                    runStartupStep("Automation monitor restore unavailable") {
                         io.github.mangi.nexo.fork.tasks.AutomationMonitorService.restoreIfEnabled(this@NexoApp)
                     }
                     runStartupStep("Meeting interrupted-run recovery failed") {
@@ -375,6 +376,26 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         // Existing scheduled work is left intact; automation deadlines and credential restore stay eager.
         applicationScope.launch {
             portableSecretsRestore.join()
+            runtimeInitialization.join()
+            runStartupStep("Nexo task scheduler unavailable") {
+                StartupFirstFrame.optional("Nexo/task schedule") {
+                    AgentTaskWorkScheduler.ensureScheduled(this@NexoApp)
+                }
+            }
+            runStartupStep("Core automation startup unavailable") {
+                StartupFirstFrame.optional("Nexo/automation start signal") {
+                    io.github.mangi.nexo.fork.tasks.AutomationTriggers.signal(
+                        this@NexoApp,
+                        io.github.mangi.nexo.fork.tasks.AutomationTrigger.APP_START,
+                        java.util.UUID.randomUUID().toString(),
+                    )
+                }
+            }
+            runStartupStep("Skill evolution scheduling unavailable") {
+                StartupFirstFrame.optional("Nexo/skill evolution schedule") {
+                    io.github.mangi.nexo.agent.skill.SkillEvolution.enqueue(this@NexoApp)
+                }
+            }
             runStartupStep("Official price refresh scheduler unavailable") {
                 StartupFirstFrame.optional("Nexo/price refresh schedule") {
                     io.github.mangi.nexo.agent.runtime.AgentOfficialPriceRefresh.schedule(this@NexoApp)
@@ -435,6 +456,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        io.github.mangi.nexo.ui.components.CharacterImageCache.trimMemory(level)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) return
         if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             applicationScope.launch {
@@ -469,6 +491,7 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
+        io.github.mangi.nexo.ui.components.CharacterImageCache.clear()
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) return
         appBrowserSessions.releaseIdlePages()
         io.github.mangi.nexo.ui.components.clearStaticWallpaperBitmapCache()
