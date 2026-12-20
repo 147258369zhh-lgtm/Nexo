@@ -77,10 +77,11 @@ suspend fun McpContinuationRecovery.resumeIfNeeded(
         }
     }
     val dataBoundary = runController.dataBoundary
-    dataBoundary.recordResult(originalCall.name, actual)
+    dataBoundary.recordResult(originalCall.name, actual, originalCall.argumentsJson)
+    val prepared = dataBoundary.prepareResult(originalCall.name, actual, originalCall.argumentsJson)
     val receipt = ConversationMessage(
         "tool",
-        actual.content,
+        prepared.content,
         toolCallId = recovery.toolCallId,
         dataOrigins = dataBoundary.originNames(),
     )

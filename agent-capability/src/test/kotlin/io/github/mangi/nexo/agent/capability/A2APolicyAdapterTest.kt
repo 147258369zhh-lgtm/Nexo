@@ -20,6 +20,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +30,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class A2APolicyAdapterTest {
+    @Test
+    fun authRequiredDoesNotReportAnInboxItemWhenPersistenceFails() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val dao = pendingDao { throw IllegalStateException("storage unavailable") }
+        var notified = false
+        try {
+            A2APolicyAdapter.enqueueInboxForAuthRequired(
+                context = context,
+                runId = "remote-run",
+                toolName = "send_sms",
+                decision = evaluateSend(setOf("send_sms")) as PolicyDecision.AskUser,
+                effect = EffectClass.EXTERNAL_SIDE_EFFECT,
+                argumentsDigest = "digest",
+                inbox = { PendingApprovalInboxRepository(dao = { dao }, audit = {}) },
+                learningStore = { error("An uncommitted approval must not be audited as persisted") },
+                notifyPending = { _, _ -> notified = true },
+            )
+            fail("Persistence failure must propagate")
+        } catch (failure: IllegalStateException) {
+            assertEquals("storage unavailable", failure.message)
+        }
+        assertFalse(notified)
+    }
+
     @Test
     fun peerAllowlistPrecedesRedLineAndHostMode() {
         val denied = evaluateSend(emptySet()) as PolicyDecision.Deny

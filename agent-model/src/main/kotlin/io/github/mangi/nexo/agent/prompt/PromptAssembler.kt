@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.prompt
 
+import io.github.mangi.nexo.agent.model.AttachmentObservation
 import io.github.mangi.nexo.agent.model.AgentModelFailure
 import io.github.mangi.nexo.agent.model.AgentModelContextBudgetPolicy
 import io.github.mangi.nexo.agent.model.AgentModelContextBudget
@@ -60,7 +61,7 @@ object PromptAssembler {
         localProjection: ((JSONArray, JSONArray) -> JSONArray)? = null,
     ): Projection {
         val local = localProjection != null
-        val messages = (0 until source.length()).mapNotNull { source.optJSONObject(it) }
+        val messages = (0 until source.length()).mapNotNull { source.optJSONObject(it)?.let(AttachmentObservation::project) }
         val current = messages.indexOfLast(::isActualUserInput)
         val compose = resolved.composition?.takeIf { acceptsSteering && current >= 0 }
         val plan = compose?.slots.orEmpty().associateBy { it.key }

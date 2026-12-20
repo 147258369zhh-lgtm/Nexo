@@ -14,6 +14,7 @@ import org.json.JSONObject
  * - SMS / call logs / notifications (`search_messages`, `search_call_history`,
  *   `recent_notifications`, `search_notification_history`)
  * - personal bills / orders (`search_bills`, `summarize_bills`, `search_personal_orders`)
+ * - synchronized personal system memories (`search_system_memories`, `search_coloros_memories`)
  * - precise location (`get_current_location`, `get_current_context` with `include_location=true`)
  *
  * NORMAL explicitly includes files/code, terminal, `observe_screen`, `browser_use`, `mcp_*`, `memory_*`.
@@ -42,6 +43,8 @@ object DataSensitivityClassifier {
         "search_bills",
         "summarize_bills",
         "search_personal_orders",
+        "search_system_memories",
+        "search_coloros_memories",
         "get_current_location",
         "get_location",
     )

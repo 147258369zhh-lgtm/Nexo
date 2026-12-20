@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.auth
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import io.github.mangi.nexo.data.model.ProviderAuthException
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -29,30 +31,34 @@ class EncryptedProviderCredentialStorage internal constructor(
 
     private val directory = File(context.applicationContext.noBackupFilesDir, "provider_credentials")
     private val json = Json { ignoreUnknownKeys = true }
-
+    private val envelope = TinkEnvelope(KEY_ALIAS, ::key)
     override fun read(providerId: String): ProviderCredential? = storageOperation {
         val file = file(providerId)
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return@storageOperation null
         val payload = readBounded(file, MAX_BYTES)
         check(payload.size in (IV_SIZE + 1)..MAX_BYTES)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, payload, 0, IV_SIZE))
-        cipher.updateAAD(providerId.toByteArray(Charsets.UTF_8))
-        val plaintext = cipher.doFinal(payload, IV_SIZE, payload.size - IV_SIZE)
+        val legacy = !TinkEnvelope.isRecord(payload)
+        val plaintext = if (legacy) {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, payload, 0, IV_SIZE))
+            cipher.updateAAD(providerId.toByteArray(Charsets.UTF_8))
+            cipher.doFinal(payload, IV_SIZE, payload.size - IV_SIZE)
+        } else envelope.openRecord(providerId, payload)
         try {
-            json.decodeFromString<ProviderCredential>(plaintext.toString(Charsets.UTF_8))
+            val credential = json.decodeFromString<ProviderCredential>(plaintext.decodeToString(throwOnInvalidSequence = true))
+            if (legacy) TinkEnvelope.migrateIfPossible {
+                writeAtomically(file, envelope.sealRecord(providerId, plaintext))
+            }
+            credential
         } finally {
             plaintext.fill(0)
         }
     }
 
     override fun write(providerId: String, credential: ProviderCredential) = storageOperation {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
-        cipher.updateAAD(providerId.toByteArray(Charsets.UTF_8))
         val plaintext = json.encodeToString(credential).toByteArray(Charsets.UTF_8)
         try {
-            val payload = cipher.iv + cipher.doFinal(plaintext)
+            val payload = envelope.sealRecord(providerId, plaintext)
             check(payload.size <= MAX_BYTES)
             writeAtomically(file(providerId), payload)
         } finally {
@@ -75,10 +81,13 @@ class EncryptedProviderCredentialStorage internal constructor(
     }
 
     private fun writeAtomically(file: AtomicFile, bytes: ByteArray) {
+        check(bytes.size <= MAX_BYTES)
         check(directory.isDirectory || directory.mkdirs())
         val stream = file.startWrite()
         try {
             stream.write(bytes)
+            stream.fd.sync()
+            check(File(file.baseFile.path + ".new").readBytes().contentEquals(bytes))
             file.finishWrite(stream)
             // AtomicFile can log a failed rename without throwing. A stale credential must
             // never be reported as a successful refresh or restore.
@@ -105,7 +114,9 @@ class EncryptedProviderCredentialStorage internal constructor(
         keyProvider?.let { return it(create) }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        if (!create) throw ProviderAuthException("credential_key_unavailable", "登录凭据的密钥不可用，请退出后重新登录")
+        if (!create || store.containsAlias(KEY_ALIAS)) {
+            throw ProviderAuthException("credential_key_unavailable", "登录凭据的密钥不可用，请退出后重新登录")
+        }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

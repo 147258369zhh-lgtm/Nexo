@@ -200,6 +200,7 @@ class RootShellTerminalControllerCancellationTest {
         val directory = java.nio.file.Files.createTempDirectory("nexo-background-test").toFile().also { taskDirectories += it }
         val supervisor = DetachedTaskSupervisor(NoOpLogger, File(directory, "tasks.json"),
             daemonDir = File(directory, "logs").path,
+            recordsEnvelope = io.github.mangi.nexo.core.TinkEnvelope("terminal-daemons") { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") },
             oneShotSupervisor = ShellProcessSupervisor(allowTreeFallback = false, setsidCommand = setsid.absolutePath))
         val jobs = BackgroundTerminalJobs(supervisor, NoOpLogger).also { hosts += it }
         return RootShellTerminalController(

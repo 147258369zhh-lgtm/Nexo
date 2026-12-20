@@ -14,6 +14,20 @@ import org.junit.Test
 class ProviderApiKeyCipherTest {
     private fun key(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
+    @Test fun versionOneKeysRequireTheOriginalProviderBeforeRewrapping() {
+        val secretKey = key()
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey)
+        cipher.updateAAD("nexo-provider-api-key-v1\u0000fixture".encodeToByteArray())
+        val legacy = ProviderApiKeyCipher.LEGACY_PREFIX + java.util.Base64.getEncoder()
+            .encodeToString(cipher.iv + cipher.doFinal("密钥".encodeToByteArray()))
+        val vault = ProviderApiKeyCipher { secretKey }
+        assertUnavailable { vault.decrypt("another", legacy) }
+        val clear = vault.decrypt("fixture", legacy)
+        assertEquals("密钥", clear)
+        assertEquals(clear, vault.decrypt("fixture", vault.encrypt("fixture", clear)))
+    }
+
     @Test fun cancellationIsNotReportedAsKeyLoss() {
         val cancelled = java.util.concurrent.CancellationException("stopped")
         val cipher = ProviderApiKeyCipher { throw cancelled }

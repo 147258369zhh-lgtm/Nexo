@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.agent.terminal
 
 import io.github.mangi.nexo.core.AgentLogger
+import io.github.mangi.nexo.core.TinkEnvelope
 import java.io.File
+import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.After
@@ -19,7 +21,8 @@ class BackgroundTerminalJobsTest {
     private val notifications = AtomicInteger()
 
     private fun supervisor() = DetachedTaskSupervisor(NoopLogger, File(temporary.root, "tasks.json"),
-        daemonDir = File(temporary.root, "logs").path, rootAvailable = { false })
+        daemonDir = File(temporary.root, "logs").path, rootAvailable = { false },
+        recordsEnvelope = TinkEnvelope("terminal-daemons") { SecretKeySpec(ByteArray(32) { 7 }, "AES") })
 
     private fun host(supervisor: DetachedTaskSupervisor) = BackgroundTerminalJobs(supervisor, NoopLogger,
         onCompleted = { notifications.incrementAndGet() }).also { hosts += it }

@@ -4,7 +4,8 @@ import android.content.Context
 import io.github.mangi.nexo.agent.capability.UnifiedSecretCustodian
 import io.github.mangi.nexo.agent.capability.appSecretCustodian
 import io.github.mangi.nexo.agent.control.NexoControlPolicyAdapter
-import io.github.mangi.nexo.agent.model.AgentHttpClient
+import io.github.mangi.nexo.agent.network.NexoHttpClient
+import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
 import io.github.mangi.nexo.core.AndroidAgentLogger
@@ -12,7 +13,7 @@ import io.github.mangi.nexo.data.repository.CredentialVaultRepository
 import io.github.mangi.nexo.storage.DatabaseRegistry
 
 internal fun connectorNetwork(vault: CredentialVaultRepository) = ConnectorNetwork(
-    client = { AgentHttpClient.client },
+    client = { NexoHttpClient.forScope(TailscaleTrafficScope.CONNECTORS) },
     matchesUrl = vault::matchesUrl,
     readRevision = vault::revision,
     resolveHeaders = vault::resolveRequestHeadersForUrl,

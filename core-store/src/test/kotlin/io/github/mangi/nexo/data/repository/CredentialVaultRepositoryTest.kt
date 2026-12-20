@@ -43,6 +43,30 @@ class CredentialVaultRepositoryTest {
         }
     }
 
+    @Test fun legacyRowRetriesAfterWriteFailureAndDoesNotOverwriteNewerCredentials() = withVault { dao, vault ->
+        val id = vault.upsert(draft).id
+        val row = requireNotNull(dao.findById(id))
+        val clear = CredentialVaultCipher { key }.decrypt(id, row.host, row.encryptedPayload)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD("nexo-credential-vault-v1\u0000$id\u0000${row.host}".encodeToByteArray())
+        val legacy = CredentialVaultCipher.LEGACY_PREFIX +
+            java.util.Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(clear.encodeToByteArray()))
+        dao.upsert(row.copy(encryptedPayload = legacy))
+        val readOnly = CredentialVaultRepository({ dao }) { create ->
+            if (create) error("hardware busy")
+            key
+        }
+        assertEquals("sid=secret", readOnly.resolveRequestHeadersForUrl("https://example.com")["Cookie"])
+        assertEquals(legacy, dao.findById(id)?.encryptedPayload)
+        assertEquals("sid=secret", vault.resolveRequestHeadersForUrl("https://example.com")["Cookie"])
+        val upgraded = requireNotNull(dao.findById(id)).encryptedPayload
+        assertTrue(upgraded.startsWith("nexo:vault:v2:"))
+        assertEquals(0, dao.migratePayload(id, legacy, row.encryptedPayload))
+        assertEquals("sid=secret", vault.resolveRequestHeadersForUrl("https://example.com")["Cookie"])
+        assertEquals(upgraded, dao.findById(id)?.encryptedPayload)
+    }
+
     @Test fun originMetadataNeverIncludesLoginSecretsAndCannotCrossSites() = withVault { dao, vault ->
         val entry = vault.upsert(draft)
         val stored = requireNotNull(dao.findById(entry.id))

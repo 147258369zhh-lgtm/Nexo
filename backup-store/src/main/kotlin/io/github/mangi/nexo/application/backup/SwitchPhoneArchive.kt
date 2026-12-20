@@ -7,6 +7,9 @@ import java.security.MessageDigest
 
 /** The exporter and verifier use the same names, exclusions and digest format. */
 class SwitchPhoneArchive(private val approvalDirectory: String) {
+    private val deviceBoundDirectories = setOf(
+        "magpie", "mcp-oauth-pending-v1", "browser_profiles", "provider_credentials",
+    )
     private val DRIVE_PREFIX = Regex("^[A-Za-z]:")
     private val RAW_DB_SUFFIXES = listOf(".db", ".db-wal", ".db-shm", ".db-journal", "-wal", "-shm", "-journal")
 
@@ -24,6 +27,12 @@ class SwitchPhoneArchive(private val approvalDirectory: String) {
         if (lower.contains("androidx.work.workdb") || lower.contains("nexo_auto_backup_secret")) return true
         if (lower.contains("eta-portable-secrets") || lower.contains("nexo-portable-secrets")) return true
         if (lower.contains("mcp-oauth-v1") || lower.contains("nexo_mcp_protected_secrets")) return true
+        val segments = lower.split('/')
+        if (segments.any { it in deviceBoundDirectories }) return true
+        val name = segments.last()
+        if (name.startsWith("terminal-daemons.json") || name.startsWith("local-mcp-token.") ||
+            (name.startsWith("nexo_") && "_secret" in name && name.endsWith(".xml")) ||
+            name == "nexo_tailscale_settings.xml") return true
         return false
     }
 

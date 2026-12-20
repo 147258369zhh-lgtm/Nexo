@@ -134,14 +134,30 @@ abstract class ProviderStore<C : Any>(
     suspend fun allProviders(): List<ProviderSetting> =
         dao().providers()
             .filterNot { isRetiredPackageProvider(it.provider.id) }
-            .map { it.toStoredDomain() }
+            .map { it.readAndMigrateKey() }
             .sortedBy(ProviderSetting::sortOrder)
 
     suspend fun providerById(id: String): ProviderSetting? = readProvider(id, requireReadableKey = false)
 
     // An unavailable secret may be displayed as empty, but must never be saved as a cleared key.
     private suspend fun readProvider(id: String, requireReadableKey: Boolean): ProviderSetting? =
-        if (isRetiredPackageProvider(id)) null else dao().providerById(id)?.toStoredDomain(requireReadableKey)
+        if (isRetiredPackageProvider(id)) null else dao().providerById(id)?.readAndMigrateKey(requireReadableKey)
+
+    private suspend fun ProviderWithModels.readAndMigrateKey(requireReadableKey: Boolean = false): ProviderSetting {
+        val value = toStoredDomain(requireReadableKey)
+        val old = provider.apiKeyCiphertext
+        if (value.apiKey.isNotEmpty() && old.startsWith(ProviderApiKeyCipher.LEGACY_PREFIX)) {
+            try {
+                dao().migrateApiKey(provider.id, old, providerApiKeyCipher.encrypt(provider.id, value.apiKey))
+            } catch (failure: Exception) {
+                if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
+                io.github.mangi.nexo.core.AndroidAgentLogger.warnThrottled("provider_migration") {
+                    "供应商密钥升级失败，保留原值并等待重试"
+                }
+            }
+        }
+        return value
+    }
 
     private suspend fun existingForEdit(updated: ProviderSetting): ProviderSetting =
         requireNotNull(readProvider(updated.id, requireReadableKey =

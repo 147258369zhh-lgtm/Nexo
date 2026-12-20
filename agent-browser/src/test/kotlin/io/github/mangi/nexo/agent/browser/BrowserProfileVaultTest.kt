@@ -43,6 +43,28 @@ class BrowserProfileVaultTest {
         }
     }
 
+    @Test fun legacyCookieEncryptionIsUpgradedOnceAndCannotBeMovedBetweenAliases() {
+        val dir = tempFolder.newFolder("legacy")
+        val keys = DeterministicKeyProvider()
+        val vault = BrowserProfileVault(dir, keys, InMemoryCookieAdapter())
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, keys.getOrCreateKey())
+        val body = """{"domains":["example.org"],"cookies":[{"domain":"example.org","name":"sid","value":"fixture"}]}"""
+        val legacy = byteArrayOf(1) + cipher.iv + cipher.doFinal(body.encodeToByteArray())
+        val file = vault.profileFile("work")
+        file.writeBytes(legacy)
+        val wrong = BrowserProfileVault(dir, DeterministicKeyProvider(12), InMemoryCookieAdapter())
+        assertThrows(BrowserSessionFailure::class.java) { wrong.switchProfile("work") }
+        assertTrue(legacy.contentEquals(file.readBytes()))
+        assertEquals(1, vault.switchProfile("work").cookieCount)
+        val upgraded = file.readBytes()
+        assertTrue(io.github.mangi.nexo.core.TinkEnvelope.isRecord(upgraded))
+        vault.switchProfile("work")
+        assertTrue(upgraded.contentEquals(file.readBytes()))
+        vault.profileFile("other").writeBytes(upgraded)
+        assertThrows(BrowserSessionFailure::class.java) { vault.switchProfile("other") }
+    }
+
     @Test
     fun aesGcmEncryptedRoundTripNeverWritesPlaintextCookiesToDisk() {
         val vaultDir = File(tempFolder.root, "profiles")

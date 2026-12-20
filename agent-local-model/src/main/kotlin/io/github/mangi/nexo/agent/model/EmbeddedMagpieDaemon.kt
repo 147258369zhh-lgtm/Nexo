@@ -4,6 +4,8 @@ import io.github.mangi.nexo.agent.network.DaemonIdleTimeout
 import io.github.mangi.nexo.agent.network.NexoHttpClient
 import io.github.zhh_lgtm.nexo.run.RunExecutionScope
 import android.content.Context
+import io.github.mangi.nexo.core.TinkAliasStore
+import java.util.Base64
 import io.github.mangi.nexo.agent.capability.guardSingleHttpDispatch
 import io.github.mangi.nexo.agent.capability.withSingleHttpDispatch
 import io.github.mangi.nexo.data.model.EmbeddedMagpieConnection
@@ -101,6 +103,22 @@ object EmbeddedMagpieDaemon {
             }
             val magpieHome = context.filesDir.resolve("magpie").apply { mkdirs() }
             val magpieCache = context.cacheDir.resolve("magpie-daemon-cache").apply { mkdirs() }
+            val store = TinkAliasStore(context, "nexo_magpie_secrets")
+            val keyAlias = "credential_dek"
+            val credentialKey = store.load(keyAlias) ?: run {
+                val encrypted = magpieHome.walkTopDown().filter { it.isFile }.any { file ->
+                    file.inputStream().use { input ->
+                        val marker = ByteArray(19)
+                        input.read(marker) == marker.size && marker.contentEquals("NEXO-MAGPIE-AEAD-1\n".toByteArray())
+                    }
+                }
+                check(!encrypted) { "网关凭据密钥缺失" }
+                val generated = Base64.getEncoder().encodeToString(ByteArray(32).also(random::nextBytes))
+                store.saveReplacing(keyAlias, generated, null)
+                check(store.load(keyAlias) == generated) { "网关凭据密钥保存校验失败" }
+                generated
+            }
+            require(Base64.getDecoder().decode(credentialKey).size == 32)
             val proxyUrl = LocalAndroidConnectProxy.proxyUrl()
             val capability = randomCapability()
             val process = try {
@@ -132,6 +150,7 @@ object EmbeddedMagpieDaemon {
                 val handshakeTask = FutureTask {
                     val payload = JSONObject()
                         .put("capability", capability)
+                        .put("credentialKey", credentialKey)
                         .put("proxy", proxyUrl)
                     process.outputStream.write((payload.toString() + "\n").toByteArray(Charsets.UTF_8))
                     process.outputStream.flush()

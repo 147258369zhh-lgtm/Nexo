@@ -1,14 +1,10 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.TinkAliasStore
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import java.security.MessageDigest
 
 object AutoBackupPassword {
@@ -20,28 +16,33 @@ object AutoBackupPassword {
         return MessageDigest.getInstance("SHA-256").digest(data.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
+    private fun slots(context: Context) = TinkAliasStore(context, "nexo_auto_backup_secret") { _, raw ->
+        val iv = Base64.decode(requireNotNull(prefs(context).getString("iv", null)), Base64.NO_WRAP)
+        require(iv.size == 12)
+        TinkEnvelope.legacyGcm(iv + Base64.decode(raw, Base64.NO_WRAP), TinkEnvelope.androidKey(ALIAS, false))
+    }
+
+    @Synchronized
     fun save(context: Context, password: String) {
-        if (password.isEmpty()) { check(prefs(context).edit().clear().commit()); return }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        check(prefs(context).edit().putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString("ciphertext", Base64.encodeToString(cipher.doFinal(password.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)).commit())
+        val store = slots(context)
+        if (password.isEmpty()) store.deleteAliases("ciphertext", "iv")
+        else store.saveReplacing("ciphertext", password, "iv")
     }
+
+    @Synchronized
     fun read(context: Context): String? {
-        val p = prefs(context)
-        val value = p.getString("ciphertext", null) ?: return null
-        return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(p.getString("iv", ""), Base64.NO_WRAP)))
-            String(cipher.doFinal(Base64.decode(value, Base64.NO_WRAP)), Charsets.UTF_8)
-        } catch (failure: Exception) { throw IllegalStateException("自动备份密码不可用，请在备份设置中重新设置", failure) }
-    }
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-        }.generateKey()
+        val store = slots(context)
+        val value = try {
+            store.load("ciphertext")
+        } catch (stop: java.util.concurrent.CancellationException) {
+            throw stop
+        } catch (stop: InterruptedException) {
+            throw stop
+        } catch (failure: Exception) {
+            throw IllegalStateException("自动备份密码不可用，请在备份设置中重新设置", failure)
+        }
+        if (value != null && store.encryptedSnapshot("ciphertext")?.startsWith(TinkEnvelope.PREFIX) == true &&
+            prefs(context).contains("iv")) store.deleteAliases("iv")
+        return value
     }
 }

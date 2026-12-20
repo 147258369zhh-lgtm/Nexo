@@ -31,11 +31,15 @@ class TaskMemoryRetriever(
             coreTruncated = routed.boundedEntries.size < routed.selected.size,
             headingIndex = routed.boundedHeadingIndex,
             composedHeadingIndex = routed.headingIndex,
+            coreHasBreeno = routed.boundedEntries.any { it.candidate.sourceRef.startsWith("coloros:breeno:") },
+            headingHasBreeno = routed.boundedHeadingHasBreeno,
+            composedHeadingHasBreeno = routed.headingHasBreeno,
             coreBudgetChars = routed.coreBudgetChars,
             selectedEntries = routed.selected.map { it.renderedText },
             selectedTrace = routed.selected.map { item ->
                 val e = item.candidate.entry
-                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString(), item.candidate.pinned)
+                SelectedMemoryTrace(e.id, e.scope, e.layer, "reviewed", e.updatedAt.toString(), item.candidate.pinned,
+                    isBreeno = item.candidate.sourceRef.startsWith("coloros:breeno:"))
             },
         )
     }

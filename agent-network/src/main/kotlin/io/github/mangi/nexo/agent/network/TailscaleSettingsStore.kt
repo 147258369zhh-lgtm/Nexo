@@ -1,14 +1,15 @@
 package io.github.mangi.nexo.agent.network
 
+import io.github.mangi.nexo.core.TinkAliasStore
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,39 +75,22 @@ class TailscaleSettingsStore(
         require(trimmed.isNotEmpty() && trimmed.length <= MAX_AUTH_KEY_LEN && trimmed.none(Char::isWhitespace)) {
             "AuthKey 格式无效"
         }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey(create = true))
-        val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val payload = cipher.iv + encrypted
-        check(
-            prefs.edit()
-                .putString(KEY_ENCRYPTED_AUTH_KEY, Base64.encodeToString(payload, Base64.NO_WRAP))
-                .commit(),
-        ) { "Tailscale AuthKey 保存失败" }
+        slots.saveReplacing(KEY_ENCRYPTED_AUTH_KEY, trimmed, null)
         mutableSettings.value = readSettingsLocked()
     }
 
+    private val slots by lazy {
+        TinkAliasStore(appContext, PREFS_NAME, TinkEnvelope(PREFS_NAME, ::secretKey)) { _, raw ->
+            TinkEnvelope.legacyGcm(Base64.decode(raw, Base64.NO_WRAP), secretKey(false))
+        }
+    }
+
     fun loadAuthKey(): String? = synchronized(lock) {
-        val encoded = prefs.getString(KEY_ENCRYPTED_AUTH_KEY, null)?.takeIf(String::isNotBlank)
-            ?: return@synchronized null
-        val payload = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
-            ?: return@synchronized null
-        if (payload.size <= GCM_IV_BYTES) return@synchronized null
-        runCatching {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                secretKey(create = false),
-                GCMParameterSpec(GCM_TAG_BITS, payload, 0, GCM_IV_BYTES),
-            )
-            cipher.doFinal(payload, GCM_IV_BYTES, payload.size - GCM_IV_BYTES)
-                .toString(Charsets.UTF_8)
-                .takeIf(String::isNotBlank)
-        }.getOrNull()
+        slots.load(KEY_ENCRYPTED_AUTH_KEY)?.takeIf(String::isNotBlank)
     }
 
     fun clearAuthKey() = synchronized(lock) {
-        prefs.edit().remove(KEY_ENCRYPTED_AUTH_KEY).commit()
+        slots.deleteAliases(KEY_ENCRYPTED_AUTH_KEY)
         mutableSettings.value = readSettingsLocked()
     }
 
@@ -126,7 +110,7 @@ class TailscaleSettingsStore(
         keyProvider?.let { return it(create) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }
-        check(create) { "Tailscale 凭据密钥不可用，请重新填写 AuthKey" }
+        check(create && !keyStore.containsAlias(KEYSTORE_ALIAS)) { "Tailscale 凭据密钥不可用，请重新填写 AuthKey" }
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
             init(
                 KeyGenParameterSpec.Builder(

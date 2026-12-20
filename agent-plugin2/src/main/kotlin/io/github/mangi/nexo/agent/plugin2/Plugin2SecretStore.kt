@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.core.TinkAliasStore
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -12,20 +15,22 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Readers accept historical payloads. All new values use the original Android Keystore AES-GCM format. */
+/** Old AES-GCM, base64 and plain slots migrate on access. Backup transport is device-independent. */
 class Plugin2SecretStore(
     context: Context,
     private val keyProvider: (create: Boolean) -> SecretKey = ::pluginSecretKey,
 ) {
     private val prefs = context.applicationContext.getSharedPreferences("nexo_plugin2_secrets", Context.MODE_PRIVATE)
-
+    private val envelope = TinkEnvelope("nexo_plugin2_secrets", keyProvider)
+    private val slots = TinkAliasStore(context, "nexo_plugin2_secrets", envelope) { _, raw -> decodeLegacy(raw) }
     fun get(pluginId: String, key: String): String = getOrNull(pluginId, key).orEmpty()
 
     /** An absent secret is empty. A present but unreadable secret must not be treated as a deletion. */
     fun getOrNull(pluginId: String, key: String): String? = synchronized(LOCK) {
         try {
-            prefs.getString("$pluginId::$key", null)?.let(::decode).orEmpty()
-        } catch (_: Exception) {
+            slots.load("$pluginId::$key").orEmpty()
+        } catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
             AndroidAgentLogger.warn("Plugin secret read failed")
             null
         }
@@ -36,15 +41,11 @@ class Plugin2SecretStore(
         val fullKey = "$pluginId::$key"
         try {
             // Do not overwrite or delete an existing value while the key is unavailable.
-            prefs.getString(fullKey, null)?.let(::decode)
-            if (value.isEmpty()) {
-                prefs.edit().remove(fullKey).apply()
-            } else {
-                val encoded = encrypt(value)
-                prefs.edit().putString(fullKey, encoded).apply()
-            }
+            slots.load(fullKey)
+            if (value.isEmpty()) slots.deleteAliases(fullKey) else slots.saveReplacing(fullKey, value, null)
             true
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
             AndroidAgentLogger.warn("Plugin secret write rejected")
             false
         }
@@ -52,11 +53,12 @@ class Plugin2SecretStore(
 
     fun snapshotForBackup(): Map<String, String> = synchronized(LOCK) {
         try {
-            prefs.all.mapValues { (key, raw) ->
+            prefs.all.keys.associateWith { key ->
                 checkKey(key)
-                decode(raw as String).also { require(it.isNotEmpty()) }
+                requireNotNull(slots.load(key)).also { require(it.isNotEmpty()) }
             }
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
             throw IOException("无法读取完整插件密钥，已取消备份")
         }
     }
@@ -67,9 +69,10 @@ class Plugin2SecretStore(
             values.mapValues { (key, value) ->
                 checkKey(key)
                 require(value.isNotEmpty())
-                encrypt(value)
+                envelope.seal(key, value)
             }
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
             throw IOException("插件密钥加密失败")
         }
         val previous = prefs.all.mapValues { (_, value) -> value as String }
@@ -91,16 +94,7 @@ class Plugin2SecretStore(
         return edit.commit()
     }
 
-    private fun encrypt(plain: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, keyProvider(true))
-        val iv = cipher.iv
-        require(iv.size == 12)
-        val encoded = byteArrayOf(iv.size.toByte()) + iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return ENC_PREFIX + Base64.encodeToString(encoded, Base64.NO_WRAP)
-    }
-
-    private fun decode(raw: String): String {
+    private fun decodeLegacy(raw: String): String {
         if (raw.startsWith(PLAIN_PREFIX)) {
             return String(Base64.decode(raw.removePrefix(PLAIN_PREFIX), Base64.NO_WRAP), Charsets.UTF_8)
         }

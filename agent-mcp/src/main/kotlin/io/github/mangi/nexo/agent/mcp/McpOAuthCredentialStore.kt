@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.mcp
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -26,7 +28,7 @@ class McpOAuthCredentialStore(
     private val keyProvider: (create: Boolean) -> SecretKey,
 ) {
     constructor(context: Context) : this(File(context.applicationContext.noBackupFilesDir, "mcp-oauth-v1"), ::secretKey)
-
+    private val envelope = TinkEnvelope(KEY_ALIAS, keyProvider)
     fun load(serverId: String, provider: McpOAuthProvider): McpOAuthCredential? = synchronized(lock) {
         guarded { read(slot(serverId), bindingData(serverId, provider), provider.binding) }
     }
@@ -106,10 +108,14 @@ class McpOAuthCredentialStore(
         val expectedHeader = sha256(aad)
         // Clean miss for a different binding; the same header is authenticated as AAD below.
         if (!payload.copyOfRange(0, HEADER_BYTES).contentEquals(expectedHeader)) return null
+        val record = payload.copyOfRange(HEADER_BYTES, payload.size)
+        if (TinkEnvelope.isRecord(record)) return envelope.openRecord(file.fileName.toString(), record, aad)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, keyProvider(false), GCMParameterSpec(128, payload, HEADER_BYTES, IV_BYTES))
         cipher.updateAAD(aad)
-        return cipher.doFinal(payload, HEADER_BYTES + IV_BYTES, payload.size - HEADER_BYTES - IV_BYTES)
+        val clear = cipher.doFinal(payload, HEADER_BYTES + IV_BYTES, payload.size - HEADER_BYTES - IV_BYTES)
+        TinkEnvelope.migrateIfPossible { writeRaw(file, aad, clear) }
+        return clear
     }
 
     private fun read(file: Path, aad: ByteArray, binding: McpOAuthBinding): McpOAuthCredential? {
@@ -132,11 +138,7 @@ class McpOAuthCredentialStore(
 
     private fun writeRaw(file: Path, aad: ByteArray, plaintext: ByteArray) {
         check(directory.isDirectory || directory.mkdirs())
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, keyProvider(true))
-        check(cipher.iv.size == IV_BYTES)
-        cipher.updateAAD(aad)
-        val encrypted = sha256(aad) + cipher.iv + cipher.doFinal(plaintext)
+        val encrypted = sha256(aad) + envelope.sealRecord(file.fileName.toString(), plaintext, aad)
         check(encrypted.size <= MAX_BYTES)
         recoverLegacyBackup(file)
         val staged = file.sidecar(".new")
@@ -145,6 +147,7 @@ class McpOAuthCredentialStore(
                 output.write(encrypted)
                 output.fd.sync()
             }
+            check(Files.readAllBytes(staged).contentEquals(encrypted))
             // Framework AtomicFile uses File.renameTo, which cannot replace an existing file on Windows.
             // Keep staging on the same filesystem and never delete the committed slot to force a move.
             Files.move(staged, file, ATOMIC_MOVE, REPLACE_EXISTING)
@@ -178,6 +181,10 @@ class McpOAuthCredentialStore(
 
     private inline fun <T> guarded(block: () -> T): T = try {
         block()
+    } catch (stop: java.util.concurrent.CancellationException) {
+        throw stop
+    } catch (stop: InterruptedException) {
+        throw stop
     } catch (_: Exception) {
         throw McpOAuthException(McpOAuthError.STORE_UNAVAILABLE)
     }
@@ -192,7 +199,7 @@ class McpOAuthCredentialStore(
         fun secretKey(create: Boolean): SecretKey {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-            check(create)
+            check(create && !store.containsAlias(KEY_ALIAS))
             return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
                 init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

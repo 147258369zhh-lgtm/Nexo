@@ -75,6 +75,9 @@ interface ProviderDao {
     @Query("UPDATE model_providers SET api_key_ciphertext = :ciphertext WHERE id = :providerId AND auth_mode = 'api_key'")
     suspend fun setApiKeyCiphertext(providerId: String, ciphertext: String): Int
 
+    @Query("UPDATE model_providers SET api_key_ciphertext = :replacement WHERE id = :id AND api_key_ciphertext = :previous")
+    suspend fun migrateApiKey(id: String, previous: String, replacement: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertModels(models: List<ProviderModelEntity>)
 

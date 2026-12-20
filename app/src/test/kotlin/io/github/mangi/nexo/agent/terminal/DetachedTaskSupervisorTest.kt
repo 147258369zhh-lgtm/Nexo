@@ -1,7 +1,9 @@
 package io.github.mangi.nexo.agent.terminal
 
 import io.github.mangi.nexo.core.AgentLogger
+import io.github.mangi.nexo.core.TinkEnvelope
 import java.io.File
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -26,6 +28,7 @@ class DetachedTaskSupervisorTest {
             logger = NoopLogger,
             recordsFile = File(temporaryFolder.root, "terminal-daemons.json"),
             daemonDir = File(temporaryFolder.root, "daemon").absolutePath,
+            recordsEnvelope = TinkEnvelope("terminal-daemons") { SecretKeySpec(ByteArray(32) { 7 }, "AES") },
         )
         supervisors += supervisor
         return supervisor

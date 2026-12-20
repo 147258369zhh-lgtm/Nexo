@@ -29,6 +29,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.RunSuspendedForApprovalException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,26 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.UUID
+
+/** Live continuations for direct plugin calls. Persisted entries cannot replay after process death. */
+internal object DirectPluginApprovalWaiters {
+    const val RUN_PREFIX = "direct-plugin:"
+    private val waiters = mutableMapOf<String, CompletableDeferred<Boolean>>()
+
+    fun register(id: String): CompletableDeferred<Boolean> = synchronized(waiters) {
+        check(id !in waiters)
+        CompletableDeferred<Boolean>().also { waiters[id] = it }
+    }
+
+    fun resolve(id: String, approved: Boolean): Boolean = synchronized(waiters) {
+        waiters[id]?.complete(approved) == true
+    }
+
+    fun remove(id: String, waiter: CompletableDeferred<Boolean>) = synchronized(waiters) {
+        if (waiters[id] === waiter) waiters.remove(id)
+        waiter.cancel()
+    }
+}
 
 data class NexoAppControlConfirmationRequest(
     val id: String,
@@ -112,7 +133,10 @@ class AppControlApprovalQueue(
         val scope = session?.scope(info, parameters, effect, argumentsDigest, actionScope)
         val runId = controller?.executionIdentity?.runId?.value ?: controller?.approvalPolicy?.runId.orEmpty()
         val parentRunId = controller?.executionIdentity?.parentRunId?.value?.takeIf(String::isNotBlank)
-        val effectiveInboxRunId = parentRunId ?: runId
+        val directPlugin = controller == null && runId.isBlank() && origin == PolicyOrigin.PLUGIN_RUNTIME
+        val effectiveInboxRunId = parentRunId ?: runId.ifBlank {
+            if (directPlugin) DirectPluginApprovalWaiters.RUN_PREFIX + UUID.randomUUID() else ""
+        }
         val toolId = runToolId(info.id)
         val canonicalDigest = argumentsDigest?.takeIf { it.length == A2AToolCallIdentity.DIGEST_CHARS }
             ?: A2AToolCallIdentity.canonicalArgumentsDigest(parameters)
@@ -133,7 +157,7 @@ class AppControlApprovalQueue(
         }
 
         // 2. Honor FOR_THIS_RUN session grant (NEVER applies to the 4 hard red lines).
-        if (redLine == null && !ownerDecisionOnly && (runId.isNotBlank() || parentRunId != null) &&
+        if (policyDecision == null && redLine == null && !ownerDecisionOnly && (runId.isNotBlank() || parentRunId != null) &&
             (session?.isGrantedForThisRun(runId, toolId, scope?.key) == true ||
                 (runId.isNotBlank() && RunSessionApprovalGrants.isGrantedForRun(runId, toolId, scope?.key)) ||
                 (parentRunId != null && (session?.isGrantedForThisRun(parentRunId, toolId, scope?.key) == true ||
@@ -147,7 +171,7 @@ class AppControlApprovalQueue(
         }
 
         // 3. FULL_ACCESS fast path (outside 4 hard red lines and owner-decision-only checks).
-        if (!ownerDecisionOnly && redLine == null && mode == AgentPermissionMode.FULL_ACCESS) {
+        if (policyDecision == null && !ownerDecisionOnly && redLine == null && mode == AgentPermissionMode.FULL_ACCESS) {
             if (session != null && scope != null) {
                 session.store.auditDecision(scope, runId, "allow", "run_full_access", callId = toolCallId)
             }
@@ -157,7 +181,7 @@ class AppControlApprovalQueue(
 
         // 4. Deterministic Smart-mode preference check (0 LLM calls; red lines NEVER auto-allow).
         var approvalCause: ApprovalReviewCause? = if (redLine != null) ApprovalReviewCause.HARD_RED_LINE else null
-        if (!ownerDecisionOnly && redLine == null && session != null && scope != null) {
+        if (policyDecision == null && !ownerDecisionOnly && redLine == null && session != null && scope != null) {
             val review = session.review(mode, scope, redLine = null)
             controller.throwIfStopped()
             val latestMode = effectiveMode(controller)
@@ -190,9 +214,9 @@ class AppControlApprovalQueue(
         var outcome = RuntimePhaseOutcome.FAILURE
         return try {
             controller?.throwIfStopped()
-            val canGrantForRun = redLine == null && !ownerDecisionOnly &&
+            val canGrantForRun = !directPlugin && redLine == null && !ownerDecisionOnly &&
                 (policyDecision?.allowForThisRunOption ?: true)
-            val isLearnable = redLine == null && !ownerDecisionOnly &&
+            val isLearnable = !directPlugin && redLine == null && !ownerDecisionOnly &&
                 (policyDecision?.learnable ?: (scope?.learnable == true))
             val whoText = policyDecision?.who?.takeIf(String::isNotBlank) ?: defaultWho(origin)
             val whatText = policyDecision?.what?.takeIf(String::isNotBlank) ?: info.title
@@ -263,8 +287,47 @@ class AppControlApprovalQueue(
                         expiresAtMs = now + PendingApprovalInboxRepository.DEFAULT_TTL_MS,
                         learningScopeJson = if (isLearnable && scope != null) scope.json().toString() else null,
                     )
+                    if (directPlugin) {
+                        val waiter = DirectPluginApprovalWaiters.register(request.id)
+                        val repository = PendingApprovalInboxRepository(ctx)
+                        try {
+                            repository.enqueue(inboxItem)
+                            synchronized(lock) {
+                                if (active === pendingItem) active = null else queue.remove(pendingItem)
+                                if (active == null && queue.isNotEmpty()) active = queue.removeFirst()
+                                publishLocked()
+                            }
+                            try {
+                                notifications.notifyPending(ctx, inboxItem)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                                    "Approval notification unavailable: " + failure.javaClass.simpleName,
+                                )
+                            }
+                            val remaining = (inboxItem.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                            val approved = withTimeoutOrNull(remaining) { waiter.await() } ?: false
+                            outcome = if (approved) RuntimePhaseOutcome.SUCCESS else RuntimePhaseOutcome.REJECTED
+                            return approved
+                        } finally {
+                            DirectPluginApprovalWaiters.remove(request.id, waiter)
+                            withContext(NonCancellable) {
+                                repository.cancelForRun(effectiveInboxRunId)
+                                notifications.cancel(ctx, request.id)
+                            }
+                        }
+                    }
                     val pendingRequest = PendingApprovalInboxRepository(ctx).enqueue(inboxItem)
-                    notifications.notifyPending(ctx, inboxItem)
+                    try {
+                        notifications.notifyPending(ctx, inboxItem)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                            "Approval notification unavailable: " + failure.javaClass.simpleName,
+                        )
+                    }
                     suspensionCallback?.onSuspendForApproval(pendingRequest)
                     throw RunSuspendedForApprovalException(pendingRequest)
                 }
@@ -283,7 +346,7 @@ class AppControlApprovalQueue(
             }
             if (decision.recordEvidence && session != null && scope != null) withContext(Dispatchers.IO) {
                 session.store.recordLocalUserDecision(
-                    scope = scope,
+                    scope = if (isLearnable) scope else scope.copy(learnable = false),
                     approved = approved,
                     runId = runId,
                     requestId = request.id,

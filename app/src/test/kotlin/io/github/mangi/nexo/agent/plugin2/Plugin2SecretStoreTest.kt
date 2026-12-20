@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.core.TinkEnvelope
+import io.github.mangi.nexo.core.TinkAliasStore
+
 import android.app.Application
 import android.content.Context
 import java.io.File
@@ -32,6 +35,25 @@ class Plugin2SecretStoreTest {
         assertTrue(prefs.edit().clear().commit())
     }
 
+    @Test fun legacyMigrationVerifiesStagedReadBeforeRetiringTheOldSlot() {
+        val domain = "nexo_plugin2_secrets"
+        val alias = "demo::legacy"
+        assertTrue(prefs.edit().putString(alias, "legacy").commit())
+        val failing = TinkAliasStore(app, domain, TinkEnvelope(domain) { create ->
+            if (create) key else error("verification unavailable")
+        }) { _, old -> old }
+        assertEquals("legacy", failing.load(alias))
+        assertEquals("legacy", prefs.getString(alias, null))
+        val ready = Plugin2SecretStore(app) { key }
+        assertEquals("legacy", ready.get("demo", "legacy"))
+        val migrated = prefs.getString(alias, null)!!
+        assertTrue(migrated.startsWith(TinkEnvelope.PREFIX))
+        assertEquals("legacy", ready.get("demo", "legacy"))
+        assertEquals(migrated, prefs.getString(alias, null))
+        assertTrue(prefs.edit().putString("demo::other", migrated).commit())
+        assertNull(ready.getOrNull("demo", "other"))
+    }
+
     @Test
     fun missingBridgeValueCannotDeleteExistingSecret() = runBlocking {
         val manager = Plugin2RuntimeManager.get(app)
@@ -61,7 +83,7 @@ class Plugin2SecretStoreTest {
         assertEquals("legacy", locked.get("demo", "other"))
         val ready = Plugin2SecretStore(app) { key }
         assertTrue(ready.set("demo", "key", "changed"))
-        assertTrue(prefs.getString("demo::key", null)!!.startsWith("enc_v1:"))
+        assertTrue(prefs.getString("demo::key", null)!!.startsWith(io.github.mangi.nexo.core.TinkEnvelope.PREFIX))
         assertEquals("changed", ready.get("demo", "key"))
     }
 
@@ -98,6 +120,6 @@ class Plugin2SecretStoreTest {
         assertEquals(before, prefs.all)
         ready.replaceFromBackup(incoming)
         assertEquals(incoming, ready.snapshotForBackup())
-        assertTrue(prefs.all.values.all { (it as String).startsWith("enc_v1:") })
+        assertTrue(prefs.all.values.all { (it as String).startsWith(io.github.mangi.nexo.core.TinkEnvelope.PREFIX) })
     }
 }

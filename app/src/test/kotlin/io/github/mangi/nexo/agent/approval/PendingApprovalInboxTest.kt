@@ -78,6 +78,18 @@ class PendingApprovalInboxTest {
         createdAtMs = 100L, expiresAtMs = 500L,
     )
 
+    @Test fun legacyRemoteItemCannotDispatchOrGrantToALocalRun() = runBlocking {
+        PendingApprovalInboxService.setClockForTests { 200L }
+        val item = pending("legacy-remote").copy(origin = PolicyOrigin.A2A_REMOTE, learnable = true, scopeKey = "file")
+        val repo = PendingApprovalInboxRepository(context) { 200L }
+        repo.enqueue(item)
+        val result = PendingApprovalInboxService.approve(context, item.approvalId)
+        assertFalse(result.accepted)
+        assertEquals("A2A_REAUTH_REQUIRED", result.code)
+        assertEquals(PendingApprovalStatus.REJECTED, repo.find(item.approvalId)?.status)
+        assertTrue(dispatchedCommands.isEmpty())
+    }
+
     @Test fun brokenOptionalPreferencesCannotLoseAnAuditedApproval() = runBlocking {
         PendingApprovalInboxService.setClockForTests { 200L }
         val item = pending("approved-learning").copy(learnable = true, scopeKey = "file", argumentsDigest = "digest")

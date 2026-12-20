@@ -75,7 +75,9 @@ object PolicyEngine {
         } else {
             mode
         }
-        val effectiveLearnable = request.learnableScope && request.origin != PolicyOrigin.A2A_REMOTE
+        val remoteRequest = request.origin == PolicyOrigin.A2A_REMOTE
+        val effectiveRequest = if (remoteRequest) request.copy(runSessionGranted = false) else request
+        val effectiveLearnable = request.learnableScope && !remoteRequest
 
         // 4. Evaluate by effective mode outside the 4 hard red lines
         return when (effectiveMode) {
@@ -84,9 +86,14 @@ object PolicyEngine {
                 auditTag = "full_access:${request.origin.wireValue}",
             )
 
-            AgentPermissionMode.SMART_APPROVAL -> evaluateSmart(request, effectiveLearnable)
+            AgentPermissionMode.SMART_APPROVAL -> evaluateSmart(effectiveRequest, effectiveLearnable)
 
-            AgentPermissionMode.MANUAL_APPROVAL -> evaluateManual(request)
+            AgentPermissionMode.MANUAL_APPROVAL -> {
+                val decision = evaluateManual(effectiveRequest)
+                if (remoteRequest && decision is PolicyDecision.AskUser) {
+                    decision.copy(allowForThisRunOption = false, learnable = false)
+                } else decision
+            }
         }
     }
 

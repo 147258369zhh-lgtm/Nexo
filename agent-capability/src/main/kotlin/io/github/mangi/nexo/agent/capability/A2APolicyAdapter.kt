@@ -96,8 +96,8 @@ object A2APolicyAdapter {
             createdAtMs = now,
             expiresAtMs = now + PendingApprovalInboxRepository.DEFAULT_TTL_MS,
         )
-        runCatching {
-            inbox(context).enqueue(item)
+        inbox(context).enqueue(item)
+        try {
             notifyPending(context, item)
             learningStore(context).auditUnifiedPolicy(
                 origin = PolicyOrigin.A2A_REMOTE.wireValue,
@@ -108,6 +108,12 @@ object A2APolicyAdapter {
                 actor = decision.who,
                 target = decision.target,
                 redLine = decision.redLine,
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                "A2A approval notification or audit unavailable: " + failure.javaClass.simpleName,
             )
         }
         return item

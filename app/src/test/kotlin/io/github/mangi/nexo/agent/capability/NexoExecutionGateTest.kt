@@ -4,6 +4,7 @@ import io.github.mangi.nexo.agent.tool.DisplayRoutingException
 import io.github.mangi.nexo.agent.permission.setProtectedPackagesProviderForTests
 import android.app.Application
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
+import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.agent.device.RootAccessState
 import io.github.mangi.nexo.agent.device.RootAccessStatus
@@ -601,6 +602,13 @@ class NexoExecutionGateTest {
                 )
             }.exceptionOrNull()
             assertTrue(withoutGrant is AgentRunPauseException)
+            val pause = (withoutGrant as AgentRunPauseException).pause
+            assertEquals(AgentRuntimeWire.RunPause.KIND_AUTH_REQUIRED, pause.kind)
+            assertEquals("write_file", pause.pendingTool)
+            assertEquals(EffectClass.REVERSIBLE_WRITE.name, pause.pendingEffect)
+            assertEquals(A2AToolCallIdentity.canonicalArgumentsDigest(arguments), pause.pendingArgumentsDigest)
+            assertFalse(pause.pendingExecuted)
+            assertTrue(PendingApprovalInboxRepository(context).listPending().none { it.runId == A2A_TASK_ID })
             assertNull(NexoAppControlConfirmation.pending.value)
 
             val approved = a2aController().apply {

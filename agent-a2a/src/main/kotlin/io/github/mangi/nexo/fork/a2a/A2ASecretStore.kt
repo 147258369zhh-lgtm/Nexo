@@ -1,23 +1,24 @@
 package io.github.mangi.nexo.fork.a2a
 
+import io.github.mangi.nexo.core.TinkEnvelope
+import io.github.mangi.nexo.core.TinkAliasStore
+
 import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
-/** Stores bearer tokens as AES-GCM ciphertext backed by an Android Keystore key. */
+/** Alias-bound Tink envelopes, mirrored for the isolated endpoint process. */
 class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> SecretKey)? = null) : AliasCredentialStore {
     private val appContext = context.applicationContext ?: context
     // Rotation and revocation happen in the UI process; the isolated :a2a endpoint process
     // always reloads fresh ciphertext directly from the cross-process atomic snapshot.
     private val store = A2ACrossProcessPrefs(appContext, PREFERENCES_NAME)
-
+    private val envelope = TinkEnvelope(PREFERENCES_NAME, ::key)
     fun save(alias: String, secret: String): String = saveReplacing(alias, secret, null)
 
     /** Encrypt first, then publish the replacement and remove the superseded alias in one edit. */
@@ -25,13 +26,11 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
         requireValidAlias(alias)
         retiredAlias?.let(::requireValidAlias)
         require(retiredAlias != alias)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key(true))
-        val encrypted = cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
-        val payload = cipher.iv + encrypted
+        val payload = envelope.seal(alias, secret)
+        if (retiredAlias != null) TinkAliasStore.verifyStaged(appContext, payload) { envelope.open(alias, it) == secret }
         check(
             store.mutate {
-                putString(alias, Base64.encodeToString(payload, Base64.NO_WRAP))
+                putString(alias, payload)
                 retiredAlias?.let(::remove)
             },
         ) { "连接凭据未保存" }
@@ -41,18 +40,17 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
     override fun load(alias: String?): String? {
         if (alias == null) return null
         requireValidAlias(alias)
-        val payload = store.getString(alias, null)?.let {
-            Base64.decode(it, Base64.NO_WRAP)
-        } ?: return null
-        require(payload.size > GCM_IV_BYTES) { "Corrupt A2A secret payload" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            key(false),
-            GCMParameterSpec(GCM_TAG_BITS, payload, 0, GCM_IV_BYTES),
-        )
-        return cipher.doFinal(payload, GCM_IV_BYTES, payload.size - GCM_IV_BYTES)
-            .toString(Charsets.UTF_8)
+        val encoded = store.getString(alias, null) ?: return null
+        if (encoded.startsWith(TinkEnvelope.PREFIX)) return envelope.open(alias, encoded)
+        val plain = TinkEnvelope.legacyGcm(Base64.decode(encoded, Base64.NO_WRAP), key(false))
+        val replacement = envelope.seal(alias, plain)
+        TinkAliasStore.verifyStaged(appContext, replacement) { envelope.open(alias, it) == plain }
+        check(store.mutate {
+            // A concurrent rotation/revocation must win over the migration.
+            check(getString(alias, null) == encoded) { "连接凭据已变更，请重试" }
+            putString(alias, replacement)
+        }) { "连接凭据迁移失败" }
+        return plain
     }
 
     fun delete(alias: String?) {
@@ -76,7 +74,7 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
         keyProvider?.let { return it(create) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(KEY_NAME, null) as? SecretKey)?.let { return it }
-        check(create) { "连接凭据密钥不可用，请重新授权" }
+        check(create && !keyStore.containsAlias(KEY_NAME)) { "连接凭据密钥不可用，请重新授权" }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
             init(
                 KeyGenParameterSpec.Builder(
@@ -97,9 +95,6 @@ class A2ASecretStore(context: Context, private val keyProvider: ((Boolean) -> Se
         private const val PREFERENCES_NAME = "nexo_a2a_secrets"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_NAME = "nexo_a2a_bearer_tokens_v1"
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val GCM_IV_BYTES = 12
-        private const val GCM_TAG_BITS = 128
         private val ALIAS_PATTERN = Regex("[a-z0-9][a-z0-9._-]{0,63}")
 
         fun requireValidAlias(alias: String) {

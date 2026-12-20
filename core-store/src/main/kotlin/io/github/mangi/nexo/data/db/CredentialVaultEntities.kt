@@ -35,6 +35,9 @@ data class CredentialVaultEntity(
 
 @Dao
 interface CredentialVaultDao {
+    @Query("UPDATE credential_vault_entries SET encrypted_payload = :replacement WHERE id = :id AND encrypted_payload = :previous")
+    fun migratePayload(id: String, previous: String, replacement: String): Int
+
     @Query("SELECT * FROM credential_vault_entries ORDER BY updated_at DESC, created_at DESC")
     fun listAll(): List<CredentialVaultEntity>
 

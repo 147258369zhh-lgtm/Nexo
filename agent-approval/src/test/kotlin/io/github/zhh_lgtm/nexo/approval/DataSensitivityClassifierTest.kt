@@ -24,6 +24,8 @@ class DataSensitivityClassifierTest {
             "search_bills",
             "summarize_bills",
             "search_personal_orders",
+            "search_system_memories",
+            "search_coloros_memories",
             "get_current_location",
         )
         for (tool in privateTools) {

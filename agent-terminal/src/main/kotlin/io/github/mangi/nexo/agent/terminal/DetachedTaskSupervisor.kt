@@ -1,6 +1,9 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.core.TinkFileSlot
+
 import io.github.mangi.nexo.core.AgentLogger
+import io.github.mangi.nexo.core.TinkEnvelope
 
 import android.content.Context
 import io.github.mangi.nexo.agent.device.RootAccess
@@ -8,9 +11,9 @@ import io.github.mangi.nexo.agent.device.RootExecutionLifetime
 import io.github.mangi.nexo.data.repository.RuntimeLimitsProvider
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +56,7 @@ class DetachedTaskSupervisor(
     private val releaseUserLease: (String) -> Unit = TerminalRuntime::releaseUserTask,
     private val linuxBackend: LinuxExecutionBackend? = null,
     private val linuxBackendProvider: ((TerminalEnvironment) -> LinuxExecutionBackend)? = null,
+    private val recordsEnvelope: TinkEnvelope = TinkEnvelope("terminal-daemons"),
     private val cliEnvProvider: (daemonId: String?) -> Map<String, String> = { id ->
         TerminalRuntime.host?.defaultDaemonCliBridgeEnv(id).orEmpty()
     },
@@ -815,30 +819,40 @@ class DetachedTaskSupervisor(
         saveTasksLocked(tasks + task)
     }
 
-    /** 仅确认文件不存在时按首次启动处理。读取失败时禁止通过空列表覆盖历史记录。 */
+    private val records = TinkFileSlot(recordsFile, "records", recordsEnvelope) { bytes ->
+        val clear = bytes.decodeToString(throwOnInvalidSequence = true)
+        decodeTasks(clear)
+        clear
+    }
+
+    private fun decodeTasks(json: String): MutableList<DetachedTask> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapTo(mutableListOf()) { index -> array.getJSONObject(index).toDetachedTask() }
+    }
+
+    /** 仅确认文件不存在时按首次启动处理。密文不可读时禁止通过空列表覆盖历史记录。 */
     private fun loadTasksLocked(): MutableList<DetachedTask>? {
         return try {
-            if (Files.notExists(recordsFile.toPath())) return mutableListOf()
-            val array = JSONArray(recordsFile.readText())
-            (0 until array.length()).mapTo(mutableListOf()) { index ->
-                array.getJSONObject(index).toDetachedTask()
-            }
+            records.load("records")?.let(::decodeTasks) ?: mutableListOf()
         } catch (failure: Exception) {
+            if (failure is CancellationException || failure is InterruptedException) throw failure
             logger.warn("Agent terminal daemon records unreadable: ${failure.javaClass.simpleName}")
             null
         }
     }
 
-    private fun saveTasksLocked(tasks: List<DetachedTask>): Boolean =
-        runCatching {
-            recordsFile.parentFile?.mkdirs()
-            val array = JSONArray()
-            tasks.forEach { array.put(it.toRecordJson()) }
-            val tmp = File(recordsFile.parentFile, recordsFile.name + ".tmp")
-            tmp.writeText(array.toString())
-            Files.move(tmp.toPath(), recordsFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    private fun saveTasksLocked(tasks: List<DetachedTask>): Boolean {
+        val array = JSONArray()
+        tasks.forEach { array.put(it.toRecordJson()) }
+        return saveJsonLocked(array.toString())
+    }
+
+    private fun saveJsonLocked(json: String): Boolean =
+        try {
+            records.saveReplacing("records", json, null)
             true
-        }.getOrElse {
+        } catch (failure: Exception) {
+            if (failure is CancellationException || failure is InterruptedException) throw failure
             logger.warn("Agent terminal daemon records save failed")
             false
         }

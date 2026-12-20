@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,6 +69,8 @@ func TestStartupRejectsUntrustedURL(t *testing.T) {
 // Exercise the pinned Magpie machinery, not just the Nexo perimeter. The
 // fixture injects a loopback HTTP upstream; the production bootstrap requires HTTPS.
 func TestPinnedMagpieChat(t *testing.T) {
+	// Match the upstream gateway test sandbox: route history is written asynchronously.
+	t.Setenv("MAGPIE_TEST_SANDBOX", "1")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DO_NOT_TRACK", "1")
@@ -181,6 +184,8 @@ func TestChildHandshakeAndParentExit(t *testing.T) {
 }
 
 func TestPinnedMagpiePropagatesCancellation(t *testing.T) {
+	// Match the upstream gateway test sandbox: route history is written asynchronously.
+	t.Setenv("MAGPIE_TEST_SANDBOX", "1")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DO_NOT_TRACK", "1")
@@ -268,7 +273,7 @@ func TestDaemonHandshakeAndControlAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = input.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	cfg := daemonStartup{Capability: strings.Repeat("b", 64)}
+	cfg := daemonStartup{Capability: strings.Repeat("b", 64), CredentialKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
 	if err := json.NewEncoder(input).Encode(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +324,7 @@ func TestDaemonPresetsAndChineseProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = input.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	cfg := daemonStartup{Capability: strings.Repeat("c", 64)}
+	cfg := daemonStartup{Capability: strings.Repeat("c", 64), CredentialKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
 	if err := json.NewEncoder(input).Encode(cfg); err != nil {
 		t.Fatal(err)
 	}

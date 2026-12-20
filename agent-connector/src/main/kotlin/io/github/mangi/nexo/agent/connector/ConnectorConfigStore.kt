@@ -226,9 +226,8 @@ class ConnectorConfigStore(context: Context, private val secrets: AliasCredentia
             check(!requireUsable || secrets.encryptedSnapshot(legacy) == null) { "旧连接凭据归属不明，请重新填写令牌" }
             return current
         }
-        secrets.encryptedSnapshot(legacy)?.let { encrypted ->
-            secrets.restoreEncryptedSnapshot(current, encrypted)
-            secrets.deleteAliases(legacy)
+        secrets.load(legacy)?.let { secret ->
+            secrets.saveReplacing(current, secret, legacy)
         }
         return current
     }

@@ -77,7 +77,7 @@ class PolicyEngineMatrixTest {
                                     assertTrue("$origin/$mode/$risk/$sensitivity", decision is PolicyDecision.Allow)
                                 } else {
                                     val ask = decision as PolicyDecision.AskUser
-                                    assertTrue("$origin/$mode/$risk/$sensitivity", ask.allowForThisRunOption)
+                                    assertEquals("$origin/$mode/$risk/$sensitivity", origin != PolicyOrigin.A2A_REMOTE, ask.allowForThisRunOption)
                                     assertFalse("$origin/$mode/$risk/$sensitivity", ask.learnable)
                                 }
                             }
@@ -150,6 +150,14 @@ class PolicyEngineMatrixTest {
         assertTrue(decision is PolicyDecision.AskUser)
         assertFalse((decision as PolicyDecision.AskUser).learnable)
         assertFalse(decision.allowForThisRunOption)
+
+        for (mode in AgentPermissionMode.entries) {
+            val repeated = PolicyEngine.evaluate(
+                allowedHighRisk.copy(runSessionGranted = true, hasLearnedUserPreference = true), mode,
+            ) as PolicyDecision.AskUser
+            assertFalse(repeated.allowForThisRunOption)
+            assertFalse(repeated.learnable)
+        }
 
         val disallowed = allowedHighRisk.copy(a2aPeerAllowed = false)
         val denied = PolicyEngine.evaluate(disallowed, AgentPermissionMode.FULL_ACCESS)

@@ -2,6 +2,7 @@ package io.github.mangi.nexo.application.approval
 
 import android.content.Context
 import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
+import io.github.mangi.nexo.agent.control.DirectPluginApprovalWaiters
 import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
 import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.core.AgentLogger
@@ -48,7 +49,7 @@ abstract class PendingApprovalInbox(
     protected abstract suspend fun resumeProposal(context: Context, proposalId: String, approvalId: String): String
 
     fun learningScopeFor(item: PendingApprovalItem): ApprovalActionScope? {
-        if (item.redLine != null || !item.learnable) return null
+        if (item.origin == PolicyOrigin.A2A_REMOTE || item.redLine != null || !item.learnable) return null
         item.learningScopeJson?.let { raw ->
             ApprovalActionScope.fromJson(raw)?.let { return it }
         }
@@ -118,7 +119,9 @@ abstract class PendingApprovalInbox(
     ): InboxActionResult {
         val appContext = context.applicationContext ?: context
         val repo = PendingApprovalInboxRepository(appContext, clockProvider)
-        return when (val outcome = repo.resolve(approvalId, approved, scope, reason)) {
+        // Old remote items lack the inbound task ledger. They must never authorize a local run.
+        val remote = repo.find(approvalId)?.origin == PolicyOrigin.A2A_REMOTE
+        return when (val outcome = repo.resolve(approvalId, approved && !remote, scope, reason)) {
             is PendingApprovalInboxRepository.ResolutionOutcome.NotFound -> InboxActionResult(
                 accepted = false,
                 code = "APPROVAL_NOT_FOUND",
@@ -150,6 +153,23 @@ abstract class PendingApprovalInbox(
                 val effectiveScope = item.grantScope ?: ApprovalGrantScope.ONCE
                 cancelNotification(appContext, item.approvalId)
 
+                if (item.origin == PolicyOrigin.A2A_REMOTE) {
+                    return InboxActionResult(
+                        accepted = !approved,
+                        code = if (approved) "A2A_REAUTH_REQUIRED" else "REJECTED",
+                        message = if (approved) "旧版远端请求缺少任务凭据，请让对方重新发起请求" else "已拒绝远端请求",
+                        item = item,
+                    )
+                }
+                if (item.runId.startsWith(DirectPluginApprovalWaiters.RUN_PREFIX)) {
+                    val delivered = DirectPluginApprovalWaiters.resolve(item.approvalId, approved)
+                    return InboxActionResult(
+                        accepted = delivered,
+                        code = if (!delivered) "RESUME_UNAVAILABLE" else if (approved) "APPROVED" else "REJECTED",
+                        message = if (!delivered) "原插件请求已结束，请重新发起" else if (approved) "已批准该插件请求" else "已拒绝该插件请求",
+                        item = item,
+                    )
+                }
                 // Record real-user click evidence ONLY when not a hard red line and scope is learnable.
                 val effectiveLearningScope = learningScope ?: learningScopeFor(item)
                 if (item.redLine == null && item.learnable && effectiveLearningScope != null) {

@@ -4,9 +4,6 @@ import io.github.zhh_lgtm.nexo.toolpermissions.ToolCapabilityFacts
 import io.github.mangi.nexo.agent.permission.RuntimePermissionPolicy
 import io.github.mangi.nexo.agent.tool.DisplayRoutingException
 import io.github.mangi.nexo.agent.tool.LiveGuiContext
-import io.github.mangi.nexo.agent.approval.PendingApprovalNotifications
-import io.github.mangi.nexo.agent.approval.ApprovalLearningStore
-import io.github.mangi.nexo.agent.approval.PendingApprovalInboxRepository
 import io.github.mangi.nexo.agent.approval.executionAudit
 import android.content.Context
 import io.github.zhh_lgtm.nexo.approval.ApprovalActionScope
@@ -16,7 +13,6 @@ import io.github.mangi.nexo.agent.control.NexoControlCapabilityInfo
 import io.github.mangi.nexo.agent.control.NexoControlDanger
 import io.github.mangi.nexo.agent.control.SettingsControlSnapshots
 import io.github.mangi.nexo.agent.runtime.AgentRunController
-import io.github.mangi.nexo.agent.runtime.AgentRunPauseException
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
 import io.github.mangi.nexo.agent.runtime.NexoRunMapper
 import io.github.mangi.nexo.agent.runtime.RunDataBoundary
@@ -49,7 +45,6 @@ class RuntimeExecutionGate(
     private val capture: (Context) -> ToolCapabilityFacts,
     private val authorizedPeer: suspend (Context, String, String) -> String?,
     private val defaultGuiInspection: suspend (Context, JSONObject) -> LiveGuiContext?,
-    private val notifications: PendingApprovalNotifications,
 ) {
     suspend fun authorize(
         context: Context,
@@ -289,21 +284,19 @@ class RuntimeExecutionGate(
         if (recipientDigest != null && resolveRecipient() != recipientDigest) {
             return denyDataAction(RunDataBoundary.Reason.SENSITIVE_EGRESS)
         }
-        if (requiresConfirmation) {
-            // An ordinary approval does not cover a newly protected target.
-            val currentPackages = permissions.loadProtectedPackages()
-                ?: permissions.protectedPackagesUnavailable.let {
-                    return CapabilityAuthorization.Denied(it.reasonCode, it.message)
-                }
-            if (currentPackages != protectedPackages) {
-                val latest = PolicyEngine.evaluate(policyRequest.copy(protectedPackages = currentPackages), latestMode)
-                if (latest is PolicyDecision.Deny) return CapabilityAuthorization.Denied(latest.reasonCode, latest.message)
-                if (latest is PolicyDecision.AskUser && latest.redLine != null && latest.redLine != redLine) {
-                    return CapabilityAuthorization.Denied("PROTECTED_PACKAGES_CHANGED", "受保护应用设置已变化，请重新确认操作")
-                }
+        // A newly protected target needs a fresh authorization even when the original decision allowed it.
+        val currentPackages = permissions.loadProtectedPackages()
+            ?: permissions.protectedPackagesUnavailable.let {
+                return CapabilityAuthorization.Denied(it.reasonCode, it.message)
             }
-            controller.throwIfCancelled()
+        if (currentPackages != protectedPackages) {
+            val latest = PolicyEngine.evaluate(policyRequest.copy(protectedPackages = currentPackages), latestMode)
+            if (latest is PolicyDecision.Deny) return CapabilityAuthorization.Denied(latest.reasonCode, latest.message)
+            if (latest is PolicyDecision.AskUser && latest.redLine != null && latest.redLine != redLine) {
+                return CapabilityAuthorization.Denied("PROTECTED_PACKAGES_CHANGED", "受保护应用设置已变化，请重新确认操作")
+            }
         }
+        controller.throwIfCancelled()
         val now = System.currentTimeMillis()
         return NexoCapabilityPolicyAdapter.authorize(
             descriptor = effectiveDescriptor,
@@ -355,7 +348,13 @@ class RuntimeExecutionGate(
                 .put("effect", descriptor.effectClass.name).put("expires_at", grantExpiresAt)
                 .put("approval_mode", permissionMode.wireValue)
                 .put("run_id", runId).put("parameters", arguments)
-            try {
+            if (controller.isRemoteA2AInbound) {
+                // The A2A task handler persists and owns this pause and its one-shot decision.
+                // A generic inbox entry would resume a different run without its replay ledger.
+                controller.beginApproval(toolName, effectiveDescriptor.effectClass, argumentsDigest).use {
+                    it.isPreapproved
+                }
+            } else {
                 controller.approvals.awaitApproval(
                     info = NexoControlCapabilityInfo(
                         id = "runtime_tool:$toolName",
@@ -381,22 +380,6 @@ class RuntimeExecutionGate(
                     risk = policyRisk,
                     approvalContext = context,
                 )
-            } catch (pause: AgentRunPauseException) {
-                if (controller.isRemoteA2AInbound && askDecision != null) {
-                    A2APolicyAdapter.enqueueInboxForAuthRequired(
-                        context = context,
-                        runId = runId,
-                        toolName = toolName,
-                        decision = askDecision,
-                        effect = effectiveDescriptor.effectClass,
-                        argumentsDigest = argumentsDigest,
-                        toolCallId = toolCallId,
-                        inbox = { PendingApprovalInboxRepository(it) },
-                        learningStore = { ApprovalLearningStore(it) },
-                        notifyPending = { ctx, item -> notifications.notifyPending(ctx, item) },
-                    )
-                }
-                throw pause
             }
         } else {
             val allowTag = (policyDecision as? PolicyDecision.Allow)?.auditTag ?: "within_run_scope"

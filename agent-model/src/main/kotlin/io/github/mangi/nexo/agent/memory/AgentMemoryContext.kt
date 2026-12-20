@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.model.ConfirmedPromptUsage
 data class SelectedMemoryTrace(
     val id: String, val scope: String, val layer: String?, val sourceKind: String, val version: String = "",
     val pinned: Boolean = layer == "core",
+    val isBreeno: Boolean = false,
 )
 
 data class AgentMemoryContext(
@@ -26,6 +27,9 @@ data class AgentMemoryContext(
     val recordConfirmedUsage: ((String, ConfirmedPromptUsage) -> Unit)? = null,
     /** Omit the headings of entries already offered to the composed prompt. */
     val composedHeadingIndex: String? = null,
+    val coreHasBreeno: Boolean = false,
+    val headingHasBreeno: Boolean = false,
+    val composedHeadingHasBreeno: Boolean = false,
 ) {
     companion object {
         val DISABLED = AgentMemoryContext(

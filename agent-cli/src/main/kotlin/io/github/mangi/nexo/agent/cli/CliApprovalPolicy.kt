@@ -125,7 +125,9 @@ internal class CliApprovalPolicy(
         actionScope: ApprovalActionScope?,
         decision: PolicyDecision.AskUser,
     ): Boolean {
-        if (decision.redLine == null && RunSessionApprovalGrants.isGrantedForRun(effectiveRunId, actionName, actionScope?.key)) {
+        if (decision.redLine == null && decision.allowForThisRunOption &&
+            RunSessionApprovalGrants.isGrantedForRun(effectiveRunId, actionName, actionScope?.key)
+        ) {
             return true
         }
         if (RunSessionApprovalGrants.consumeOnce(effectiveRunId, actionName, argsDigest)) {

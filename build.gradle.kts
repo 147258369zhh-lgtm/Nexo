@@ -110,7 +110,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "agent-run" to setOf("kernel-api"),
             "agent-approval" to setOf("kernel-api", "tool-permissions"),
             "agent-android" to emptySet(),
-            "agent-browser" to setOf("agent-android", "agent-run"),
+            "agent-browser" to setOf("agent-android", "agent-run", "core-runtime"),
             "agent-model" to setOf("application-api", "run-metrics", "core-store", "agent-approval", "agent-run", "agent-network"),
             "agent-gateway" to setOf("agent-model"),
             "agent-workflow" to setOf("agent-run", "agent-model"),
@@ -343,7 +343,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val platformProjects = mapOf(
             "plugin-runtime" to emptySet<String>(),
             "agent-android" to emptySet<String>(),
-            "agent-browser" to setOf("agent-android", "agent-run"),
+            "agent-browser" to setOf("agent-android", "agent-run", "core-runtime"),
         "agent-model" to setOf("application-api", "run-metrics", "core-store", "agent-approval", "agent-run", "agent-network"),
         "agent-gateway" to setOf("agent-model"),
         "agent-workflow" to setOf("agent-run", "agent-model"),

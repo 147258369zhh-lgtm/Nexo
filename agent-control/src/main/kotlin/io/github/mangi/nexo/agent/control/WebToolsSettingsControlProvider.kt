@@ -68,7 +68,7 @@ class WebToolsSettingsControlProvider(internal val store: WebToolsStore) : NexoC
         .put("searchHeaders", config.customSearch.headersText).put("searchBody", config.customSearch.bodyTemplate)
         .put("fetchHeaders", config.customFetch.headersText).put("fetchBody", config.customFetch.bodyTemplate)
         .put("searchUrl", config.customSearch.url).put("fetchUrl", config.customFetch.url).put("deepSeekUrl", config.deepSeek.baseUrl)
-        .put("ciphertext", context.getSharedPreferences("nexo_web_tools_secrets", Context.MODE_PRIVATE).getString("credentials", null)))
+        .put("ciphertext", store.credentialSlots(context).encryptedSnapshot("credentials")))
 
     private suspend fun validate(context: Context, config: WebToolsSettings) = validateWebToolsConfiguration(config,
         store.credentials(context), store.hasSharedDeepSeekWebKey(config.deepSeek.baseUrl, config.deepSeekAccountId))

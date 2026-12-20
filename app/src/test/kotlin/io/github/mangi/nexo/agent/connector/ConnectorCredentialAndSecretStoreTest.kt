@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.connector
 import android.app.Application
 import io.github.mangi.nexo.data.repository.NexoPortableSecrets
 import io.github.mangi.nexo.fork.a2a.A2ASecretStore
+import io.github.zhh_lgtm.nexo.kernel.api.AliasCredentialStore
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +19,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class ConnectorCredentialAndSecretStoreTest {
+    @Test fun legacyConnectorAliasMigrationReencryptsAndRetainsOldValueOnFailure() {
+        val app = RuntimeEnvironment.getApplication()
+        val values = mutableMapOf("connector_fixture" to "connector_fixture:original")
+        var failSave = true
+        val secrets = object : AliasCredentialStore {
+            override fun load(alias: String?): String? = alias?.let(values::get)?.let {
+                check(it.startsWith("$alias:"))
+                it.substringAfter(':')
+            }
+            override fun saveReplacing(alias: String, secret: String, retiredAlias: String?): String {
+                check(!failSave) { "save failed" }
+                values[alias] = "$alias:$secret"
+                retiredAlias?.let(values::remove)
+                return alias
+            }
+            override fun deleteAliases(vararg aliases: String) { aliases.forEach(values::remove) }
+            override fun encryptedSnapshot(alias: String): String? = values[alias]
+            override fun restoreEncryptedSnapshot(alias: String, value: String?) {
+                if (value == null) values.remove(alias) else values[alias] = value
+            }
+        }
+        val store = ConnectorConfigStore(app, secrets)
+        val config = store.save(SavedConnectorConfig("fixture", "Fixture", "rest", "https://example.com"))
+        assertThrows(IllegalStateException::class.java) { store.tokenOrThrow(config) }
+        assertEquals("connector_fixture:original", values["connector_fixture"])
+        failSave = false
+        assertEquals("original", store.tokenOrThrow(config))
+        assertNull(values["connector_fixture"])
+        assertEquals("original", store.tokenOrThrow(config))
+    }
+
     @Test fun connectionIdentityChangesClearOldSecretsAndCookieRefreshKeepsTheSameEpoch() {
         val app = RuntimeEnvironment.getApplication()
         val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")

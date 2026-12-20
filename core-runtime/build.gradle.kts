@@ -23,6 +23,7 @@ dependencies {
     api(project(":kernel-api"))
     api(project(":agent-android"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation("com.google.crypto.tink:tink-android:1.18.0")
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

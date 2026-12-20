@@ -104,9 +104,10 @@ internal class CliTokenSessions(
             ?: request.positional.firstOrNull().orEmpty()
         val isTainted = binding.token in privateDataTaintedTokens ||
             (binding.runId != null && binding.runId in privateDataTaintedRuns)
-        val baseSensitivity = request.args["sensitivity"]
-            ?.let(DataSensitivity::fromWireValue)
-            ?: command.dataSensitivity
+        val requestedSensitivity = request.args["sensitivity"]?.let(DataSensitivity::fromWireValue)
+        val baseSensitivity = if (command.dataSensitivity == DataSensitivity.PRIVATE_READ_ONLY ||
+            requestedSensitivity == DataSensitivity.PRIVATE_READ_ONLY
+        ) DataSensitivity.PRIVATE_READ_ONLY else DataSensitivity.NORMAL
         val effectiveSensitivity = if (
             isTainted &&
             (command.effectClass == EffectClass.EXTERNAL_SIDE_EFFECT || command.policyRisk == PolicyRisk.EXTERNAL_EGRESS)

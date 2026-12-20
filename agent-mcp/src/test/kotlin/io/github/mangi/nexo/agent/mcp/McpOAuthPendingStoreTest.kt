@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.mcp
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import io.github.mangi.nexo.data.model.McpAuthorizationType
 import io.github.mangi.nexo.data.model.McpServerSetting
 import io.github.mangi.nexo.data.model.McpToolDefinition
@@ -48,7 +50,8 @@ class McpOAuthPendingStoreTest {
         val bytes = slot().readBytes()
         val raw = bytes.toString(Charsets.ISO_8859_1)
         listOf(binding.issuer, value.attempt.state, value.attempt.verifier, value.attemptId).forEach { assertFalse(it in raw) }
-        val plaintext = cipher(Cipher.DECRYPT_MODE, bytes.copyOf(12)).doFinal(bytes, 12, bytes.size - 12).decodeToString()
+        val domain = "nexo_mcp_oauth_pending_v1"
+        val plaintext = TinkEnvelope(domain) { key }.openRecord("pending", bytes, domain.encodeToByteArray()).decodeToString()
         val fields = Json.parseToJsonElement(plaintext).jsonObject.getValue("server").jsonObject.keys
         assertEquals(setOf("id", "enabled", "createdAt", "url", "transportType", "protocolMode", "authorizationType",
             "stdioCommand", "stdioArguments", "launchCommand", "workingDirectory", "executionTarget", "linuxBackend"), fields)
@@ -73,7 +76,23 @@ class McpOAuthPendingStoreTest {
         store().save(value)
         assertFalse(bytes.contentEquals(slot().readBytes()))
     }
-
+    @Test fun validLegacyHandoffIsRetainedOnFailedUpgradeAndMigratesOnlyOnce() {
+        val value = handoff("old")
+        store().save(value)
+        val domain = "nexo_mcp_oauth_pending_v1"
+        val clear = TinkEnvelope(domain) { key }.openRecord("pending", slot().readBytes(), domain.encodeToByteArray())
+        val encoder = cipher(Cipher.ENCRYPT_MODE)
+        val legacy = encoder.iv + encoder.doFinal(clear)
+        slot().writeBytes(legacy)
+        val blocked = EncryptedMcpOAuthPendingStore(temp.root) { create -> if (create) error("locked") else key }
+        assertEquals(value.attempt.state, blocked.read()?.attempt?.state)
+        assertTrue(legacy.contentEquals(slot().readBytes()))
+        assertEquals(value.attempt.state, store().read()?.attempt?.state)
+        val migrated = slot().readBytes()
+        assertTrue(TinkEnvelope.isRecord(migrated))
+        assertEquals(value.attempt.verifier, store().read()?.attempt?.verifier)
+        assertTrue(migrated.contentEquals(slot().readBytes()))
+    }
     @Test fun corruptedTruncatedAndAuthenticatedMalformedRecordsCanBeReplaced() {
         val first = handoff("first")
         val next = McpOAuthHandoff(server, null, "next", first.attempt)
@@ -147,7 +166,8 @@ class McpOAuthPendingStoreTest {
         store().save(McpOAuthHandoff(server, null, "pending", McpOAuthAttempt(poisoned, provider,
             attempt.state, attempt.verifier, attempt.scopes, attempt.startedAtMillis)))
         val bytes = slot().readBytes()
-        val plaintext = cipher(Cipher.DECRYPT_MODE, bytes.copyOf(12)).doFinal(bytes, 12, bytes.size - 12).decodeToString()
+        val domain = "nexo_mcp_oauth_pending_v1"
+        val plaintext = TinkEnvelope(domain) { key }.openRecord("pending", bytes, domain.encodeToByteArray()).decodeToString()
         assertFalse("private-code-marker" in plaintext)
         assertFalse("private-access-marker" in plaintext)
         assertEquals(attempt.authorizationUrl, store().read()?.attempt?.authorizationUrl)

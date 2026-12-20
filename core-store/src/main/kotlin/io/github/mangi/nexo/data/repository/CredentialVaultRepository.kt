@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import io.github.mangi.nexo.data.db.CredentialVaultDao
 import io.github.mangi.nexo.data.db.CredentialVaultEntity
 import java.net.URI
@@ -92,14 +94,13 @@ class CredentialVaultRepository(
 
     fun readPayload(id: String): CredentialVaultPayload? {
         val entity = dao().findById(id.trim()) ?: return null
-        val decrypted = cipher.decrypt(entity.id, entity.host, entity.encryptedPayload)
-        return decodePayload(decrypted)
+        return readAndUpgrade(entity)
     }
 
     fun inspectMetadata(id: String): CredentialVaultInspection? {
         val entity = dao().findById(id.trim()) ?: return null
         val payload = try {
-            decodePayload(cipher.decrypt(entity.id, entity.host, entity.encryptedPayload))
+            readAndUpgrade(entity)
         } catch (_: CredentialVaultUnavailable) {
             null
         }
@@ -115,7 +116,28 @@ class CredentialVaultRepository(
         )
     }
 
-    fun revision(id: String): String? = dao().findById(id.trim())?.let { revision(it) }
+    private fun readAndUpgrade(entity: CredentialVaultEntity): CredentialVaultPayload {
+        val clear = cipher.decrypt(entity.id, entity.host, entity.encryptedPayload)
+        val value = decodePayload(clear)
+        upgrade(entity, clear)
+        return value
+    }
+
+    private fun upgrade(entity: CredentialVaultEntity, clear: String) {
+        if (!entity.encryptedPayload.startsWith(CredentialVaultCipher.LEGACY_PREFIX)) return
+        TinkEnvelope.migrateIfPossible {
+            val replacement = cipher.encrypt(entity.id, entity.host, clear)
+            dao().migratePayload(entity.id, entity.encryptedPayload, replacement)
+        }
+    }
+
+    fun revision(id: String): String? {
+        val row = dao().findById(id.trim()) ?: return null
+        if (!row.encryptedPayload.startsWith(CredentialVaultCipher.LEGACY_PREFIX)) return revision(row)
+        // Issue a new approval against the rewrapped row, never a stale ciphertext fingerprint.
+        TinkEnvelope.migrateIfPossible { readAndUpgrade(row) }
+        return dao().findById(row.id)?.let { revision(it) }
+    }
 
     private fun revision(entity: CredentialVaultEntity): String {
         val material = "${entity.id}\u0000${entity.host}\u0000${entity.updatedAt}\u0000${entity.encryptedPayload}"
@@ -157,7 +179,8 @@ class CredentialVaultRepository(
 
         // Compare the very same row we decrypt. markUsedIfCurrent also catches changes during decryption.
         if (expectedRevision != null && expectedRevision != revision(matched)) return emptyMap()
-        val payload = decodePayload(cipher.decrypt(matched.id, matched.host, matched.encryptedPayload))
+        val clear = cipher.decrypt(matched.id, matched.host, matched.encryptedPayload)
+        val payload = decodePayload(clear)
         val headers = linkedMapOf<String, String>()
         payload.headers.forEach { (name, value) ->
             if (isSafeHeaderName(name) && isSafeHeaderValue(value) &&
@@ -183,6 +206,7 @@ class CredentialVaultRepository(
             )
             if (updated != 1) return emptyMap()
         }
+        upgrade(matched, clear)
         return headers
     }
 

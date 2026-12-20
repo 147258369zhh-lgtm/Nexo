@@ -32,6 +32,14 @@ class CliTokenSessionsTest {
         assertNull(CliTokenSessions { _, _ -> null }.authenticate("Bearer " + second.token))
     }
 
+    @Test fun callerCannotDowngradeCommandSensitivity() = runBlocking {
+        val sessions = CliTokenSessions { _, _ -> null }
+        val binding = sessions.bind("one")
+        val request = CliBridgeRequest("memory", "search", args = mapOf("sensitivity" to "normal"))
+        assertEquals(DataSensitivity.PRIVATE_READ_ONLY,
+            sessions.buildPolicyRequest(binding, request, read, emptySet()).dataSensitivity)
+    }
+
     @Test fun liveGrantIsRecheckedAndHighRiskIsRejectedBeforeLookup() = runBlocking {
         var grant: Boolean? = null
         val checks = mutableListOf<String>()

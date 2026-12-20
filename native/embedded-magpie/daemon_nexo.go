@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,12 +24,14 @@ import (
 	"github.com/yetone/magpie/internal/androiddns"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/nexosecure"
 	"github.com/yetone/magpie/internal/provider"
 )
 
 type daemonStartup struct {
-	Capability string `json:"capability"`
-	Proxy      string `json:"proxy,omitempty"`
+	Capability    string `json:"capability"`
+	Proxy         string `json:"proxy,omitempty"`
+	CredentialKey string `json:"credentialKey"`
 }
 
 var daemonAgents = []string{
@@ -59,6 +62,12 @@ func runDaemon() {
 	if len(cfg.Capability) != 64 || strings.Trim(cfg.Capability, "0123456789abcdef") != "" {
 		os.Exit(2)
 	}
+	key, err := base64.StdEncoding.DecodeString(cfg.CredentialKey)
+	if err != nil || nexosecure.Initialize(key, filepath.Dir(provider.Path())) != nil {
+		os.Exit(2)
+	}
+	clear(key)
+	cfg.CredentialKey = ""
 	if cfg.Proxy != "" {
 		u, err := url.Parse(cfg.Proxy)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

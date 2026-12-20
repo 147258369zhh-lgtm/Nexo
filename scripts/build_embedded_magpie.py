@@ -83,6 +83,10 @@ def main():
     entry.mkdir(parents=True, exist_ok=True)
     for name in ('main.go', 'daemon_nexo.go', 'main_test.go'):
         shutil.copyfile(bridge/name, entry/name)
+    secure = source/'internal/nexosecure'
+    secure.mkdir(parents=True, exist_ok=True)
+    for name in ('securestore.go', 'securestore_test.go'):
+        shutil.copyfile(bridge/'securestore'/name, secure/name)
     prov = source/'internal/provider'
     gateway = source/'internal/gateway'
     shutil.copyfile(bridge/'provider_nexo.go', prov/'provider_nexo.go')
@@ -109,6 +113,42 @@ def main():
                            ('allProviders() []Provider', '[]Provider{nexoEmbeddedProvider.clone()}')]:
         anchor = f'func {method} {{'
         patch(prov/'provider.go', anchor, anchor + '\n\tif nexoEmbeddedProvider != nil { return ' + result + ' }')
+    steady = source/'internal/steady/steady.go'
+    patch(steady, 'import (', 'import (\n\t"github.com/yetone/magpie/internal/nexosecure"')
+    for signature in ('func ReadFile(p string) ([]byte, error) {', 'func ReadThere(p string) ([]byte, error) {'):
+        patch(steady, signature, signature + '\n\tif nexosecure.Protected(p) { return nexosecure.Read(p) }')
+    signature = 'func ReadThereInto(p string, buf []byte) ([]byte, error) {'
+    patch(steady, signature, signature + '\n\tif nexosecure.Protected(p) { return nexosecure.Read(p) }')
+    signature = 'func WriteFile(p string, b []byte, perm fs.FileMode) error {'
+    patch(steady, signature, signature + '\n\tif nexosecure.Protected(p) { return nexosecure.Write(p, b) }')
+    lastgood = source/'internal/lastgood/lastgood.go'
+    patch(lastgood, 'import (', 'import (\n\t"github.com/yetone/magpie/internal/nexosecure"')
+    signature = 'func KeepBad(path string, b []byte) (string, error) {'
+    patch(lastgood, signature, signature + '\n\tif nexosecure.Protected(path) { return "", fmt.Errorf("invalid encrypted credential file") }')
+    for name, pathfunc in [('qianfan_plan.go', 'qianfanPath'), ('qianwen_plan.go', 'qianwenPath'),
+                           ('stepfun_plan.go', 'stepfunPath')]:
+        patch(prov/name, 'import (', 'import (\n\t"github.com/yetone/magpie/internal/steady"')
+        patch(prov/name, f'os.ReadFile({pathfunc}())', f'steady.ReadFile({pathfunc}())')
+    patch(prov/'kiro.go', 'import (', 'import (\n\t"github.com/yetone/magpie/internal/nexosecure"')
+    signature = 'func writeFileAtomic(path string, b []byte) error {'
+    patch(prov/'kiro.go', signature, signature + '\n\tif nexosecure.Protected(path) { return nexosecure.Write(path, b) }')
+    plugin = source/'internal/plugin'
+    patch(plugin/'host.go', 'import (', 'import (\n\t"github.com/yetone/magpie/internal/nexosecure"')
+    patch(plugin/'host.go', '"authPath":      AuthPath(),', '"authPath":      AuthPath(),\n\t\t"nexoCredentialKey": nexosecure.HostKey(),')
+    host = plugin/'host.js'
+    patch(host, 'createHash, randomUUID', 'createHash, randomUUID, createCipheriv, createDecipheriv, randomBytes')
+    patch(host, 'let authPath = ""', 'let authPath = ""\n' + (bridge/'plugin_secure_nexo.js').read_text(encoding='utf-8'))
+    patch(host, '    authPath = p.authPath', '    authPath = p.authPath\n    nexoKey = p.nexoCredentialKey ? Buffer.from(p.nexoCredentialKey, "base64") : null')
+    for signature in ('function readFileSteady(p) {', 'async function readFileSteadyAsync(p) {'):
+        patch(host, signature, signature + '\n  if (nexoKey) { try { return nexoRead(p) } catch (e) { if (e?.code === \"ENOENT\") return null; throw e } }')
+    patch(host, 'parseAuth(fs.readFileSync(authPath + ".bak", "utf8"))', 'parseAuth(nexoRead(authPath + ".bak").toString("utf8"))')
+    patch(host, 'async function writeDurable(p, data) {', 'async function writeDurable(p, data) {\n  if (nexoKey) data = nexoSeal(data)')
+    patch(host, '    // and a file held open by a reader refuses', '    if (nexoKey && !nexoOpen(fs.readFileSync(tmp)).equals(nexoPlain)) throw new Error("credential verification failed")\n    // and a file held open by a reader refuses')
+    patch(host, '  if (nexoKey) data = nexoSeal(data)', '  const nexoPlain = data\n  if (nexoKey) { try { nexoRead(p) } catch (e) { if (e?.code !== \"ENOENT\") throw e } data = nexoSeal(data) }')
+    patch(host, 'function keepBad(buf) {', 'function keepBad(buf) {\n  if (nexoKey) throw new Error("invalid encrypted credential file")')
+    patch(host, '    old = fs.readFileSync(bak)', '    old = nexoRead(bak)')
+    patch(prov/'fold.go', 'import (', 'import (\n\t"github.com/yetone/magpie/internal/steady"')
+    patch(prov/'fold.go', 'os.ReadFile(Path())', 'steady.ReadFile(Path())')
     patch(gateway/'gateway.go', '\ts.loadSights()\n\treturn s', '\tif nexoUpstream != nil { s.client = nexoEmbeddedClient() } else { s.loadSights() }\n\treturn s')
     for name, anchor in [
         ('lan.go', 'func appendUsage(r *http.Request, rec usage.Record) {'),
@@ -116,6 +156,7 @@ def main():
     ]:
         patch(gateway/name, anchor, anchor + '\n\tif nexoUpstream != nil { return }')
     if args.host_test:
+        subprocess.run([go, 'test', './internal/nexosecure'], check=True, cwd=source, env=env)
         subprocess.run([go, 'test', '-tags', 'nogui', './cmd/nexo-magpie'], check=True, cwd=source, env=env)
         subprocess.run([go, 'test', '-tags', 'nogui', '-run', 'TestNexo', './internal/provider'], check=True, cwd=source, env=env)
     env.update(GOOS='android', GOARCH='arm64')

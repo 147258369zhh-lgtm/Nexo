@@ -3,7 +3,6 @@ package io.github.mangi.nexo.agent.capability
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import android.content.Context
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
-import io.github.mangi.nexo.agent.approval.PendingApprovalNotifier
 import io.github.mangi.nexo.agent.device.toolCapabilities
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
 import io.github.mangi.nexo.agent.runtime.AgentBoundaryStore
@@ -26,7 +25,6 @@ internal val NexoExecutionGate = RuntimeExecutionGate(
             .takeIf { it.allowed }?.peerId
     },
     defaultGuiInspection = { context, args -> inspectToolTarget(context, args, null) },
-    notifications = PendingApprovalNotifier,
 )
 
 internal suspend fun inspectToolTarget(

@@ -12,6 +12,25 @@ import org.junit.Test
 
 class PromptSystemAssemblerTest {
     @Test
+    fun legacyMemoryMessageCarriesBreenoOriginsOnlyWhenPresent() {
+        fun assemble(memory: AgentMemoryContext): JSONObject {
+            val messages = PromptSystemAssembler.buildSystemMessages(
+                config = TestPromptModel("provider", "model", "", supportsTools = false),
+                skillPrompt = PromptSkillProvider.EMPTY,
+                memoryContext = memory,
+                rootAvailable = false,
+                simpleChat = true,
+            )
+            return (0 until messages.length()).map(messages::getJSONObject)
+                .first { it.optString("content").contains("<memory_core>") }
+        }
+        val memory = AgentMemoryContext.DISABLED.copy(enabled = true, coreContent = "背景资料")
+        assertTrue(AgentConversationCodec.readOrigins(assemble(memory)).isEmpty())
+        val origins = AgentConversationCodec.readOrigins(assemble(memory.copy(coreHasBreeno = true)))
+        assertEquals(setOf("EXTERNAL_TOOL", "SENSITIVE_RESULT"), origins)
+    }
+
+    @Test
     fun simpleChatPreservesProviderInstructionOrderAndSkipsPlatformLookup() {
         var lookedUp = false
         val messages = PromptSystemAssembler.buildSystemMessages(

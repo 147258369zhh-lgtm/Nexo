@@ -1,18 +1,15 @@
 package io.github.mangi.nexo.agent.browser
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.webkit.CookieManager
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
@@ -78,31 +75,17 @@ data class BrowserProfileMetadata(
 /** Key provider abstraction for AES-256-GCM encryption at rest. */
 interface BrowserVaultKeyProvider {
     fun getOrCreateKey(): SecretKey
+    fun existingKey(): SecretKey = getOrCreateKey()
 }
 
 /** Production AndroidKeyStore-backed AES-256-GCM master key provider. */
 class AndroidKeyStoreVaultKeyProvider(
     private val keyAlias: String = DEFAULT_KEY_ALIAS,
 ) : BrowserVaultKeyProvider {
-    override fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            keyAlias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setRandomizedEncryptionRequired(true)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
-    }
+    override fun getOrCreateKey(): SecretKey = TinkEnvelope.androidKey(keyAlias, true)
+    override fun existingKey(): SecretKey = TinkEnvelope.androidKey(keyAlias, false)
 
     companion object {
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val DEFAULT_KEY_ALIAS = "nexo_browser_profile_vault_v1"
     }
 }
@@ -340,42 +323,43 @@ class BrowserProfileVault(
 
     internal fun profileFile(name: String): File = File(vaultDir, "$name.enc")
 
+    private val envelope = TinkEnvelope("browser-profiles") { create ->
+        if (create) keyProvider.getOrCreateKey() else keyProvider.existingKey()
+    }
+
     private fun writeEncryptedProfile(name: String, plaintext: ByteArray) {
-        if (!vaultDir.exists()) vaultDir.mkdirs()
-        val key = keyProvider.getOrCreateKey()
-        val iv = ByteArray(GCM_IV_BYTES).also(secureRandom::nextBytes)
-        val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val ciphertext = cipher.doFinal(plaintext)
-
-        val out = ByteArrayOutputStream(1 + iv.size + ciphertext.size).apply {
-            write(ENVELOPE_VERSION.toInt())
-            write(iv)
-            write(ciphertext)
-        }.toByteArray()
-
+        check(vaultDir.isDirectory || vaultDir.mkdirs())
+        val encoded = envelope.sealRecord(name, plaintext)
         val target = profileFile(name)
-        val tmp = File(vaultDir, "$name.enc.tmp")
-        tmp.writeBytes(out)
-        restrictOwnerOnly(tmp)
-        if (!tmp.renameTo(target)) {
-            target.writeBytes(out)
-            runCatching { tmp.delete() }
+        val tmp = File.createTempFile("profile-", ".tmp", vaultDir)
+        try {
+            restrictOwnerOnly(tmp)
+            tmp.outputStream().use { it.write(encoded); it.fd.sync() }
+            check(tmp.readBytes().contentEquals(encoded))
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmp.toPath())
         }
-        restrictOwnerOnly(target)
     }
 
     private fun readEncryptedProfile(name: String): ByteArray {
         val raw = profileFile(name).readBytes()
-        if (raw.size <= 1 + GCM_IV_BYTES + (GCM_TAG_BITS / 8) || raw[0] != ENVELOPE_VERSION) {
+        val legacy = !TinkEnvelope.isRecord(raw)
+        if (legacy && (raw.size <= 1 + GCM_IV_BYTES + (GCM_TAG_BITS / 8) || raw[0] != ENVELOPE_VERSION)) {
             throw BrowserSessionFailure("PROFILE_CORRUPTED", "浏览器配置档已损坏或格式不支持")
         }
-        val iv = raw.copyOfRange(1, 1 + GCM_IV_BYTES)
-        val ciphertext = raw.copyOfRange(1 + GCM_IV_BYTES, raw.size)
-        val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
-        cipher.init(Cipher.DECRYPT_MODE, keyProvider.getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-        return runCatching { cipher.doFinal(ciphertext) }
-            .getOrElse { throw BrowserSessionFailure("PROFILE_DECRYPT_FAILED", "无法解密浏览器配置档") }
+        return try {
+            if (!legacy) return envelope.openRecord(name, raw)
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
+            cipher.init(Cipher.DECRYPT_MODE, keyProvider.existingKey(), GCMParameterSpec(GCM_TAG_BITS, raw, 1, GCM_IV_BYTES))
+            val clear = cipher.doFinal(raw, 1 + GCM_IV_BYTES, raw.size - 1 - GCM_IV_BYTES)
+            TinkEnvelope.migrateIfPossible { writeEncryptedProfile(name, clear) }
+            clear
+        } catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
+            throw BrowserSessionFailure("PROFILE_DECRYPT_FAILED", "无法解密浏览器配置档")
+        }
     }
 
     private fun resolveTargetDomains(domains: List<String>, activeUrl: String?): List<String> {

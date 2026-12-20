@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -21,6 +23,8 @@ class ProviderApiKeyCipher(
         context.applicationContext
     }
 
+    private val envelope = TinkEnvelope("provider-api-key", keyProvider)
+
     fun encrypt(providerId: String, plaintext: String): String {
         if (plaintext.isEmpty()) return ""
         return protectedOperation {
@@ -29,12 +33,7 @@ class ProviderApiKeyCipher(
             val bytes = plaintext.toByteArray(Charsets.UTF_8)
             try {
                 require(bytes.size <= MAX_PLAINTEXT_BYTES)
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.ENCRYPT_MODE, keyProvider(true))
-                require(cipher.iv.size == IV_BYTES)
-                cipher.updateAAD(aad)
-                val encrypted = cipher.doFinal(bytes)
-                PREFIX + Base64.getEncoder().encodeToString(cipher.iv + encrypted)
+                PREFIX + Base64.getEncoder().encodeToString(envelope.sealBytes(providerId, bytes, aad))
             } finally {
                 bytes.fill(0)
                 aad.fill(0)
@@ -46,15 +45,18 @@ class ProviderApiKeyCipher(
         if (ciphertext.isEmpty()) return ""
         return protectedOperation {
             val aad = aad(providerId)
-            require(ciphertext.startsWith(PREFIX) && ciphertext.length <= MAX_ENCODED_CHARS)
+            require((ciphertext.startsWith(PREFIX) || ciphertext.startsWith(LEGACY_PREFIX)) && ciphertext.length <= MAX_ENCODED_CHARS)
             val payload = Base64.getDecoder().decode(ciphertext.substring(PREFIX.length))
             try {
                 require(payload.size in (IV_BYTES + TAG_BYTES + 1)..MAX_PAYLOAD_BYTES)
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                // A read must never generate a replacement key and hide a lost-key condition.
-                cipher.init(Cipher.DECRYPT_MODE, keyProvider(false), GCMParameterSpec(TAG_BITS, payload, 0, IV_BYTES))
-                cipher.updateAAD(aad)
-                val bytes = cipher.doFinal(payload, IV_BYTES, payload.size - IV_BYTES)
+                val bytes = if (ciphertext.startsWith(PREFIX)) {
+                    envelope.openBytes(providerId, payload, aad)
+                } else {
+                    val cipher = Cipher.getInstance(TRANSFORMATION)
+                    cipher.init(Cipher.DECRYPT_MODE, keyProvider(false), GCMParameterSpec(TAG_BITS, payload, 0, IV_BYTES))
+                    cipher.updateAAD(aad)
+                    cipher.doFinal(payload, IV_BYTES, payload.size - IV_BYTES)
+                }
                 try {
                     require(bytes.size in 1..MAX_PLAINTEXT_BYTES)
                     Charsets.UTF_8.newDecoder()
@@ -88,13 +90,14 @@ class ProviderApiKeyCipher(
     }
 
     companion object {
-        internal const val PREFIX = "nexo:provider-api-key:v1:"
+        internal const val PREFIX = "nexo:provider-api-key:v2:"
+        const val LEGACY_PREFIX = "nexo:provider-api-key:v1:"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
         private const val TAG_BYTES = TAG_BITS / 8
         private const val MAX_PLAINTEXT_BYTES = 65_536
-        private const val MAX_PAYLOAD_BYTES = IV_BYTES + TAG_BYTES + MAX_PLAINTEXT_BYTES
+        private const val MAX_PAYLOAD_BYTES = 512 + MAX_PLAINTEXT_BYTES
         private const val MAX_ENCODED_CHARS = PREFIX.length + ((MAX_PAYLOAD_BYTES + 2) / 3) * 4
     }
 }
@@ -109,7 +112,7 @@ private fun providerApiKeySecretKey(create: Boolean): SecretKey = synchronized(p
     val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     val alias = "nexo_provider_api_key_v1"
     (keyStore.getKey(alias, null) as? SecretKey)?.let { return@synchronized it }
-    check(create) { "Provider credential key unavailable" }
+    check(create && !keyStore.containsAlias(alias)) { "Provider credential key unavailable" }
     KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
         init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

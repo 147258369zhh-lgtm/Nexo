@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.mcp
 
+import io.github.mangi.nexo.core.TinkEnvelope
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -11,7 +13,6 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.BadPaddingException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -44,7 +45,7 @@ class EncryptedMcpOAuthPendingStore internal constructor(directory: File, privat
     private val slot = directory.resolve("pending.bin").toPath()
     private val staged = slot.resolveSibling("pending.bin.new")
     private val backup = slot.resolveSibling("pending.bin.bak")
-
+    private val envelope = TinkEnvelope(KEY_ALIAS, key)
     override fun read(): McpOAuthHandoff? = guarded {
         val input = try {
             Files.newInputStream(slot)
@@ -53,38 +54,48 @@ class EncryptedMcpOAuthPendingStore internal constructor(directory: File, privat
         }
         val bytes = input.use { it.readNBytes(MAX_BYTES + 1) }
         if (bytes.size !in (IV_BYTES + TAG_BYTES + 1)..MAX_BYTES) invalidRecord()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(TAG_BYTES * 8, bytes, 0, IV_BYTES))
-        cipher.updateAAD(AAD)
+        val legacy = !TinkEnvelope.isRecord(bytes)
         val plaintext = try {
-            cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
-        } catch (_: BadPaddingException) {
-            // Includes AEADBadTagException. Keystore and I/O failures remain retryable.
+            if (legacy) {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(TAG_BYTES * 8, bytes, 0, IV_BYTES))
+                cipher.updateAAD(AAD)
+                cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+            } else envelope.openRecord("pending", bytes, AAD)
+        } catch (failure: java.security.GeneralSecurityException) {
+            if (failure is java.security.KeyStoreException || failure is java.security.InvalidKeyException) throw failure
             invalidRecord()
         }
         try {
-            Json.decodeFromString(PendingDocument.serializer(), plaintext.decodeToString(throwOnInvalidSequence = true)).restore()
-        } catch (_: Exception) {
-            invalidRecord()
+            val handoff = try {
+                Json.decodeFromString(PendingDocument.serializer(), plaintext.decodeToString(throwOnInvalidSequence = true)).restore()
+            } catch (failure: Exception) {
+                if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) throw failure
+                invalidRecord()
+            }
+            if (legacy) TinkEnvelope.migrateIfPossible { save(handoff) }
+            handoff
+        } finally {
+            plaintext.fill(0)
         }
     }
 
     override fun save(value: McpOAuthHandoff) = guarded<Unit> {
         val document = PendingDocument.from(value)
         val plaintext = Json.encodeToString(PendingDocument.serializer(), document).encodeToByteArray()
-        check(plaintext.size <= MAX_BYTES - IV_BYTES - TAG_BYTES)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(true))
-        check(cipher.iv.size == IV_BYTES)
-        cipher.updateAAD(AAD)
-        val ciphertext = cipher.doFinal(plaintext)
+        val ciphertext = try {
+            envelope.sealRecord("pending", plaintext, AAD)
+        } finally {
+            plaintext.fill(0)
+        }
+        check(ciphertext.size <= MAX_BYTES)
         Files.createDirectories(slot.parent)
         try {
             staged.toFile().outputStream().use { output ->
-                output.write(cipher.iv)
                 output.write(ciphertext)
                 output.fd.sync()
             }
+            check(Files.readAllBytes(staged).contentEquals(ciphertext))
             Files.move(staged, slot, ATOMIC_MOVE, REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(staged)
@@ -102,6 +113,10 @@ class EncryptedMcpOAuthPendingStore internal constructor(directory: File, privat
             action()
         } catch (failure: McpOAuthException) {
             throw failure
+        } catch (stop: java.util.concurrent.CancellationException) {
+            throw stop
+        } catch (stop: InterruptedException) {
+            throw stop
         } catch (_: Exception) {
             throw McpOAuthException(McpOAuthError.STORE_UNAVAILABLE)
         }
@@ -120,7 +135,7 @@ class EncryptedMcpOAuthPendingStore internal constructor(directory: File, privat
         fun keystoreKey(create: Boolean): SecretKey {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-            check(create)
+            check(create && !store.containsAlias(KEY_ALIAS))
             return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
                 init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setKeySize(256)

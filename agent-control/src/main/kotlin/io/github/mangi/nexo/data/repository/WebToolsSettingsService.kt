@@ -30,15 +30,14 @@ class WebToolsSettingsService(
             check(store.settings() == before && provider.privateHash(context, before) == privateBefore) {
                 "网页工具配置已变化，请重新打开"
             }
-            val secretPrefs = context.getSharedPreferences("nexo_web_tools_secrets", Context.MODE_PRIVATE)
-            val encryptedBefore = secretPrefs.getString("credentials", null)
+            val slots = store.credentialSlots(context)
+            val encryptedBefore = slots.encryptedSnapshot("credentials")
             withContext(NonCancellable) {
                 try {
                     if (oldSecrets != credentials) store.saveCredentials(context, credentials)
                     store.save(config)
                 } catch (failure: Exception) {
-                    if (store.settings() == before && !secretPrefs.edit().putString("credentials", encryptedBefore).commit())
-                        throw IllegalStateException("网页设置保存结果未确认，请核对配置后重试", failure)
+                    if (store.settings() == before) slots.restoreEncryptedSnapshot("credentials", encryptedBefore)
                     throw failure
                 }
             }

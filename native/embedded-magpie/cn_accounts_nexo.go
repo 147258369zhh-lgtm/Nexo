@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/steady"
 )
 
 const (
@@ -145,7 +146,7 @@ func nexoCNStorePath() string {
 }
 
 func readNexoCNRecordsLocked() []nexoCNRecord {
-	data, err := os.ReadFile(nexoCNStorePath())
+	data, err := steady.ReadFile(nexoCNStorePath())
 	if err != nil {
 		return nil
 	}
@@ -165,11 +166,7 @@ func writeNexoCNRecordsLocked(records []nexoCNRecord) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := steady.WriteFile(path, raw, 0o600); err != nil {
 		return err
 	}
 	dropHeld()
