@@ -493,3 +493,11 @@ func TestExpandEnrichedModelsAndAccountScopedRewrite(t *testing.T) {
 		t.Fatalf("expected rewritten model codex/gpt-5, got %v", emailParsed["model"])
 	}
 }
+func TestResolveDaemonUpstreamAccountLabelRequiresMatchingKnownPin(t *testing.T) {
+	if got := resolveDaemonUpstreamAccountLabel("workbuddy", ""); got != "" {
+		t.Fatalf("unpinned route must not infer an account, got %q", got)
+	}
+	if got := resolveDaemonUpstreamAccountLabel("workbuddy", "qoder/unknown"); got != "" {
+		t.Fatalf("mismatched platform must not yield an account, got %q", got)
+	}
+}

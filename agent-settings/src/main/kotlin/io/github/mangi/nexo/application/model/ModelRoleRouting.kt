@@ -11,6 +11,7 @@ import io.github.mangi.nexo.data.model.ModelCandidateBinding
 import io.github.mangi.nexo.data.model.ModelCandidatePurpose
 import io.github.mangi.nexo.data.model.ModelCandidateSettings
 import io.github.mangi.nexo.data.model.ModelFallbackSettings
+import io.github.mangi.nexo.data.model.ModelPool
 import io.github.mangi.nexo.data.model.ModelRoleBinding
 import io.github.mangi.nexo.data.model.ModelRolePurpose
 import io.github.mangi.nexo.data.model.ModelRoleSettings
@@ -206,6 +207,19 @@ object ModelRoleRouter {
             }
         }
         return if (inheritsPrimary(normalized, subtask, scopedCompactionBinding)) primary?.copy(source = "primary_fallback") else null
+    }
+
+    fun resolveBackgroundPool(
+        providers: List<ProviderSetting>,
+        candidateSettings: ModelCandidateSettings,
+        fallbackSettings: ModelFallbackSettings,
+        credentialReady: Map<String, Boolean>? = null,
+    ): ResolvedModelTarget? {
+        val candidates = fallbackSettings.pool(ModelPool.BACKGROUND) ?: candidateSettings.candidates
+        return candidates.firstNotNullOfOrNull { binding ->
+            val entry = evaluateChainBinding(binding, providers, credentialReady)
+            entry.target.takeIf { entry.eligible && !ModelConfig.isEmbeddedTextProvider(binding.providerId) }
+        }
     }
 
     fun resolveRoute(

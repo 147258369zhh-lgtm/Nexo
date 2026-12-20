@@ -39,7 +39,7 @@ internal fun persistCheckpoint(
         AgentMetricTraceEntity(id, it.sequence, it.elapsedMs, it.kind, it.round, it.label, it.success)
     })
     dao.clearModels(id)
-    dao.putModels(snapshot.models.take(8).map {
+    dao.putModels(snapshot.models.map {
         AgentMetricModelEntity(id, it.index, it.providerId, it.modelId, it.name, it.metrics, it.price, it.priceCaptured)
     })
     val knownChildren = dao.children(id).associateBy { it.scopeId }
@@ -108,7 +108,7 @@ private fun accumulateDailyRollup(dao: AgentMetricsDao, snapshot: AgentRunTeleme
         .toEpochDay()
     val succeeded = if (snapshot.status == AgentMetricStatus.SUCCEEDED) 1L else 0L
     val failed = if (snapshot.status == AgentMetricStatus.FAILED) 1L else 0L
-    val entries = snapshot.models.take(8)
+    val entries = snapshot.models
     if (entries.isEmpty()) {
         upsertDailyRollupRow(
             dao = dao,

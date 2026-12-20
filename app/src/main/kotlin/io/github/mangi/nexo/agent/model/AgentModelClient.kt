@@ -104,6 +104,7 @@ internal object AgentModelClient {
             hasImages = images.isNotEmpty(),
             webAllowed = { io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().isAllowed("web_search") },
             toolFilter = toolFilter,
+            gatewayManaged = provider is GatewayClient,
         )
         var config = admission.config
         val prompt = if (compactOnly || rewriteReply || textOnlyFallback) prompt else extensions.input(prompt, images.size)

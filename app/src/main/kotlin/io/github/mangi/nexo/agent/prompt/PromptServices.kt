@@ -35,7 +35,7 @@ internal val promptAssemblyAuditStore = PromptAssemblyAuditStore(
 
 internal val promptBehaviorLabRunner = PromptBehaviorLabRunner<AgentRunController>(
     buildConfig = RuntimeConfigRepository::buildRuntimeConfig,
-    provider = ProviderClientFactory::getClient,
+    provider = ProviderClientFactory::transport,
     thresholdPercent = ContextBudgetPolicy::currentThresholdPercent,
 ) { model, scenario, resolved ->
     AgentPromptBuilder.buildInitialMessages(

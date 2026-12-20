@@ -13,7 +13,7 @@ internal val ProviderConnectionProbe = ProviderProbe(
     isCurrent = ProviderCredentialRepository::isCurrent,
     routing = RuntimeConfigRepository,
     newController = { AgentRunController() },
-    client = ProviderClientFactory::getClient,
+    client = ProviderClientFactory::transport,
     recordUsage = { context, provider, model, usage, elapsedMs, ok ->
         AgentRunMetricsStore.recordUtilityModelUsage(
             prices = ::AgentTokenPriceStore,

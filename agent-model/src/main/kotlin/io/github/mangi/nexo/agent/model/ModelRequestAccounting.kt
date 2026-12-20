@@ -4,8 +4,10 @@ import io.github.mangi.nexo.agent.runtime.AgentBillingTokens
 import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
 import io.github.mangi.nexo.agent.runtime.RunModelBudgetPort
 import io.github.mangi.nexo.agent.runtime.mergeCumulative
+import io.github.zhh_lgtm.nexo.run.RunStopSignal
+import java.util.concurrent.CancellationException
 
-/** One reservation per transport attempt, including internal compatibility retries. */
+/** One reservation and one receipt per physical send, even when the upstream drops the stream. */
 inline fun accountModelRequest(
     request: ProviderRequest,
     budget: RunModelBudgetPort?,
@@ -13,37 +15,74 @@ inline fun accountModelRequest(
     noinline onEvent: (ProviderEvent) -> Unit,
     send: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
 ): ProviderResponse {
-    if (budget == null) return send(request, onEvent)
-    var ticket = budget.reserve(request, local)
-    var usage: AgentTokenUsage? = null
-    var started = false
-    var successful = false
-    var ticketOpen = true
+    val ledger = AttemptAccounting(request, budget, local, onEvent)
+    var response: ProviderResponse? = null
+    var failure: Throwable? = null
     try {
-        val ceiling = listOfNotNull(request.budgetOutputTokenCeiling, ticket.outputTokenCeiling).minOrNull()
-        val response = send(request.copy(budgetOutputTokenCeiling = ceiling)) { event ->
-            if (event == ProviderEvent.RequestStarted) {
-                if (started) {
-                    // A persistence failure may occur after the debit. Never submit that ticket twice.
-                    ticketOpen = false
-                    budget.settle(ticket, usage, false)
-                    ticket = budget.reserve(request, local)
-                    ticketOpen = true
-                    usage = null
-                }
-                started = true
-            }
-            if (event is ProviderEvent.Usage) usage = (usage ?: AgentTokenUsage()).mergeCumulative(event.usage)
-            onEvent(event)
-        }
-        successful = true
-        return response
+        return send(ledger.bounded, ledger::event).also { response = it }
+    } catch (thrown: Throwable) {
+        failure = thrown
+        throw thrown
     } finally {
-        if (ticketOpen) {
-            val settledUsage = if (started) usage else AgentTokenUsage(
-                inputTokens = 0, outputTokens = 0, billingBasis = AgentBillingTokens.OPENAI,
-            )
-            budget.settle(ticket, settledUsage, successful)
+        try {
+            ledger.finish(response)
+        } catch (settlement: Throwable) {
+            if (failure is CancellationException || failure is RunStopSignal) failure.addSuppressed(settlement)
+            else throw settlement
+        }
+    }
+}
+
+@PublishedApi
+internal class AttemptAccounting(
+    private val request: ProviderRequest,
+    private val budget: RunModelBudgetPort?,
+    private val local: Boolean,
+    private val emit: (ProviderEvent) -> Unit,
+) {
+    private var ticket = budget?.reserve(request, local)
+    val bounded = if (budget == null) request else request.copy(
+        budgetOutputTokenCeiling = listOfNotNull(request.budgetOutputTokenCeiling, ticket?.outputTokenCeiling).minOrNull(),
+    )
+    private var usage = AgentTokenUsage()
+    private var started = false
+    private var open = true
+    private var outputBytes = 0L
+
+    fun event(event: ProviderEvent) {
+        if (event == ProviderEvent.RequestStarted) {
+            if (started) {
+                finish(null)
+                ticket = budget?.reserve(request, local)
+                open = true
+                usage = AgentTokenUsage()
+                outputBytes = 0
+            }
+            started = true
+        }
+        if (event is ProviderEvent.Usage) usage = usage.mergeCumulative(event.usage)
+        if (event is ProviderEvent.BlockDelta) outputBytes += event.delta.toByteArray().size
+        emit(event)
+    }
+
+    fun finish(response: ProviderResponse?) {
+        if (!open) return
+        open = false
+        val settled = if (!started) AgentTokenUsage(
+            inputTokens = 0, outputTokens = 0, billingBasis = AgentBillingTokens.OPENAI,
+        ) else usage
+        // Keep budget settlement conservative on incomplete upstream billing data.
+        // Local counts are for telemetry only and never certify a price or actual charge.
+        try {
+            if (started && (usage.inputTokens == null || usage.outputTokens == null)) {
+                val input = usage.inputTokens ?: (ContextBudgetPolicy.estimateMessages(request.messages) +
+                    ContextBudgetPolicy.estimateTextTokens(request.effectiveTools.toString()))
+                val bytes = maxOf(outputBytes, response?.assistantMessage?.toString()?.toByteArray()?.size?.toLong() ?: 0L)
+                val output = usage.outputTokens ?: ((bytes + 2) / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                emit(ProviderEvent.Usage(usage.copy(inputTokens = input, outputTokens = output)))
+            }
+        } finally {
+            ticket?.let { budget?.settle(it, settled.takeUnless { value -> value.isEmpty }, response != null) }
         }
     }
 }

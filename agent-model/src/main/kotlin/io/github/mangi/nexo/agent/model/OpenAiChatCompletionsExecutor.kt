@@ -128,7 +128,7 @@ object OpenAiChatCompletionsExecutor {
                 !transportFallback &&
                 candidate.optBoolean("stream", true) &&
                 !responseOutputStarted &&
-                AgentModelProviderStreamFallback.canRetryAsNonStreaming(transportFailure)
+                !request.gatewayManaged && AgentModelProviderStreamFallback.canRetryAsNonStreaming(transportFailure)
             ) {
                 candidate = JSONObject(candidate.toString())
                     .put("stream", false)

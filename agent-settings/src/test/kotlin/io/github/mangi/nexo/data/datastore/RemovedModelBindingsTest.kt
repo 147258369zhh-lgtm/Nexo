@@ -16,7 +16,7 @@ class RemovedModelBindingsTest {
         val roles = ModelRoleSettings(
             memoryModelId = "gone", memoryProviderId = "a",
             auxiliaryModelId = "gone", learningModelId = "gone", learningProviderId = "b",
-            notebookModelId = "keep", notebookProviderId = "b",
+            floatingAssistantModelId = "keep", floatingAssistantProviderId = "b",
         )
         val prefs = mutablePreferencesOf(
             MODEL_SELECTION_REVISION to 8L,

@@ -62,7 +62,7 @@ object RunMetricsDocument {
             .put("token_cost", JSONObject().put("complete_model_attempts", costs.completeModels).put("model_attempts", costs.totalModels)
                 .put("currencies", JSONArray(costs.currencies.map { JSONObject().put("currency", it.currency)
                     .put("known_amount", it.amount.stripTrailingZeros().toPlainString()) })))
-            .put("models", JSONArray(detail.models.sortedBy { it.index }.take(8).map { model ->
+            .put("models", JSONArray(detail.models.sortedBy { it.index }.map { model ->
                 JSONObject().put("attempt", model.index).put("provider_id", model.providerId)
                     .put("model_id", model.modelId).put("name", model.name).put("usage", usageJson(model.metrics))
                     .put("price_captured", model.priceCaptured).put("price", model.price?.let(::priceJson) ?: JSONObject.NULL)

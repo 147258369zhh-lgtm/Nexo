@@ -43,6 +43,7 @@ class AgentRunTelemetry(
     private val mediaOperation = if (directMedia) runCatching { RuntimeDirectMediaActions.command(request).operation }.getOrNull() else null
     private val metrics = AgentRunMetricsCollector()
     private val modelConfigs = if (directMedia) mutableListOf<Model>() else mutableListOf(descriptor(request.config))
+    private var activeModel = 0
     private val requestLedger = AgentRequestLedger("", wallClock, ::elapsed)
     private val seen = mutableSetOf<String>()
     private val trace = ArrayDeque<AgentTraceStep>()
@@ -71,16 +72,17 @@ class AgentRunTelemetry(
 
     fun modelAttempt(config: ModelConfig) = synchronized(lock) {
         if (status != AgentMetricStatus.RUNNING) return@synchronized
-        val last = modelConfigs.lastOrNull() ?: return@synchronized
+        if (modelConfigs.isEmpty()) return@synchronized
         val next = descriptor(config)
-        if (last.providerId == next.providerId && last.id == next.id) {
-            capturePrice(last)
-            return@synchronized
+        val existing = modelConfigs.indexOfFirst { it.providerId == next.providerId && it.id == next.id }
+        val index = if (existing >= 0) existing else {
+            modelConfigs += next
+            modelConfigs.lastIndex
         }
-        if (modelConfigs.size >= 8) return@synchronized
-        modelConfigs += next
-        capturePrice(next)
-        metrics.modelAttempt(modelConfigs.lastIndex)
+        capturePrice(modelConfigs[index])
+        if (index == activeModel) return@synchronized
+        activeModel = index
+        metrics.modelAttempt(index)
         addStep("model", label = next.id)
         publish()
     }
@@ -90,7 +92,7 @@ class AgentRunTelemetry(
     fun accept(event: AgentEvent) = synchronized(lock) {
         if (status != AgentMetricStatus.RUNNING) return@synchronized
         val usageBefore = if (event is AgentEvent.UsageReceived) metrics.snapshot() else null
-        val requestChanged = modelConfigs.lastOrNull()?.let { model ->
+        val requestChanged = modelConfigs.getOrNull(activeModel)?.let { model ->
             if (event is AgentEvent.RoundStarted || event is AgentEvent.ProviderRequestStarted) capturePrice(model)
             requestLedger.accept(event, model.modelConfig, model.price, model.priceCaptured)
         } ?: false
@@ -100,7 +102,7 @@ class AgentRunTelemetry(
             if (seen.add(key)) addStep(kind, round, label, success)
         }
         when (event) {
-            is AgentEvent.RunStarted -> once("start:${modelConfigs.lastIndex}", "start")
+            is AgentEvent.RunStarted -> once("start:$activeModel", "start")
             is AgentEvent.RoundStarted -> once("round:${event.round}", "round", event.round)
             is AgentEvent.ProviderRequestStarted -> {
                 requestAttempts[event.round] = (requestAttempts[event.round] ?: 0) + 1

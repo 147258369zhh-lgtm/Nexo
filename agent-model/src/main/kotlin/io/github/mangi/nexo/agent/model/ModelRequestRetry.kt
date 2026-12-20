@@ -4,7 +4,12 @@ package io.github.mangi.nexo.agent.model
 object ModelRequestRetry {
     data class Result(val round: Int, val response: ProviderResponse)
 
-    data class AttemptOptions(val adaptiveThinking: Boolean, val emptyCompletionReplay: Boolean)
+    data class AttemptOptions(
+        val adaptiveThinking: Boolean,
+        val emptyCompletionReplay: Boolean,
+        val round: () -> Int,
+        val nextTransport: () -> Unit,
+    )
 
     data class ScheduledRetry(
         val round: Int,
@@ -41,7 +46,20 @@ object ModelRequestRetry {
             var transportRequests = 0
             var httpCode: Int? = null
             try {
-                val response = completeAttempt(AttemptOptions(adaptiveThinking, replayedEmpty)) { event ->
+                val options = AttemptOptions(adaptiveThinking, replayedEmpty, { round }) {
+                    throwIfCancelled()
+                    if (hostedToolStarted || explicitlyFiltered) throw AgentModelFailure(
+                        "MODEL_REPLAY_BLOCKED", false, "上游已执行工具或拦截请求，已阻止自动重发。",
+                    )
+                    // Each alternate has its own reservation and round. Same-model retry limits
+                    // only apply to retries of the same endpoint, never to distinct candidates.
+                    transportRequests = 0
+                    businessOutputStarted = false
+                    httpCode = null
+                    discardAttemptReasoning()
+                    onRoundStarted(++round)
+                }
+                val response = completeAttempt(options) { event ->
                     if (event is ProviderEvent.HostedToolStarted || event is ProviderEvent.HostedToolFinished) {
                         hostedToolStarted = true
                     }
@@ -83,7 +101,7 @@ object ModelRequestRetry {
                 return Result(round, response)
             } catch (failure: Exception) {
                 throwIfCancelled()
-                if (failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || callbackFailed || Thread.currentThread().isInterrupted) throw failure
+                if (failure is java.util.concurrent.CancellationException || failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || callbackFailed || Thread.currentThread().isInterrupted) throw failure
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (explicitlyFiltered) throw AgentModelFailure.contentFilter()
                 if (hostedToolStarted || replayedEmpty || businessOutputStarted) throw AgentModelFailure(

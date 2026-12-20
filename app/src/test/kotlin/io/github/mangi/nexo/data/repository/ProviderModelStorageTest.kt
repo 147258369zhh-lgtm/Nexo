@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.data.repository
 
+import kotlinx.coroutines.flow.first
+
 import android.app.Application
 import android.content.Context
 import io.github.mangi.nexo.agent.control.ControlAuthorization
@@ -57,6 +59,23 @@ class ProviderModelStorageTest {
     }
 
     @After fun close() { NexoDatabase.closeForTests() }
+    @Test fun deletedPresetCanBeRestoredOrAddedAgainWithoutOldSecrets() = runBlocking {
+        val id = BuiltinProviders.OPENAI_ID
+        val preset = requireNotNull(BuiltinProviders.providerById(id)) as OpenAiCompatibleProviderSetting
+        ProviderRepository.addProvider(preset.copy(apiKey = "fixture", name = "edited"))
+        ProviderRepository.deleteProvider(id)
+        assertNull(NexoDatabase.get(context).providerDao().providerById(id))
+        assertTrue(id in ProviderRepository.deletedBuiltInProviderIdsFlow().first())
+        ProviderRepository.resetBuiltIn(id)
+        val restored = requireNotNull(ProviderRepository.providerById(id))
+        assertEquals(preset.name, restored.name)
+        assertEquals("", restored.apiKey)
+        assertTrue(id !in ProviderRepository.deletedBuiltInProviderIdsFlow().first())
+        ProviderRepository.deleteProvider(id)
+        ProviderRepository.addProvider(preset)
+        assertEquals(preset.name, ProviderRepository.providerById(id)?.name)
+        assertTrue(id !in ProviderRepository.deletedBuiltInProviderIdsFlow().first())
+    }
 
     @Test fun unavailableKeyCannotBeClearedByAnEditOrBuiltInReset() = runBlocking {
         val id = BuiltinProviders.OPENAI_ID
@@ -261,11 +280,11 @@ class ProviderModelStorageTest {
             models = listOf(Model("wire", "a", "Remove"), Model("other", "wire", "Keep", sortOrder = 1)),
         ))
         SettingsDataStore.setModelRoleSettings(ModelRoleSettings(
-            memoryModelId = "wire", memoryProviderId = "id", notebookModelId = "other", notebookProviderId = "id",
+            memoryModelId = "wire", memoryProviderId = "id", floatingAssistantModelId = "other", floatingAssistantProviderId = "id",
         ))
         ModelRepository.deleteModels("id", setOf("wire"))
         assertEquals("other", ModelRepository.modelsByProvider("id").single().id)
         assertNull(SettingsDataStore.modelRoleSettings().memoryModelId)
-        assertEquals("other", SettingsDataStore.modelRoleSettings().notebookModelId)
+        assertEquals("other", SettingsDataStore.modelRoleSettings().floatingAssistantModelId)
     }
 }

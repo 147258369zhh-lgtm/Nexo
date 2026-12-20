@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.data.model.ModelPool
+
 import io.github.mangi.nexo.agent.control.AppControlApprovalQueue
 import io.github.zhh_lgtm.nexo.application.api.ReplayVerdict
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
@@ -16,6 +18,9 @@ class AgentRunController(
 ) :
     RunLifecycle(instructionParent), ModelBudgetRenewal, AgentLoopHost,
     io.github.mangi.nexo.agent.cloud.CloudCallControl {
+    @Volatile var modelPool: ModelPool = if (instructionParent != null) ModelPool.SUBAGENT else ModelPool.BACKGROUND
+    @Volatile var onModelAttempt: ((io.github.mangi.nexo.agent.model.ModelConfig) -> Unit)? = null
+    @Volatile var preferredAlternates: List<io.github.mangi.nexo.agent.model.ModelConfig> = emptyList()
     override val cloudScopeKey: String get() = conversationId ?: executionTargetId ?: "local"
     override val cloudRunId: String? get() = executionIdentity?.runId?.value
     override val cloudProjectId: String? get() = executionIdentity?.projectId

@@ -9,6 +9,7 @@ import io.github.zhh_lgtm.nexo.application.api.ModelBudgetRequest
 import io.github.zhh_lgtm.nexo.kernel.api.RunId
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -72,5 +73,42 @@ class ModelRequestAccountingTest {
         assertEquals(AgentBillingTokens.INVALID, last.billingBasis)
         assertNull(last.inputTokens)
         assertNull(last.upstreamCost)
+    }
+
+    @Test fun missingBudgetLeavesTransportUntouched() {
+        var called = false
+        accountModelRequest(request, null, false, {}) { original, _ ->
+            called = true
+            assertSame(request, original)
+            ProviderResponse(JSONObject().put("content", "ok"))
+        }
+        assertTrue(called)
+    }
+
+    @Test fun cancellationSettlesAsUnsuccessfulWithoutInventingUsage() {
+        val budget = Budget()
+        val cancellation = CancellationException("stop")
+        assertThrows(CancellationException::class.java) {
+            accountModelRequest(request, budget, false, {}) { _, emit ->
+                emit(ProviderEvent.RequestStarted)
+                throw cancellation
+            }
+        }
+        assertEquals(1, budget.settled.size)
+        assertNull(budget.settled.single().first)
+        assertFalse(budget.settled.single().second)
+    }
+    @Test fun missingCountersAreEstimatedWithoutCertifyingACostOrReplacingUpstreamFields() {
+        val events = mutableListOf<ProviderEvent>()
+        accountModelRequest(request, null, false, events::add) { _, emit ->
+            emit(ProviderEvent.RequestStarted)
+            emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 41)))
+            ProviderResponse(JSONObject().put("content", "你好"))
+        }
+        val receipt = (events.last() as ProviderEvent.Usage).usage
+        assertEquals(41, receipt.inputTokens)
+        assertTrue(requireNotNull(receipt.outputTokens) > 0)
+        assertNull(receipt.upstreamCost)
+        assertEquals(AgentBillingTokens.UNKNOWN, receipt.billingBasis)
     }
 }

@@ -45,6 +45,20 @@ class RuntimeExecutionSessionTest {
         assertEquals(1, closed)
     }
 
+    @Test fun claimedRunWithoutTerminalResultFinishesAsFailure() = runBlocking {
+        val parent = kotlinx.coroutines.Job()
+        val handle = Handle(request)
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        assertTrue(kotlinx.coroutines.CoroutineScope(parent).launchClaimedRun(
+            handle, AutoCloseable { done.complete(Unit) },
+        ) {})
+        done.await()
+        assertTrue(handle.session.isTerminal)
+        assertFalse(checkNotNull(handle.session.terminalResult).ok)
+        assertFalse(handle.session.controller.isUserCancelled)
+        parent.cancel()
+    }
+
     @Test fun missingCheckpointWriterCannotPublishAnApprovalSuspension() {
         val session = Session(owner.value)
         var published = false

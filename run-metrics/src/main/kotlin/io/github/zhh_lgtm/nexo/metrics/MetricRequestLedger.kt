@@ -23,7 +23,13 @@ class MetricRequestLedger(
         priceCaptured: Boolean,
     ): Boolean {
         if (requests.size >= MAX_REQUESTS_PER_SCOPE) return false
-        val attempt = nextAttemptByRound.remove(round) ?: 1
+        val previous = requests.lastOrNull { it.request.round == round }
+        if (previous?.request?.status == AgentMetricStatus.RUNNING) {
+            val failed = (previous.request.httpCode ?: 0) >= 400
+            close(previous, if (failed) AgentMetricStatus.FAILED else AgentMetricStatus.INTERRUPTED,
+                if (failed) "request_failed" else "request_interrupted")
+        }
+        val attempt = nextAttemptByRound.remove(round) ?: ((previous?.request?.attempt ?: 0) + 1)
         val now = elapsed()
         requests += OpenRequest(AgentMetricRequest(
             requestId = "${scopeId.ifBlank { "root" }}:$nextOrder",
@@ -92,19 +98,24 @@ class MetricRequestLedger(
 
     fun runFailed(): Boolean = finishLatest(AgentMetricStatus.FAILED, "run_failed")
 
-    fun finish(ok: Boolean, cancelled: Boolean, interrupted: Boolean = false): Boolean = finishLatest(
-        when {
+    fun finish(ok: Boolean, cancelled: Boolean, interrupted: Boolean = false): Boolean {
+        val status = when {
             cancelled -> AgentMetricStatus.CANCELLED
             interrupted || ok -> AgentMetricStatus.INTERRUPTED
             else -> AgentMetricStatus.FAILED
-        },
-        "run_${if (cancelled) "cancelled" else if (interrupted || ok) "interrupted" else "failed"}",
-    )
+        }
+        val failureCode = "run_${if (cancelled) "cancelled" else if (interrupted || ok) "interrupted" else "failed"}"
+        val openRequests = requests.filter { it.request.status == AgentMetricStatus.RUNNING }
+        openRequests.forEach { close(it, status, failureCode) }
+        return openRequests.isNotEmpty()
+    }
 
     fun snapshot(): List<AgentMetricRequest> = requests.map { it.request }
 
     private fun update(round: Int, block: (OpenRequest) -> Unit): Boolean {
-        val open = requests.asReversed().firstOrNull { it.request.round == round } ?: return false
+        val open = requests.asReversed().firstOrNull {
+            it.request.round == round && it.request.status == AgentMetricStatus.RUNNING
+        } ?: return false
         val before = open.request
         block(open)
         return open.request != before

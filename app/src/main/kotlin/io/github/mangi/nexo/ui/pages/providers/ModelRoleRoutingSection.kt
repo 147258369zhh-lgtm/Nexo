@@ -17,12 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Psychology
@@ -191,8 +189,6 @@ internal fun ModelRoleRoutingSection(
             onClick = { onPickRole(ModelRolePickerTarget.TRANSCRIPT) },
         )
         listOf(
-            Triple("记事本", ModelRolePickerTarget.NOTEBOOK, Icons.Rounded.EditNote to NexoIconTone.MEMORY),
-            Triple("软件管家", ModelRolePickerTarget.APP_MANAGER, Icons.Rounded.Apps to NexoIconTone.SYSTEM),
             Triple("悬浮助手", ModelRolePickerTarget.FLOATING_ASSISTANT, Icons.Rounded.SupportAgent to NexoIconTone.AUTOMATION),
         ).forEach { (title, target, visual) ->
             NexoHairlineDivider(startInset = 58.dp, endInset = 16.dp)

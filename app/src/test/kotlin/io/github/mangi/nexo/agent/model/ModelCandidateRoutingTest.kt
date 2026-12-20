@@ -323,7 +323,8 @@ class ModelCandidateRoutingTest {
     }
 
     @Test
-    fun dedicatedCompactionDoesNotSilentlyUseGlobalChatOrderWhenBindingIsUnavailable() = runBlocking {
+    fun unavailableBackgroundBindingsUseConfiguredPool() = runBlocking {
+        SettingsDataStore.setModelFallbackSettings(io.github.mangi.nexo.data.model.ModelFallbackSettings())
         SettingsDataStore.setModelCandidateSettings(ModelCandidateSettings(globalOrder = true, candidates = listOf(
             ModelCandidateBinding(ROUTE_PROVIDER, ROUTE_MODEL), ModelCandidateBinding(PRIMARY_PROVIDER, PRIMARY_MODEL),
         )))
@@ -334,7 +335,14 @@ class ModelCandidateRoutingTest {
         SettingsDataStore.setModelRoleSettings(ModelRoleSettings(compactionProviderId = PRIMARY_PROVIDER, compactionModelId = PRIMARY_MODEL))
         assertEquals("primary-api", RuntimeConfigRepository.compactionRuntimeConfig(primary)?.model)
         SettingsDataStore.setModelRoleSettings(ModelRoleSettings(compactionProviderId = PRIMARY_PROVIDER, compactionModelId = "removed"))
-        assertEquals(null, RuntimeConfigRepository.compactionRuntimeConfig(primary))
+        assertEquals("route-vision-api", RuntimeConfigRepository.compactionRuntimeConfig(primary)?.model)
+        SettingsDataStore.setModelRoleSettings(ModelRoleSettings(learningModelId = "removed"))
+        assertEquals("route-vision-api", RuntimeConfigRepository.modelRoleRuntimeConfig(
+            io.github.mangi.nexo.data.model.ModelRolePurpose.LEARNING, primary,
+        ).model)
+        SettingsDataStore.setModelFallbackSettings(io.github.mangi.nexo.data.model.ModelFallbackSettings(backgroundPool = emptyList()))
+        assertEquals(null, RuntimeConfigRepository.compactionRuntimeConfig(primary, io.github.mangi.nexo.data.model.ModelRoleBinding("removed")))
+        SettingsDataStore.setModelFallbackSettings(io.github.mangi.nexo.data.model.ModelFallbackSettings())
     }
 
     private fun option(

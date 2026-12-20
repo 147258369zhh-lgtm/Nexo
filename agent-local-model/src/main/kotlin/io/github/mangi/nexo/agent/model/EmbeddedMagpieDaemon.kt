@@ -59,6 +59,11 @@ object EmbeddedMagpieDaemon {
     @Volatile
     private var activeSession: Session? = null
 
+    @Volatile
+    private var accountSnapshot: List<MagpieAccountEntry>? = null
+
+    fun cachedAccounts(): List<MagpieAccountEntry>? = accountSnapshot
+
     private val controlClient: OkHttpClient by lazy { NexoHttpClient.base.newBuilder()
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -133,6 +138,7 @@ object EmbeddedMagpieDaemon {
                             put("XDG_CACHE_HOME", magpieCache.absolutePath)
                             put("TMPDIR", magpieCache.absolutePath)
                             put("NEXO_MAGPIE_DAEMON", "1")
+                            put("TZ", java.util.TimeZone.getDefault().id)
                         }
                     }
                     .start()
@@ -218,10 +224,11 @@ object EmbeddedMagpieDaemon {
                     ),
                 )
             }
-        }
+        }.also { accountSnapshot = it }
     }
 
     suspend fun startSignIn(agent: String, site: String = ""): MagpieSignInSessionState = withContext(Dispatchers.IO) {
+        accountSnapshot = null
         val body = JSONObject().put("agent", agent).apply {
             if (site.isNotBlank()) put("site", site)
         }
@@ -254,6 +261,7 @@ object EmbeddedMagpieDaemon {
             "/nexo-magpie/accounts/toggle",
             JSONObject().put("agent", agent).put("user", user).put("on", enabled),
         )
+        accountSnapshot = null
         Unit
     }
 
@@ -262,6 +270,7 @@ object EmbeddedMagpieDaemon {
             "/nexo-magpie/accounts/forget",
             JSONObject().put("agent", agent).put("user", user),
         )
+        accountSnapshot = null
         Unit
     }
 
@@ -274,6 +283,7 @@ object EmbeddedMagpieDaemon {
                 .put("user", user)
                 .put("alias", alias.trim()),
         )
+        accountSnapshot = null
         Unit
     }
 
@@ -458,6 +468,7 @@ object EmbeddedMagpieDaemon {
         val old = activeProcess
         activeProcess = null
         activeSession = null
+        accountSnapshot = null
         idle.stop()
         if (old != null) {
             terminateGateway(old)

@@ -19,6 +19,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenAiChatCompletionsProviderTest {
+    @Test fun factoryFallsBackAcrossRealHttpEndpointsAndMetersBothCalls() {
+        val failed = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val hits = AtomicInteger()
+        failed.createContext("/chat/completions") { exchange ->
+            hits.incrementAndGet()
+            exchange.requestBody.use { it.readBytes() }
+            exchange.sendResponseHeaders(503, -1)
+            exchange.close()
+        }
+        failed.start()
+        try {
+            val primary = providerRequest("http://127.0.0.1:" + failed.address.port)
+            val body = sseChunk(JSONObject().put("content", "ok"), "stop") + "data: [DONE]\n\n"
+            withSseServer(body) { base ->
+                val controller = AgentRunController().apply {
+                    modelPool = io.github.mangi.nexo.data.model.ModelPool.CHAT
+                    preferredAlternates = listOf(providerRequest(base).config.copy(model = "backup"))
+                }
+                val switches = mutableListOf<ModelSwitch>()
+                val events = mutableListOf<ProviderEvent>()
+                val response = ProviderClientFactory.getClient(primary.config).complete(
+                    primary.copy(onModelSwitch = { switches.add(it) }), controller,
+                ) { events.add(it) }
+                assertEquals("ok", response.assistantMessage.getString("content"))
+                assertEquals(1, hits.get())
+                assertEquals("HTTP_503", switches.single().reason)
+                assertEquals(2, events.count { it == ProviderEvent.RequestStarted })
+                assertEquals(2, events.count { it is ProviderEvent.Usage })
+            }
+        } finally {
+            failed.stop(0)
+        }
+    }
+
     @Test
     fun jsonModeIsScopedToSkillReviewForModelsThatAdvertiseIt() {
         val requests = Collections.synchronizedList(mutableListOf<JSONObject>())

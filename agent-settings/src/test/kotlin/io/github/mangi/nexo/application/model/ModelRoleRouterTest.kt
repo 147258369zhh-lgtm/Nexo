@@ -23,6 +23,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelRoleRouterTest {
+    @Test fun elevenActiveRoutesSurviveLegacySettingsWithRetiredBindings() {
+        val pickerKeys = ModelRolePickerTarget.entries.map { it.keyPrefix }
+        assertEquals(listOf("auxiliary", "visionFallback", "compaction", "memory", "learning",
+            "transcript", "floatingAssistant"), pickerKeys)
+        val independentRoles = ModelRole.entries - setOf(ModelRole.VISION_FALLBACK, ModelRole.BACKGROUND_LIGHT)
+        val effortKey = ModelRoleSettings.serializer().descriptor.getElementIndex("floatingAssistantEffort")
+        assertTrue(effortKey >= 0)
+        assertEquals(11, independentRoles.size + pickerKeys.size + 1)
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val legacy = """{"notebookModelId":"old","appManagerModelId":"unused","memoryModelId":"m",
+            "floatingAssistantModelId":"live","promptOptimizationModelId":"keep"}"""
+        val roles = json.decodeFromString(ModelRoleSettings.serializer(), legacy).normalized()
+        assertEquals("m", roles.memoryModelId)
+        assertEquals("live", roles.floatingAssistantModelId)
+        assertEquals("keep", roles.promptOptimizationModelId)
+        val saved = json.encodeToString(ModelRoleSettings.serializer(), roles)
+        assertFalse("notebook" in saved || "appManager" in saved)
+    }
+
 
     private val heavyModel = Model(
         id = "heavy",
@@ -233,6 +252,23 @@ class ModelRoleRouterTest {
         assertEquals(null, ModelRoleRouter.resolveBackgroundLight(
             providers, ModelRoleSettings(), primary, BackgroundLightSubtask.COMPACTION, ModelRoleBinding("removed"),
         ))
+    }
+
+    @Test
+    fun backgroundPoolUsesOverrideThenDefaultThenGlobalAndHonorsEmptyOverride() {
+        val global = ModelCandidateSettings(globalOrder = true, candidates = listOf(ModelCandidateBinding("p-main", "heavy")))
+        val light = ModelCandidateBinding("p-main", "light")
+        val vision = ModelCandidateBinding("p-main", "vision")
+        val fallback = ModelFallbackSettings(defaultPool = listOf(light), backgroundPool = listOf(
+            ModelCandidateBinding("p-main", "removed"), vision,
+        ))
+        fun select(settings: ModelFallbackSettings) =
+            ModelRoleRouter.resolveBackgroundPool(listOf(provider), global, settings)?.modelId
+        assertEquals("vision", select(fallback))
+        assertEquals("light", select(fallback.copy(backgroundPool = null)))
+        assertEquals("heavy", select(fallback.copy(backgroundPool = null, defaultPool = null)))
+        assertNull(select(fallback.copy(backgroundPool = emptyList())))
+        assertNull(ModelRoleRouter.resolveBackgroundPool(listOf(provider), global, fallback, mapOf("p-main" to false)))
     }
 
     @Test

@@ -103,7 +103,10 @@ open class RuntimeModelRouting(
     ): ModelCandidateRouteDecision {
         val credReady = credentialReadyMap(providers)
         val primaryOption = ModelCandidateRouteOption(
-            primary.providerId, primaryModelId.ifBlank { primary.model },
+            primary.providerId, primaryModelId.ifBlank {
+                providers.firstOrNull { it.id == primary.providerId }?.models
+                    ?.firstOrNull { it.modelId == primary.model }?.id ?: primary.model
+            },
             primary.copy(fromGlobalModelOrder = !pinned), ModelCandidateSource.PRIMARY,
             authorized = credReady[primary.providerId] ?: !ProviderAuthModes.isOAuth(primary.authMode),
         )
@@ -114,11 +117,9 @@ open class RuntimeModelRouting(
         } else null
         val chain = globalOptions(primary, providers, settings, credReady)
         val ordered = buildList {
-            if (pinned || chain.isEmpty()) { add(primaryOption); visionOption?.let(::add); addAll(chain) }
-            else {
-                val headIdx = chain.indexOfFirst { it.enabled && it.authorized }.takeIf { it >= 0 } ?: 0
-                addAll(chain.take(headIdx + 1)); visionOption?.let(::add); addAll(chain.drop(headIdx + 1))
-            }
+            add(primaryOption)
+            visionOption?.let(::add)
+            addAll(chain)
         }.map { option ->
             val config = option.config
             if (config != null && contextWindowLimit != null) option.copy(config = config.copy(

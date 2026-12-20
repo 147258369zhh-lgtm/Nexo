@@ -21,7 +21,7 @@ class ProviderConnectionProfileTest {
         assertEquals("https://chatgpt.com/backend-api/codex", effective.baseUrl)
         assertEquals(OpenAiEndpointMode.RESPONSES, effective.openAiEndpointMode)
         assertEquals("", effective.apiKey)
-        assertEquals(OpenAiResponsesProvider, ProviderClientFactory.getClient(original))
+        assertEquals(OpenAiResponsesProvider, ProviderClientFactory.transport(original))
         assertEquals("old-api-fixture", original.apiKey)
     }
 

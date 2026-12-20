@@ -14,10 +14,8 @@ enum class ModelRolePurpose {
     TRANSCRIPT,
 }
 
-/** Independent entrance overrides: neither role inherits the auxiliary model. */
+/** The floating assistant does not inherit the auxiliary model. */
 enum class EntryTextModelRole(val keyPrefix: String, val requiresTools: Boolean) {
-    NOTEBOOK("notebook", false),
-    APP_MANAGER("appManager", true),
     FLOATING_ASSISTANT("floatingAssistant", false),
     ;
 
@@ -51,11 +49,6 @@ data class ModelRoleSettings(
     val promptOptimizationProviderId: String? = null,
     val longMessageOptimizationEnabled: Boolean = true,
     val longMessageOptimizationThreshold: Int = DEFAULT_LONG_MESSAGE_THRESHOLD,
-    /** Unset or unavailable entrance overrides use the normal global default. */
-    val notebookModelId: String? = null,
-    val notebookProviderId: String? = null,
-    val appManagerModelId: String? = null,
-    val appManagerProviderId: String? = null,
     val floatingAssistantModelId: String? = null,
     val floatingAssistantProviderId: String? = null,
     val floatingAssistantEffort: String? = null,
@@ -66,8 +59,6 @@ data class ModelRoleSettings(
     val localVoiceModelId: String? = null,
 ) {
     fun entryBinding(role: EntryTextModelRole): ModelRoleBinding? = when (role) {
-        EntryTextModelRole.NOTEBOOK -> notebookModelId?.let { ModelRoleBinding(it, notebookProviderId) }
-        EntryTextModelRole.APP_MANAGER -> appManagerModelId?.let { ModelRoleBinding(it, appManagerProviderId) }
         EntryTextModelRole.FLOATING_ASSISTANT -> floatingAssistantModelId?.let { ModelRoleBinding(it, floatingAssistantProviderId) }
     }
 
@@ -88,10 +79,6 @@ data class ModelRoleSettings(
             MIN_LONG_MESSAGE_THRESHOLD,
             MAX_LONG_MESSAGE_THRESHOLD,
         ),
-        notebookModelId = notebookModelId.normalizedId(),
-        notebookProviderId = notebookProviderId.normalizedId(),
-        appManagerModelId = appManagerModelId.normalizedId(),
-        appManagerProviderId = appManagerProviderId.normalizedId(),
         floatingAssistantModelId = floatingAssistantModelId.normalizedId(),
         floatingAssistantProviderId = floatingAssistantProviderId.normalizedId(),
         floatingAssistantEffort = ReasoningEffort.fromWireValue(floatingAssistantEffort)?.wireValue,
@@ -108,8 +95,6 @@ data class ModelRoleSettings(
             learningProviderId = value.learningProviderId.takeIf { value.learningModelId != null },
             transcriptProviderId = value.transcriptProviderId.takeIf { value.transcriptModelId != null },
             promptOptimizationProviderId = value.promptOptimizationProviderId.takeIf { value.promptOptimizationModelId != null },
-            notebookProviderId = value.notebookProviderId.takeIf { value.notebookModelId != null },
-            appManagerProviderId = value.appManagerProviderId.takeIf { value.appManagerModelId != null },
             floatingAssistantProviderId = value.floatingAssistantProviderId.takeIf { value.floatingAssistantModelId != null },
             visionFallbackProviderId = value.visionFallbackProviderId.takeIf { value.visionFallbackModelId != null },
         )

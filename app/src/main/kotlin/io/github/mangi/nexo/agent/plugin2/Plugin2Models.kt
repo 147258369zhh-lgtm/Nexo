@@ -5,13 +5,12 @@ import io.github.mangi.nexo.agent.runtime.AgentRunController
 import io.github.mangi.nexo.agent.runtime.AgentRunMetricsStore
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeRequestConfigResolver
 import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
-import io.github.mangi.nexo.data.model.EntryTextModelRole
 import io.github.mangi.nexo.data.repository.ProviderRepository
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 
 internal val pluginModels = MiniAppVisionModelHelper(
     currentConfig = { RuntimeConfigRepository.currentRuntimeConfig() },
-    fallbackConfig = { RuntimeConfigRepository.entryTextRuntimeConfig(EntryTextModelRole.NOTEBOOK) },
+    fallbackConfig = { RuntimeConfigRepository.currentRuntimeConfig() },
     route = { primary, requirements ->
         RuntimeConfigRepository.routeChatRuntimeConfig(
             primary, primary.model, requirements, pinned = false,

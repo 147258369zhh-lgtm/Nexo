@@ -37,8 +37,6 @@ enum class ModelRolePickerTarget(
     MEMORY("memory"),
     LEARNING("learning"),
     TRANSCRIPT("transcript"),
-    NOTEBOOK(EntryTextModelRole.NOTEBOOK.keyPrefix, EntryTextModelRole.NOTEBOOK),
-    APP_MANAGER(EntryTextModelRole.APP_MANAGER.keyPrefix, EntryTextModelRole.APP_MANAGER),
     FLOATING_ASSISTANT(EntryTextModelRole.FLOATING_ASSISTANT.keyPrefix, EntryTextModelRole.FLOATING_ASSISTANT),
 }
 
@@ -149,8 +147,6 @@ fun selectedRole(
     ModelRolePickerTarget.MEMORY -> textRoleProviders.chooseRole(modelRoleSettings.memoryModelId, modelRoleSettings.memoryProviderId)
     ModelRolePickerTarget.LEARNING -> textRoleProviders.chooseRole(modelRoleSettings.learningModelId, modelRoleSettings.learningProviderId)
     ModelRolePickerTarget.TRANSCRIPT -> textRoleProviders.chooseRole(modelRoleSettings.transcriptModelId, modelRoleSettings.transcriptProviderId)
-    ModelRolePickerTarget.NOTEBOOK -> modelRoleSettings.entryBinding(EntryTextModelRole.NOTEBOOK)?.let { textRoleProviders.chooseRole(it.modelId, it.providerId) }
-    ModelRolePickerTarget.APP_MANAGER -> modelRoleSettings.entryBinding(EntryTextModelRole.APP_MANAGER)?.let { textRoleProviders.chooseRole(it.modelId, it.providerId) }
     ModelRolePickerTarget.FLOATING_ASSISTANT -> modelRoleSettings.entryBinding(EntryTextModelRole.FLOATING_ASSISTANT)?.let { textRoleProviders.chooseRole(it.modelId, it.providerId) }
 }
 

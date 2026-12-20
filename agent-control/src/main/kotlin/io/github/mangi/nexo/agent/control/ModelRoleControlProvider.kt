@@ -32,7 +32,7 @@ class ModelRoleControlProvider(
                     id = "settings.model_roles",
                     title = "设置模型角色",
                     category = "模型",
-                    summary = "更新指定的模型角色字段；传 null 可清除。记事本和软件管家未指定时跟随全局顺序",
+                    summary = "更新指定的模型角色字段，传 null 可清除。",
                     danger = NexoControlDanger.WRITE,
                     parameters = JSONObject()
                         .put("type", "object")
@@ -100,11 +100,7 @@ class ModelRoleControlProvider(
                         val binding = settings.entryBinding(role) ?: return@forEach
                         if (binding != before.entryBinding(role)) {
                             requireNotNull(resolveEntryTextModel(role, binding, providers)) {
-                                when (role) {
-                                    EntryTextModelRole.NOTEBOOK -> "记事本模型不可用，请选择已启用的文本模型"
-                                    EntryTextModelRole.FLOATING_ASSISTANT -> "悬浮助手模型不可用"
-                                    EntryTextModelRole.APP_MANAGER -> "软件管家模型不可用，请选择支持工具调用的文本模型"
-                                }
+                                "悬浮助手模型不可用"
                             }
                         }
                     }

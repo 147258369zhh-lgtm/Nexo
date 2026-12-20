@@ -183,7 +183,12 @@ abstract class ProviderStore<C : Any>(
         val added = mutationMutex.withLock {
             require(dao().providerById(provider.id) == null) { "提供商编号已存在" }
             val nextOrder = (allProviders().maxOfOrNull { it.sortOrder } ?: -1) + 1
-            provider.withSortOrder(nextOrder).also { replaceProvider(it) }
+            provider.withSortOrder(nextOrder).also {
+                replaceProvider(it)
+                if (BuiltinProviders.providerById(provider.id) != null) {
+                    preferences.clearDeletedBuiltInProvider(provider.id)
+                }
+            }
         }
         repairSelection()
         return added

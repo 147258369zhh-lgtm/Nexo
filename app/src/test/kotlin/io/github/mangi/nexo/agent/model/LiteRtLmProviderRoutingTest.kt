@@ -14,10 +14,10 @@ class LiteRtLmProviderRoutingTest {
         val mnn = config(LocalModelRepository.BUILTIN_MNN_PROVIDER_ID)
         val custom = config("nexo-local-model-runtime-deadbeef")
 
-        assertSame(LiteRtLmAgentProvider, ProviderClientFactory.getClient(builtIn))
-        assertSame(LlamaCppAgentProvider, ProviderClientFactory.getClient(gguf))
-        assertSame(MnnAgentProvider, ProviderClientFactory.getClient(mnn))
-        assertSame(OpenAiChatCompletionsProvider, ProviderClientFactory.getClient(custom))
+        assertSame(LiteRtLmAgentProvider, ProviderClientFactory.transport(builtIn))
+        assertSame(LlamaCppAgentProvider, ProviderClientFactory.transport(gguf))
+        assertSame(MnnAgentProvider, ProviderClientFactory.transport(mnn))
+        assertSame(OpenAiChatCompletionsProvider, ProviderClientFactory.transport(custom))
     }
 
     @Test
@@ -33,8 +33,8 @@ class LiteRtLmProviderRoutingTest {
             authMode = ProviderAuthModes.OPENAI_CHATGPT,
         )
 
-        assertSame(LiteRtLmAgentProvider, ProviderClientFactory.getClient(builtIn))
-        assertSame(LlamaCppAgentProvider, ProviderClientFactory.getClient(gguf))
+        assertSame(LiteRtLmAgentProvider, ProviderClientFactory.transport(builtIn))
+        assertSame(LlamaCppAgentProvider, ProviderClientFactory.transport(gguf))
     }
 
     private fun config(providerId: String) = ModelConfig(

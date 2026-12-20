@@ -59,6 +59,11 @@ object AgentEventBundleCodec {
                 putInt("max_attempts", event.maxAttempts)
                 putInt("delay_ms", event.delayMs)
                 putString("reason_code", event.reasonCode)
+                event.fromProvider?.let { putString("from_provider", it) }
+                event.fromModel?.let { putString("from_model", it) }
+                event.toProvider?.let { putString("to_provider", it) }
+                event.toModel?.let { putString("to_model", it) }
+                event.switchBackAfterMs?.let { putLong("switch_back_ms", it) }
             }
             is AgentEvent.ProviderRequestStarted -> {
                 putString(KEY_TYPE, "provider_request_started")
@@ -254,6 +259,11 @@ object AgentEventBundleCodec {
             maxAttempts = bundle.getInt("max_attempts", 3),
             delayMs = bundle.getInt("delay_ms", 2_000),
             reasonCode = bundle.getString("reason_code").orEmpty(),
+            fromProvider = bundle.getString("from_provider"),
+            fromModel = bundle.getString("from_model"),
+            toProvider = bundle.getString("to_provider"),
+            toModel = bundle.getString("to_model"),
+            switchBackAfterMs = if (bundle.containsKey("switch_back_ms")) bundle.getLong("switch_back_ms") else null,
         )
         "provider_request_started" -> AgentEvent.ProviderRequestStarted(round = bundle.getInt("round"))
         "provider_response_started" -> AgentEvent.ProviderResponseStarted(

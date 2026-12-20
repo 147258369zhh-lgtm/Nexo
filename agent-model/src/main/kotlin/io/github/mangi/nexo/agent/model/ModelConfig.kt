@@ -70,11 +70,7 @@ data class ModelConfig(
         get() = baseUrl.contains("deepseek", ignoreCase = true) ||
             providerId.contains("deepseek", ignoreCase = true) || model.contains("deepseek", ignoreCase = true)
 
-    override fun isEmbeddedLocalTextModel(): Boolean = providerId in setOf(
-        "nexo-local-model-runtime-builtin",
-        "nexo-local-model-runtime-gguf",
-        "nexo-local-model-runtime-mnn",
-    )
+    override fun isEmbeddedLocalTextModel(): Boolean = isEmbeddedTextProvider(providerId)
 
     /** Remote preferences are readable by hooks outside the app's process. */
     fun forHookSnapshot(): ModelConfig = copy(
@@ -115,6 +111,10 @@ data class ModelConfig(
     fun validate() = ModelConfigurationValidator.validate(this)
 
     companion object {
+        private val embeddedTextProviders = setOf(
+            "nexo-local-model-runtime-builtin", "nexo-local-model-runtime-gguf", "nexo-local-model-runtime-mnn",
+        )
+        fun isEmbeddedTextProvider(id: String) = id in embeddedTextProviders
         const val DEFAULT_AUTO_COMPACTION = true
         const val DEFAULT_SUBAGENT_TOOLS = true
     }

@@ -338,7 +338,7 @@ internal fun ModelProviderListScreen(
                 ModelRolePickerTarget.MEMORY -> "清除记忆模型，恢复继承"
                 ModelRolePickerTarget.LEARNING -> "清除自学习模型，恢复继承"
                 ModelRolePickerTarget.TRANSCRIPT -> "清除语音整理模型，恢复继承"
-                ModelRolePickerTarget.NOTEBOOK, ModelRolePickerTarget.APP_MANAGER, ModelRolePickerTarget.FLOATING_ASSISTANT -> "清除专属模型，跟随主力"
+                ModelRolePickerTarget.FLOATING_ASSISTANT -> "清除专属模型，跟随主力"
             },
             onDismissRequest = { rolePickerTarget = null },
             onSelect = { provider, model -> updateBinding(ModelRoleBinding(model.id, provider.id)) },

@@ -13,6 +13,6 @@ internal class BudgetedAgentProvider private constructor(delegate: AgentProvider
     ), SuspendingAgentProviderClient {
     companion object {
         fun wrap(provider: AgentProviderClient): AgentProviderClient =
-            if (provider is BudgetedAgentProvider) provider else BudgetedAgentProvider(provider)
+            if (provider is BudgetedAgentProvider || provider is GatewayClient) provider else BudgetedAgentProvider(provider)
     }
 }

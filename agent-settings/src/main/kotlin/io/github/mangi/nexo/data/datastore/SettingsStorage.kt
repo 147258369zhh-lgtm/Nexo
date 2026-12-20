@@ -160,7 +160,11 @@ abstract class SettingsStorage : LinuxSettingsStorage {
             .catch { cause -> if (cause is IOException) emit(emptyPreferences()) else throw cause }
             .map { prefs ->
                 prefs[MODEL_FALLBACK_SETTINGS]?.let { raw ->
-                    runCatching { settingsJson.decodeFromString<ModelFallbackSettings>(raw).normalized() }.getOrNull()
+                    try {
+                        settingsJson.decodeFromString<ModelFallbackSettings>(raw).normalized()
+                    } catch (_: kotlinx.serialization.SerializationException) {
+                        ModelFallbackSettings()
+                    }
                 } ?: ModelFallbackSettings()
             }
             .distinctUntilChanged()

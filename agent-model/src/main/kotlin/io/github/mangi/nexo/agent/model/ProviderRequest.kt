@@ -16,6 +16,9 @@ data class ProviderRequest(
     val retryWithAnthropicAdaptiveThinking: Boolean = false,
     val isEmptyCompletionReplay: Boolean = false,
     val assembly: io.github.mangi.nexo.agent.prompt.PromptManifest? = null,
+    val gatewayManaged: Boolean = false,
+    val onGatewayRetry: (() -> Unit)? = null,
+    val onModelSwitch: ((ModelSwitch) -> Unit)? = null,
 ) {
     val effectiveConfig: ModelConfig get() {
         val connected = ProviderConnectionProfile.forAuthMode(config.authMode)?.let { profile ->

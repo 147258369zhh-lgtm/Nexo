@@ -23,7 +23,7 @@ sealed interface RunMetricsEvent {
 /** Aggregates model-scoped facts without depending on Runtime event, model, or Android types. */
 class RunMetricsAggregator {
     private val rounds = linkedSetOf<Int>()
-    private val usage = linkedMapOf<Int, AgentRequestUsage>()
+    private val usage = linkedMapOf<Int, MutableList<AgentRequestUsage?>>()
     private val models = mutableMapOf<Int, Int>()
     private data class Tool(val round: Int, val success: Boolean?)
     private val tools = linkedMapOf<String, Tool>()
@@ -60,7 +60,9 @@ class RunMetricsAggregator {
             is RunMetricsEvent.RoundStarted -> ensureRound(event.round)
             is RunMetricsEvent.RequestStarted -> {
                 ensureRound(event.round)
+                models[event.round] = currentModel
                 requests[event.round] = (requests[event.round] ?: 0) + 1
+                usage.getOrPut(event.round) { mutableListOf() }.add(null)
             }
             RunMetricsEvent.RetryScheduled -> retries[currentModel] = (retries[currentModel] ?: 0) + 1
             is RunMetricsEvent.CompactionCompleted ->
@@ -73,7 +75,8 @@ class RunMetricsAggregator {
             }
             is RunMetricsEvent.UsageReceived -> {
                 ensureRound(event.round)
-                usage[event.round] = event.usage
+                val attempts = usage.getOrPut(event.round) { mutableListOf() }
+                if (attempts.isEmpty()) attempts.add(event.usage) else attempts[attempts.lastIndex] = event.usage
             }
             is RunMetricsEvent.ToolStarted -> tool(event.round, event.toolCallId, event.hosted)
             is RunMetricsEvent.ToolFinished -> tool(event.round, event.toolCallId, event.hosted, event.success)
@@ -86,20 +89,23 @@ class RunMetricsAggregator {
 
     fun snapshot(modelIndex: Int? = null): AgentRunMetrics {
         val selectedRounds = rounds.filter { modelIndex == null || models[it] == modelIndex }
-        val selectedUsage = selectedRounds.mapNotNull(usage::get)
+        val selectedAttempts = selectedRounds.map { usage[it].orEmpty() }
+        val selectedUsage = selectedAttempts.flatten().filterNotNull()
         fun sum(field: (AgentRequestUsage) -> Long?): Long? = selectedUsage.mapNotNull(field)
             .takeIf { it.isNotEmpty() }?.sum()
         val outcomes = tools.values.filter { it.round in selectedRounds }.map { it.success }
         val approvalPhases = approvals.values
             .filter { modelIndex == null || it.model == modelIndex }
             .map { it.phase }
-        val billingComplete = selectedUsage.count { requestUsage ->
-            listOf(
-                requestUsage.uncachedInputTokens,
-                requestUsage.cacheReadTokens,
-                requestUsage.cacheWriteTokens,
-                requestUsage.billableOutputTokens,
-            ).all { it != null }
+        val billingComplete = selectedAttempts.count { attempts ->
+            attempts.isNotEmpty() && attempts.all { requestUsage ->
+                requestUsage != null && listOf(
+                    requestUsage.uncachedInputTokens,
+                    requestUsage.cacheReadTokens,
+                    requestUsage.cacheWriteTokens,
+                    requestUsage.billableOutputTokens,
+                ).all { it != null }
+            }
         }
         return AgentRunMetrics(
             rounds = selectedRounds.size,
@@ -112,8 +118,8 @@ class RunMetricsAggregator {
             reasoningTokens = sum { it.reasoningTokens },
             cachedTokens = sum { it.cachedTokens },
             contextTokens = selectedUsage.lastOrNull { it.contextTokens != null }?.contextTokens,
-            inputReportedRounds = selectedUsage.count { it.inputTokens != null },
-            outputReportedRounds = selectedUsage.count { it.outputTokens != null },
+            inputReportedRounds = selectedAttempts.count { it.isNotEmpty() && it.all { attempt -> attempt?.inputTokens != null } },
+            outputReportedRounds = selectedAttempts.count { it.isNotEmpty() && it.all { attempt -> attempt?.outputTokens != null } },
             imageBytes = selectedRounds.sumOf { imageBytes[it] ?: 0L } +
                 initialImages.filterKeys { modelIndex == null || it == modelIndex }.values.sum(),
             requestAttempts = selectedRounds.sumOf { requests[it] ?: 0 },

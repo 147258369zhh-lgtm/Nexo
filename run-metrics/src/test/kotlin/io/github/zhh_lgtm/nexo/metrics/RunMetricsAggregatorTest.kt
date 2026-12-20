@@ -27,12 +27,31 @@ class RunMetricsAggregatorTest {
         assertEquals(20L, first.inputTokens)
         assertEquals(2, first.requestAttempts)
         assertEquals(200L, first.imageBytes)
-        assertEquals(1, first.billingReportedRounds)
+        assertEquals(0, first.billingReportedRounds)
         assertEquals(1, second.rounds)
         assertEquals(8L, second.inputTokens)
         assertEquals(300L, second.imageBytes)
         assertEquals(2, aggregator.snapshot().rounds)
         assertEquals(28L, aggregator.snapshot().inputTokens)
+    }
+
+    @Test fun repeatedRequestsSumFinalCumulativeUsageAndKeepMissingAttemptsIncomplete() {
+        val aggregator = RunMetricsAggregator()
+        aggregator.accept(RunMetricsEvent.RequestStarted(1))
+        aggregator.accept(RunMetricsEvent.UsageReceived(1, AgentRequestUsage(inputTokens = 10, outputTokens = 1)))
+        aggregator.accept(RunMetricsEvent.UsageReceived(1, AgentRequestUsage(inputTokens = 10, outputTokens = 3)))
+        aggregator.accept(RunMetricsEvent.RequestStarted(1))
+        aggregator.accept(RunMetricsEvent.UsageReceived(1, AgentRequestUsage(inputTokens = 5, outputTokens = 2)))
+        val complete = aggregator.snapshot()
+        assertEquals(15L, complete.inputTokens)
+        assertEquals(5L, complete.outputTokens)
+        assertEquals(1, complete.inputReportedRounds)
+        assertEquals(true, complete.usageComplete)
+        aggregator.accept(RunMetricsEvent.RequestStarted(1))
+        val incomplete = aggregator.snapshot()
+        assertEquals(15L, incomplete.inputTokens)
+        assertEquals(0, incomplete.inputReportedRounds)
+        assertEquals(false, incomplete.usageComplete)
     }
 
     @Test fun toolOutcomesDeduplicateLocallyAndHostedCallsSeparately() {

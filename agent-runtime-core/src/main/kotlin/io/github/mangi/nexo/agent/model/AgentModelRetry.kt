@@ -43,7 +43,16 @@ class AgentModelRetry(
                 )
             } else request
             try {
-                provider.completeSuspend(attemptRequest, controller) { event ->
+                val routed = attemptRequest.copy(
+                    onGatewayRetry = options.nextTransport,
+                    onModelSwitch = { switch ->
+                        onEvent(AgentEvent.ModelRetryScheduled(
+                            options.round(), switch.index, switch.count, 0, "fallback_" + switch.reason,
+                            switch.fromProvider, switch.fromModel, switch.toProvider, switch.toModel, switch.retryAfterMs,
+                        ))
+                    },
+                )
+                provider.completeSuspend(routed, controller) { event ->
                     // A nested send may be rejected by the run budget before it reaches the wire.
                     if (event == ProviderEvent.RequestStarted) {
                         emit(event)

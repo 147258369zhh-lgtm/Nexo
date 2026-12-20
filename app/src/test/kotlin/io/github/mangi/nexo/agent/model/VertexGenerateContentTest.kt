@@ -39,8 +39,8 @@ class VertexGenerateContentTest {
                     OkHttpClient.Builder().addInterceptor { error("invalid route must not send credentials") }.build())
             }
         }
-        assertSame(GeminiInteractionsProvider, ProviderClientFactory.getClient(config.copy(geminiEndpointMode = "")))
-        assertSame(VertexGenerateContentProvider, ProviderClientFactory.getClient(config))
+        assertSame(GeminiInteractionsProvider, ProviderClientFactory.transport(config.copy(geminiEndpointMode = "")))
+        assertSame(VertexGenerateContentProvider, ProviderClientFactory.transport(config))
     }
 
     @Test fun streamsSignedToolCallAndReplaysTheOriginalFunctionResponse() {

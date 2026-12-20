@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.data.model.ModelPool
+
 import io.github.mangi.nexo.agent.skill.SkillRunEvidence
 import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
@@ -14,19 +16,12 @@ import io.github.mangi.nexo.agent.memory.consumeRunFeedback
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentModelClient
 import io.github.mangi.nexo.agent.model.ModelConfig
-import io.github.mangi.nexo.agent.model.AgentModelExecutionException
-import io.github.mangi.nexo.agent.model.AgentModelFallbackPolicy
 import io.github.mangi.nexo.agent.model.AgentProviderClient
 import io.github.mangi.nexo.agent.model.AgentTraceFormatter
 import io.github.mangi.nexo.agent.model.BudgetedAgentProvider
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
 import io.github.mangi.nexo.agent.model.AgentRunExtensions
 import io.github.mangi.nexo.agent.model.AuxiliaryHistoryPrivacy
-import io.github.mangi.nexo.agent.model.ChatHistoryPrivacy
-import io.github.mangi.nexo.agent.model.ContextBudgetPolicy
-import io.github.mangi.nexo.agent.model.ModelCandidateRouteRequest
-import io.github.mangi.nexo.agent.model.ModelFallbackProgress
-import io.github.mangi.nexo.agent.model.OrderedModelFallback
 import io.github.mangi.nexo.agent.model.ProviderClientFactory
 import io.github.mangi.nexo.agent.plugin2.Plugin2HookEvents
 import io.github.mangi.nexo.agent.skill.SkillContext
@@ -35,7 +30,6 @@ import io.github.mangi.nexo.agent.skill.SkillUsageStore
 import io.github.mangi.nexo.agent.voice.NexoAssistantOverlayService
 import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.appBrowserSessions
-import io.github.mangi.nexo.application.model.NexoModelCatalog
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.safeLogType
 import io.github.mangi.nexo.data.repository.RunArtifactCapture
@@ -96,6 +90,7 @@ internal class AgentRuntimeRunExecutor(
             ).execute(session, request)
         }
         if (request.operation == AgentRuntimeWire.OP_MODEL_TASK) {
+            session.controller.onModelAttempt = { session.telemetry?.modelAttempt(it) }
             val task = ModelTaskRunExecutor<AgentRunController>(
                 modelTaskProvider = { BudgetedAgentProvider.wrap(modelTaskProvider(it)) },
                 traceFormatter = ::AgentTraceFormatter,
@@ -188,9 +183,15 @@ internal class AgentRuntimeRunExecutor(
             toolsBinding = runController.register(activeRouter.routingExecutor::close)
             timing.preparationFinished(prepared.skillContext.installedSkills.size)
 
-            val fallbackProgress = ModelFallbackProgress()
-            var committedMidTaskTranscript: List<ConversationMessage> = emptyList()
-            suspend fun completeWith(originalConfig: ModelConfig, retryInOrder: Boolean = false): io.github.mangi.nexo.agent.model.AgentModelResponse.Text {
+            runController.modelPool = if (request.operation == AgentRuntimeWire.OP_CHAT &&
+                request.handoff?.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE &&
+                prepared.meetingId == null && prepared.taskId == null
+            ) ModelPool.CHAT else ModelPool.BACKGROUND
+            runController.onModelAttempt = { model ->
+                prepared.currentModel.set(model)
+                session.telemetry?.modelAttempt(model)
+            }
+            suspend fun completeWith(originalConfig: ModelConfig): io.github.mangi.nexo.agent.model.AgentModelResponse.Text {
                 val baseConfig = if (prepared.simpleChatMode) {
                     originalConfig.copy(
                         supportsTools = false, terminalTools = false, browserTools = false,
@@ -201,7 +202,6 @@ internal class AgentRuntimeRunExecutor(
                 val config = baseConfig.copy(systemPrompt = NexoMemoryWorkspace.applyPersona(baseConfig.systemPrompt, prepared.personaStyle))
                 activeRouter.resumeMcpContinuationIfNeeded(config)
                 prepared.currentModel.set(config)
-                session.telemetry?.modelAttempt(config)
                 if (!runController.isOnDeviceOnly && activeRouter.plugin2Runtime.store.listOperational().any { rec ->
                         rec.manifest.contributes.hooks.any { it.event == Plugin2HookEvents.AGENT_RUN_STARTED && it.mode == "observe" }
                     }) {
@@ -214,26 +214,12 @@ internal class AgentRuntimeRunExecutor(
                                 )
                             }
                         }
+                    }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException || it is io.github.zhh_lgtm.nexo.run.RunStopSignal) throw it
                     }
                 }
-                val priorCommitted = if (retryInOrder) committedMidTaskTranscript else emptyList()
-                val resumeMidTask = priorCommitted.isNotEmpty()
-                val resumeHistoryOnly = prepared.recoveredInput != null || request.resumeFromApproval || resumeMidTask
-                val baseHistory = prepared.recoveredInput?.messages ?: request.history
-                val effectiveHistory = if (resumeMidTask) {
-                    val userTurn = if (prepared.recoveredInput == null && !request.resumeFromApproval && request.prompt.isNotBlank()) {
-                        listOf(
-                            ConversationMessage(
-                                role = "user",
-                                content = request.prompt,
-                                messageId = prepared.uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
-                                historyRunId = request.runId,
-                                onDeviceOnly = runController.isOnDeviceOnly,
-                            ),
-                        )
-                    } else emptyList()
-                    baseHistory + userTurn + priorCommitted
-                } else baseHistory
+                val resumeHistoryOnly = prepared.recoveredInput != null || request.resumeFromApproval
+                val effectiveHistory = prepared.recoveredInput?.messages ?: request.history
                 val responseFromModel = AgentModelClient.completeSuspend(
                     config = config,
                     compactionConfig = prepared.compactionConfig,
@@ -259,10 +245,8 @@ internal class AgentRuntimeRunExecutor(
                         session.updateContext(committed)
                     },
                     onTranscript = { transcript ->
-                        val merged = if (priorCommitted.isNotEmpty()) priorCommitted + transcript else transcript
-                        committedMidTaskTranscript = merged
-                        checkpointRecorder?.saveTranscript(merged)
-                        session.updateTranscript(merged)
+                        checkpointRecorder?.saveTranscript(transcript)
+                        session.updateTranscript(transcript)
                     },
                     capabilitiesProvider = { toolCapabilities.capture(appContext) },
                     workflowModeInstruction = prepared.workflowModeInstruction,
@@ -278,7 +262,6 @@ internal class AgentRuntimeRunExecutor(
                     lazyToolCatalog = if (prepared.simpleChatMode) null else activeRouter.lazyToolCatalog,
                     toolFilter = activeRouter.access::filterSchemas,
                     executionContext = if (prepared.simpleChatMode) null else activeRouter.localExecutor.terminalExecutionContext,
-                    initialRound = if (retryInOrder) fallbackProgress.lastRound + 1 else 1,
                     resumeToolResult = resumeHistoryOnly,
                     simpleChat = prepared.simpleChatMode,
                     promptScope = prepared.promptScope,
@@ -305,13 +288,10 @@ internal class AgentRuntimeRunExecutor(
                     },
                 ) { event ->
                     skillEvidence.accept(event)
-                    fallbackProgress.accept(event)
                     timing.accept(event)
                     publication.acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder, canonicalRun.runId, originCanonical)
                 }
-                return if (priorCommitted.isNotEmpty()) {
-                    responseFromModel.copy(transcript = priorCommitted + responseFromModel.transcript)
-                } else responseFromModel
+                return responseFromModel
             }
 
             executionPhase = "execute"
@@ -325,57 +305,7 @@ internal class AgentRuntimeRunExecutor(
                 val text = SkillEvolution.requestDraft(appContext, request.runId, prepared.runMemoryScope.key, request.prompt)
                 io.github.mangi.nexo.agent.model.AgentModelResponse.Text(text, transcript = listOf(ConversationMessage("assistant", text)))
             } else {
-                // Prose proposals and text goals are valid on models without function calling.
-                OrderedModelFallback.run(
-                    primary = request.config,
-                    trackedFailureType = AgentModelExecutionException::class.java,
-                    progress = fallbackProgress.state,
-                    eligibleRun = {
-                        request.operation == AgentRuntimeWire.OP_CHAT && prepared.recoveredInput == null &&
-                            request.handoff?.source in setOf(
-                                AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, AgentRuntimeWire.MEETING_HANDOFF_SOURCE, "scheduled_task",
-                            ) && !runController.isCancelled &&
-                            AgentModelFallbackPolicy.allowsAutomaticAlternate(
-                                runController.dataBoundary,
-                                request.history,
-                                onDeviceOnly = runController.isOnDeviceOnly,
-                            )
-                    },
-                    hasTranscript = { it.transcript.isNotEmpty() },
-                    routeRequirements = {
-                        val fallbackHistory = if (runController.isOnDeviceOnly) request.history
-                        else ChatHistoryPrivacy.cloudHistory(request.history)
-                        ModelCandidateRouteRequest(
-                            estimatedInputTokens = ContextBudgetPolicy.estimateTextTokens(request.prompt) +
-                                ContextBudgetPolicy.estimateTextTokens(request.config.systemPrompt) +
-                                ContextBudgetPolicy.estimateMessages(fallbackHistory) +
-                                ContextBudgetPolicy.estimateImages(request.images.size),
-                            requiredTools = request.config.supportsTools,
-                            requiredVision = request.images.isNotEmpty() || request.config.supportsImageInput &&
-                                fallbackHistory.any { it.contentJson.contains("image", ignoreCase = true) },
-                        )
-                    },
-                    loadCandidates = { requirements ->
-                        withContext(Dispatchers.IO) { NexoModelCatalog.resolveFallbackChain(request.config, requirements) }
-                    },
-                    onLookupFailure = { failure -> AndroidAgentLogger.warn("Ordered fallback unavailable: type=${failure.safeLogType()}") },
-                    onFallback = { attempt ->
-                        publication.acceptEvent(
-                            session,
-                            AgentEvent.ModelRetryScheduled(attempt.previousRound, attempt.index, attempt.count, 0, "fallback_${attempt.failureKind.name.lowercase()}"),
-                            archivedEvents, entrySurfaceGuard, checkpointRecorder,
-                        )
-                    },
-                    constrainAlternate = { alternate ->
-                        alternate.copy(
-                            contextWindow = listOfNotNull(alternate.knownContextWindow, request.config.knownContextWindow).minOrNull(),
-                            systemPrompt = request.config.systemPrompt,
-                            hostedWebSearchEnabled = alternate.hostedWebSearchEnabled && request.config.hostedWebSearchEnabled,
-                        )
-                    },
-                    allowMidTaskContinuation = true,
-                    complete = { cfg, retry -> completeWith(cfg, retry) },
-                )
+                completeWith(request.config)
             }
 
             executionPhase = "finalize"

@@ -74,6 +74,7 @@ data class ModelCatalogSnapshot(
     val visionFallback: ResolvedModelTarget? = routingTable.visionFallback,
     val localVoice: LocalVoiceBinding = routingTable.localVoice,
     val fallbackChain: List<FallbackChainEntry> = routingTable.fallbackChain,
+    val fallbackSettings: ModelFallbackSettings = ModelFallbackSettings(),
     val revision: Long = 0L,
 ) {
     fun providerById(providerId: String): ProviderSetting? =
@@ -142,6 +143,7 @@ object ModelCatalogProjector {
             providerHealth = providerHealth,
             modelHealth = modelHealth,
             candidateSettings = routingTable.effectiveCandidateSettings,
+            fallbackSettings = fallbackSettings.normalized(),
             roleSettings = normalizedRoles,
             speechSettings = speechSettings,
             localModels = localModels,

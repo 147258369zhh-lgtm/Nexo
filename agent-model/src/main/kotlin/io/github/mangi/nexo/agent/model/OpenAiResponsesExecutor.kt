@@ -97,7 +97,7 @@ object OpenAiResponsesExecutor {
                 !transportFallback &&
                 candidate.optBoolean("stream", true) &&
                 !responseOutputStarted &&
-                AgentModelProviderStreamFallback.canRetryAsNonStreaming(failure)
+                !request.gatewayManaged && AgentModelProviderStreamFallback.canRetryAsNonStreaming(failure)
             ) {
                 candidate = JSONObject(candidate.toString()).put("stream", false)
                 transportFallback = true

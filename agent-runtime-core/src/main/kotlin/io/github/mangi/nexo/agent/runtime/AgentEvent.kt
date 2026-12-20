@@ -87,9 +87,16 @@ sealed interface AgentEvent {
         val maxAttempts: Int,
         val delayMs: Int,
         val reasonCode: String,
+        val fromProvider: String? = null,
+        val fromModel: String? = null,
+        val toProvider: String? = null,
+        val toModel: String? = null,
+        val switchBackAfterMs: Long? = null,
     ) : AgentEvent {
         val displayMessage: String
-            get() = if (reasonCode.startsWith("fallback_")) {
+            get() = if (toModel != null) {
+                "$fromModel 暂不可用（" + reasonCode.removePrefix("fallback_") + "），已切换到 $toModel。冷却后可切回。"
+            } else if (reasonCode.startsWith("fallback_")) {
                 "当前模型不可用，按全局顺序尝试后续模型（$attempt/$maxAttempts）。"
             } else "模型请求暂时中断，${delayMs / 1000} 秒后重试（$attempt/$maxAttempts）；此前工具结果已保留。"
 

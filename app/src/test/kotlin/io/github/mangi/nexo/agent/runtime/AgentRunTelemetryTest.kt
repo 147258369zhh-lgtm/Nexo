@@ -7,6 +7,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentRunTelemetryTest {
+    @Test fun repeatedPhysicalRequestsNeverInheritPreviousCumulativeUsage() {
+        val collector = AgentRunMetricsCollector()
+        collector.accept(AgentEvent.RoundStarted(1, 1))
+        collector.accept(AgentEvent.ProviderRequestStarted(1))
+        collector.accept(AgentEvent.UsageReceived(1, AgentTokenUsage(inputTokens = 8, outputTokens = 4)))
+        collector.accept(AgentEvent.ProviderRequestStarted(1))
+        collector.accept(AgentEvent.UsageReceived(1, AgentTokenUsage(inputTokens = 2, outputTokens = 1)))
+        assertEquals(10L, collector.snapshot().inputTokens)
+        assertEquals(5L, collector.snapshot().outputTokens)
+        collector.accept(AgentEvent.ProviderRequestStarted(1))
+        collector.accept(AgentEvent.UsageReceived(1, AgentTokenUsage(outputTokens = 3)))
+        assertEquals(10L, collector.snapshot().inputTokens)
+        assertEquals(8L, collector.snapshot().outputTokens)
+    }
+    @Test fun actualRequestOwnsRoundAcrossLongPoolsAndReturningToPrimary() {
+        val request = request()
+        val telemetry = AgentRunTelemetry(request)
+        for (round in 1..10) {
+            telemetry.accept(AgentEvent.RoundStarted(round, 1))
+            telemetry.modelAttempt(if (round == 10) request.config else request.config.copy(model = "backup-$round"))
+            telemetry.accept(AgentEvent.ProviderRequestStarted(round))
+            telemetry.accept(AgentEvent.UsageReceived(round, AgentTokenUsage(inputTokens = round)))
+        }
+        val snapshot = telemetry.finish(true)
+        assertEquals(10, snapshot.models.size)
+        assertEquals(55L, snapshot.metrics.inputTokens)
+        assertEquals(10L, snapshot.models.single { it.modelId == "main" }.metrics.inputTokens)
+        assertEquals(9L, snapshot.models.single { it.modelId == "backup-9" }.metrics.inputTokens)
+    }
+
     private fun request(source: String = "runtime", payload: String = "") = AgentRuntimeWire.RunRequest(
         runId = "metric-run", prompt = "PRIVATE_PROMPT", images = emptyList(),
         config = ModelConfig(baseUrl = "https://private.invalid", apiKey = "PRIVATE_KEY", model = "main", providerId = "provider", systemPrompt = "PRIVATE_SYSTEM_PROMPT"),

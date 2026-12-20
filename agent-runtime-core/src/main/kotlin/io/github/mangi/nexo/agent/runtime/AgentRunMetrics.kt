@@ -15,7 +15,10 @@ class AgentRunMetricsCollector {
         val projected = when (event) {
             is AgentEvent.RunStarted -> RunMetricsEvent.RunStarted(event.initialImageBytes)
             is AgentEvent.RoundStarted -> RunMetricsEvent.RoundStarted(event.round)
-            is AgentEvent.ProviderRequestStarted -> RunMetricsEvent.RequestStarted(event.round)
+            is AgentEvent.ProviderRequestStarted -> {
+                cumulativeUsage.remove(event.round)
+                RunMetricsEvent.RequestStarted(event.round)
+            }
             is AgentEvent.ModelRetryScheduled -> RunMetricsEvent.RetryScheduled
             is AgentEvent.ContextCompaction -> if (event.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED) {
                 RunMetricsEvent.CompactionCompleted(event.operationId)

@@ -147,13 +147,14 @@ class ModelCatalogCoordinator(
         val candidates = catalog.preferences.modelCandidateSettings()
         val legacy = catalog.preferences.settings()
         val credentialReady = providers.associate { it.id to hasUsableCredentials(it) }
+        val fallbackSettings = catalog.preferences.modelFallbackSettings()
         val table = ModelRoleRouter.buildRoutingTable(
             providers = providers,
             candidateSettings = candidates,
             roleSettings = roles,
             legacySelectedProviderId = legacy.selectedProviderId,
             legacySelectedModelId = legacy.selectedModelId,
-            fallbackSettings = catalog.preferences.modelFallbackSettings(),
+            fallbackSettings = fallbackSettings,
             credentialReady = credentialReady,
         )
         val resolved = ModelRoleRouter.resolveBackgroundLight(
@@ -166,6 +167,9 @@ class ModelCatalogCoordinator(
         )
         return resolved?.let { runtime.buildRuntimeConfig(it.provider, it.model) }
             ?: fallback.takeIf { ModelRoleRouter.inheritsPrimary(roles, subtask, scopedCompactionBinding) }
+            ?: ModelRoleRouter.resolveBackgroundPool(
+                providers, table.effectiveCandidateSettings, fallbackSettings, credentialReady,
+            )?.let { runtime.buildRuntimeConfig(it.provider, it.model) }
     }
 
     suspend fun resolveChatRoute(
@@ -178,7 +182,7 @@ class ModelCatalogCoordinator(
         overrideStore()?.let {
             return it.resolveChatRoute(primary, primaryModelId, requirements, pinned, contextWindowLimit)
         }
-        val loaded = runCatching { ensureLoadedSnapshot() }.getOrNull()
+        val loaded = loadedOrUnavailable()
         if (loaded?.loadState == CatalogLoadState.LOADED) {
             return store.resolveChatRoute(primary, primaryModelId, requirements, pinned, contextWindowLimit)
         }
@@ -190,13 +194,26 @@ class ModelCatalogCoordinator(
             contextWindowLimit = contextWindowLimit,
         )
     }
+    fun cachedPool(primary: ModelConfig, requirements: ModelCandidateRouteRequest, group: io.github.mangi.nexo.data.model.ModelPool) =
+        (overrideStore() ?: hostStore)?.resolveFallbackChain(primary, requirements, group).orEmpty()
+
+    suspend fun gatewayPool(primary: ModelConfig, requirements: ModelCandidateRouteRequest, group: io.github.mangi.nexo.data.model.ModelPool): List<ModelConfig> {
+        ensureLoadedSnapshot()
+        return store.resolveFallbackChain(primary, requirements, group)
+    }
+
+    private suspend fun loadedOrUnavailable() = try {
+        ensureLoadedSnapshot()
+    } catch (_: java.io.IOException) {
+        null
+    }
 
     suspend fun resolveFallbackChain(
         primary: ModelConfig,
         requirements: ModelCandidateRouteRequest,
     ): List<ModelConfig> {
         overrideStore()?.let { return it.resolveFallbackChain(primary, requirements) }
-        val loaded = runCatching { ensureLoadedSnapshot() }.getOrNull()
+        val loaded = loadedOrUnavailable()
         if (loaded?.loadState == CatalogLoadState.LOADED) {
             return store.resolveFallbackChain(primary, requirements)
         }

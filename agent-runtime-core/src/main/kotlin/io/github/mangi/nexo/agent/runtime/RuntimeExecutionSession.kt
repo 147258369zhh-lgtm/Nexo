@@ -160,6 +160,18 @@ open class RuntimeExecutionSession<C : RunLifecycle> protected constructor(
         return checkNotNull(suspendedResult)
     }
 
+    fun fail(reason: String): Boolean = complete(
+        AgentRuntimeWire.RunResult(
+            runId = runId,
+            ok = false,
+            content = "",
+            error = reason,
+            contextSnapshot = contextSnapshot,
+            transcript = AgentToolBatchRecovery.completeInterrupted(transcript, replayVerdict),
+            operation = operation,
+        ),
+    )
+
     fun cancel(reason: String): Boolean = session.cancel(
         createResult = { transcript, context ->
             AgentRuntimeWire.RunResult(

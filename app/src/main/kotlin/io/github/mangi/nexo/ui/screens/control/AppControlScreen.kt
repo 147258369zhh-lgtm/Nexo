@@ -230,7 +230,7 @@ internal fun AppControlScreen(
     val controlPlane = remember(context.applicationContext) { NexoSettingsControlPlane.get(context.applicationContext) }
 
     suspend fun loadAppManagerConfig() = withContext(Dispatchers.IO) {
-        RuntimeConfigRepository.entryTextRuntimeConfig(EntryTextModelRole.APP_MANAGER)
+        RuntimeConfigRepository.currentRuntimeConfig()
     }
 
     fun updateAssistant(id: String, transform: (AppControlMessage) -> AppControlMessage) {

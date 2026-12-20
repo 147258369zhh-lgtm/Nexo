@@ -1,7 +1,13 @@
 package io.github.zhh_lgtm.nexo.run
 
+import kotlinx.coroutines.CancellationException
+
 /** Executor-side terminal policy. The session remains the sole owner of terminal claim and publication. */
 object RunSettlement {
+    private fun Throwable.rethrowStop() {
+        if (this is CancellationException || this is RunStopSignal || this is InterruptedException) throw this
+    }
+
     enum class Surface { CONVERSATION, AUXILIARY }
 
     data class Outcome<Result, Request, Response>(
@@ -29,15 +35,15 @@ object RunSettlement {
         onCancelArchiveFailure: (Throwable) -> Unit = {},
     ): Outcome<Result, Request, Response> {
         if (surface == Surface.CONVERSATION && cancelled && isTerminal()) {
-            runCatching { archiveCancelled(result) }.onFailure(onCancelArchiveFailure)
+            runCatching { archiveCancelled(result) }.onFailure { it.rethrowStop(); onCancelArchiveFailure(it) }
             return Outcome(result, shouldUpdateHost = true)
         }
         if (surface == Surface.AUXILIARY && isTerminal()) return Outcome(terminalResult() ?: result)
 
         val request = snapshotRequest()
         val committed = complete(result) { publishResult ->
-            runCatching(sealCheckpoint).onFailure(onSealFailure)
-            runCatching { persist(request, publishResult) }.onFailure(onPersistFailure)
+            runCatching(sealCheckpoint).onFailure { it.rethrowStop(); onSealFailure(it) }
+            runCatching { persist(request, publishResult) }.onFailure { it.rethrowStop(); onPersistFailure(it) }
         }
         return Outcome(
             result = terminalResult() ?: result,
@@ -65,15 +71,15 @@ object RunSettlement {
         onCancelArchiveFailure: (Throwable) -> Unit = {},
     ): Outcome<Result, Request, Response> {
         if (surface == Surface.CONVERSATION && cancelled && isTerminal()) {
-            runCatching { archiveCancelled(result) }.onFailure(onCancelArchiveFailure)
+            runCatching { archiveCancelled(result) }.onFailure { it.rethrowStop(); onCancelArchiveFailure(it) }
             return Outcome(result, shouldUpdateHost = true)
         }
         if (surface == Surface.AUXILIARY && isTerminal()) return Outcome(terminalResult() ?: result)
 
         val request = snapshotRequest()
         val committed = complete(result) { publishResult ->
-            runCatching { sealCheckpoint() }.onFailure(onSealFailure)
-            runCatching { persist(request, publishResult) }.onFailure(onPersistFailure)
+            runCatching { sealCheckpoint() }.onFailure { it.rethrowStop(); onSealFailure(it) }
+            runCatching { persist(request, publishResult) }.onFailure { it.rethrowStop(); onPersistFailure(it) }
         }
         return Outcome(
             result = terminalResult() ?: result,

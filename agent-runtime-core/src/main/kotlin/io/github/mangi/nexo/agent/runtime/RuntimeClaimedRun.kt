@@ -17,13 +17,26 @@ fun CoroutineScope.launchClaimedRun(
     execute: suspend () -> Unit,
 ): Boolean {
     val job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+        var cancelled = false
         try {
             execute()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+        } catch (failure: CancellationException) {
+            cancelled = true
+            throw failure
         } catch (failure: Exception) {
+            if (failure is io.github.zhh_lgtm.nexo.run.RunStopSignal || failure is InterruptedException) {
+                cancelled = true
+                throw failure
+            }
             AndroidAgentLogger.error("Runtime execution failed: type=" + failure.safeLogType())
-            run.session.cancel("执行意外中止，请核对运行记录")
+        } finally {
+            if (!run.session.isTerminal && !run.session.isCommitting) {
+                if (cancelled || run.session.controller.isUserCancelled) {
+                    run.session.cancel("已停止")
+                } else {
+                    run.session.fail("执行意外中止，请核对运行记录")
+                }
+            }
         }
     }
     val control = run.session.controller

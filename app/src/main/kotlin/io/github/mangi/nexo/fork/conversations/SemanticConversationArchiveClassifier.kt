@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.fork.conversations
 
+import io.github.mangi.nexo.agent.model.completeSuspend
+
 import io.github.mangi.nexo.agent.runtime.AgentTokenPriceStore
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ModelConfig
@@ -139,7 +141,7 @@ internal class SemanticConversationArchiveClassifier(
         val work = async(Dispatchers.IO) {
             val startedNs = System.nanoTime()
             var usage: AgentTokenUsage? = null
-            val response = providerFor(restricted).complete(
+            val response = providerFor(restricted).completeSuspend(
                 ProviderRequest(
                     config = restricted,
                     messages = messages,

@@ -18,11 +18,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/yetone/magpie/internal/qoder"
 )
 
-// NexoCheckinRecord is one account's check-in state for a Beijing (UTC+8) day.
+// NexoCheckinRecord is one account's check-in state for a local calendar day.
 type NexoCheckinRecord struct {
 	Agent        string  `json:"agent"`
 	ProviderName string  `json:"providerName"`
@@ -30,7 +31,7 @@ type NexoCheckinRecord struct {
 	UID          string  `json:"uid,omitempty"`
 	Alias        string  `json:"alias,omitempty"`
 	Pin          string  `json:"pin"`
-	Day          string  `json:"day"`     // Beijing YYYY-MM-DD
+	Day          string  `json:"day"`     // local YYYY-MM-DD
 	Outcome      string  `json:"outcome"` // pending, claimed, done, own-app, ineligible, inactive, failed, unsupported
 	Credit       float64 `json:"credit,omitempty"`
 	Streak       int     `json:"streak,omitempty"`
@@ -41,6 +42,7 @@ type NexoCheckinRecord struct {
 
 var (
 	nexoCheckinMu      sync.Mutex
+	nexoCheckinActive  = map[string]bool{}
 	nexoCheckinNowFunc = time.Now
 	nexoCheckinJitter  = func(ctx context.Context) {
 		delay := time.Duration(350+rand.IntN(550)) * time.Millisecond
@@ -96,10 +98,10 @@ func NexoAgentSupportsCheckin(agent string) bool {
 	}
 }
 
-// NexoCNCheckinStatus returns today's (Beijing UTC+8) check-in status for all
+// NexoCNCheckinStatus returns today's local check-in status for all
 // signed-in CN accounts without making any network requests.
 func NexoCNCheckinStatus() []NexoCheckinRecord {
-	today := wbCheckinDay(nexoCheckinNowFunc())
+	today := nexoCheckinNowFunc().In(time.Local).Format("2006-01-02")
 	records := listNexoCNRecords("")
 
 	nexoCheckinMu.Lock()
@@ -146,11 +148,11 @@ func NexoCNCheckinStatus() []NexoCheckinRecord {
 }
 
 // NexoCNRunCheckins executes daily check-in for matching enabled CN accounts,
-// honoring a durable GMT+8 daily intent fence so crashes/timeouts never blindly replay claims.
+// honoring a durable local-day intent fence so crashes/timeouts never blindly replay claims.
 func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, force, includeGrowthTasks bool) []NexoCheckinRecord {
 	agentFilter = strings.ToLower(strings.TrimSpace(agentFilter))
 	userFilter = strings.TrimSpace(userFilter)
-	today := wbCheckinDay(nexoCheckinNowFunc())
+	today := nexoCheckinNowFunc().In(time.Local).Format("2006-01-02")
 
 	records := listEnabledNexoCNRecords(agentFilter)
 	var targets []nexoCNRecord
@@ -164,91 +166,110 @@ func NexoCNRunCheckins(ctx context.Context, agentFilter, userFilter string, forc
 		targets = append(targets, r)
 	}
 
-	var results []NexoCheckinRecord
+	results := make([]NexoCheckinRecord, len(targets))
+	var wg sync.WaitGroup
 	for idx, rec := range targets {
-		if idx > 0 {
-			nexoCheckinJitter(ctx)
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		key := rec.stableKey()
-
-		// Check durable GMT+8 state before hitting the network.
-		nexoCheckinMu.Lock()
-		saved := nexoReadCheckinStateLocked()
-		prev, hasPrev := saved[key]
-		if hasPrev && prev.Day == today && !force {
-			switch prev.Outcome {
-			case CheckinClaimed, CheckinDone, CheckinOwnApp, CheckinIneligible, CheckinInactive:
-				prev.ProviderName = NexoCNDisplayName(rec.Agent)
-				prev.Alias = rec.Alias
-				prev.Pin = rec.pinID()
-				prev.Supported = true
-				nexoCheckinMu.Unlock()
-				results = append(results, prev)
-				continue
+		wg.Add(1)
+		go func(idx int, rec nexoCNRecord) {
+			defer wg.Done()
+			if ctx.Err() != nil {
+				return
 			}
-		}
-		// Write GMT+8 intent lock ("pending") BEFORE claiming so an unknown crash/timeout
-		// is never blindly treated as unclaimed.
-		intent := NexoCheckinRecord{
-			Agent:        rec.Agent,
-			ProviderName: NexoCNDisplayName(rec.Agent),
-			User:         rec.User,
-			UID:          rec.UID,
-			Alias:        rec.Alias,
-			Pin:          rec.pinID(),
-			Day:          today,
-			Outcome:      "pending",
-			UpdatedAtMs:  nexoCheckinNowFunc().UnixMilli(),
-			Supported:    true,
-		}
-		saved[key] = intent
-		if err := nexoWriteCheckinStateLocked(saved); err != nil {
-			// The durable intent fence must exist before any upstream claim request.
-			// A failed local write is safe to retry because no mutation was sent.
-			delete(saved, key)
+			key := rec.stableKey()
+
+			// Check durable local-day state before hitting the network.
+			nexoCheckinMu.Lock()
+			saved := nexoReadCheckinStateLocked()
+			prev, hasPrev := saved[key]
+			if nexoCheckinActive[key] {
+				nexoCheckinMu.Unlock()
+				results[idx] = prev
+				return
+			}
+			if hasPrev && prev.Day == today && !force {
+				switch prev.Outcome {
+				case "pending", CheckinClaimed, CheckinDone, CheckinOwnApp, CheckinIneligible, CheckinInactive:
+					prev.ProviderName = NexoCNDisplayName(rec.Agent)
+					prev.Alias = rec.Alias
+					prev.Pin = rec.pinID()
+					prev.Supported = true
+					nexoCheckinMu.Unlock()
+					results[idx] = prev
+					return
+				}
+			}
+			// Write local-day intent lock ("pending") BEFORE claiming so an unknown crash/timeout
+			// is never blindly treated as unclaimed.
+			intent := NexoCheckinRecord{
+				Agent:        rec.Agent,
+				ProviderName: NexoCNDisplayName(rec.Agent),
+				User:         rec.User,
+				UID:          rec.UID,
+				Alias:        rec.Alias,
+				Pin:          rec.pinID(),
+				Day:          today,
+				Outcome:      "pending",
+				UpdatedAtMs:  nexoCheckinNowFunc().UnixMilli(),
+				Supported:    true,
+			}
+			saved[key] = intent
+			if err := nexoWriteCheckinStateLocked(saved); err != nil {
+				// The durable intent fence must exist before any upstream claim request.
+				// A failed local write is safe to retry because no mutation was sent.
+				delete(saved, key)
+				nexoCheckinMu.Unlock()
+				results[idx] = NexoCheckinRecord{
+					Agent: rec.Agent, ProviderName: NexoCNDisplayName(rec.Agent),
+					User: rec.User, UID: rec.UID, Alias: rec.Alias, Pin: rec.pinID(),
+					Day: today, Outcome: CheckinFailed, Supported: true,
+					Message: "无法保存签到保护记录，未发送领取请求",
+				}
+				return
+			}
+			nexoCheckinActive[key] = true
 			nexoCheckinMu.Unlock()
-			results = append(results, NexoCheckinRecord{
-				Agent: rec.Agent, ProviderName: NexoCNDisplayName(rec.Agent),
-				User: rec.User, UID: rec.UID, Alias: rec.Alias, Pin: rec.pinID(),
-				Day: today, Outcome: CheckinFailed, Supported: true,
-				Message: "无法保存签到保护记录，未发送领取请求",
-			})
-			continue
-		}
-		nexoCheckinMu.Unlock()
 
-		runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		got := runSingleNexoCNCheckin(runCtx, rec, includeGrowthTasks)
-		cancel()
+			runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			got := runSingleNexoCNCheckin(runCtx, rec, includeGrowthTasks)
+			cancel()
 
-		got.Agent = rec.Agent
-		got.ProviderName = NexoCNDisplayName(rec.Agent)
-		got.User = rec.User
-		got.UID = rec.UID
-		got.Alias = rec.Alias
-		got.Pin = rec.pinID()
-		got.Day = today
-		got.UpdatedAtMs = nexoCheckinNowFunc().UnixMilli()
-		got.Supported = true
+			got.Agent = rec.Agent
+			got.ProviderName = NexoCNDisplayName(rec.Agent)
+			got.User = rec.User
+			got.UID = rec.UID
+			got.Alias = rec.Alias
+			got.Pin = rec.pinID()
+			got.Day = today
+			got.UpdatedAtMs = nexoCheckinNowFunc().UnixMilli()
+			got.Supported = true
 
-		nexoCheckinMu.Lock()
-		latest := nexoReadCheckinStateLocked()
-		latest[key] = got
-		_ = nexoWriteCheckinStateLocked(latest)
-		nexoCheckinMu.Unlock()
+			nexoCheckinMu.Lock()
+			latest := nexoReadCheckinStateLocked()
+			latest[key] = got
+			if err := nexoWriteCheckinStateLocked(latest); err != nil {
+				got.Outcome = CheckinFailed
+				got.Message = "无法保存签到结果，请检查保护记录"
+			}
+			delete(nexoCheckinActive, key)
+			nexoCheckinMu.Unlock()
 
-		// Invalidate quota cache after a successful claim so UI refreshes fresh credits.
-		if got.Outcome == CheckinClaimed {
-			nexoCNQuotaCacheMu.Lock()
-			delete(nexoCNQuotaCache, key)
-			nexoCNQuotaCacheMu.Unlock()
-		}
-		results = append(results, got)
+			// Invalidate quota cache after a successful claim so UI refreshes fresh credits.
+			if got.Outcome == CheckinClaimed {
+				nexoCNQuotaCacheMu.Lock()
+				delete(nexoCNQuotaCache, key)
+				nexoCNQuotaCacheMu.Unlock()
+			}
+			results[idx] = got
+		}(idx, rec)
 	}
-	return results
+	wg.Wait()
+	filtered := results[:0]
+	for _, result := range results {
+		if result.Agent != "" {
+			filtered = append(filtered, result)
+		}
+	}
+	return filtered
 }
 
 func runSingleNexoCNCheckin(ctx context.Context, rec nexoCNRecord, includeGrowthTasks bool) NexoCheckinRecord {

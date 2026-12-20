@@ -48,7 +48,6 @@ class ModelTaskRunExecutor<C>(
                 .put(JSONObject().put("role", "user").put("content", request.prompt))
             val transcript = JSONArray()
             fun event(value: AgentEvent) { acceptEvent(value) }
-            session.telemetry?.modelAttempt(config)
             event(AgentEvent.RunStarted(0, 0, 0, false))
             val loop = AgentLoop(
                 config = config, messages = messages, tools = JSONArray(),

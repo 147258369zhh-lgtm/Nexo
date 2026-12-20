@@ -28,7 +28,13 @@ class ModelRequestAdmission(
     hasImages: Boolean,
     webAllowed: () -> Boolean,
     toolFilter: ((JSONArray) -> JSONArray)?,
+    gatewayManaged: Boolean,
 ) {
+    constructor(
+        requested: ModelConfig, costLimited: Boolean, hasBudgetOwner: () -> Boolean,
+        hasImages: Boolean, webAllowed: () -> Boolean, toolFilter: ((JSONArray) -> JSONArray)?,
+    ) : this(requested, costLimited, hasBudgetOwner, hasImages, webAllowed, toolFilter, false)
+
     private val webSchema: JSONArray
     val config: ModelConfig
 
@@ -42,7 +48,7 @@ class ModelRequestAdmission(
         config = if (requested.hostedWebSearchEnabled &&
             (!webAllowed() || toolFilter?.invoke(webSchema)?.length() == 0)
         ) requested.copy(hostedWebSearchEnabled = false) else requested
-        config.validate()
+        if (!gatewayManaged) config.validate()
         if (hasImages && !config.supportsImageInput) {
             throw AgentModelFailure(
                 code = "MODEL_IMAGE_INPUT_UNSUPPORTED",

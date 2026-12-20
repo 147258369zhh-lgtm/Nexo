@@ -76,7 +76,7 @@ func cnAuthRefreshResult(ctx context.Context, renewed bool) (*http.Response, err
 
 func cnShouldCoolDown(status int) bool {
 	switch status {
-	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusPaymentRequired, http.StatusServiceUnavailable:
+	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusPaymentRequired, http.StatusBadGateway, http.StatusServiceUnavailable:
 		return true
 	}
 	return false
@@ -364,11 +364,11 @@ func cnPoolSelectOrder(ctx context.Context, agent string, records []nexoCNRecord
 		if a.cooling != b.cooling {
 			return !a.cooling
 		}
+		if a.isSticky != b.isSticky {
+			return a.isSticky
+		}
 		switch cfg.Strategy {
 		case NexoStrategyFillFirst:
-			if a.isSticky != b.isSticky && a.inFlight == 0 && b.inFlight == 0 {
-				return a.isSticky
-			}
 			return a.origIdx < b.origIdx
 		case NexoStrategyRoundRobin:
 			return a.rotIdx < b.rotIdx

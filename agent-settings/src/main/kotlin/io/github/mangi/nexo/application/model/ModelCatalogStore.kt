@@ -399,6 +399,9 @@ class ModelCatalogStore(
         )
         return resolved?.let { configBuilder(it.provider, it.model) }
             ?: fallback.takeIf { ModelRoleRouter.inheritsPrimary(snap.roleSettings, subtask, scopedCompactionBinding) }
+            ?: ModelRoleRouter.resolveBackgroundPool(
+                snap.providers, snap.candidateSettings, snap.fallbackSettings, snap.credentialReady,
+            )?.let { configBuilder(it.provider, it.model) }
     }
 
     fun resolveChatRoute(
@@ -411,7 +414,10 @@ class ModelCatalogStore(
         val snap = mutableSnapshot.value
         val primaryOption = ModelCandidateRouteOption(
             providerId = primary.providerId,
-            modelId = primaryModelId.ifBlank { primary.model },
+            modelId = primaryModelId.ifBlank {
+                snap.providers.firstOrNull { it.id == primary.providerId }?.models
+                    ?.firstOrNull { it.modelId == primary.model }?.id ?: primary.model
+            },
             config = primary.copy(fromGlobalModelOrder = !pinned),
             source = ModelCandidateSource.PRIMARY,
             authorized = true,
@@ -448,17 +454,9 @@ class ModelCatalogStore(
             )
         }
         val ordered = buildList {
-            if (pinned || chainOptions.isEmpty()) {
-                add(primaryOption)
-                visionOption?.let(::add)
-                addAll(chainOptions)
-            } else {
-                // Keep the active global head ahead of visionFallback so a vision-capable primary is never bypassed.
-                val headIndex = chainOptions.indexOfFirst { it.enabled && it.authorized }.takeIf { it >= 0 } ?: 0
-                addAll(chainOptions.take(headIndex + 1))
-                visionOption?.let(::add)
-                addAll(chainOptions.drop(headIndex + 1))
-            }
+            add(primaryOption)
+            visionOption?.let(::add)
+            addAll(chainOptions)
         }.map { option ->
             val config = option.config
             if (config != null && contextWindowLimit != null) {
@@ -475,6 +473,7 @@ class ModelCatalogStore(
     fun resolveFallbackChain(
         primary: ModelConfig,
         requirements: ModelCandidateRouteRequest,
+        group: io.github.mangi.nexo.data.model.ModelPool? = null,
     ): List<ModelConfig> {
         val snap = mutableSnapshot.value
         val provider = snap.providerById(primary.providerId)
@@ -482,10 +481,15 @@ class ModelCatalogStore(
         val exclude = if (provider != null && matchedModel != null) {
             ResolvedModelTarget(provider, matchedModel, source = "primary", fromGlobalOrder = primary.fromGlobalModelOrder)
         } else null
+        val pool = group?.let(snap.fallbackSettings::pool)
+        val table = if (pool == null) snap.routingTable else ModelRoleRouter.buildRoutingTable(
+            snap.providers, ModelCandidateSettings(globalOrder = true, candidates = pool),
+            snap.roleSettings, credentialReady = snap.credentialReady,
+        )
         return ModelRoleRouter.filterFallbackChain(
-            table = snap.routingTable,
+            table = table,
             exclude = exclude,
-            afterGlobalHead = primary.fromGlobalModelOrder,
+            afterGlobalHead = group == null && primary.fromGlobalModelOrder,
             request = requirements,
             buildConfig = { p, m -> inheritChatSwitches(primary, configBuilder(p, m)).copy(fromGlobalModelOrder = true) },
         ).map { target ->

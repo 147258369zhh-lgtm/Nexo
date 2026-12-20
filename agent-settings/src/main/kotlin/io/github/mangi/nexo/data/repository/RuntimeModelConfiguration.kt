@@ -113,6 +113,7 @@ class RuntimeModelConfiguration<S : Any>(
 
     /** Prefer a dedicated binding without mutating the active selection or the global order. */
     suspend fun entryTextRuntimeConfig(role: EntryTextModelRole): ModelConfig? {
+        if (role != EntryTextModelRole.FLOATING_ASSISTANT) return currentRuntimeConfig()
         val binding = modelRoleSettings().entryBinding(role) ?: return currentRuntimeConfig()
         catalog.ensureBuiltInsMerged()
         val selectable = catalog.allProviders().filter(::isReady)
@@ -133,6 +134,7 @@ class RuntimeModelConfiguration<S : Any>(
         )
         return resolved?.let { buildRuntimeConfig(it.provider, it.model) }
             ?: primary.takeIf { ModelRoleRouter.inheritsPrimary(settings, BackgroundLightSubtask.COMPACTION, scopedBinding) }
+            ?: backgroundPoolConfig(providers, settings)
     }
 
     /** Resolve a maintenance purpose without changing the active chat model. */
@@ -142,7 +144,32 @@ class RuntimeModelConfiguration<S : Any>(
     ): ModelConfig {
         catalog.ensureBuiltInsMerged()
         val providers = catalog.allProviders()
-        return resolveModelRoleRuntimeConfig(purpose, modelRoleSettings(), providers, primary, credentialReadyMap(providers))
+        val settings = modelRoleSettings()
+        val subtask = BackgroundLightSubtask.fromPurpose(purpose)
+        val resolved = ModelRoleRouter.resolveBackgroundLight(
+            providers, settings, primary = null, subtask, credentialReady = credentialReadyMap(providers),
+        )
+        return resolved?.let { buildRuntimeConfig(it.provider, it.model) }
+            ?: primary.takeIf { ModelRoleRouter.inheritsPrimary(settings, subtask) }
+            ?: backgroundPoolConfig(providers, settings)
+            ?: throw io.github.mangi.nexo.agent.model.AgentModelFailure(
+                "AUXILIARY_MODEL_UNAVAILABLE", false, "配置的辅助模型不可用，已暂停本次辅助任务。",
+            )
+    }
+
+    private suspend fun backgroundPoolConfig(
+        providers: List<ProviderSetting>,
+        roles: ModelRoleSettings,
+    ): ModelConfig? {
+        val legacy = catalog.preferences.settings()
+        val fallback = catalog.preferences.modelFallbackSettings()
+        val credentials = credentialReadyMap(providers)
+        val table = ModelRoleRouter.buildRoutingTable(
+            providers, modelCandidateSettings(), roles, legacy.selectedProviderId, legacy.selectedModelId,
+            fallback, credentialReady = credentials,
+        )
+        return ModelRoleRouter.resolveBackgroundPool(providers, table.effectiveCandidateSettings, fallback, credentials)
+            ?.let { buildRuntimeConfig(it.provider, it.model) }
     }
 
     /** Select a pinned model first, otherwise use the persisted global order. */

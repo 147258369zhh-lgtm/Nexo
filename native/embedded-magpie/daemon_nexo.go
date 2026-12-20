@@ -209,20 +209,21 @@ func (w *nexoRouteHeaderWriter) Flush() {
 }
 
 func resolveDaemonUpstreamAccountLabel(providerID, pinned string) string {
-	if pinned != "" {
-		if _, rest, ok := strings.Cut(pinned, "/"); ok && rest != "" {
-			return rest
-		}
-		return pinned
+	if pinned == "" {
+		return ""
 	}
-	for _, l := range provider.Logins(providerID) {
-		if l.On && l.Active && strings.TrimSpace(l.User) != "" {
-			return strings.TrimSpace(l.User)
+	pinProvider, identity, ok := strings.Cut(pinned, "/")
+	if !ok || !strings.EqualFold(pinProvider, providerID) {
+		return ""
+	}
+	for _, account := range provider.NexoCNRecordsDetail() {
+		if strings.EqualFold(account.Agent, providerID) && account.Pin == pinned {
+			return cmp.Or(strings.TrimSpace(account.Alias), strings.TrimSpace(account.User), strings.TrimSpace(account.UID))
 		}
 	}
-	for _, l := range provider.Logins(providerID) {
-		if l.On && strings.TrimSpace(l.User) != "" {
-			return strings.TrimSpace(l.User)
+	for _, login := range provider.Logins(providerID) {
+		if login.User == identity {
+			return strings.TrimSpace(login.User)
 		}
 	}
 	return ""
@@ -580,7 +581,7 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 			items = []provider.NexoCheckinRecord{}
 		}
 		writeDaemonJSON(w, http.StatusOK, map[string]any{
-			"day":      provider.CheckinDay(time.Now()),
+			"day":      time.Now().In(time.Local).Format("2006-01-02"),
 			"checkins": items,
 		})
 
@@ -599,7 +600,7 @@ func handleDaemonControl(w http.ResponseWriter, r *http.Request) {
 			results = []provider.NexoCheckinRecord{}
 		}
 		writeDaemonJSON(w, http.StatusOK, map[string]any{
-			"day":     provider.CheckinDay(time.Now()),
+			"day":     time.Now().In(time.Local).Format("2006-01-02"),
 			"results": results,
 		})
 

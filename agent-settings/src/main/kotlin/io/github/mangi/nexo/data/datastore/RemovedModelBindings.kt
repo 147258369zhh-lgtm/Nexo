@@ -32,8 +32,6 @@ internal fun MutablePreferences.pruneRemovedModelBindings(providerId: String, re
         learningModelId = keep(roles.learningModelId, roles.learningProviderId),
         transcriptModelId = keep(roles.transcriptModelId, roles.transcriptProviderId),
         promptOptimizationModelId = keep(roles.promptOptimizationModelId, roles.promptOptimizationProviderId),
-        notebookModelId = keep(roles.notebookModelId, roles.notebookProviderId),
-        appManagerModelId = keep(roles.appManagerModelId, roles.appManagerProviderId),
         floatingAssistantModelId = keep(roles.floatingAssistantModelId, roles.floatingAssistantProviderId),
         visionFallbackModelId = keep(roles.visionFallbackModelId, roles.visionFallbackProviderId),
     ).normalized()

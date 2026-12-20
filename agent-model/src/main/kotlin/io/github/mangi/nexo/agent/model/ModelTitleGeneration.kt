@@ -65,7 +65,7 @@ open class ModelTitleGeneration<C : ModelCallControl>(
             val startedNs = System.nanoTime()
             var usage: AgentTokenUsage? = null
             val response = try {
-                providerFor(restricted).complete(
+                providerFor(restricted).completeSuspend(
                     ProviderRequest(restricted, messages, JSONArray(), purpose = ProviderRequestPurpose.TITLE_GENERATION,
                         contextOutputTokenCeiling = 96),
                     controller,

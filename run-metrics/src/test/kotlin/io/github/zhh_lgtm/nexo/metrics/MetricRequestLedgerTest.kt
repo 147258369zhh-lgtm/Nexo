@@ -93,6 +93,44 @@ class MetricRequestLedgerTest {
         assertEquals(10L, failed.snapshot().single().completedAt)
     }
 
+    @Test fun finishClosesEveryOpenRequestAndRejectsLateUpdates() {
+        var elapsed = 0L
+        val ledger = MetricRequestLedger("scope", { 1_000L + elapsed }, { elapsed })
+        ledger.start(1, "p", "m", "Model", null, false)
+        elapsed = 10
+        ledger.start(2, "p", "m", "Model", null, false)
+        elapsed = 30
+        assertTrue(ledger.finish(ok = false, cancelled = true))
+        assertEquals(listOf(30L, 20L), ledger.snapshot().map { it.totalMs })
+        assertTrue(ledger.snapshot().all { it.status == AgentMetricStatus.CANCELLED })
+        assertFalse(ledger.firstText(1))
+        assertFalse(ledger.finish(ok = false, cancelled = true))
+    }
+
+    @Test fun repeatedStartClosesPriorPhysicalRequestWithoutInventingSuccess() {
+        var clock = 0L
+        val ledger = MetricRequestLedger("scope", { 1_000L + clock }, { clock })
+        ledger.start(1, "gateway", "model", "Model", null, false)
+        ledger.responseStarted(1, 401, "account-a", "gateway")
+        ledger.usage(1, AgentRequestUsage(inputTokens = 10), null)
+        clock = 20
+        ledger.start(1, "gateway", "model", "Model", null, false)
+        assertEquals(AgentMetricStatus.FAILED, ledger.snapshot()[0].status)
+        assertEquals(20L, ledger.snapshot()[0].totalMs)
+        assertEquals(2, ledger.snapshot()[1].attempt)
+        ledger.usage(1, AgentRequestUsage(inputTokens = 5, outputTokens = 2), null)
+        ledger.assistantReceived(1)
+        assertEquals(listOf(10L, 5L), ledger.snapshot().map { it.usage.inputTokens })
+        assertEquals(AgentMetricStatus.SUCCEEDED, ledger.snapshot()[1].status)
+
+        val interrupted = MetricRequestLedger("scope", { 0L }, { 0L })
+        interrupted.start(1, "p", "m", "Model", null, false)
+        interrupted.start(1, "p", "m", "Model", null, false)
+        assertEquals(AgentMetricStatus.INTERRUPTED, interrupted.snapshot()[0].status)
+        interrupted.finish(ok = false, cancelled = true)
+        assertEquals(AgentMetricStatus.CANCELLED, interrupted.snapshot()[1].status)
+    }
+
     @Test fun requestCountIsBoundedPerScope() {
         val ledger = MetricRequestLedger("scope", { 0L }, { 0L })
         repeat(MetricRequestLedger.MAX_REQUESTS_PER_SCOPE) {

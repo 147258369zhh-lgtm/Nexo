@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.agent.model.completeSuspend
+
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AssistantBlockKind
 import io.github.mangi.nexo.agent.model.AssistantStopReason
@@ -31,8 +33,7 @@ class MiniAppVisionModelHelper<C : ModelCallControl>(
     private val recordUsage: (ModelConfig, AgentTokenUsage?, Long, Boolean) -> Unit,
 ) : MiniAppVisionModelInvoker {
     suspend fun resolvePrimaryOrFallbackConfig(): ModelConfig? =
-        runCatching { currentConfig() }.getOrNull()
-            ?: runCatching { fallbackConfig() }.getOrNull()
+        currentConfig() ?: fallbackConfig()
 
     override suspend fun generate(
         request: MiniAppModelGenerateRequest,
@@ -55,7 +56,7 @@ class MiniAppVisionModelHelper<C : ModelCallControl>(
         val controller = newController()
         val streamed = StringBuilder()
         val outputCeiling = request.maxTokens.coerceIn(MiniAppModelImages.MIN_MAX_TOKENS, MiniAppModelImages.MAX_OUTPUT_TOKENS)
-        val response = provider(restricted).complete(
+        val response = provider(restricted).completeSuspend(
             ProviderRequest(
                 config = restricted,
                 messages = messages,
@@ -88,28 +89,22 @@ class MiniAppVisionModelHelper<C : ModelCallControl>(
         promptChars: Int,
     ): ModelConfig {
         if (primary.supportsImageInput) return primary
-        val routed = runCatching {
-            route(
+        val routed = route(
                 primary,
                 ModelCandidateRouteRequest(
                     estimatedInputTokens = (promptChars / 3).coerceAtLeast(256),
                     requiredVision = true,
                 ),
-            )
-        }.getOrNull()
+        )
         if (routed != null && routed.supportsImageInput) return routed
-        val providers = runCatching {
-            allProviders()
-        }.getOrDefault(emptyList())
+        val providers = allProviders()
         val fallbackVision = providers
             .asSequence()
             .filter { it.isEnabled && it.hasUsableConnection() }
             .flatMap { p -> p.models.asSequence().filter { it.isEnabled && it.isChatModel() && it.supportsVision } }
             .firstOrNull()
         if (fallbackVision != null) {
-            val candidate = runCatching {
-                selectModel(fallbackVision.id)
-            }.getOrNull()
+            val candidate = selectModel(fallbackVision.id)
             if (candidate != null) return candidate
         }
         throw Plugin2InvocationDenied(

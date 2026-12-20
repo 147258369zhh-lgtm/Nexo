@@ -570,3 +570,73 @@ func TestNexoCNCheckinWorkBuddyAndIntentFence(t *testing.T) {
 		t.Fatalf("unexpected check-in status: %+v", status)
 	}
 }
+
+func TestNexoStickySessionPrecedesStrategyAndInflight(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	records := []nexoCNRecord{
+		{Agent: NexoWorkBuddyID, UID: "sticky-a", On: true},
+		{Agent: NexoWorkBuddyID, UID: "sticky-b", On: true},
+	}
+	ctx := WithNexoRequestHint(context.Background(), "", "sticky-session-test")
+	cnPoolRememberSticky(ctx, NexoWorkBuddyID, records[0])
+	release, _ := cnPoolAcquire(records[0])
+	defer release()
+	for _, strategy := range []string{NexoStrategyLeastInFlight, NexoStrategyRoundRobin, NexoStrategyFillFirst} {
+		if err := NexoCNSetRoutingConfig(NexoCNRoutingConfig{Strategy: strategy, StickySession: true}); err != nil {
+			t.Fatal(err)
+		}
+		order, _ := cnPoolSelectOrder(ctx, NexoWorkBuddyID, records)
+		if order[0].UID != "sticky-a" {
+			t.Fatalf("strategy %s lost session affinity", strategy)
+		}
+	}
+	cnPoolMarkCooldown(records[0], http.StatusBadGateway, "30")
+	ready, reply := cnPoolReady(ctx, NexoWorkBuddyID, records)
+	if reply != nil || len(ready) != 1 || ready[0].UID != "sticky-b" {
+		t.Fatalf("healthy failover: %v %v", ready, reply)
+	}
+}
+
+func TestNexoCheckinsRunAccountsConcurrently(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	original := nexoWBSiteCN
+	entered := make(chan struct{}, 2)
+	unblock := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "checkin-activity-status") {
+			entered <- struct{}{}
+			<-unblock
+			_, _ = w.Write([]byte(`{"code":0,"data":{"active":true,"today_checked_in":false}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer srv.Close()
+	nexoWBSiteCN.endpoint = srv.URL
+	defer func() { nexoWBSiteCN = original }()
+	for _, uid := range []string{"concurrent-1", "concurrent-2"} {
+		auth, _ := json.Marshal(nexoWBAuth{UID: uid, Access: "access", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()})
+		if err := upsertNexoCNRecord(nexoCNRecord{Agent: NexoWorkBuddyID, User: uid, UID: uid, On: true, Auth: auth}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan []NexoCheckinRecord, 1)
+	go func() { done <- NexoCNRunCheckins(context.Background(), NexoWorkBuddyID, "", false, false) }()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			close(unblock)
+			<-done
+			t.Fatal("accounts did not reach check-in concurrently")
+		}
+	}
+	close(unblock)
+	if results := <-done; len(results) != 2 {
+		t.Fatalf("expected two results, got %d", len(results))
+	}
+}

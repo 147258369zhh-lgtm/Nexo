@@ -51,6 +51,24 @@ class RunSettlementTest {
             )
     }
 
+    @Test fun cancellationFromCheckpointIsPropagated() {
+        val fixture = Fixture()
+        fixture.complete = { result, beforePublish ->
+            beforePublish(result)
+            true
+        }
+        val cancellation = kotlinx.coroutines.CancellationException("stopped")
+        org.junit.Assert.assertSame(cancellation, org.junit.Assert.assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            RunSettlement.settle<Result, String, String>(
+                surface = RunSettlement.Surface.CONVERSATION, result = attempted, response = null,
+                isTerminal = { false }, terminalResult = { null }, succeeded = Result::ok,
+                snapshotRequest = { "request" }, complete = fixture.complete,
+                persist = { _, _ -> }, onPersistFailure = {},
+                sealCheckpoint = { throw cancellation }, onSealFailure = { error("must propagate") },
+            )
+        })
+    }
+
     @Test fun winnerSealsAndPersistsBeforeTheSessionPublishes() {
         val fixture = Fixture().apply { sealFailure = true }
         val result = fixture.settle(RunSettlement.Surface.CONVERSATION, attempted)
