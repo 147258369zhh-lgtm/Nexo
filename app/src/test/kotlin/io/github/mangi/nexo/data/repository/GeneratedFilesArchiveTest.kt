@@ -130,6 +130,15 @@ class GeneratedFilesArchiveTest {
         assertArrayEquals(source.readBytes(), provider.read("artifact.txt"))
     }
 
+    @Test fun chatCanvasIsExcludedFromAutomaticArchiveAndRescan() = runBlocking {
+        selectArchiveRoot()
+        ChatArtifactVersions.capture(context, "canvas-run", "conversation", "private-chat", "```html\n<html>private</html>\n```")
+        val record = NexoArtifactLedger(context).forSubject("conversation", "private-chat").single()
+        assertFalse(GeneratedFilesPublicationStore.publishIfNeeded(context, record))
+        assertEquals(0, GeneratedFilesArchive.syncExistingArtifacts(context))
+        assertTrue(provider.fileNames().isEmpty())
+    }
+
     @Test fun deliveryReceiptUsesActualDirectoryWhenAFileOccupiesTheSubjectName() {
         selectArchiveRoot()
         val tree = SafProjectTree(context, DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root"))

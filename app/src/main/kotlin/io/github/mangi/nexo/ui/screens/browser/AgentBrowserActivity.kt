@@ -77,6 +77,7 @@ open class AgentBrowserActivity : ComponentActivity() {
                         session = session,
                         onBack = ::finish,
                         onScanQr = { interactionController?.showQrOptions() },
+                        manualTakeover = intent.getBooleanExtra(EXTRA_MANUAL_TAKEOVER, false),
                     )
                     interactionController?.let { controller ->
                         controller.dialog?.let { prompt ->
@@ -153,11 +154,13 @@ open class AgentBrowserActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_SESSION_KEY = "io.github.mangi.nexo.extra.BROWSER_SESSION_KEY"
         private const val EXTRA_INITIAL_URL = "io.github.mangi.nexo.extra.BROWSER_INITIAL_URL"
+        private const val EXTRA_MANUAL_TAKEOVER = "io.github.mangi.nexo.extra.BROWSER_MANUAL_TAKEOVER"
 
-        fun createIntent(context: Context, sessionKey: String, initialUrl: String? = null): Intent {
+        fun createIntent(context: Context, sessionKey: String, initialUrl: String? = null, takeover: Boolean = false): Intent {
             require(sessionKey.isNotBlank())
             return Intent(context, io.github.mangi.nexo.ui.screens.browser.AgentBrowserActivity::class.java).putExtra(EXTRA_SESSION_KEY, sessionKey).apply {
                 initialUrl?.let(BrowserInteractionPolicy::confirmedQrWebAddress)?.let { putExtra(EXTRA_INITIAL_URL, it) }
+                putExtra(EXTRA_MANUAL_TAKEOVER, takeover)
             }
         }
     }

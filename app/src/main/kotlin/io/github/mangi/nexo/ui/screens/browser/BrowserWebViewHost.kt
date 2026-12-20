@@ -18,6 +18,7 @@ internal fun BrowserWebViewHost(
     session: AgentBrowserSession,
     onTouchWebView: () -> Unit = {},
     modifier: Modifier = Modifier,
+    manualTakeover: Boolean = false,
 ) {
     val backgroundColor = MiuixTheme.colorScheme.surface.toArgb()
     val currentOnTouch by rememberUpdatedState(onTouchWebView)
@@ -34,7 +35,7 @@ internal fun BrowserWebViewHost(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 setBackgroundColor(backgroundColor)
-                session.attachTo(this, context)
+                session.attachTo(this, context, manualTakeover)
             }
         },
         onRelease = { container -> session.detachFrom(container) },

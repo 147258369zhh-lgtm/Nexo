@@ -22,6 +22,7 @@ internal data class ConversationDrawerGroup(
 
 internal sealed interface ConversationDrawerSection {
     data object Pinned : ConversationDrawerSection
+    data class Project(val id: String, val name: String) : ConversationDrawerSection
     data object Archive : ConversationDrawerSection
     data class Folder(val folder: ConversationFolderUi) : ConversationDrawerSection
     data object Today : ConversationDrawerSection
@@ -31,11 +32,21 @@ internal sealed interface ConversationDrawerSection {
 internal val ConversationDrawerSection.stableKey: String
     get() = when (this) {
         ConversationDrawerSection.Pinned -> "pinned"
+        is ConversationDrawerSection.Project -> "project:$id"
         ConversationDrawerSection.Archive -> "archive"
         is ConversationDrawerSection.Folder -> "folder:${folder.id}"
         ConversationDrawerSection.Today -> "today"
         is ConversationDrawerSection.Dated -> "dated:$key"
     }
+
+internal fun projectConversationGroups(
+    conversations: List<ConversationSummaryUi>,
+    projectNames: Map<String, String>,
+    bindings: Map<String, String>,
+): List<ConversationDrawerGroup> = conversations
+    .filter { bindings[it.id] in projectNames }
+    .groupBy { bindings.getValue(it.id) }
+    .map { (id, rows) -> ConversationDrawerGroup(ConversationDrawerSection.Project(id, projectNames.getValue(id)), rows) }
 
 internal fun List<ConversationSummaryUi>.groupForDrawer(
     folders: List<ConversationFolderUi>,

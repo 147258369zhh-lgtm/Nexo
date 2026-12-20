@@ -148,7 +148,8 @@ internal fun ChatRichBlockCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
+    val palette = artworkPalette()
+    val conversation = io.github.mangi.nexo.ui.screens.control.LocalRunInputChatId.current
     var error by remember(code, kind) { mutableStateOf<String?>(null) }
     Column(modifier) {
         io.github.zhh_lgtm.nexo.ui.chat.ChatArtworkCard(
@@ -161,12 +162,11 @@ internal fun ChatRichBlockCard(
             onOpen = {
                 scope.launch {
                     try {
-                        var html = buildRichPreviewHtml(kind, code, dark, colorToHex(colors.primary), colorToHex(colors.onSurface), colorToHex(colors.surface), language)
-                        if (kind == ChatRichBlockKind.MERMAID) {
-                            html = html.replace("script-src 'self'", "script-src https://nexo-weblibs.invalid")
-                                .replace("src=\"/mermaid/", "src=\"https://nexo-weblibs.invalid/mermaid/")
+                        val id = conversation?.let {
+                            io.github.mangi.nexo.data.repository.ChatArtifactVersions.match(context, it, code, language)
                         }
-                        NexoWebArtworkActivity.openSource(context, html, "html")
+                        if (id != null) NexoWebArtworkActivity.openArtifact(context, id, palette)
+                        else NexoWebArtworkActivity.openSource(context, artworkHtml(kind, code, language, palette), "html")
                         error = null
                     } catch (c: CancellationException) {
                         throw c
@@ -178,6 +178,29 @@ internal fun ChatRichBlockCard(
         )
         error?.let { Text(it, Modifier.padding(top = 4.dp), style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary) }
     }
+}
+
+internal data class ArtworkPalette(val dark: Boolean, val primary: String, val text: String, val surface: String)
+
+@Composable
+internal fun artworkPalette(): ArtworkPalette {
+    val colors = MiuixTheme.colorScheme
+    return remember(colors.background, colors.primary, colors.onSurface, colors.surface) {
+        ArtworkPalette(colors.background.luminance() < .5f,
+            colorToHex(colors.primary), colorToHex(colors.onSurface), colorToHex(colors.surface))
+    }
+}
+
+internal fun artworkHtml(
+    kind: ChatRichBlockKind,
+    code: String,
+    language: String?,
+    colors: ArtworkPalette,
+): String {
+    val html = buildRichPreviewHtml(kind, code, colors.dark, colors.primary, colors.text, colors.surface, language)
+    return if (kind != ChatRichBlockKind.MERMAID) html else html
+        .replace("script-src 'self'", "script-src https://nexo-weblibs.invalid")
+        .replace("src=\"/mermaid/", "src=\"https://nexo-weblibs.invalid/mermaid/")
 }
 
 private fun colorToHex(color: Color): String {

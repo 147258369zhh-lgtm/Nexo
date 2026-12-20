@@ -66,6 +66,9 @@ interface DigestTopicBriefingProvider {
 }
 
 interface ProactiveDigestDelivery {
+    /** Only legacy destinations may request a dedicated conversation. */
+    val supportsDedicatedChat: Boolean get() = true
+
     suspend fun deliverToDedicatedChat(
         period: ProactiveDigestPeriod,
         title: String,

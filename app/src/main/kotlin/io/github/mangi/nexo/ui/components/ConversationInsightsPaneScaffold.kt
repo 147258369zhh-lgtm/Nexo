@@ -55,6 +55,7 @@ internal fun ConversationInsightsPaneScaffold(
     subjectKey: String,
     enabled: Boolean,
     topDeadZoneFraction: Float = HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION,
+    openRequest: Int = 0,
     paneContent: @Composable (onBack: () -> Unit) -> Unit,
     content: @Composable (paneActive: Boolean) -> Unit,
 ) {
@@ -100,6 +101,13 @@ internal fun ConversationInsightsPaneScaffold(
                 onDispose { settleJob?.cancel() }
             }
             SideEffect { dragState.updateAnchors(anchors) }
+            LaunchedEffect(openRequest) {
+                if (openRequest > 0 && enabled) {
+                    paneActive = true
+                    settleJob?.cancel()
+                    settleJob = scope.launch { dragState.animateTo(InsightsPaneAnchor.Open, animation) }
+                }
+            }
             LaunchedEffect(enabled) {
                 if (!enabled && paneActive) dismiss()
             }

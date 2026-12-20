@@ -2,6 +2,8 @@ package io.github.mangi.nexo.ui.screens.tasks
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,11 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,9 +44,18 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.control.NexoAppControlEvents
 import io.github.mangi.nexo.fork.tasks.*
 import io.github.mangi.nexo.ui.components.*
+import io.github.mangi.nexo.ui.markdown.MarkdownImage
+import io.github.mangi.nexo.ui.markdown.MarkdownImageBlock
 import io.github.mangi.nexo.ui.markdown.MarkdownTone
 import io.github.mangi.nexo.ui.markdown.StaticMarkdown
+import io.github.zhh_lgtm.nexo.ui.automation.BriefingTopics
+import io.github.zhh_lgtm.nexo.ui.automation.briefingBodyWithoutDuplicateTopics
+import io.github.zhh_lgtm.nexo.ui.automation.isSafeBriefingWebUrl
+import androidx.compose.ui.platform.LocalUriHandler
+import org.json.JSONException
+import org.json.JSONObject
 import io.github.mangi.nexo.ui.navigation.AppRoute
+import io.github.zhh_lgtm.nexo.ui.automation.ProactiveBriefingDialog
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import java.time.Instant
 import java.time.ZoneId
@@ -80,6 +88,11 @@ internal fun ProactiveAssistantScreen(
     }
 
     val allProposals by remember(repository) { repository.observeActive() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val digestHistory by remember(repository) { repository.observeDigestHistory() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pastDigests = remember(digestHistory, allProposals) {
+        val activeIds = allProposals.map { it.id }.toSet()
+        digestHistory.filterNot { it.id in activeIds }
+    }
     val (primaryProposals, silentBatchProposals) = remember(allProposals) { groupInboxProposals(allProposals) }
 
     val settings by remember(governance) { governance.observeSettings() }.collectAsStateWithLifecycle(initialValue = governance.settings())
@@ -361,6 +374,21 @@ internal fun ProactiveAssistantScreen(
             }
         }
 
+        if (pastDigests.isNotEmpty()) {
+            item(key = "muse_digest_history_title") {
+                NexoSettingsSmallTitle(text = "简报历史", modifier = Modifier.padding(start = 20.dp))
+            }
+            pastDigests.forEach { proposal ->
+                item(key = "muse_digest_history:${proposal.id}") {
+                    NexoCompactAction(
+                        text = proposal.title,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        onClick = { activeDigest = digestFromHistory(proposal) },
+                    )
+                }
+            }
+        }
+
         item(key = "muse_group_basic_title") {
             NexoSettingsSmallTitle(text = "基础播报", modifier = Modifier.padding(start = 4.dp))
         }
@@ -452,13 +480,11 @@ internal fun ProactiveAssistantScreen(
     }
 
     activeDigest?.let { digest ->
-        NexoWindowDialog(show = true, title = digest.title, onDismissRequest = { activeDigest = null }) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                ) {
-                    StaticMarkdown(content = digest.body, tone = MarkdownTone.Answer)
-                }
+        ProactiveBriefingDialog(
+            title = digest.title,
+            onDismiss = { activeDigest = null },
+            content = { BriefingContent(digest) },
+            actions = {
                 MiuixDialogActions(
                     confirmText = "去对话安排",
                     cancelText = "关闭",
@@ -469,8 +495,8 @@ internal fun ProactiveAssistantScreen(
                         dispatchPrompt(prompt, null)
                     },
                 )
-            }
-        }
+            },
+        )
     }
 
     editingDigestTime?.let { period ->
@@ -573,7 +599,7 @@ private fun MuseBasicBroadcastGroup(
         NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
         NexoSettingsArrowPreference(
             title = "推送方式",
-            summary = settings.digestDeliveryChannel.label,
+            summary = if (settings.digestDeliveryChannel.sendsNotification) DigestDeliveryChannel.NOTIFICATION_ONLY.label else DigestDeliveryChannel.CARD_ONLY.label,
             enabled = settings.enabled,
             onClick = onDeliveryChannelClick,
         )
@@ -741,4 +767,47 @@ private fun MuseProposalCard(
             }
         }
     }
+}
+
+internal fun digestFromHistory(proposal: ProactiveProposalEntity): ProactiveUiAction.OpenDigest {
+    val body = try {
+        formatDigestBody(proposal, JSONObject(proposal.actionPayloadJson))
+    } catch (_: JSONException) {
+        proposal.shortSummary
+    }
+    return ProactiveUiAction.OpenDigest(proposal.title, body, proposal.actionPayloadJson)
+}
+
+@Composable
+internal fun BriefingContent(digest: ProactiveUiAction.OpenDigest) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    var linkError by remember { mutableStateOf(false) }
+    StaticMarkdown(content = briefingBodyWithoutDuplicateTopics(digest.body, digest.payloadJson), tone = MarkdownTone.Answer)
+    BriefingTopics(
+        payload = digest.payloadJson,
+        onOpenLink = { url ->
+            try { uriHandler.openUri(url); linkError = false } catch (_: Exception) { linkError = true }
+        },
+        onOpenAttachment = { value ->
+            try {
+                val uri = Uri.parse(value)
+                if (uri.scheme == "content") {
+                    context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, context.contentResolver.getType(uri) ?: "application/octet-stream")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    })
+                } else if (isSafeBriefingWebUrl(value)) {
+                    uriHandler.openUri(value)
+                } else {
+                    throw IllegalArgumentException("Unsupported attachment URI")
+                }
+                linkError = false
+            } catch (_: Exception) {
+                linkError = true
+            }
+        },
+        image = { uri, title -> MarkdownImageBlock(MarkdownImage(offset = 0, url = uri, alt = title)) },
+    )
+    if (linkError) top.yukonga.miuix.kmp.basic.Text("链接或附件无法打开")
 }

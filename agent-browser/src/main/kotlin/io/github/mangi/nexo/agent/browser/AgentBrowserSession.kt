@@ -49,6 +49,7 @@ class AgentBrowserSession(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val operationLock = ReentrantLock()
+    private val manual = BrowserManualControl()
     private val registryLock = ReentrantLock()
     private val tabLocks = ConcurrentHashMap<String, ReentrantLock>().apply { put(FIRST_TAB_ID, operationLock) }
     private val interrupted = AtomicBoolean(false)
@@ -109,8 +110,11 @@ class AgentBrowserSession(
         checkCancellation: () -> Unit = {},
         localPreviewResolver: BrowserLocalPreviewResolver? = null,
     ): BrowserToolResult {
-        if (!args.optString("action").trim().equals("open_for_user", ignoreCase = true)) agentTakeoverPending = false
-        val result = executeInternal(context, args, false, runId, checkCancellation, localPreviewResolver)
+        val handoffAction = args.optString("action").trim().equals("open_for_user", ignoreCase = true)
+        val result = manual.aroundAgentAction(handoffAction, checkCancellation) {
+            if (!handoffAction) agentTakeoverPending = false
+            executeInternal(context, args, false, runId, checkCancellation, localPreviewResolver)
+        }
         if (runCatching { JSONObject(result.content).optBoolean("ok", false) }.getOrDefault(false) && toolCallId.isNotBlank()) {
             runCatching { callOnMain { lastAgentRunId = runId.takeIf(String::isNotBlank); lastAgentToolCallId = toolCallId; publishSnapshotOnMain() } }
         }
@@ -220,10 +224,11 @@ class AgentBrowserSession(
     private fun interruptCurrentAction(force: Boolean) { if (force || !activeActionIsUserInitiated) { markInterruptedState(force); runOnMain { stopInterruptedTabsOnMain(force) } } }
     private fun interruptCurrentActionOnMain(force: Boolean) { if (force || !activeActionIsUserInitiated) { markInterruptedState(force); stopInterruptedTabsOnMain(force) } }
 
-    fun attachTo(container: ViewGroup, hostContext: Context) {
+    fun attachTo(container: ViewGroup, hostContext: Context, manualTakeover: Boolean = false) {
         if (closed) return
         initialize(hostContext)
         val wasControlling = userControlActive; userControlActive = true
+        manual.set(manualTakeover)
         runOnMain {
             if (!wasControlling) interruptCurrentActionOnMain(force = true)
             syncMirrorFromReflection()
@@ -239,6 +244,7 @@ class AgentBrowserSession(
             val wasControlling = userControlActive; userControlActive = false; agentTakeoverPending = false
             if (wasControlling) interruptCurrentActionOnMain(force = true)
             tabManager.detachContainer(container, appContext); publishSnapshotOnMain(); onIdle()
+            manual.set(false)
         }
     }
 
@@ -780,21 +786,8 @@ class AgentBrowserSession(
         }
     }
 
-    private fun tryLockAllOnMain(): List<ReentrantLock>? {
-        val acquired = mutableListOf<ReentrantLock>()
-        if (!registryLock.tryLock()) return null
-        acquired += registryLock
-        val ids = (tabLocks.keys + tabManager.allTabs().map { it.tabId } + FIRST_TAB_ID).distinct().sorted()
-        for (id in ids) {
-            val l = lockForTab(id)
-            if (!l.tryLock()) {
-                acquired.asReversed().forEach(ReentrantLock::unlock)
-                return null
-            }
-            acquired += l
-        }
-        return acquired
-    }
+    private fun tryLockAllOnMain() = manual.tryAcquireAll(registryLock,
+        { tabLocks.keys + tabManager.allTabs().map { it.tabId } + FIRST_TAB_ID }, ::lockForTab)
 
     private fun <T> callOnMain(timeoutMs: Long = JAVASCRIPT_TIMEOUT_MS, block: () -> T): T =
         callOnBrowserMain(mainHandler, timeoutMs, block)

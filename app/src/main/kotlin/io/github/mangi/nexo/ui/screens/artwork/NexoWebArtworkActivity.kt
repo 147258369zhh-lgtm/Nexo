@@ -1,7 +1,12 @@
 package io.github.mangi.nexo.ui.screens.artwork
 
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.mangi.nexo.data.repository.ChatArtifactVersions
+import io.github.mangi.nexo.data.repository.VerifiedArtifactFiles
+import io.github.mangi.nexo.ui.components.artworkHtml
+import io.github.mangi.nexo.ui.components.classifyRichCodeBlock
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactCanvasSurface
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactSelection
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -35,7 +40,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -45,19 +49,14 @@ import androidx.lifecycle.lifecycleScope
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.repository.AppearanceSettingsRepository
 import io.github.mangi.nexo.ui.app.AgentAppTheme
-import io.github.mangi.nexo.ui.components.MiuixBackButton
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.OfflineWebLibInterceptor
-import io.github.mangi.nexo.ui.components.nexoPageAtmosphere
-import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import io.github.mangi.nexo.ui.screens.browser.AgentBrowserActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import top.yukonga.miuix.kmp.basic.Icon
-import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
@@ -97,7 +96,15 @@ open class NexoWebArtworkActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Artwork(bundle: NexoWebArtworkBundle) {
+    private fun Artwork(initial: NexoWebArtworkBundle) {
+        var bundle by remember { mutableStateOf(initial) }
+        var active by remember { mutableStateOf(intent.getStringExtra("sourceArtifact")) }
+        val versions by produceState(emptyList<String>(), initial.id) {
+            val id = active ?: return@produceState
+            try { value = withContext(Dispatchers.IO) { ChatArtifactVersions.siblings(this@NexoWebArtworkActivity, id) } }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; toast("版本记录不可用") }
+        }
+        val colors = io.github.mangi.nexo.ui.components.artworkPalette()
         var showSource by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         val source by produceState("", bundle.id) {
@@ -150,7 +157,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                 busy = true
                 try {
                     io.github.mangi.nexo.data.repository.WebArtworkExport.save(this@NexoWebArtworkActivity,
-                        bundle.id, intent.getStringExtra("sourceArtifact"), destination) { NexoWebArtworkStore.export(bundle, it) }
+                        bundle.id, active, destination) { NexoWebArtworkStore.export(bundle, it) }
                     toast("作品已保存，包含本地依赖资源")
                 }
                 catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; toast("作品保存失败") }
@@ -159,20 +166,25 @@ open class NexoWebArtworkActivity : ComponentActivity() {
         }
         BackHandler { if (showSource) showSource = false else finish() }
         SideEffect { webView?.apply { visibility = if (showSource) View.INVISIBLE else View.VISIBLE; if (showSource) pauseTimers() else resumeTimers() } }
-        Column(Modifier.fillMaxSize().nexoPageAtmosphere().safeDrawingPadding()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .nexoGlassSurface(cornerRadius = if (bundle.entry.endsWith(".html", true)) 26.dp else 22.dp, elevated = true)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiuixBackButton(onClick = { if (showSource) showSource = false else finish() })
-                NexoSingleLineText(bundle.title, Modifier.weight(1f),
-                    style = if (bundle.entry.endsWith(".html", true)) MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Normal) else MiuixTheme.textStyles.headline2)
+        val selection = active?.let { id ->
+            ArtifactSelection(versions, id) { next ->
+                if (!busy && next != id) lifecycleScope.launch {
+                    busy = true
+                    try {
+                        val updated = prepareVersion(this@NexoWebArtworkActivity, next, colors)
+                        pageError = null
+                        link = null
+                        bundle = updated
+                        active = next
+                        intent.putExtra("sourceArtifact", next).putExtra("bundle", updated.id)
+                    } catch (failure: Exception) {
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        toast("该版本已不可读取")
+                    } finally { busy = false }
+                }
+            }
+        }
+        ArtifactCanvasSurface(bundle.title, { finish() }, selection, actions = {
                 NexoCompactAction(text = if (showSource) "预览" else "源码", onClick = { showSource = !showSource })
                 NexoCompactAction(text = "", icon = NexoIcons.PhotoCamera, modifier = Modifier.semantics { contentDescription = "保存PNG截图" }, enabled = !busy && !showSource, onClick = { savePng.launch("Nexo-截图-${bundle.id.take(10)}.png") })
                 NexoCompactAction(text = "", icon = NexoIcons.Download, modifier = Modifier.semantics { contentDescription = "保存完整作品" }, enabled = !busy, onClick = { save.launch("Nexo-作品-${bundle.id.take(10)}.zip") })
@@ -192,13 +204,19 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                         finally { busy = false }
                     }
                 })
-            }
+        }) {
             pageError?.let { message -> Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
                 NexoCompactAction(text = "重试", onClick = { recreate() })
             } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(factory = { createWebView(bundle) }, modifier = Modifier.fillMaxSize())
+                key(bundle.id) {
+                    AndroidView(factory = { createWebView(bundle) }, modifier = Modifier.fillMaxSize(), onRelease = { view ->
+                        if (view === webView) webView = null
+                        view.stopLoading()
+                        view.destroy()
+                    })
+                }
                 if (showSource) SelectionContainer { Text(source, Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(16.dp),
                     style = MiuixTheme.textStyles.body2.copy(fontFamily = FontFamily.Monospace)) }
             }
@@ -304,17 +322,34 @@ open class NexoWebArtworkActivity : ComponentActivity() {
     private fun toast(text: String) = NexoNotice.show(this, text, NexoNotice.SHORT)
     override fun onResume() { super.onResume(); webView?.onResume(); webView?.resumeTimers() }
     override fun onPause() { webView?.onPause(); webView?.pauseTimers(); super.onPause() }
-    override fun onDestroy() { webView?.stopLoading(); webView?.destroy(); webView = null; super.onDestroy() }
+    override fun onDestroy() { webView?.stopLoading(); super.onDestroy() }
 
     companion object {
         private var profileSet = false
         suspend fun openSource(context: Context, source: String, language: String?) = open(context, NexoWebArtworkStore.prepareSource(context, source, language))
         suspend fun openArtifact(context: Context, artifactId: String) = open(context, NexoWebArtworkStore.prepareArtifact(context, artifactId), artifactId)
+        internal suspend fun openArtifact(context: Context, artifactId: String, colors: io.github.mangi.nexo.ui.components.ArtworkPalette) =
+            open(context, prepareVersion(context, artifactId, colors), artifactId)
+
+        private suspend fun prepareVersion(context: Context, id: String, colors: io.github.mangi.nexo.ui.components.ArtworkPalette) =
+            withContext(Dispatchers.IO) {
+                val access = VerifiedArtifactFiles(context)
+                val label = access.record(id)?.label ?: error("作品记录不存在")
+                val ext = label.substringAfterLast('.', "").lowercase()
+                val kind = classifyRichCodeBlock(ext, "x")
+                if (kind == null || ext in setOf("html", "htm", "xhtml", "svg")) {
+                    NexoWebArtworkStore.prepareArtifact(context, id)
+                } else {
+                    val html = artworkHtml(kind, access.readText(id), ext, colors)
+                    NexoWebArtworkStore.prepareSource(context, html, "html", label)
+                }
+            }
+
         private suspend fun open(context: Context, bundle: NexoWebArtworkBundle, sourceArtifact: String? = null) {
             val appearance = AppearanceSettingsRepository.settings()
             withContext(Dispatchers.Main) { context.startActivity(Intent(context, io.github.mangi.nexo.ui.screens.artwork.NexoWebArtworkActivity::class.java)
                 .putExtra("bundle", bundle.id).putExtra("sourceArtifact", sourceArtifact).putExtra("appearance", Json.encodeToString(AppearanceSettings.serializer(), appearance))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
         }
     }
 }

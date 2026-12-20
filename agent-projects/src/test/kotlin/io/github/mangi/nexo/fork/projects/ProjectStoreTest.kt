@@ -67,6 +67,17 @@ class ProjectStoreTest {
                 store.bindSubjectIfUnchanged(context, projectId, candidate)
             }.exceptionOrNull()
             assertEquals("BINDING_CHANGED", (stale as ProjectException).code)
+            store.bindSubject(context, projectId, ProjectSubjectType.MEETING, "meeting")
+            assertEquals(1, store.unbindProjectConversations(context, projectId))
+            assertEquals(null, db.projects().binding(type, candidate.id))
+            assertEquals(projectId, db.projects().binding(ProjectSubjectType.MEETING, "meeting")?.projectId)
+            assertEquals(projectId, db.projects().project(projectId)?.id)
+            val id = store.createBoundConversation(context, projectId, false)
+            assertTrue(db.conversations().conversationExists(id))
+            assertEquals(projectId, db.projects().binding(type, id)?.projectId)
+            val before = store.subjectOptions(context)
+            assertTrue(runCatching { store.createBoundConversation(context, "missing", true) }.isFailure)
+            assertEquals(before, store.subjectOptions(context))
         } finally {
             db.close()
         }

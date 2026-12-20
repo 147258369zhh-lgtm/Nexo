@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,8 +58,8 @@ import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
-import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import io.github.mangi.nexo.ui.components.nexoGlassSwitchColors
+import io.github.zhh_lgtm.nexo.ui.automation.ProactiveBriefingDialog
 import io.github.zhh_lgtm.nexo.ui.automation.AutomationCardChrome
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Switch
@@ -298,24 +295,11 @@ internal fun ProactiveInboxSection(
     }
 
     activeDigest?.let { digest ->
-        NexoWindowDialog(
-            show = true,
+        ProactiveBriefingDialog(
             title = digest.title,
-            onDismissRequest = { activeDigest = null },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = digest.body,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                )
+            onDismiss = { activeDigest = null },
+            content = { BriefingContent(digest) },
+            actions = {
                 MiuixDialogActions(
                     confirmText = "去对话",
                     cancelText = "关闭",
@@ -326,8 +310,8 @@ internal fun ProactiveInboxSection(
                         dispatchChatPrompt(prompt, null)
                     },
                 )
-            }
-        }
+            },
+        )
     }
 }
 

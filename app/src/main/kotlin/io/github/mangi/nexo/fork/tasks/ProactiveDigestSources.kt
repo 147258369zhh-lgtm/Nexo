@@ -62,6 +62,27 @@ internal fun digestDelivery(context: Context, automatic: Boolean = true) =
         db.withTransaction { write(db.conversationDao()) }
     }
 
+internal fun productionDigestDelivery(context: Context, automatic: Boolean): ProactiveDigestDelivery {
+    val notifications = ProactiveNotifications(R.drawable.ic_notification) { app, _ ->
+        NexoUiContract.launchIntent(app, NexoUiContract.ACTION_OPEN_PROACTIVE_ASSISTANT)
+    }
+    val legacy = DefaultProactiveDigestDelivery(context, automatic, notifications) { app, write ->
+        val db = NexoDatabase.get(app)
+        db.withTransaction { write(db.conversationDao()) }
+    }
+    return object : ProactiveDigestDelivery by legacy {
+        override val supportsDedicatedChat = false
+
+        override suspend fun deliverToDedicatedChat(
+            period: ProactiveDigestPeriod, title: String, markdownBody: String, nowMs: Long,
+        ): Boolean = false
+
+        override fun postDigestNotification(
+            period: ProactiveDigestPeriod, title: String, summary: String, fullBody: String, openDigestChat: Boolean,
+        ): Boolean = legacy.postDigestNotification(period, title, summary, fullBody, false)
+    }
+}
+
 internal class DeviceProactiveContext(context: Context) : DefaultProactiveContextDataSource(
     context,
     triggers = AutomationTriggers,

@@ -45,7 +45,12 @@ import kotlinx.serialization.json.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactCanvas
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactSelection
+import io.github.mangi.nexo.data.repository.NexoArtifactMedia
+import io.github.mangi.nexo.ui.markdown.MarkdownTone
+import io.github.mangi.nexo.ui.markdown.StaticMarkdown
+import io.github.mangi.nexo.ui.markdown.NexoCodePartContent
 
 internal enum class DocumentCardKind(val badge: String, val typeLabel: String, val accentHex: Long) {
     PDF("PDF", "PDF 文档", 0xFFD9383A),
@@ -204,7 +209,11 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
             }
         }
     }
-    if (preview) NexoBoundedFilePreview(source, { preview = false })
+    if (preview) {
+        val id = source.artifactId
+        if (id == null) NexoBoundedFilePreview(source, { preview = false })
+        else SubjectArtifactPreview(id) { preview = false }
+    }
 }
 
 private fun fileSize(bytes: Long) = when { bytes >= 1024 * 1024 -> "%.1f MiB".format(bytes / 1048576.0); bytes >= 1024 -> "%.1f KiB".format(bytes / 1024.0); else -> "$bytes B" }
@@ -219,9 +228,24 @@ private sealed interface FilePreview {
 }
 
 @Composable
-internal fun NexoBoundedFilePreview(source: NexoAttachmentSource, dismiss: () -> Unit) {
+internal fun NexoBoundedFilePreview(source: NexoAttachmentSource, dismiss: () -> Unit, versions: ArtifactSelection? = null) {
+    val ext = source.label.substringAfterLast('.', "").lowercase()
+    val media = NexoArtifactMedia.kind(source.mime, source.label)
+    if (classifyRichCodeBlock(ext, "x") != null || media == NexoArtifactMedia.Kind.HTML || source.mime == "image/svg+xml") {
+        IsolatedArtworkPreview(source, dismiss)
+        return
+    }
+    if (media in setOf(NexoArtifactMedia.Kind.IMAGE, NexoArtifactMedia.Kind.AUDIO, NexoArtifactMedia.Kind.VIDEO) ||
+        isOfficeDocumentKind(classifyDocumentKind(source.mime, source.label))) {
+        ArtifactCanvas(source.label, dismiss, versions) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                NexoAttachmentContent(source, Modifier.fillMaxWidth())
+            }
+        }
+        return
+    }
     if (classifyDocumentKind(source.mime, source.label) == DocumentCardKind.PDF) {
-        NexoPdfNativePreview(source, dismiss)
+        NexoPdfNativePreview(source, dismiss, versions)
         return
     }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -234,14 +258,14 @@ internal fun NexoBoundedFilePreview(source: NexoAttachmentSource, dismiss: () ->
             catch (failure: Exception) { FilePreview.Failure(failure.message ?: "文件预览不可用，仍可保存或外部打开") }
         }
     }
-    WindowDialog(show = true, title = source.label, onDismissRequest = dismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+    ArtifactCanvas(source.label, dismiss, versions) {
+        Column(Modifier.fillMaxSize()) {
             when (val content = preview) {
                 null -> Text("正在读取有界预览", Modifier.padding(12.dp))
                 is FilePreview.Csv -> {
                     Text("CSV 只读预览 · ${content.rows.size} 行${if (content.limited) "，达到预览限额" else ""}", style = MiuixTheme.textStyles.footnote2)
                     val columns = content.rows.maxOfOrNull { it.size } ?: 1
-                    Box(Modifier.fillMaxWidth().height(420.dp).horizontalScroll(rememberScrollState())) {
+                    Box(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState())) {
                         LazyColumn(Modifier.width((columns.coerceAtMost(128) * 148).dp)) {
                             items(count = content.rows.size, key = { row -> "csv_row_$row" }) { row -> Row {
                                 repeat(columns.coerceAtMost(128)) { column -> SelectionContainer {
@@ -252,17 +276,25 @@ internal fun NexoBoundedFilePreview(source: NexoAttachmentSource, dismiss: () ->
                         }
                     }
                 }
-                is FilePreview.Json -> LazyColumn(Modifier.fillMaxWidth().height(440.dp)) { item(key = "json_root") { JsonBranch("根", content.root, 0) } }
+                is FilePreview.Json -> LazyColumn(Modifier.fillMaxSize()) { item(key = "json_root") { JsonBranch("根", content.root, 0) } }
                 is FilePreview.Archive -> {
                     Text("ZIP 只读目录；不会解压或执行${if (content.limited) " · 目录已截断" else ""}", style = MiuixTheme.textStyles.footnote2)
-                    LazyColumn(Modifier.fillMaxWidth().height(420.dp)) {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         itemsIndexed(content.entries, key = { index, entry -> "zip_${index}_$entry" }) { _, entry ->
                             SelectionContainer { Text(entry, Modifier.padding(6.dp), style = MiuixTheme.textStyles.footnote1) }
                         }
                     }
                 }
                 is FilePreview.Text -> {
-                    SelectionContainer { Text(content.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(8.dp), style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace)) }
+                    val body = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(8.dp)
+                    when {
+                        ext in setOf("md", "mdx", "markdown", "tex") -> StaticMarkdown(
+                            if (ext == "tex") "$$\n" + content.text + "\n$$" else content.text, MarkdownTone.Answer, body)
+                        ext.isBlank() || ext == "txt" -> SelectionContainer {
+                            Text(content.text, body, style = MiuixTheme.textStyles.footnote1)
+                        }
+                        else -> NexoCodePartContent(content.text, if (ext == "patch") "diff" else ext, body)
+                    }
                     Row {
                         NexoCompactAction(text = "上一页", enabled = page > 0, onClick = { page-- })
                         Text("第 ${page + 1} 页", Modifier.align(Alignment.CenterVertically), style = MiuixTheme.textStyles.footnote2)
@@ -272,7 +304,6 @@ internal fun NexoBoundedFilePreview(source: NexoAttachmentSource, dismiss: () ->
                 is FilePreview.Bytes -> SelectionContainer { Text(content.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp), style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace)) }
                 is FilePreview.Failure -> Text(content.text, Modifier.padding(12.dp), style = MiuixTheme.textStyles.footnote1)
             }
-            NexoCompactAction(text = "关闭", onClick = dismiss)
         }
     }
 }
@@ -402,7 +433,7 @@ private data class PdfSession(val file: File, val pfd: ParcelFileDescriptor, val
 }
 
 @Composable
-private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> Unit) {
+private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> Unit, versions: ArtifactSelection?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
@@ -482,8 +513,8 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
         }
     }
 
-    NexoMediaPreviewWindow(onDismiss) {
-        Column(Modifier.fillMaxSize().background(Color(0xF2101318)).safeDrawingPadding()) {
+    ArtifactCanvas(source.label, onDismiss, versions) {
+        Column(Modifier.fillMaxSize().background(colors.surfaceContainer)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                     .nexoGlassSurface(cornerRadius = 20.dp, elevated = true)
@@ -491,7 +522,6 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                NexoSingleLineText(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1)
                 session?.let {
                     Text(
                         text = "${page + 1} / ${it.pageCount}",
@@ -507,9 +537,6 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                     }
                 }, minWidth = 36.dp, minHeight = 36.dp) {
                     Icon(NexoIcons.OpenInNew, "外部打开", Modifier.size(18.dp), tint = colors.onSurface)
-                }
-                IconButton(onClick = onDismiss, minWidth = 36.dp, minHeight = 36.dp) {
-                    Icon(NexoIcons.Close, "关闭预览", Modifier.size(20.dp), tint = colors.onSurface)
                 }
             }
             Box(

@@ -36,6 +36,57 @@ class BrowserNavigationHardeningTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun agentCallWaitsForUserToReturnBrowser() {
+        val session = AgentBrowserSession()
+        val container = FrameLayout(context)
+        session.attachTo(container, context, manualTakeover = true)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<BrowserToolResult> {
+                started.countDown()
+                session.execute(context, JSONObject().put("action", "tab_list"), "run", "")
+            }
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            org.junit.Assert.assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                result.get(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+            session.detachFrom(container)
+            assertTrue(JSONObject(result.get(2, java.util.concurrent.TimeUnit.SECONDS).content).getBoolean("ok"))
+        } finally {
+            session.detachFrom(container)
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun waitingAgentCallHonorsCancellation() {
+        val session = AgentBrowserSession()
+        val container = FrameLayout(context)
+        session.attachTo(container, context, manualTakeover = true)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<BrowserToolResult> {
+                session.execute(context, JSONObject().put("action", "tab_list"), "run", "call", {
+                    started.countDown()
+                    check(!cancelled.get()) { "cancelled" }
+                })
+            }
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            cancelled.set(true)
+            val failure = org.junit.Assert.assertThrows(java.util.concurrent.ExecutionException::class.java) {
+                result.get(2, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            assertTrue(failure.cause is IllegalStateException)
+        } finally {
+            session.detachFrom(container)
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun requiringAnEmptyPageDoesNotCreateWebView() {
         val session = AgentBrowserSession()
         session.initialize(context)

@@ -47,8 +47,10 @@ class WebDigestTopicBriefingProvider<T : Closeable>(
                     val title = item.optString("title").trim().take(80)
                     if (title.isBlank()) continue
                     val snippet = item.optString("snippet").trim().take(120)
-                    val url = item.optString("url").trim().take(240)
-                    add(DigestTopicHighlight(title = title, snippet = snippet, url = url))
+                    val rawUrl = item.optString("url").trim()
+                    val url = rawUrl.take(240)
+                    val media = if (rawUrl == url) reportLink(url) else emptyList()
+                    add(DigestTopicHighlight(title = title, snippet = snippet, url = url, media = media))
                     if (size >= 3) break
                 }
             }
@@ -59,6 +61,16 @@ class WebDigestTopicBriefingProvider<T : Closeable>(
         } else {
             DigestTopicBriefing.offlineFallback(topic)
         }
+    }
+
+    private fun reportLink(url: String): List<DigestMediaReference> {
+        val uri = try { java.net.URI(url) } catch (_: java.net.URISyntaxException) { return emptyList() }
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) {
+            return emptyList()
+        }
+        val format = uri.path.orEmpty().substringAfterLast('.', "").lowercase()
+        if (format !in setOf("pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx")) return emptyList()
+        return listOf(DigestMediaReference(DigestMediaType.ATTACHMENT, url, "查看报告 · " + format.uppercase()))
     }
 
     companion object {

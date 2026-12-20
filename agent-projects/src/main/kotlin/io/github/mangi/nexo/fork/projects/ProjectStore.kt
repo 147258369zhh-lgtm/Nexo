@@ -134,6 +134,9 @@ abstract class ProjectStore<DB : RoomDatabase>(
             .activeBinding(subjectType, subjectId)?.toModel()
     }
 
+    fun conversationBindings(context: Context): Flow<List<ProjectSubjectBindingEntity>> =
+        projectDao(databaseFor(context)).bindingsFlow(ProjectSubjectType.CONVERSATION)
+
     suspend fun bindingsForProject(context: Context, projectId: String): List<ProjectSubjectBinding> =
         projectDao(databaseFor(context)).bindingsForProject(projectId).map { it.toModel() }
 
@@ -155,6 +158,23 @@ abstract class ProjectStore<DB : RoomDatabase>(
             val projectId = bindings[item.type to item.id]?.projectId
             item.copy(projectId = projectId, projectName = projects[projectId]?.name)
         }
+    }
+
+    /** A project draft can be selected only after both rows are durable. */
+    suspend fun createBoundConversation(context: Context, projectId: String, thinking: Boolean): String {
+        val db = databaseFor(context)
+        val id = "conv-" + UUID.randomUUID()
+        db.withTransaction {
+            val dao = projectDao(db)
+            val project = dao.project(projectId) ?: throw ProjectException("PROJECT_NOT_FOUND")
+            if (project.archivedAt != null) throw ProjectException("PROJECT_NOT_ACTIVE")
+            val now = System.currentTimeMillis()
+            conversationDao(db).insertConversationRow(
+                io.github.mangi.nexo.data.db.ConversationEntity(id, "", thinking, createdAt = now, updatedAt = now),
+            )
+            dao.upsertBinding(ProjectSubjectBindingEntity(projectId, ProjectSubjectType.CONVERSATION, id, now, now))
+        }
+        return id
     }
 
     suspend fun bindSubjectIfUnchanged(context: Context, projectId: String, option: ProjectSubjectOption) {
@@ -184,6 +204,10 @@ abstract class ProjectStore<DB : RoomDatabase>(
         requireSubject(subjectType, subjectId)
         projectDao(databaseFor(context)).deleteBinding(subjectType, subjectId)
     }
+
+    /** Remove conversation associations while retaining the project and all workspace files. */
+    suspend fun unbindProjectConversations(context: Context, projectId: String): Int =
+        projectDao(databaseFor(context)).deleteBindingsForProject(projectId, ProjectSubjectType.CONVERSATION)
 
     suspend fun rename(context: Context, projectId: String, name: String, now: Long = System.currentTimeMillis()) {
         val normalized = normalizeName(name)

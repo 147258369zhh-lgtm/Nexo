@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface ProactiveUiAction {
-    data class OpenDigest(val title: String, val body: String) : ProactiveUiAction
+    data class OpenDigest(val title: String, val body: String, val payloadJson: String = "{}") : ProactiveUiAction
     data class LaunchChatPrompt(val prompt: String, val attachmentUri: String? = null) : ProactiveUiAction
     data class OpenPluginPage(val pluginId: String, val page: String = "") : ProactiveUiAction
 }

@@ -8,9 +8,20 @@ import android.content.Context
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.nexo.fork.projects.ProjectRepository
+import io.github.mangi.nexo.fork.projects.ProjectDevelopment
+import io.github.mangi.nexo.fork.projects.gitForConversation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,18 +75,26 @@ internal fun NavEntryBuilder.registerHomeDestination(
         insightArtifactPreview?.let { id ->
             SubjectArtifactPreview(id) { insightArtifactPreview = null }
         }
+        val projects by remember(context) { ProjectRepository.projects(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
+        val bindings by remember(context) { ProjectRepository.conversationBindings(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
+        val projectId = bindings.firstOrNull { it.subjectId == insightConversationId }?.projectId
+        val project = projects.firstOrNull { it.id == projectId && it.archivedAt == null }
         val homeGestureAppearance = LocalAppearanceSettings.current.normalized()
         val homeModeSwipeEnabled = homeGestureAppearance.homeModeSwipeEnabled
+        var projectOpenRequest by remember(insightConversationId) { androidx.compose.runtime.mutableIntStateOf(0) }
         ConversationInsightsPaneScaffold(
             subjectKey = if (insightMeetingRoomId.isNotBlank()) "meeting:$insightMeetingRoomId" else "chat:$insightConversationId",
             enabled = controller.backStack.lastOrNull() == AppRoute.Home && !controller.conversationPaneOpen,
+            openRequest = projectOpenRequest,
             topDeadZoneFraction = if (homeModeSwipeEnabled) {
                 HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION
             } else {
                 HomeSwipeGesturePolicy.INSIGHTS_NO_MODE_SWITCH_TOP_FRACTION
             },
             paneContent = { dismiss ->
-                ConversationInsightsScreen(
+                if (project != null && insightMeetingRoomId.isBlank()) {
+                    ProjectWorkbenchHost(insightConversationId, project, agentState.modelPickerState.selectedModel?.id, dismiss) { insightArtifactPreview = it }
+                } else ConversationInsightsScreen(
                     conversationId = insightConversationId,
                     meetingRoomId = insightMeetingRoomId,
                     onBack = dismiss,
@@ -195,6 +214,22 @@ internal fun NavEntryBuilder.registerHomeDestination(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
+                        Column(Modifier.fillMaxSize()) {
+                            if (project != null) {
+                                var summary by remember(insightConversationId, project.id) { mutableStateOf("读取中…") }
+                                LaunchedEffect(project.id, insightConversationId, agentState.homeState.isStreaming, insightPaneActive) {
+                                    if (!insightPaneActive && !agentState.homeState.isStreaming) {
+                                        summary = try {
+                                            val git = checkNotNull(ProjectRepository.gitForConversation(context, insightConversationId))
+                                            ProjectDevelopment.statusLabel(git.viewStatus().first)
+                                        } catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { "Git 待检查" }
+                                    }
+                                }
+                                NexoSingleLineText("${project.name} · $summary", Modifier.fillMaxWidth().height(28.dp)
+                                    .clickable { projectOpenRequest++ }.padding(horizontal = 12.dp), active = true,
+                                    style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.footnote1)
+                            }
                         AgentHomeScreen(
                             state = agentState.homeState,
                             modelPickerState = agentState.modelPickerState,
@@ -238,6 +273,7 @@ internal fun NavEntryBuilder.registerHomeDestination(
                                 insightPaneActive ||
                                 controller.backStack.lastOrNull() != AppRoute.Home,
                         )
+                        }
                     }
                 }
             }

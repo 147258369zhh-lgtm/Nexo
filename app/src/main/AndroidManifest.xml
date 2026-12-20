@@ -301,7 +301,7 @@
             android:name="io.github.mangi.nexo.ui.screens.artwork.NexoWebArtworkActivity"
             android:exported="false"
             android:process=":artwork"
-            android:theme="@style/Theme.Nexo" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name="io.github.mangi.nexo.agent.voice.NexoVoiceAssistActivity"

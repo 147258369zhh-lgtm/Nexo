@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_finish_takeover">Finish login / return to chat</string>
+    <string name="browser_return_to_agent">Return control to AI</string>
     <string name="browser_scan_qr">Scan QR code</string>
     <string name="browser_qr_camera">Use camera</string>
     <string name="browser_qr_album">Choose image</string>

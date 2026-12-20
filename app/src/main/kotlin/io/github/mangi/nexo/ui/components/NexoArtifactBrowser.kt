@@ -66,7 +66,7 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                     records != null -> records
                     subjectType != null && subjectId != null -> ledger.forSubject(subjectType, subjectId)
                     projectId != null -> ledger.forProject(projectId)
-                    else -> ledger.list(200)
+                    else -> ledger.list(Int.MAX_VALUE)
                 }
                 val names = mutableMapOf<Pair<String, String>, String>()
                 if (loadedRecords.any { it.subjectType in setOf("conversation", "meeting") && it.subjectId != null }) {
@@ -125,9 +125,11 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
         error = null
         try { refresh() } finally { busy = false }
     }
+    var preview by remember(subjectType, subjectId, projectId) { mutableStateOf<String?>(null) }
+    preview?.let { SubjectArtifactPreview(it) { preview = null } }
     val pendingApproval by io.github.mangi.nexo.agent.control.NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
     val pendingInputs by io.github.mangi.nexo.agent.runtime.RunUserInput.pending.collectAsStateWithLifecycle()
-    WindowDialog(show = pendingApproval == null && pendingInputs.isEmpty(), title = title ?: stringResource(R.string.projects_artifacts_title), onDismissRequest = onDismiss) {
+    WindowDialog(show = preview == null && pendingApproval == null && pendingInputs.isEmpty(), title = title ?: stringResource(R.string.projects_artifacts_title), onDismissRequest = onDismiss) {
         val scheme = MiuixTheme.colorScheme
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -149,7 +151,7 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                     Modifier.padding(vertical = 20.dp), style = MiuixTheme.textStyles.body2, color = scheme.onSurfaceVariantSummary) }
                 items(if (loaded) files else emptyList(), key = { it.id }) { file ->
                     Row(Modifier.fillMaxWidth().background(scheme.surfaceContainer, RoundedCornerShape(8.dp))
-                        .clickable(enabled = !busy && file.status == ArtifactStatus.VERIFIED) { action { access.launch(file.id) } }
+                        .clickable(enabled = !busy && file.status == ArtifactStatus.VERIFIED) { preview = file.id }
                         .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(NexoIcons.MirroredInsertDriveFile, null, Modifier.size(21.dp), tint = scheme.primary)
@@ -173,6 +175,9 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                             Text(listOfNotNull(source, sourceName, created).joinToString(" · "),
                                 style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { action { access.launch(file.id) } }, enabled = !busy && file.status == ArtifactStatus.VERIFIED) {
+                            Icon(NexoIcons.OpenInNew, "外部打开", Modifier.size(18.dp), tint = scheme.primary)
                         }
                         IconButton(onClick = { action { access.launch(file.id, share = true) } }, enabled = !busy && file.status == ArtifactStatus.VERIFIED) {
                             Icon(NexoIcons.Share, stringResource(R.string.artifact_browser_share), Modifier.size(18.dp), tint = scheme.primary)

@@ -44,6 +44,9 @@ interface ProjectDao {
     @Query("SELECT * FROM project_subject_bindings WHERE project_id = :projectId ORDER BY subject_type, subject_id")
     suspend fun bindingsForProject(projectId: String): List<ProjectSubjectBindingEntity>
 
+    @Query("SELECT * FROM project_subject_bindings WHERE subject_type = :subjectType")
+    fun bindingsFlow(subjectType: String): Flow<List<ProjectSubjectBindingEntity>>
+
     @Query("SELECT * FROM project_subject_bindings")
     suspend fun allBindings(): List<ProjectSubjectBindingEntity>
 
@@ -58,6 +61,9 @@ interface ProjectDao {
 
     @Query("DELETE FROM project_subject_bindings WHERE subject_type = :subjectType AND subject_id = :subjectId")
     suspend fun deleteBinding(subjectType: String, subjectId: String): Int
+
+    @Query("DELETE FROM project_subject_bindings WHERE project_id = :projectId AND subject_type = :subjectType")
+    suspend fun deleteBindingsForProject(projectId: String, subjectType: String): Int
 
     @Query("UPDATE projects SET name = :name, updated_at = :now WHERE id = :projectId")
     suspend fun rename(projectId: String, name: String, now: Long): Int

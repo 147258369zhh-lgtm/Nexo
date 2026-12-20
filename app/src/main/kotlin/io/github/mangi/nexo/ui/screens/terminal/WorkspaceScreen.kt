@@ -181,6 +181,10 @@ private fun WorkspaceScreenContent(
     val archiveSettings by remember(context.applicationContext) {
         GeneratedFilesArchiveSettingsStore.observe(context.applicationContext)
     }.collectAsStateWithLifecycle(initialValue = initialArchiveSettings)
+    var showAllArtifacts by remember { mutableStateOf(false) }
+    var artifactId by remember { mutableStateOf<String?>(null) }
+    if (showAllArtifacts) io.github.mangi.nexo.ui.components.NexoArtifactBrowser(projectId = projectId) { showAllArtifacts = false }
+    artifactId?.let { io.github.mangi.nexo.ui.components.SubjectArtifactPreview(it) { artifactId = null } }
     var artifacts by remember { mutableStateOf<List<ArtifactRecord>>(emptyList()) }
 
     fun reportError(error: Throwable) {
@@ -295,8 +299,8 @@ private fun WorkspaceScreenContent(
     LaunchedEffect(filesSelected, revision, initialPath, projectId) {
         if (!filesSelected) return@LaunchedEffect
         try {
-            artifacts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { artifactStore.list().filter {
-                it.location == "workspace" && (projectId == null || it.projectId == projectId) &&
+            artifacts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { artifactStore.list(Int.MAX_VALUE).filter {
+                (initialPath.isEmpty() || it.location == "workspace") && (projectId == null || it.projectId == projectId) &&
                     (initialPath.isEmpty() || it.path.startsWith("$initialPath/"))
             } }
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -808,6 +812,7 @@ private fun WorkspaceScreenContent(
             item(key = "workspace-artifacts") {
                 SmallTitle("最近成果")
                 Card(Modifier.padding(horizontal = pageHorizontal).padding(bottom = 12.dp)) {
+                    if (initialPath.isEmpty()) ArrowPreference(title = "全部成果", onClick = { showAllArtifacts = true })
                     artifacts.take(5).forEach { artifact ->
                         val status = when (artifact.status) {
                             ArtifactStatus.VERIFIED -> stringResource(R.string.capability_workspace_artifact_verified)
@@ -817,14 +822,7 @@ private fun WorkspaceScreenContent(
                         ArrowPreference(
                             title = artifact.label,
                             summary = "${artifact.path} · $status",
-                            onClick = {
-                                previewTarget = WorkspaceEntry(
-                                    path = artifact.path,
-                                    name = artifact.label.ifBlank { artifact.path.substringAfterLast('/') },
-                                    directory = false,
-                                    size = 0L,
-                                )
-                            },
+                            onClick = { artifactId = artifact.id },
                         )
                     }
                 }

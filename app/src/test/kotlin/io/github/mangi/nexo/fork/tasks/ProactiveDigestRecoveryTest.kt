@@ -11,11 +11,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +86,34 @@ class ProactiveDigestRecoveryTest {
         assertTrue(dao.hasMessage(id, "digest-morning-$now"))
     }
 
+    @Test fun productionDeliveryKeepsDigestInHistoryWithoutCreatingChat() = runBlocking(Dispatchers.IO) {
+        val governance = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone })
+        governance.setDigestDeliveryChannel(DigestDeliveryChannel.CHAT_ONLY)
+        val repository = ProactiveProposalRepository(context, clock = { now }, governance = governance)
+        val delivery = productionDigestDelivery(context, true)
+        assertFalse(delivery.supportsDedicatedChat)
+        val watcher = ProactiveContextWatcher(
+            repository, source, { now }, { zone }, digestDelivery = delivery,
+        )
+        val proposal = requireNotNull(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, now))
+        assertTrue(repository.observeDigestHistory().first().any { it.id == proposal.id })
+        assertEquals(0, NexoDatabase.get(context).conversationDao().messageCount(
+            DefaultProactiveDigestDelivery.DIGEST_CONVERSATION_ID,
+        ))
+    }
+
+    @Test fun digestHistoryIncludesMoreThanFiftyEntries() = runBlocking(Dispatchers.IO) {
+        val dao = io.github.mangi.nexo.storage.NexoAutomationDatabase.get(context).proactiveProposalDao()
+        repeat(60) { index ->
+            dao.insert(ProactiveProposalEntity(
+                id = "history-$index", dedupKey = "history-$index", category = "DIGEST", urgency = "NORMAL",
+                deliveryMode = "CARD_ONLY", status = "EXECUTED", title = "简报", shortSummary = "摘要",
+                actionType = ProactiveActions.ACTION_OPEN_DIGEST, createdAt = index.toLong(),
+            ))
+        }
+        assertEquals(60, ProactiveProposalRepository(context).observeDigestHistory().first().size)
+    }
+
     @Test fun inboxReschedulesAfterWritesAndCyclesFromTheDisplayedSnapshot() {
         val governance = AttentionGovernanceEngine(context)
         val snapshots = mutableListOf<ProactiveGovernanceSettings>()
@@ -147,6 +177,26 @@ class ProactiveDigestRecoveryTest {
         assertNull(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, clock))
         title = "updated"
         assertTrue(watcher.compileAndSubmitDigest(ProactiveDigestPeriod.MORNING, clock) != null)
+    }
+
+    @Test fun openedDigestRemainsAvailableInHistory() = runBlocking(Dispatchers.IO) {
+        val repository = ProactiveProposalRepository(context, clock = { now })
+        val proposal = requireNotNull(repository.submit(ProactiveProposalDraft(
+            dedupKey = "digest-history",
+            category = ProactiveProposalCategory.DIGEST,
+            urgency = ProactiveProposalUrgency.NORMAL,
+            title = "简报",
+            shortSummary = "摘要",
+            actionType = ProactiveActions.ACTION_OPEN_DIGEST,
+            actionPayloadJson = """{"body":"正文","topicBriefings":[]}""",
+        )).proposal)
+        val result = repository.executeProposal(proposal.id) as ProactiveExecutionResult.Executed
+        val action = result.uiAction as ProactiveUiAction.OpenDigest
+        assertEquals(proposal.actionPayloadJson, action.payloadJson)
+        assertTrue(repository.observeActive().first().none { it.id == proposal.id })
+        val history = repository.observeDigestHistory().first()
+        assertEquals(proposal.id, history.single().id)
+        assertEquals(proposal.actionPayloadJson, history.single().actionPayloadJson)
     }
 
     @Test fun aSourceThatCancelsWithoutThrowingStopsTheNextRead() = runBlocking(Dispatchers.IO) {

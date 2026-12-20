@@ -18,7 +18,7 @@ internal class ProactiveDigestWorker(
     repository = { ctx, governance -> ProactiveProposalRepository(ctx, governance = governance) },
     dataSource = ::DeviceProactiveContext,
     topics = ::digestTopicProvider,
-    delivery = ::digestDelivery,
+    delivery = ::productionDigestDelivery,
     engagement = ::proactiveEngagementSource,
     scanRoutines = { ctx, at ->
         ProactiveRoutineInference.analyzeAndSubmitIfDue(

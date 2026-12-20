@@ -143,6 +143,12 @@ class ProjectGitSession(
         return path
     }
 
+    suspend fun viewStatus(): Pair<String, String?> {
+        val result = JSONObject(execute(JSONObject().put("action", "status")))
+        check(result.optBoolean("ok")) { result.optString("stderr").ifBlank { "无法读取 Git 状态" } }
+        return result.getString("stdout") to (result.opt("snapshot_id") as? String)
+    }
+
     suspend fun execute(args: JSONObject): String = withContext(Dispatchers.IO) {
         lock.withLock {
             check(enabled())

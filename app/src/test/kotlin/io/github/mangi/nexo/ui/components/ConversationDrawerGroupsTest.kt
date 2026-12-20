@@ -16,6 +16,19 @@ class ConversationDrawerGroupsTest {
     private fun chat(id: String, folder: String? = null, pinned: Boolean = false) =
         ConversationSummaryUi(id, id, "", "", mode = ConversationModeUi.Chat, folderId = folder, isPinned = pinned)
 
+    @Test fun projectGroupsUseLiveBindingsAndExcludeUnknownProjects() {
+        val groups = projectConversationGroups(
+            listOf(chat("one", null), chat("two", null), chat("three", null)),
+            mapOf("p" to "项目"), mapOf("one" to "p", "two" to "missing"),
+        )
+        assertEquals(1, groups.size)
+        assertEquals(ConversationDrawerSection.Project("p", "项目"), groups.single().section)
+        assertEquals(listOf("one"), groups.single().items.map { it.id })
+        val blocks = prepareChatDrawerBlocks(groups, emptySet(), setOf("project:p"), "")
+        assertEquals(1, blocks.size)
+        assertTrue(blocks.single() is PreparedChatDrawerBlock.SectionHeading)
+    }
+
     @Test fun emptyFoldersRemainVisibleAndNested() {
         val groups = emptyList<ConversationSummaryUi>().groupForDrawer(folders, archived = false)
         assertEquals(listOf("root", "other"), groups.map { (it.section as ConversationDrawerSection.Folder).folder.id })

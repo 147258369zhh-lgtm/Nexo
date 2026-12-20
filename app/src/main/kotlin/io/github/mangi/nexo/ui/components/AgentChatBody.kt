@@ -230,7 +230,19 @@ internal fun AgentChatBody(
 
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
-        Box(modifier = modifier.fillMaxSize()) {
+        val steps = remember(browserMessages, browserMessageKey, isStreaming, currentBrowserMessageId) {
+            if (isStreaming && browserMessageKey != null && currentBrowserMessageId != null) {
+                val prefix = browserMessageKey.first + "-tool-"
+                browserMessages.asReversed().asSequence().takeWhile { it !is UserMessageUi }
+                    .filterIsInstance<ToolActivityMessageUi>()
+                    .filter { it.toolName == "browser_use" && it.id.startsWith(prefix) }
+                    .take(6).toList().asReversed()
+            } else emptyList()
+        }
+        val active = browserSession != null && steps.isNotEmpty()
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val wide = active && maxWidth >= 840.dp
+            Row(Modifier.fillMaxSize()) {
             AgentChatScaffold(
             visibleMessages = visibleMessages,
             hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
@@ -309,15 +321,22 @@ internal fun AgentChatBody(
             onOpenMcp = onOpenMcp,
             onOpenTools = onOpenTools,
             onOpenSettings = onOpenSettings,
-            currentBrowserMessageId = currentBrowserMessageId,
+            currentBrowserMessageId = if (active) null else currentBrowserMessageId,
+            browserStage = {
+                if (active && !wide && browserSession != null) ChatBrowserStage(browserSession, steps, false, onOpenBrowser)
+            },
             hasEarlierMessages = hasEarlierMessages,
             messageStartIndex = messageStartIndex,
             historyLoadState = historyLoadState,
             onLoadEarlierMessages = onLoadEarlierMessages,
             onHistoryViewportChanged = onHistoryViewportChanged,
             pauseEmptyStage = pauseEmptyStage,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f),
         )
+            if (wide && browserSession != null) Box(Modifier.width(320.dp)) {
+                ChatBrowserStage(browserSession, steps, true, onOpenBrowser)
+            }
+            }
         }
     }
 }
@@ -389,6 +408,7 @@ private fun AgentChatScaffold(
     onOpenTools: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
     currentBrowserMessageId: String?,
+    browserStage: @Composable () -> Unit,
     hasEarlierMessages: Boolean,
     messageStartIndex: Int,
     historyLoadState: ConversationHistoryLoadState,
@@ -408,61 +428,64 @@ private fun AgentChatScaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
         bottomBar = {
-            AgentChatBottomBar(
-                messageBackdrop = messageBackdrop.takeIf { frostEnabled },
-                input = input,
-                modelPickerState = modelPickerState,
-                isCompacting = isCompacting,
-                contextUsage = contextUsage,
-                showContextUsage = hasMessages,
-                isStreaming = isStreaming,
-                isRunPaused = isRunPaused,
-                onToggleRunPause = onToggleRunPause,
-                reasoningEffort = reasoningEffort,
-                workflowMode = workflowMode,
-                selectedSkillIds = selectedSkillIds,
-                availableSkills = availableSkills,
-                onSelectedSkillIdsChange = onSelectedSkillIdsChange,
-                skillChoicesLoading = skillChoicesLoading,
-                skillChoicesLoadFailed = skillChoicesLoadFailed,
-                onRetrySkillChoices = onRetrySkillChoices,
-                workflowSnapshot = workflowSnapshot,
-                availableReasoningEfforts = availableReasoningEfforts,
-                pendingImages = pendingImages,
-                pendingFileReferences = pendingFileReferences,
-                queuedMessages = queuedMessages,
-                inputSyncVersion = inputSyncVersion,
-                onInputSyncApplied = onInputSyncApplied,
-                focusInputOnSync = focusInputOnSync,
-                messageEdit = messageEdit,
-                onSubmit = onSubmit,
-                onSubmitWithReceipt = onSubmitWithReceipt,
-                onSteerQueuedMessage = onSteerQueuedMessage,
-                onRecallQueuedMessage = onRecallQueuedMessage,
-                onRemoveQueuedMessage = onRemoveQueuedMessage,
-                onReasoningEffortChange = onReasoningEffortChange,
-                onWorkflowModeChange = onWorkflowModeChange,
-                onCompactContext = onCompactContext,
-                onConfigureContextBudget = onConfigureContextBudget,
-                canCompactContext = canCompactContext,
-                onModelSelected = onModelSelected,
-                onDirectMedia = onDirectMedia,
-                onStop = onStop,
-                onAttachImage = onAttachImage,
-                onRemoveImage = onRemoveImage,
-                onAttachFiles = onAttachFiles,
-                onAttachFolder = onAttachFolder,
-                onAttachFilePath = onAttachFilePath,
-                onRemoveFileReference = onRemoveFileReference,
-                onCancelMessageEdit = onCancelMessageEdit,
-                onNewConversation = {
-                    NexoEmptyStageRotation.advance()
-                    onNewConversation()
-                },
-                onOpenMcp = onOpenMcp,
-                onOpenTools = onOpenTools,
-                onOpenSettings = onOpenSettings,
-            )
+            Column {
+                browserStage()
+                AgentChatBottomBar(
+                    messageBackdrop = messageBackdrop.takeIf { frostEnabled },
+                    input = input,
+                    modelPickerState = modelPickerState,
+                    isCompacting = isCompacting,
+                    contextUsage = contextUsage,
+                    showContextUsage = hasMessages,
+                    isStreaming = isStreaming,
+                    isRunPaused = isRunPaused,
+                    onToggleRunPause = onToggleRunPause,
+                    reasoningEffort = reasoningEffort,
+                    workflowMode = workflowMode,
+                    selectedSkillIds = selectedSkillIds,
+                    availableSkills = availableSkills,
+                    onSelectedSkillIdsChange = onSelectedSkillIdsChange,
+                    skillChoicesLoading = skillChoicesLoading,
+                    skillChoicesLoadFailed = skillChoicesLoadFailed,
+                    onRetrySkillChoices = onRetrySkillChoices,
+                    workflowSnapshot = workflowSnapshot,
+                    availableReasoningEfforts = availableReasoningEfforts,
+                    pendingImages = pendingImages,
+                    pendingFileReferences = pendingFileReferences,
+                    queuedMessages = queuedMessages,
+                    inputSyncVersion = inputSyncVersion,
+                    onInputSyncApplied = onInputSyncApplied,
+                    focusInputOnSync = focusInputOnSync,
+                    messageEdit = messageEdit,
+                    onSubmit = onSubmit,
+                    onSubmitWithReceipt = onSubmitWithReceipt,
+                    onSteerQueuedMessage = onSteerQueuedMessage,
+                    onRecallQueuedMessage = onRecallQueuedMessage,
+                    onRemoveQueuedMessage = onRemoveQueuedMessage,
+                    onReasoningEffortChange = onReasoningEffortChange,
+                    onWorkflowModeChange = onWorkflowModeChange,
+                    onCompactContext = onCompactContext,
+                    onConfigureContextBudget = onConfigureContextBudget,
+                    canCompactContext = canCompactContext,
+                    onModelSelected = onModelSelected,
+                    onDirectMedia = onDirectMedia,
+                    onStop = onStop,
+                    onAttachImage = onAttachImage,
+                    onRemoveImage = onRemoveImage,
+                    onAttachFiles = onAttachFiles,
+                    onAttachFolder = onAttachFolder,
+                    onAttachFilePath = onAttachFilePath,
+                    onRemoveFileReference = onRemoveFileReference,
+                    onCancelMessageEdit = onCancelMessageEdit,
+                    onNewConversation = {
+                        NexoEmptyStageRotation.advance()
+                        onNewConversation()
+                    },
+                    onOpenMcp = onOpenMcp,
+                    onOpenTools = onOpenTools,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()

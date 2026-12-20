@@ -49,6 +49,21 @@ class WebDigestTopicBriefingProviderTest {
         assertEquals(1, closes)
     }
 
+    @Test fun onlyWebReportLinksProduceAttachments() = runBlocking {
+        val links = listOf("https://example.org/a.PDF?download=1", "content://local/x.pdf", "https://a@b/x.pdf")
+        val provider = WebDigestTopicBriefingProvider(
+            openClient = { Closeable {} },
+            execute = { _, _ ->
+                JSONObject().put("ok", true).put("results", JSONArray(links.map {
+                    JSONObject().put("url", it).put("title", "Report")
+                })).toString()
+            },
+        )
+        val media = provider.fetchBriefings(listOf("reports"), 0).single().highlights.flatMap { it.media }
+        assertEquals(links.first(), media.single().uri)
+        assertEquals(DigestMediaType.ATTACHMENT, media.single().type)
+    }
+
     @Test fun cancellationClosesClientWithoutReturningAnOfflineResult() = runBlocking {
         var closed = false
         val provider = WebDigestTopicBriefingProvider(

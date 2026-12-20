@@ -280,7 +280,7 @@ class ProactiveContextWatcher(
         val payload = JSONObject()
             .apply {
                 if (!bypassCooldown && dispatch.canDeliver(nowMs)) {
-                    if (settings.digestDeliveryChannel.writesToDigestChat) put("chatRequestedAt", nowMs)
+                    if (digestDelivery?.supportsDedicatedChat == true && settings.digestDeliveryChannel.writesToDigestChat) put("chatRequestedAt", nowMs)
                     if (settings.digestDeliveryChannel.sendsNotification) put("notificationRequestedAt", nowMs)
                 }
             }

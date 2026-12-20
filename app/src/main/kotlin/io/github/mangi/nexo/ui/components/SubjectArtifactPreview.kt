@@ -12,49 +12,76 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
+import io.github.mangi.nexo.data.repository.ChatArtifactVersions
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactCanvas
+import io.github.zhh_lgtm.nexo.ui.chat.ArtifactSelection
 
 /** Subject files share the same bounded viewers as message attachments. */
 @Composable
 internal fun SubjectArtifactPreview(artifactId: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var source by remember(artifactId) { mutableStateOf<NexoAttachmentSource?>(null) }
-    var error by remember(artifactId) { mutableStateOf<String?>(null) }
-    val dismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(artifactId) {
+    var active by remember(artifactId) { mutableStateOf(artifactId) }
+    var versions by remember(artifactId) { mutableStateOf(listOf(artifactId)) }
+    var failure by remember(artifactId) { mutableStateOf<String?>(null) }
+    val source by produceState<NexoAttachmentSource?>(null, active) {
+        value = null
+        failure = null
         try {
-            source = withContext(Dispatchers.IO) {
+            value = withContext(Dispatchers.IO) {
                 val access = NexoArtifactAccess(context)
-                val record = access.record(artifactId) ?: error("文件记录已不存在")
-                val uri = access.readableUri(artifactId) ?: error("文件已不可读取")
+                val record = access.record(active) ?: error("文件记录已不存在")
+                val id = record.id
+                val uri = access.readableUri(id) ?: error("文件已不可读取")
                 val mime = NexoArtifactMedia.mimeType(record.mediaType, record.label, record.path)
-                NexoAttachmentSource(uri, record.label, mime, record.sizeBytes, artifactId,
-                    validate = { NexoArtifactAccess(context).readableUri(artifactId) == uri })
+                NexoAttachmentSource(uri, record.label, mime, record.sizeBytes, id,
+                    validate = { NexoArtifactAccess(context).readableUri(id) == uri })
             }
-            val loaded = source
-            if (loaded != null && NexoArtifactMedia.kind(loaded.mime, loaded.label) == NexoArtifactMedia.Kind.HTML) {
-                NexoWebArtworkActivity.openArtifact(context, artifactId)
-                dismiss()
-            }
+            versions = withContext(Dispatchers.IO) { ChatArtifactVersions.siblings(context, active) }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.localizedMessage ?: "文件暂不可预览" }
+        catch (e: Exception) { failure = e.localizedMessage ?: "文件暂不可预览" }
     }
     val loaded = source
-    when {
-        error != null || loaded == null -> WindowDialog(show = true, title = loaded?.label ?: "文件预览", onDismissRequest = onDismiss) {
-            Text(error ?: "正在读取文件…", Modifier.padding(16.dp))
-            NexoCompactAction("关闭", onClick = onDismiss)
-        }
-        NexoArtifactMedia.kind(loaded.mime, loaded.label) == NexoArtifactMedia.Kind.IMAGE ->
-            NexoImagePreview(loaded.uri, loaded.label, show = true, onDismiss = onDismiss, artifactId = artifactId)
-        NexoArtifactMedia.kind(loaded.mime, loaded.label) == NexoArtifactMedia.Kind.HTML -> Unit
-        NexoArtifactMedia.kind(loaded.mime, loaded.label) in setOf(NexoArtifactMedia.Kind.AUDIO, NexoArtifactMedia.Kind.VIDEO) ->
-            WindowDialog(show = true, title = loaded.label, onDismissRequest = onDismiss) {
-                Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-                    NexoAttachmentContent(loaded, Modifier.fillMaxWidth())
-                    NexoCompactAction("关闭", onClick = onDismiss)
-                }
-            }
-        else -> NexoBoundedFilePreview(loaded, onDismiss)
+    val selection = ArtifactSelection(versions, active) { active = it }
+    if (loaded == null || loaded.artifactId != active) {
+        ArtifactCanvas("文件预览", onDismiss, selection) { Text(failure ?: "正在读取文件…", Modifier.padding(16.dp)) }
+    } else {
+        key(active) { NexoBoundedFilePreview(loaded, onDismiss, selection) }
     }
+}
+
+@Composable
+internal fun ProjectFilePreview(file: java.io.File, onDismiss: () -> Unit) {
+    val source = remember(file) {
+        val mime = NexoArtifactMedia.mimeType(null, file.name, file.path)
+        NexoAttachmentSource(android.net.Uri.fromFile(file).toString(), file.name, mime,
+            validate = { file.isFile && file.canRead() && file.canonicalFile == file.absoluteFile })
+    }
+    NexoBoundedFilePreview(source, onDismiss)
+}
+
+@Composable
+internal fun IsolatedArtworkPreview(source: NexoAttachmentSource, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val colors = artworkPalette()
+    val close by rememberUpdatedState(dismiss)
+    var failure by remember(source.uri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(source.uri) {
+        try {
+            if (source.artifactId != null) NexoWebArtworkActivity.openArtifact(context, source.artifactId, colors)
+            else {
+                val html = withContext(Dispatchers.IO) {
+                    val bytes = source.input(context).use { it.readNBytes(2 * 1024 * 1024 + 1) }
+                    require(bytes.size <= 2 * 1024 * 1024) { "作品超出交互预览限额" }
+                    val code = bytes.toString(Charsets.UTF_8)
+                    val ext = source.label.substringAfterLast('.', "")
+                    val kind = classifyRichCodeBlock(ext, code) ?: ChatRichBlockKind.HTML
+                    artworkHtml(kind, code, ext, colors)
+                }
+                NexoWebArtworkActivity.openSource(context, html, "html")
+            }
+            close()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) { failure = e.localizedMessage ?: "作品无法预览" }
+    }
+    failure?.let { ArtifactCanvas(source.label, dismiss) { Text(it, Modifier.padding(16.dp)) } }
 }

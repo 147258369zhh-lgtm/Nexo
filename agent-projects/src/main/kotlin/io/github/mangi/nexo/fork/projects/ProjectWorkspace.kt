@@ -25,10 +25,11 @@ class ProjectWorkspace private constructor(
     private val context: Context,
     val binding: WorkspaceBinding,
     private val stateDirectory: File,
-    private val tree: SafProjectTree,
+    private val sourceTree: SafProjectTree?,
     private val projectAvailable: () -> Boolean,
     private val project: ProjectEntity,
 ) {
+    private val tree get() = checkNotNull(sourceTree) { "本地项目没有外部发布目录" }
     private val files = File(binding.hostPath)
     private val manifest = File(stateDirectory, "binding.json")
 
@@ -38,7 +39,7 @@ class ProjectWorkspace private constructor(
 
     fun ensurePrepared() {
         checkWorkspacePaths()
-        if (!manifest.isFile) prepare(context, project, binding.runId, tree, projectAvailable)
+        if (!manifest.isFile) prepare(context, project, binding.runId, sourceTree, projectAvailable)
         readManifest()
         ensureActive()
     }
@@ -62,7 +63,7 @@ class ProjectWorkspace private constructor(
         ensureActive()
         val changes = changes()
         JSONObject().put("ok", true).put("project_id", binding.projectId).put("binding_id", binding.id)
-            .put("workspace", binding.hostPath).put("linux_workspace", binding.guestPath).put("source_read_only", true)
+            .put("workspace", binding.hostPath).put("linux_workspace", binding.guestPath).put("source_read_only", sourceTree != null)
             .put("changes", JSONArray(changes.drop(offset).take(limit))).put("change_fingerprint", fingerprint(changes))
             .put("total_changes", changes.size).put("next_offset", minOf(offset.toLong() + limit, changes.size.toLong()))
             .put("has_more", offset.toLong() + limit < changes.size)
@@ -234,7 +235,7 @@ class ProjectWorkspace private constructor(
         return file
     }
     private fun documentHash(id: String): String = tree.read(id).use { input -> digest(input) }
-    private fun ensureActive() { RunExecutionScope.current()?.throwIfCancelled(); check(projectAvailable()) { "项目已归档、移除或目录绑定已变化" }; tree.ensureAccess() }
+    private fun ensureActive() { RunExecutionScope.current()?.throwIfCancelled(); check(projectAvailable()) { "项目已归档、移除或目录绑定已变化" }; sourceTree?.ensureAccess() }
     private fun checkWorkspacePaths() {
         require(stateDirectory.canonicalFile == stateDirectory && files.canonicalFile == files &&
             !Files.isSymbolicLink(manifest.toPath()) && !Files.isSymbolicLink(File(stateDirectory, ".lock").toPath())) {
@@ -258,9 +259,10 @@ class ProjectWorkspace private constructor(
         const val MAX_BYTES = 64L * 1024 * 1024
         const val MAX_FILE_BYTES = 16L * 1024 * 1024
         fun open(context: Context, project: ProjectEntity, runId: String,
-            tree: SafProjectTree = SafProjectTree(context, Uri.parse(project.rootIdentityKey)),
+            tree: SafProjectTree? = if (project.source == "SAF") SafProjectTree(context, Uri.parse(project.rootIdentityKey)) else null,
             projectAvailable: () -> Boolean = { true }): ProjectWorkspace {
-            require(project.archivedAt == null && project.source == "SAF") { "项目不是可用的授权目录" }
+            require(project.archivedAt == null && ((project.source == "SAF" && tree != null) ||
+                (project.source == "APP_WORKSPACE" && tree == null))) { "项目不是可用的授权目录" }
             val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
             val parent = File(projectDirectory(workspace, project.id), hash(runId))
             require(parent.canonicalFile == parent) { "工作区不能包含目录链接" }
@@ -299,10 +301,11 @@ class ProjectWorkspace private constructor(
             return null
         }
         fun prepare(context: Context, project: ProjectEntity, runId: String,
-            tree: SafProjectTree = SafProjectTree(context, Uri.parse(project.rootIdentityKey)),
+            tree: SafProjectTree? = if (project.source == "SAF") SafProjectTree(context, Uri.parse(project.rootIdentityKey)) else null,
             projectAvailable: () -> Boolean = { true }): ProjectWorkspace {
-            require(project.archivedAt == null && project.source == "SAF") { "项目不是可用的授权目录" }
-            tree.ensureAccess()
+            require(project.archivedAt == null && ((project.source == "SAF" && tree != null) ||
+                (project.source == "APP_WORKSPACE" && tree == null))) { "项目不是可用的授权目录" }
+            tree?.ensureAccess()
             val owner = open(context, project, runId, tree, projectAvailable)
             val parent = owner.stateDirectory
             synchronized(LOCK) {
@@ -315,7 +318,7 @@ class ProjectWorkspace private constructor(
                     val baseline = JSONObject(); val ids = hashSetOf<String>(); var total = 0L; var count = 0
                     fun copyDirectory(id: String, relative: String, depth: Int) {
                         require(depth <= 16 && ids.add(id)) { "项目目录层级过深或存在循环" }
-                        val children = tree.children(id, requireComplete = true)
+                        val children = checkNotNull(tree).children(id, requireComplete = true)
                         require(children.map { it.name.lowercase() }.distinct().size == children.size) { "项目目录存在冲突的文件名" }
                         children.forEach { node ->
                             if (node.name.equals(".git", true)) return@forEach
@@ -337,7 +340,7 @@ class ProjectWorkspace private constructor(
                             }
                         }
                     }
-                    copyDirectory(tree.rootId, "", 0)
+                    if (tree != null) copyDirectory(tree.rootId, "", 0)
                     check(projectAvailable()) { "项目已不可用" }
                     writeAtomic(File(temporary, "binding.json"), JSONObject().put("project_id", project.id).put("run_id", runId)
                         .put("source", project.rootIdentityKey).put("files", baseline))

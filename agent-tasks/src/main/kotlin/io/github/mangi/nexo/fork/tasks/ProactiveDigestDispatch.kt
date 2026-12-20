@@ -38,7 +38,7 @@ internal class ProactiveDigestDispatch(
         val channel = governance.settings().digestDeliveryChannel
         val chatAt = if (manual) now else payload.optLong("chatRequestedAt", -1L)
         val notifyAt = if (manual) now else payload.optLong("notificationRequestedAt", -1L)
-        val writesChat = channel.writesToDigestChat && chatAt in 0L..now
+        val writesChat = target.supportsDedicatedChat && channel.writesToDigestChat && chatAt in 0L..now
         currentCoroutineContext().ensureActive()
         val chatWritten = !writesChat || tryProactiveSource {
             target.deliverToDedicatedChat(period, row.title, body, chatAt)

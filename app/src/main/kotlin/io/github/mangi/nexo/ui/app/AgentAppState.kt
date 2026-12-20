@@ -343,6 +343,9 @@ internal class AgentAppState(
     fun loadEarlierMessages() = sessionBranchStore.loadEarlierMessages()
     fun updateHistoryViewport(atLatest: Boolean) = sessionBranchStore.updateHistoryViewport(atLatest)
     fun createConversation() = sessionBranchStore.createConversation()
+
+    suspend fun createProjectConversation(context: android.content.Context, projectId: String) =
+        sessionBranchStore.createProjectConversation(context, projectId)
     fun startCharacterConversation(binding: RoleplayBinding, greeting: String) =
         sessionBranchStore.startCharacterConversation(binding, greeting)
 

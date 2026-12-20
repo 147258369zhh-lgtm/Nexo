@@ -74,6 +74,7 @@ class StartupCrashReproTest {
                         ),
                         isConversationPaneOpen = false,
                         onBack = {},
+                        onCreateProjectConversation = {},
                         onOpenConversationPane = {},
                         onDismissConversationPane = {},
                         onSearchConversations = {},

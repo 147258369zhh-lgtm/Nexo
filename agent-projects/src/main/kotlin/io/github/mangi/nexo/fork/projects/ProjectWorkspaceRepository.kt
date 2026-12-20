@@ -8,6 +8,31 @@ import kotlinx.coroutines.withContext
 
 object ProjectWorkspaceRepository {
     data class Copy(val projectId: String, val runId: String, val relativePath: String, val createdAt: Long)
+    private val sharedWorkspaceLock = Any()
+
+    fun needsLegacyCopySelection(context: Context, projectId: String): Boolean = synchronized(sharedWorkspaceLock) {
+        !context.getSharedPreferences("project_shared_workspaces", Context.MODE_PRIVATE).contains(projectId) &&
+            copies(context, projectId).size > 1
+    }
+
+    /** Keep an existing single working copy in place so its files and Git history remain reachable. */
+    internal fun sharedRunId(context: Context, projectId: String): String = synchronized(sharedWorkspaceLock) {
+        val prefs = context.getSharedPreferences("project_shared_workspaces", Context.MODE_PRIVATE)
+        prefs.getString(projectId, null)?.let { return@synchronized it }
+        val existing = copies(context, projectId)
+        check(existing.size <= 1) { "项目存在多个旧工作副本，请先选择需要保留的副本" }
+        val selected = existing.singleOrNull()?.runId ?: "project:shared"
+        check(prefs.edit().putString(projectId, selected).commit()) { "无法保存项目工作目录" }
+        selected
+    }
+    /** Resolve an ambiguous legacy project without moving or deleting any working copy. */
+    fun selectLegacyCopy(context: Context, projectId: String, runId: String) = synchronized(sharedWorkspaceLock) {
+        val prefs = context.getSharedPreferences("project_shared_workspaces", Context.MODE_PRIVATE)
+        check(!prefs.contains(projectId)) { "项目工作目录已经确定" }
+        require(copies(context, projectId).any { it.runId == runId }) { "工作副本不存在" }
+        check(prefs.edit().putString(projectId, runId).commit()) { "无法保存项目工作目录" }
+    }
+
     fun copies(context: Context, projectId: String): List<Copy> {
         val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
         val directory = ProjectWorkspace.projectDirectory(workspace, projectId)
@@ -33,9 +58,9 @@ object ProjectWorkspaceRepository {
             require(conversationId.isNotBlank())
             val type = ProjectSubjectType.CONVERSATION
             val binding = dao.activeBinding(type, conversationId) ?: return@withContext null
-            val project = dao.project(binding.projectId)?.takeIf { it.source == "SAF" && it.archivedAt == null }
+            val project = dao.project(binding.projectId)?.takeIf { it.source in setOf("SAF", "APP_WORKSPACE") && it.archivedAt == null }
                 ?: return@withContext null
-            ProjectWorkspace.open(context, project, "conversation:$conversationId", projectAvailable = {
+            ProjectWorkspace.open(context, project, sharedRunId(context, project.id), projectAvailable = {
                 runBlocking(Dispatchers.IO) {
                     dao.activeBinding(type, conversationId) == binding &&
                         dao.project(binding.projectId)?.let {
@@ -49,7 +74,8 @@ object ProjectWorkspaceRepository {
         if (projectId == null) return null
         val project = withContext(Dispatchers.IO) { dao.project(projectId) } ?: error("项目已不存在")
         check(project.archivedAt == null) { "项目已归档" }
-        return ProjectWorkspace.open(context, project, runId, projectAvailable = {
+        val shared = withContext(Dispatchers.IO) { sharedRunId(context, projectId) }
+        return ProjectWorkspace.open(context, project, shared, projectAvailable = {
             runBlocking(Dispatchers.IO) { dao.project(projectId) }?.let { current ->
                 current.archivedAt == null && current.rootIdentityKey == project.rootIdentityKey && current.source == project.source
             } == true

@@ -52,6 +52,8 @@ internal fun AgentRootStartupEffects(
     openSpeechSettings: Boolean,
     onSpeechSettingsOpened: () -> Unit,
     openTerminal: Boolean,
+    openProactiveAssistant: Boolean,
+    onProactiveAssistantOpened: () -> Unit,
     onTerminalOpened: () -> Unit,
 ) {
     LaunchedEffect(appContext) {
@@ -61,6 +63,12 @@ internal fun AgentRootStartupEffects(
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
             onSpeechSettingsOpened()
+        }
+    }
+    LaunchedEffect(openProactiveAssistant) {
+        if (openProactiveAssistant) {
+            if (backStack.lastOrNull() != AppRoute.ProactiveAssistant) backStack.add(AppRoute.ProactiveAssistant)
+            onProactiveAssistantOpened()
         }
     }
     LaunchedEffect(openTerminal) {

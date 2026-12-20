@@ -217,6 +217,29 @@ class NexoControlsUnificationTest {
     }
 
     @Test
+    fun artifactVersionsAndStageFitNarrowWindows() {
+        for (skin in listOf(AppearanceSkin.CLASSIC, AppearanceSkin.LIQUID_GLASS)) {
+            renderInTheme(AppearanceSettings(skin = skin, blurEnabled = false), capture = "canvas-$skin",
+                inspect = { nodes ->
+                    val close = findClickableButtonBounds(nodes, "关闭")
+                    val first = findClickableButtonBounds(nodes, "v1")
+                    val second = findClickableButtonBounds(nodes, "v2")
+                    assertTrue(close.right <= 288 * 3f && close.height >= 48 * 3f)
+                    assertTrue(first.bottom <= second.bottom && first.right <= second.left)
+                    assertTrue(findClickableButtonBounds(nodes, "点击接管").bottom <= close.top)
+                }) {
+                androidx.compose.foundation.layout.Box(Modifier.width(288.dp).background(MiuixTheme.colorScheme.background)) {
+                    io.github.zhh_lgtm.nexo.ui.chat.BrowserTraceStage(null, "测试网页", listOf("打开首页", "选择链接"), {})
+                    io.github.zhh_lgtm.nexo.ui.chat.ArtifactCanvasSurface("长标题".repeat(24), {},
+                        io.github.zhh_lgtm.nexo.ui.chat.ArtifactSelection(listOf("a", "b"), "a", {})) {
+                        NexoSingleLineText("报告内容")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun assistantWakeCapsuleRendersWithinScreenAndReceivesSpeechUpdates() {
         var finished = 0
         var reads = 0

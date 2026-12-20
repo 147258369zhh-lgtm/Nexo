@@ -130,6 +130,9 @@ interface ProactiveProposalDao {
     )
     fun observePendingOrSnoozed(): Flow<List<ProactiveProposalEntity>>
 
+    @Query("SELECT * FROM proactive_proposals WHERE action_type = 'OPEN_DIGEST' ORDER BY created_at DESC")
+    fun observeDigestHistory(): Flow<List<ProactiveProposalEntity>>
+
     @Query("SELECT * FROM proactive_proposals ORDER BY created_at DESC LIMIT :limit")
     suspend fun recentAll(limit: Int = 100): List<ProactiveProposalEntity>
 

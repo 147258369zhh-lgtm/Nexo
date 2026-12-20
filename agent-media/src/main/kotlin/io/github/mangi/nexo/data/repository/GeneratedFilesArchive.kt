@@ -410,7 +410,7 @@ object GeneratedFilesArchive {
         return tree.create(parentId, candidate, directory = true)
     }
 
-    private val NON_OUTPUT_KINDS = setOf("input", "directory", "plugin-export", "reward-export", "local-note")
+    private val NON_OUTPUT_KINDS = setOf("input", "directory", "plugin-export", "reward-export", "local-note", "chat-canvas")
     private val NON_OUTPUT_RUNS = setOf("manual-import", "subject-import", "subject-directory")
     private const val MAX_EXTERNAL_FILE_BYTES = 256L * 1024 * 1024
 }

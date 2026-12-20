@@ -80,6 +80,7 @@ internal fun AgentBrowserScreen(
     onBack: () -> Unit,
     onScanQr: () -> Unit = {},
     modifier: Modifier = Modifier,
+    manualTakeover: Boolean = false,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -482,6 +483,7 @@ internal fun AgentBrowserScreen(
                 session = session,
                 onTouchWebView = { if (addressFocused) focusManager.clearFocus() },
                 modifier = Modifier.fillMaxSize(),
+                manualTakeover = manualTakeover,
             )
             if (showStartPage) {
                 Box(
@@ -533,7 +535,7 @@ internal fun AgentBrowserScreen(
                 }
             }
         }
-        if (isHttpPage && !snapshot.isAgentTakeover) {
+        if (isHttpPage && !snapshot.isAgentTakeover && !manualTakeover) {
             BrowserPageActionBar(
                 isBookmarked = currentBookmarked,
                 busy = actionPending,
@@ -555,7 +557,7 @@ internal fun AgentBrowserScreen(
                 onFindInPage = { showFindBar = !showFindBar },
             )
         }
-        if (snapshot.isAgentTakeover) {
+        if (snapshot.isAgentTakeover || manualTakeover) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val tokens = LocalNexoDesignTokens.current
                 if (tokens.skin.isGlass) {
@@ -565,7 +567,7 @@ internal fun AgentBrowserScreen(
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     NexoCompactAction(text = stringResource(R.string.browser_scan_qr), icon = NexoIcons.QrCodeScanner, enabled = !actionPending, onClick = onScanQr)
-                    NexoCompactAction(text = stringResource(R.string.browser_finish_takeover), icon = NexoIcons.MirroredArrowBack, onClick = onBack)
+                    NexoCompactAction(text = stringResource(if (manualTakeover) R.string.browser_return_to_agent else R.string.browser_finish_takeover), icon = NexoIcons.MirroredArrowBack, onClick = onBack)
                 }
             }
         }

@@ -63,6 +63,15 @@ internal fun AgentRootRoutedShell(
             onOpenConversationPane = { controller.conversationPaneOpen = true },
             onDismissConversationPane = { controller.conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
+            onCreateProjectConversation = { projectId ->
+                uiScope.launch {
+                    try {
+                        val id = agentState.createProjectConversation(context.applicationContext, projectId)
+                        controller.selectConversation(id)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (failure: Exception) { NexoNotice.show(context, "新建项目会话失败：" + (failure.message ?: "请重试")) }
+                }
+            },
             onConversationPaneModeChange = { showMeetings, meetingRoomId ->
                 controller.selectHomeMode(showMeetings, meetingRoomId, closePane = false)
             },

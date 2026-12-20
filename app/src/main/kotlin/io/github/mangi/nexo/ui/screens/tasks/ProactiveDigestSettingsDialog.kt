@@ -296,8 +296,8 @@ internal fun DigestDeliveryChannelDialog(
 
     NexoWindowDialog(show = true, title = "晨晚报推送方式", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DigestDeliveryChannel.entries.forEach { channel ->
-                val isSelected = channel == selected
+            listOf(DigestDeliveryChannel.NOTIFICATION_ONLY, DigestDeliveryChannel.CARD_ONLY).forEach { channel ->
+                val isSelected = channel == if (selected.sendsNotification) DigestDeliveryChannel.NOTIFICATION_ONLY else DigestDeliveryChannel.CARD_ONLY
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,7 +314,7 @@ internal fun DigestDeliveryChannelDialog(
                                 style = MiuixTheme.textStyles.body2.copy(fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium),
                                 color = if (isSelected) accent else colors.onSurface,
                             )
-                            if (channel == DigestDeliveryChannel.NOTIFICATION_AND_CHAT) {
+                            if (channel == DigestDeliveryChannel.NOTIFICATION_ONLY) {
                                 NexoStatusPill(text = "默认", tone = NexoStatusTone.Positive)
                             }
                         }

@@ -95,6 +95,7 @@ internal fun ConversationInsightsScreen(
     onBack: () -> Unit,
     onRunClick: (String) -> Unit = {},
     onArtifactClick: (String) -> Unit = {},
+    initialTab: Int = 0,
 ) {
     val uiContext = LocalContext.current
     val context = uiContext.applicationContext
@@ -107,7 +108,7 @@ internal fun ConversationInsightsScreen(
     val type = if (meetingRoomId.isNotBlank()) "meeting" else "conversation"
     val subjectId = if (meetingRoomId.isNotBlank()) meetingRoomId else conversationId
     // Exact 3-tab order requested: Tab 0 运行概览 (default) | Tab 1 工作台 | Tab 2 会话文件
-    var tab by rememberSaveable(subjectId, type) { mutableIntStateOf(0) }
+    var tab by rememberSaveable(subjectId, type) { mutableIntStateOf(initialTab) }
     var trendTokenMode by rememberSaveable(subjectId, type) { mutableStateOf(true) }
     var refresh by remember(subjectId, type) { mutableIntStateOf(0) }
     var loading by remember(subjectId, type) { mutableStateOf(true) }

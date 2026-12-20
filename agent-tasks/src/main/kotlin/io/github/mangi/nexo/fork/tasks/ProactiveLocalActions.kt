@@ -87,7 +87,7 @@ internal class ProactiveLocalActions(
 
         ACTION_OPEN_DIGEST -> {
             val body = formatDigestBody(proposal, payload)
-            "已打开简报" to ProactiveUiAction.OpenDigest(title = proposal.title, body = body)
+            "已打开简报" to ProactiveUiAction.OpenDigest(title = proposal.title, body = body, payloadJson = proposal.actionPayloadJson)
         }
 
         ACTION_SCREENSHOT_QUICK_ACTIONS -> {
@@ -160,48 +160,6 @@ internal class ProactiveLocalActions(
         }
     }
 
-    private fun formatDigestBody(proposal: ProactiveProposalEntity, payload: JSONObject): String {
-        val explicitBody = payload.optString("body").trim()
-        if (explicitBody.isNotEmpty()) return explicitBody
-        return buildString {
-            val date = payload.optString("date").trim()
-            if (date.isNotEmpty()) appendLine("日期：$date")
-            val meetingCount = payload.optInt("meetingCount", 0)
-            val nextMeeting = payload.optString("nextMeeting").trim()
-            val meetingsArr = payload.optJSONArray("meetings")
-            if (meetingsArr != null && meetingsArr.length() > 0) {
-                appendLine("日程安排（${meetingsArr.length()} 项）：")
-                for (i in 0 until meetingsArr.length()) {
-                    val line = meetingsArr.optString(i).trim()
-                    if (line.isNotEmpty()) appendLine("• $line")
-                }
-            } else if (meetingCount > 0 || nextMeeting.isNotEmpty()) {
-                append("日程：$meetingCount 项")
-                if (nextMeeting.isNotEmpty()) append("（下一项：$nextMeeting）")
-                appendLine()
-            }
-            val travelCount = payload.optInt("travelCount", 0)
-            val nextTravel = payload.optString("nextTravel").trim()
-            val travelsArr = payload.optJSONArray("travels")
-            if (travelsArr != null && travelsArr.length() > 0) {
-                appendLine("出行安排（${travelsArr.length()} 项）：")
-                for (i in 0 until travelsArr.length()) {
-                    val line = travelsArr.optString(i).trim()
-                    if (line.isNotEmpty()) appendLine("• $line")
-                }
-            } else if (travelCount > 0 || nextTravel.isNotEmpty()) {
-                append("行程：$travelCount 项")
-                if (nextTravel.isNotEmpty()) append("（下一项：$nextTravel）")
-                appendLine()
-            }
-            val pending = payload.optInt("pendingProposals", 0)
-            val activeTasks = payload.optInt("activeTasks", 0)
-            if (pending > 0) appendLine("待处理建议：$pending 条")
-            if (activeTasks > 0) appendLine("已启用自动任务：$activeTasks 项")
-            if (isEmpty()) appendLine(proposal.shortSummary.ifBlank { "今日安排平稳，暂无待办。" })
-        }.trim()
-    }
-
     private fun buildTravelChatPrompt(proposal: ProactiveProposalEntity, payload: JSONObject): String = buildString {
         appendLine("请帮我整理以下行程的出行要点与检查清单：")
         appendLine("事项：${proposal.title}")
@@ -242,4 +200,46 @@ internal class ProactiveLocalActions(
         Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
     }.getOrDefault(epochMs.toString())
+}
+
+fun formatDigestBody(proposal: ProactiveProposalEntity, payload: JSONObject): String {
+    val explicitBody = payload.optString("body").trim()
+    if (explicitBody.isNotEmpty()) return explicitBody
+    return buildString {
+        val date = payload.optString("date").trim()
+        if (date.isNotEmpty()) appendLine("日期：$date")
+        val meetingCount = payload.optInt("meetingCount", 0)
+        val nextMeeting = payload.optString("nextMeeting").trim()
+        val meetingsArr = payload.optJSONArray("meetings")
+        if (meetingsArr != null && meetingsArr.length() > 0) {
+            appendLine("日程安排（${meetingsArr.length()} 项）：")
+            for (i in 0 until meetingsArr.length()) {
+                val line = meetingsArr.optString(i).trim()
+                if (line.isNotEmpty()) appendLine("• $line")
+            }
+        } else if (meetingCount > 0 || nextMeeting.isNotEmpty()) {
+            append("日程：$meetingCount 项")
+            if (nextMeeting.isNotEmpty()) append("（下一项：$nextMeeting）")
+            appendLine()
+        }
+        val travelCount = payload.optInt("travelCount", 0)
+        val nextTravel = payload.optString("nextTravel").trim()
+        val travelsArr = payload.optJSONArray("travels")
+        if (travelsArr != null && travelsArr.length() > 0) {
+            appendLine("出行安排（${travelsArr.length()} 项）：")
+            for (i in 0 until travelsArr.length()) {
+                val line = travelsArr.optString(i).trim()
+                if (line.isNotEmpty()) appendLine("• $line")
+            }
+        } else if (travelCount > 0 || nextTravel.isNotEmpty()) {
+            append("行程：$travelCount 项")
+            if (nextTravel.isNotEmpty()) append("（下一项：$nextTravel）")
+            appendLine()
+        }
+        val pending = payload.optInt("pendingProposals", 0)
+        val activeTasks = payload.optInt("activeTasks", 0)
+        if (pending > 0) appendLine("待处理建议：$pending 条")
+        if (activeTasks > 0) appendLine("已启用自动任务：$activeTasks 项")
+        if (isEmpty()) appendLine(proposal.shortSummary.ifBlank { "今日安排平稳，暂无待办。" })
+    }.trim()
 }

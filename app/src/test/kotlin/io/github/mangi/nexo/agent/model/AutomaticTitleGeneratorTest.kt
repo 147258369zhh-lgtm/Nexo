@@ -40,6 +40,17 @@ class AutomaticTitleGeneratorTest {
         assertEquals("发布清单", generator.generate(config, "a".repeat(599) + "😀 and more", "b".repeat(850)))
     }
 
+    @Test fun commitSubjectUsesAnIsolatedToolFreeRequest() = runBlocking {
+        val titles = generator { request, _, _ ->
+            assertTrue(request.messages.getJSONObject(0).getString("content").contains("Git commit"))
+            assertEquals(0, request.effectiveTools.length())
+            assertFalse(request.effectiveConfig.supportsTools)
+            response("更新项目文件")
+        }
+        assertEquals("更新项目文件", titles.generate(config, "项目变更", "a.kt | 2 ++", commitSubject = true))
+        assertNull(titles.generate(config, "项目变更", "a.kt | 2 ++", onDeviceOnly = true, commitSubject = true))
+    }
+
     @Test fun rejectsToolEventsAndHiddenToolPayloads() = runBlocking {
         val viaEvent = generator { _, _, onEvent ->
             onEvent(ProviderEvent.HostedToolStarted("hosted", "web_search"))

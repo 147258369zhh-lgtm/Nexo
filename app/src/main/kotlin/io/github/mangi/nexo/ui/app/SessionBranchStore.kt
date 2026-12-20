@@ -366,6 +366,16 @@ internal class SessionBranchStore(
         persistConversations()
     }
 
+    suspend fun createProjectConversation(context: android.content.Context, projectId: String): String {
+        val id = withContext(ioDispatcher) {
+            io.github.mangi.nexo.fork.projects.ProjectRepository.createBoundConversation(context, projectId, defaultThinkingEnabled)
+        }
+        updateConversation(id, emptyChatState(defaultThinkingEnabled))
+        ports.onClearSearch()
+        ports.onSummariesChanged()
+        return id
+    }
+
     fun startCharacterConversation(binding: RoleplayBinding, greeting: String) {
         prepareSelectionChange()
         val id = newConversationId()

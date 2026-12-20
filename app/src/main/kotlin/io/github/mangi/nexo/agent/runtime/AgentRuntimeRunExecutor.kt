@@ -345,6 +345,15 @@ internal class AgentRuntimeRunExecutor(
 
             executionPhase = "finalize"
             response = completedResponse
+            val owner = prepared.meetingId ?: prepared.conversationId
+            if (owner != null && request.operation == AgentRuntimeWire.OP_CHAT && !runController.isCancelled) {
+                runCatching {
+                    io.github.mangi.nexo.data.repository.ChatArtifactVersions.capture(
+                        appContext, request.runId, if (prepared.meetingId != null) "meeting" else "conversation",
+                        owner, completedResponse.content,
+                    )
+                }.onFailure { reportAuxiliaryFailure("Local canvas indexing", it) }
+            }
             val auxiliaryLocalOnly = runController.isOnDeviceOnly ||
                 (request.operation == AgentRuntimeWire.OP_CHAT && AuxiliaryHistoryPrivacy.requiresDevice(request.history))
             if (prepared.skillDraftCommand) runCatching {

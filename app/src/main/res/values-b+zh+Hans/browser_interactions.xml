@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_finish_takeover">完成登录，返回对话</string>
+    <string name="browser_return_to_agent">交回 AI 继续</string>
     <string name="browser_scan_qr">扫描二维码</string>
     <string name="browser_qr_camera">相机扫码</string>
     <string name="browser_qr_album">相册识码</string>

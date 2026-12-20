@@ -36,7 +36,7 @@ internal fun ProjectWorkingCopiesDialog(context: Context, project: ProjectEntity
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { loadState = ProjectDetailsDataLoadState.Failed }
     }
-    WindowDialog(show = true, title = stringResource(R.string.project_copies_title), onDismissRequest = onDismiss) {
+    WindowDialog(show = true, title = "选择共享副本 · 其他副本保留", onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when (loadState) {
                 ProjectDetailsDataLoadState.Loading -> item { Text(stringResource(R.string.project_copies_loading), modifier = Modifier.padding(12.dp)) }
@@ -52,7 +52,7 @@ internal fun ProjectWorkingCopiesDialog(context: Context, project: ProjectEntity
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = MiuixTheme.textStyles.body2, modifier = Modifier.padding(12.dp)) }
             }
             if (loadState == ProjectDetailsDataLoadState.Loaded) items(rows, key = { it.relativePath }) { copy ->
-                DetailListRow(title = java.text.SimpleDateFormat("MM-dd HH:mm", LocalConfiguration.current.locales[0]).format(java.util.Date(copy.createdAt)),
+                DetailListRow(title = java.text.SimpleDateFormat("MM-dd HH:mm", LocalConfiguration.current.locales[0]).format(java.util.Date(copy.createdAt)) + " · " + copy.runId,
                     icon = NexoIcons.FolderOpen, tone = NexoIconTone.DATA, onClick = { onOpen(copy.relativePath) })
             }
         }

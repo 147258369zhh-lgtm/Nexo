@@ -255,6 +255,7 @@ internal fun ConversationPanePanel(
     width: androidx.compose.ui.unit.Dp,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onSearchChange: (String) -> Unit,
+    onCreateProjectConversation: (String) -> Unit,
     onConversationSelected: (String) -> Unit,
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
@@ -300,6 +301,9 @@ internal fun ConversationPanePanel(
         mutableStateOf(emptySet<String>())
     }
     val context = LocalContext.current
+    val projects by remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.projects(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val projectBindings by remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.conversationBindings(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val projectScope = rememberCoroutineScope()
     val meetingRooms by remember(context) { MeetingRepository.rooms(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeMeetingRoomIds by MeetingRepository.activeRoomIds.collectAsStateWithLifecycle(initialValue = emptySet())
     val activityEnvironment = rememberConversationActivityEnvironment(activityAnimationEnabled)
@@ -320,8 +324,14 @@ internal fun ConversationPanePanel(
     } else {
         state.conversations
     }
-    val groups = remember(displayedConversations, state.folders, state.archiveViewOpen, query, organization) {
-        displayedConversations.groupForDrawer(
+    val groups = remember(displayedConversations, state.folders, state.archiveViewOpen, query, organization, projects, projectBindings) {
+        val activeProjects = projects.filter { it.archivedAt == null }.associateBy { it.id }
+        val bindings = projectBindings.filter { it.projectId in activeProjects }.associate { it.subjectId to it.projectId }
+        val projectGroups = if (state.archiveViewOpen) emptyList() else projectConversationGroups(
+            displayedConversations, activeProjects.mapValues { it.value.name }, bindings,
+        )
+        val ordinary = if (state.archiveViewOpen) displayedConversations else displayedConversations.filterNot { it.id in bindings }
+        projectGroups + ordinary.groupForDrawer(
             folders = state.folders,
             archived = state.archiveViewOpen,
             searching = query.isNotBlank(),
@@ -544,7 +554,22 @@ internal fun ConversationPanePanel(
                                 }
                                 is PreparedChatDrawerBlock.SectionHeading -> {
                                     item(key = block.key, contentType = "chat_section_header") {
-                                        ConversationSectionHeader(
+                                        val project = block.group.section as? ConversationDrawerSection.Project
+                                        if (project != null) {
+                                            io.github.zhh_lgtm.nexo.ui.chat.ProjectConversationGroupHeader(
+                                                name = project.name, expanded = block.expanded,
+                                                onToggle = {
+                                                    collapsedSectionKeys = if (block.sectionKey in collapsedSectionKeys) collapsedSectionKeys - block.sectionKey else collapsedSectionKeys + block.sectionKey
+                                                },
+                                                onCreate = { onCreateProjectConversation(project.id) },
+                                                onRemove = {
+                                                    projectScope.launch {
+                                                        runCatching { io.github.mangi.nexo.fork.projects.ProjectRepository.unbindProjectConversations(context, project.id) }
+                                                            .onFailure { io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(context, "移除项目组失败：${it.message ?: "请重试"}") }
+                                                    }
+                                                },
+                                            )
+                                        } else ConversationSectionHeader(
                                             group = block.group,
                                             isFirstSection = block.isFirstSection,
                                             expanded = block.expanded,
@@ -2069,6 +2094,7 @@ private fun DockEntry(
 @Composable
 private fun ConversationDrawerGroup.localizedLabel(): String = when (val value = section) {
     ConversationDrawerSection.Pinned -> stringResource(R.string.conversation_section_pinned)
+    is ConversationDrawerSection.Project -> value.name
     ConversationDrawerSection.Archive -> stringResource(R.string.conversation_archive_section)
     is ConversationDrawerSection.Folder -> value.folder.name
     ConversationDrawerSection.Today -> stringResource(R.string.conversation_section_today)

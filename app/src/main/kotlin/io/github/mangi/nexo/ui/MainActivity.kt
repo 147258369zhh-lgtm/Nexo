@@ -100,6 +100,8 @@ open class MainActivity : ComponentActivity() {
                         },
                         openSpeechSettings = launchRequests.speechSettings,
                         openTerminal = launchRequests.terminal,
+                        openProactiveAssistant = launchRequests.proactiveAssistant,
+                        onProactiveAssistantOpened = { launchRequests = launchRequests.copy(proactiveAssistant = false) },
                         onTerminalOpened = {
                             launchRequests = launchRequests.copy(terminal = false)
                             intent?.action = null

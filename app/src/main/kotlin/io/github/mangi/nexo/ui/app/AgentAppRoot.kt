@@ -60,6 +60,8 @@ internal fun AgentAppRoot(
     onSharedContentAccepted: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
+    openProactiveAssistant: Boolean = false,
+    onProactiveAssistantOpened: () -> Unit = {},
     onTerminalOpened: () -> Unit = {},
     onSpeechSettingsOpened: () -> Unit = {},
     onAssistantConversationOpened: (Boolean) -> Unit = {},
@@ -75,6 +77,8 @@ internal fun AgentAppRoot(
         openSpeechSettings = openSpeechSettings,
         onSpeechSettingsOpened = onSpeechSettingsOpened,
         openTerminal = openTerminal,
+        openProactiveAssistant = openProactiveAssistant,
+        onProactiveAssistantOpened = onProactiveAssistantOpened,
         onTerminalOpened = onTerminalOpened,
     )
 

@@ -18,6 +18,18 @@ import org.robolectric.annotation.Config
 @Config(application = android.app.Application::class)
 class MainActivityLaunchRequestsTest {
     @Test
+    fun `简报通知打开主动助手并保留待处理状态`() {
+        val intent = Intent(io.github.mangi.nexo.core.NexoUiContract.ACTION_OPEN_PROACTIVE_ASSISTANT)
+        val pending = MainActivityLaunchRequests.restore(null, intent)
+        assertEquals(true, pending.proactiveAssistant)
+        assertEquals(null, pending.conversationId)
+        assertEquals(pending, MainActivityLaunchRequests.restore(savedState(pending), intent))
+        assertEquals(MainActivityLaunchRequests(), MainActivityLaunchRequests.restore(
+            savedState(pending.copy(proactiveAssistant = false)), intent,
+        ))
+    }
+
+    @Test
     fun `重建不重新执行已消费的启动会话`() {
         val originalIntent = Intent(NexoAssistantOverlayService.ACTION_OPEN_CONVERSATION)
             .putExtra(NexoAssistantOverlayService.EXTRA_CONVERSATION_KEY, "old-conversation")
