@@ -79,6 +79,17 @@ object NexoRunLedgerSchema {
             )""".trimIndent(),
         )
         db.execSQL(
+            """CREATE TABLE IF NOT EXISTS execution_checkpoint_summaries (
+                run_id TEXT PRIMARY KEY NOT NULL,
+                through_sequence INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                payload_chars INTEGER NOT NULL,
+                summary_json TEXT NOT NULL,
+                FOREIGN KEY(run_id) REFERENCES execution_runs(run_id) ON DELETE CASCADE
+            )""".trimIndent(),
+        )
+        db.execSQL(
             """CREATE TABLE IF NOT EXISTS execution_checkpoint_chunks (
                 run_id TEXT NOT NULL,
                 chunk_index INTEGER NOT NULL,

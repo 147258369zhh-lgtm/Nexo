@@ -15,7 +15,6 @@ object OnDeviceToolBoundary {
             "device_status",
             "memory_get",
             "plan_manage",
-            "notepad_manage",
         ),
         disallowedTools = NexoToolDiscoveryCatalog.NAMES.toList(),
     )

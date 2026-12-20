@@ -68,7 +68,6 @@ private val EXTRA_TOOL_LABELS: Map<String, String> = mapOf(
     "connector_call" to "调用连接器",
     "goal_manage" to "管理目标",
     "plan_manage" to "管理计划",
-    "notepad_manage" to "管理便签",
     "character_memory_get" to "读取角色记忆",
     "character_memory_write" to "写入角色记忆",
     "project_workspace_status" to "工作区状态",

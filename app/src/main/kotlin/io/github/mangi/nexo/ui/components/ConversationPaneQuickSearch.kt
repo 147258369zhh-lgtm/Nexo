@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -33,9 +32,7 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,24 +40,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.workflow.NotebookRepository
-import io.github.mangi.nexo.agent.workflow.NotebookSummary
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSummaryRow
 import io.github.mangi.nexo.ui.model.ConversationSummaryUi
 import io.github.mangi.nexo.ui.navigation.AppRoute
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class PaneQuickJumpActions(
     val onNavigateRoute: (AppRoute) -> Unit,
-    val onOpenNote: (noteId: String?) -> Unit,
 )
 
 internal val LocalPaneQuickJump = staticCompositionLocalOf<PaneQuickJumpActions?> { null }
@@ -190,13 +178,12 @@ private val PaneShortcutCatalog = listOf(
 )
 
 internal data class PaneGlobalQuickSearchResult(
-    val notes: List<NotebookSummary> = emptyList(),
     val shortcuts: List<PaneShortcutCatalogItem> = emptyList(),
     val crossMeetings: List<MeetingRoomSummaryRow> = emptyList(),
     val crossChats: List<ConversationSummaryUi> = emptyList(),
 ) {
     val hasAny: Boolean
-        get() = notes.isNotEmpty() || shortcuts.isNotEmpty() || crossMeetings.isNotEmpty() || crossChats.isNotEmpty()
+        get() = shortcuts.isNotEmpty() || crossMeetings.isNotEmpty() || crossChats.isNotEmpty()
 }
 
 @Composable
@@ -209,26 +196,7 @@ internal fun rememberPaneGlobalQuickSearch(
     quickJumpAvailable: Boolean,
 ): PaneGlobalQuickSearchResult {
     val trimmed = rawQuery.trim()
-    val notes by produceState<List<NotebookSummary>>(emptyList(), context, trimmed, quickJumpAvailable) {
-        if (trimmed.isEmpty() || !quickJumpAvailable) {
-            value = emptyList()
-            return@produceState
-        }
-        delay(120)
-        value = try {
-            withContext(Dispatchers.IO) {
-                val repo = NotebookRepository(context.applicationContext)
-                repo.initialize()
-                repo.summaries(folder = "", query = trimmed, limit = 5).first()
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    return remember(trimmed, searchingChatsMode, allMeetingRooms, allConversations, notes, quickJumpAvailable) {
+    return remember(trimmed, searchingChatsMode, allMeetingRooms, allConversations, quickJumpAvailable) {
         if (trimmed.isEmpty()) {
             PaneGlobalQuickSearchResult()
         } else {
@@ -263,7 +231,6 @@ internal fun rememberPaneGlobalQuickSearch(
                 emptyList()
             }
             PaneGlobalQuickSearchResult(
-                notes = notes,
                 shortcuts = shortcuts,
                 crossMeetings = crossMeetings,
                 crossChats = crossChats,
@@ -309,19 +276,6 @@ internal fun LazyListScope.paneGlobalQuickSearchItems(
         }
     }
 
-    if (result.notes.isNotEmpty() && quickJump != null) {
-        item(key = "quick_search_notes_header") {
-            PaneQuickSectionLabel("记事本笔记")
-        }
-        items(result.notes, key = { "quick_note:${it.id}" }) { note ->
-            NoteQuickResultRow(
-                context = context,
-                note = note,
-                onOpenNote = quickJump.onOpenNote,
-            )
-        }
-    }
-
     if (result.shortcuts.isNotEmpty() && quickJump != null) {
         item(key = "quick_search_shortcuts_header") {
             PaneQuickSectionLabel("功能与设置直达")
@@ -335,28 +289,6 @@ internal fun LazyListScope.paneGlobalQuickSearchItems(
             )
         }
     }
-}
-
-@Composable
-private fun NoteQuickResultRow(
-    context: Context,
-    note: NotebookSummary,
-    onOpenNote: (String?) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    PaneQuickResultRow(
-        icon = Icons.AutoMirrored.Rounded.Notes,
-        title = note.title.ifBlank { note.preview.lineSequence().firstOrNull()?.take(36).orEmpty().ifBlank { "无标题笔记" } },
-        subtitle = note.preview.replace('\n', ' ').trim().ifBlank { "独立记事本" },
-        onClick = {
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching { NotebookRepository(context.applicationContext).rememberEditor(note.id) }
-                }
-                onOpenNote(note.id)
-            }
-        },
-    )
 }
 
 @Composable

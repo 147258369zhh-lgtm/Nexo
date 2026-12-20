@@ -216,11 +216,6 @@ class AgentRootControllerTest {
         assertFalse(controller.meetingArchiveViewOpen)
         assertEquals(listOf(AppRoute.Home), controller.backStack.toList())
 
-        controller.openNotepad(showRecording = true)
-        assertTrue(controller.homeNotepadOpen)
-        assertTrue(controller.showNotebookRecording)
-        assertFalse(controller.conversationPaneOpen)
-
         val draft = AutomationConversationDraft(
             prompt = "Summarize meeting",
             memorySubject = "meeting:room-list",

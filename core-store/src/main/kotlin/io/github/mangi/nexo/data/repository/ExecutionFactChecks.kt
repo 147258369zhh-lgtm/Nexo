@@ -181,7 +181,6 @@ internal class ExecutionFactChecks(private val classify: (String) -> EffectClass
         val expected = when (fact.toolName) {
             "goal_manage" -> RunEventType.GOAL_UPDATED
             "plan_manage" -> RunEventType.PLAN_UPDATED
-            "notepad_manage" -> RunEventType.NOTEPAD_UPDATED
             else -> null
         }
         val type = fact.type

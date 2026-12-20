@@ -24,7 +24,6 @@ abstract class LocalMcpService : Service() {
     protected abstract val host: LocalMcpHost
     protected abstract val notificationIcon: Int
     protected abstract val versionName: String
-    protected abstract suspend fun saveNote(title: String, body: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var launched = false
@@ -37,8 +36,6 @@ abstract class LocalMcpService : Service() {
                 JSONObject().put("android", Build.VERSION.RELEASE).put("charging", battery.isCharging)
                     .put("batteryPercent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             },
-            confirmNote = { title, body -> host.ask(title, body) },
-            saveNote = ::saveNote,
             audit = audit,
             serverVersion = versionName,
         )
@@ -71,11 +68,7 @@ abstract class LocalMcpService : Service() {
                     "${if (tls != null) "https" else "http"}://${bind.hostAddress}:${LocalMcpHost.PORT}/mcp"
                 }
                 host.listening(address)
-                launch {
-                    host.confirmation.collect { confirmation ->
-                        startForeground(ID, notification(if (confirmation == null) address else "请打开本地 MCP 页面确认新建笔记"))
-                    }
-                }
+                startForeground(ID, notification(address))
                 while (isActive) {
                     delay(30_000)
                     withContext(Dispatchers.IO) {

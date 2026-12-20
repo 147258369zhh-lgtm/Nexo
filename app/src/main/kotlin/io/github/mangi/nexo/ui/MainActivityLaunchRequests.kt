@@ -21,14 +21,12 @@ internal data class MainActivityLaunchRequests(
     val sharedContent: IncomingShareRequest? = null,
     val speechSettings: Boolean = false,
     val terminal: Boolean = false,
-    val notebook: Boolean = false,
 ) {
     fun accept(intent: Intent?): MainActivityLaunchRequests {
         if (intent == null) return this
         // Never replay stale share/view intents when relaunched from Recents history.
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return this
         return when (intent.action) {
-        io.github.mangi.nexo.core.NexoUiContract.ACTION_OPEN_NOTEBOOK -> copy(notebook = true)
         MainActivity.ACTION_OPEN_TERMINAL -> copy(terminal = true)
         ACTION_SPEECH_SETTINGS -> copy(speechSettings = true)
         MainActivity.ACTION_OPEN_CONVERSATION_ID -> copy(
@@ -69,7 +67,6 @@ internal data class MainActivityLaunchRequests(
             }
             putBoolean("speech_settings", speechSettings)
             putBoolean("terminal", terminal)
-            putBoolean("notebook", notebook)
         })
     }
 
@@ -103,7 +100,6 @@ internal data class MainActivityLaunchRequests(
                 } else null,
                 speechSettings = saved.getBoolean("speech_settings"),
                 terminal = saved.getBoolean("terminal"),
-                notebook = saved.getBoolean("notebook"),
             )
         }
     }

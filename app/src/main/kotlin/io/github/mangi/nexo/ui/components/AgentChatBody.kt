@@ -156,7 +156,6 @@ internal fun AgentChatBody(
     onOpenPermissions: (() -> Unit)? = null,
     onOpenBrowser: () -> Unit,
     onNewConversation: () -> Unit,
-    onOpenNotepad: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
     onOpenTools: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
@@ -306,7 +305,6 @@ internal fun AgentChatBody(
             onOpenPermissions = onOpenPermissions,
             onOpenBrowser = onOpenBrowser,
             onNewConversation = onNewConversation,
-            onOpenNotepad = onOpenNotepad,
             onOpenMcp = onOpenMcp,
             onOpenTools = onOpenTools,
             onOpenSettings = onOpenSettings,
@@ -319,12 +317,6 @@ internal fun AgentChatBody(
             pauseEmptyStage = pauseEmptyStage,
             modifier = Modifier.fillMaxSize(),
         )
-            if (onOpenNotepad != null && visibleMessages.isNotEmpty()) {
-                NexoNotepadPullHandle(
-                    onOpen = onOpenNotepad,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
         }
     }
 }
@@ -392,7 +384,6 @@ private fun AgentChatScaffold(
     onOpenPermissions: (() -> Unit)? = null,
     onOpenBrowser: () -> Unit,
     onNewConversation: () -> Unit,
-    onOpenNotepad: (() -> Unit)?,
     onOpenMcp: (() -> Unit)?,
     onOpenTools: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
@@ -498,7 +489,6 @@ private fun AgentChatScaffold(
                     onOpenPermissions = onOpenPermissions,
                     onStopWaiting = onStop,
                     onOpenBrowser = onOpenBrowser,
-                    hasNotepadHandle = onOpenNotepad != null && visibleMessages.isNotEmpty(),
                     onEditMessage = onEditMessage,
                     onDeleteMessage = onDeleteMessage,
                     onRegenerateMessage = onRegenerateMessage,
@@ -535,7 +525,6 @@ internal fun AgentConversationMessages(
     onOpenPermissions: (() -> Unit)? = null,
     onStopWaiting: (() -> Unit)? = null,
     onOpenBrowser: () -> Unit = {},
-    hasNotepadHandle: Boolean = false,
     onEditMessage: (String) -> Unit = {},
     onDeleteMessage: (String) -> Unit = {},
     onRegenerateMessage: (String) -> Unit = {},
@@ -694,7 +683,7 @@ internal fun AgentConversationMessages(
             entries = timelineEntries,
             scrollState = scrollState,
             scrollConnection = readingPosition.scrollConnection,
-            topPadding = if (hasNotepadHandle) NexoNotepadHandleTouchHeight else 8.dp,
+            topPadding = 8.dp,
             bottomInset = bottomInset,
             scrollEndFeedback = { scrollEndHaptic() },
             overscroll = { overScrollVertical() },

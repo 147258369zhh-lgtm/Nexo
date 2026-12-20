@@ -313,7 +313,7 @@ class WorkflowRunPolicyEngine(
     }
 
     companion object {
-        private val WORKFLOW_TOOLS = setOf("goal_manage", "plan_manage", "notepad_manage")
+        private val WORKFLOW_TOOLS = setOf("goal_manage", "plan_manage")
         private val NON_EVIDENCE = WORKFLOW_TOOLS + setOf("request_user_input", "tool_search", "tool_describe", "tool_activate", "wait")
 
         fun reviewOnly(prompt: String): Boolean = WorkflowIntent.reviewOnly(prompt)

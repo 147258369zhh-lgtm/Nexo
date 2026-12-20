@@ -101,7 +101,7 @@ class NexoGoalEditLedgerTest {
     @Test fun workflowStartWithoutReceiptBlocksEvenWhenToolReceiptIsKnown() {
         val root = start("root")
         val child = start("child", SessionId("child-session"), root)
-        val tool = startTool(child, "notepad_manage")
+        val tool = startTool(child, "plan_manage")
         startWorkflow(child)
         finishTool(child, tool, success = false)
         cancel(child)
@@ -115,8 +115,8 @@ class NexoGoalEditLedgerTest {
         val child = start("child", SessionId("child-session"), root)
         finishTool(root, startTool(root), success = true)
         val workflow = startWorkflow(child)
-        store.append(child, workflow.copy(key = "workflow:finish", type = RunEventType.NOTEPAD_UPDATED,
-            createdAt = 5, success = true, payloadRef = "nexo-workflow://scope/notepad/1"))
+        store.append(child, workflow.copy(key = "workflow:finish", type = RunEventType.PLAN_UPDATED,
+            createdAt = 5, success = true, payloadRef = "nexo-workflow://scope/plan/1"))
         finishTool(child, startTool(child), success = false)
         cancel(child)
         cancel(root)
@@ -286,7 +286,7 @@ class NexoGoalEditLedgerTest {
 
     private fun startWorkflow(runId: RunId): ExecutionFact =
         ExecutionFact("workflow:start", RunEventType.WORKFLOW_UPDATE_STARTED, 4,
-            itemId = ItemId("${runId.value}:workflow"), toolName = "notepad_manage").also { store.append(runId, it) }
+            itemId = ItemId("${runId.value}:workflow"), toolName = "plan_manage").also { store.append(runId, it) }
 
     private fun cancel(runId: RunId, now: Long = 6) {
         store.append(runId, ExecutionFact("cancelled", RunEventType.RUN_CANCELLED, now, state = RunState.CANCELLED))

@@ -77,7 +77,6 @@ open class ExecutionItemHistory(
             ItemKind.TOOL_CALL -> when (event.fact.toolName) {
                 "plan_manage" -> "plan"
                 "goal_manage" -> "goal"
-                "notepad_manage" -> "notepad"
                 else -> null
             }
             else -> null

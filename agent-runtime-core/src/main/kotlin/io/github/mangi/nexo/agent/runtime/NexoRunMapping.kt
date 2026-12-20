@@ -80,7 +80,7 @@ object NexoRunMapper {
         require(directMedia == (legacy.handoff?.source == RuntimeDirectMediaActions.SOURCE)) { "DIRECT_MEDIA_SOURCE_MISMATCH" }
         if (directMedia) return RunSource.CHAT
         if (legacy.operation == AgentRuntimeWire.OP_MODEL_TASK) return when (RuntimeModelTaskKind.from(legacy)) {
-            RuntimeModelTaskKind.MEMORY, RuntimeModelTaskKind.SKILL, RuntimeModelTaskKind.NOTEPAD -> RunSource.NOTE_CONSOLIDATION
+            RuntimeModelTaskKind.MEMORY, RuntimeModelTaskKind.SKILL -> RunSource.NOTE_CONSOLIDATION
             RuntimeModelTaskKind.TRANSCRIPT, RuntimeModelTaskKind.PROMPT_OPTIMIZATION,
             RuntimeModelTaskKind.SKILL_TRANSLATION -> RunSource.CHAT
         }

@@ -6,7 +6,6 @@ import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettingsStore
 import io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
-import io.github.mangi.nexo.agent.workflow.NotebookRecording
 import io.github.mangi.nexo.core.AndroidAgentLogger
 
 internal class ProactiveDigestWorker(
@@ -46,7 +45,7 @@ internal class ProactiveDigestWorker(
     companion object {
         private val device = DigestDeviceEligibility(
             memoryBusy = { MemoryAutomationCapture.activeRuns.get() > 0 },
-            recording = { NotebookRecording.state.value.active },
+            recording = { false },
             audioActive = { LocalSpeechRuntime.hasActiveAudio() },
             inferenceBusy = { LocalInferenceScheduling.foregroundBusy() },
         )

@@ -56,38 +56,10 @@ class RuntimeModelTasksTest {
         }
     }
 
-    @Test fun onlyVisionEnabledNotepadTasksAcceptImages() {
-        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
-        val accepted = RuntimeModelTasks.request(RuntimeModelTaskKind.NOTEPAD, config.copy(supportsImageInput = true),
-            "organize", "image", "note", images = listOf(image))
-        assertEquals(listOf(image), accepted.images)
+    @Test fun maintenanceTasksRejectUnsupportedImages() {
+        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "fixture")
         assertThrows(IllegalArgumentException::class.java) {
             RuntimeModelTasks.request(RuntimeModelTaskKind.MEMORY, config, "extract", "image", "note", images = listOf(image))
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            RuntimeModelTasks.request(RuntimeModelTaskKind.NOTEPAD, config.copy(supportsImageInput = false), "organize", "image", "note", images = listOf(image))
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            RuntimeModelTasks.request(RuntimeModelTaskKind.NOTEPAD, config, "organize", "image", "note", images = List(5) { image })
-        }
-    }
-
-    @Test fun notepadImagesReachTheModelProvider() {
-        val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,AQ==", mimeType = "image/png", bytes = 1, source = "notepad_attachment")
-        NexoExecutionStore(context).use { store ->
-            val runtime = RuntimeModelTaskHarness(context, store) { provider { input, _, _ ->
-                val content = input.messages.getJSONObject(1).getJSONArray("content")
-                assertEquals("text", content.getJSONObject(0).getString("type"))
-                assertEquals("image_url", content.getJSONObject(1).getString("type"))
-                assertEquals(image.reference, content.getJSONObject(1).getJSONObject("image_url").getString("url"))
-                ProviderResponse(JSONObject().put("role", "assistant").put("content", "organized").put("finish_reason", "stop"))
-            } }
-            val request = RuntimeModelTasks.request(RuntimeModelTaskKind.NOTEPAD, config.copy(supportsImageInput = true),
-                "organize", "photo", "note", images = listOf(image))
-            val wire = AgentRuntimeWire.runRequestFromBundle(AgentRuntimeWire.toLegacyBundle(request))
-            val result = runtime.run(wire, AgentRunController())
-            assertTrue(result.error, result.ok)
-            assertEquals("organized", result.content)
         }
     }
 

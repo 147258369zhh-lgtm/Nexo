@@ -31,6 +31,9 @@ data class ModelHealthRecord(
 /** Catalog and model evidence are independent; fetching a catalog cannot verify a model. */
 object ProviderConnectionHealthStore {
     private const val PREFS = "provider_connection_health"
+    @Volatile var openStorage: (Context) -> SharedPreferences = {
+        it.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
     private const val PREFIX = "health."
     private val lock = Any()
     private var appContext: Context? = null
@@ -131,5 +134,5 @@ object ProviderConnectionHealthStore {
         mutableModelRecords.value = models
     }
 
-    private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context): SharedPreferences = openStorage(context)
 }

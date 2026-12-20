@@ -515,30 +515,6 @@ private fun MeetingRoomContent(
                 } else {
                     val summaryActions = remember(context, state.room.id, state.room.title, onCreateTaskFromSummary) {
                         MeetingSummaryActions(
-                            onSaveToNotebook = { _, summaryContent ->
-                                scope.launch {
-                                    runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            val repo = io.github.mangi.nexo.agent.workflow.NotebookRepository(context.applicationContext)
-                                            repo.initialize()
-                                            val now = System.currentTimeMillis()
-                                            val entry = io.github.mangi.nexo.agent.workflow.NotepadEntry(
-                                                id = java.util.UUID.randomUUID().toString(),
-                                                createdAt = now,
-                                                updatedAt = now,
-                                                title = "${state.room.title.take(64)} · 会议结论",
-                                                text = summaryContent.take(250_000),
-                                                source = "meeting:${state.room.id}",
-                                            )
-                                            repo.save(entry)
-                                        }
-                                    }.onSuccess {
-                                        Toast.makeText(context, "已存入独立记事本", Toast.LENGTH_SHORT).show()
-                                    }.onFailure {
-                                        Toast.makeText(context, "存入记事本未完成，请稍后重试", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
                             onExtractTask = onCreateTaskFromSummary?.let { createTask ->
                                 { messageId, summaryContent ->
                                     createTask(MeetingTaskHandoff(

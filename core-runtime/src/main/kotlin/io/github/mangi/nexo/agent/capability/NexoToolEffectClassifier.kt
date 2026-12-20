@@ -76,7 +76,7 @@ object NexoToolEffectClassifier {
         "write_file", "edit_file", "deliver_file", "set_clipboard", "memory_write", "character_memory_write",
         "make_directory", "copy_file", "move_file", "skills_prepare_runtime",
         "schedule_create", "schedule_pause", "schedule_delete", "set_alarm", "set_timer",
-        "goal_manage", "plan_manage", "notepad_manage", "knowledge_table_upsert",
+        "goal_manage", "plan_manage", "knowledge_table_upsert",
         "create_calendar_event", "create_calendar_events", "update_calendar_event", "delete_calendar_event",
         "update_alarm_time", "set_alarm_enabled", "delete_alarm", "create_note", "delete_note",
         "learning_feedback", "subagent", "subagent_profile",

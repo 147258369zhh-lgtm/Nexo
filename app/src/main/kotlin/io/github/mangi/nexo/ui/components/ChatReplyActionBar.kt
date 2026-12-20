@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,14 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.agent.workflow.NotebookRepository
-import io.github.mangi.nexo.agent.workflow.NotepadEntry
 import io.github.mangi.nexo.ui.model.AgentMessageUi
 import io.github.mangi.nexo.ui.voice.SpeechReadAloudButton
-import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -199,36 +192,6 @@ internal fun ChatReplyActionBar(
                 )
                 val menuEntries = buildList<Pair<String, () -> Unit>> {
                     onFork?.let { fork -> add(stringResource(R.string.branch_create) to fork) }
-                    add("存入记事本" to {
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) {
-                                    val repo = NotebookRepository(context.applicationContext)
-                                    repo.initialize()
-                                    val now = System.currentTimeMillis()
-                                    val firstLine = message.content.lineSequence()
-                                        .map { it.trim().removePrefix("#").trim() }
-                                        .firstOrNull { it.isNotBlank() }
-                                        ?.take(48)
-                                        ?: "对话摘录"
-                                    repo.save(
-                                        NotepadEntry(
-                                            id = UUID.randomUUID().toString(),
-                                            createdAt = now,
-                                            updatedAt = now,
-                                            title = firstLine,
-                                            text = message.content.take(250_000),
-                                            source = "chat:${message.id}",
-                                        ),
-                                    )
-                                }
-                            }.onSuccess {
-                                Toast.makeText(context, "已存入独立记事本", Toast.LENGTH_SHORT).show()
-                            }.onFailure {
-                                Toast.makeText(context, "存入记事本失败", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    })
                     add("分享 / 导出文本" to {
                         runCatching {
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {

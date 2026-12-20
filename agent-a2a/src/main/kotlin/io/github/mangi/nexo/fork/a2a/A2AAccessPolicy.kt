@@ -61,7 +61,7 @@ data class A2AToolAccess(
             "conversation_history", "skills_list", "skills_read", "skills_read_resource",
             "schedule_list", "schedule_create", "schedule_pause", "schedule_delete", "set_alarm", "set_timer",
             "voice_synthesize", "download_media", "cloud_document", "cloud_media", "connector_call",
-            "goal_manage", "plan_manage", "notepad_manage", "project_workspace_status",
+            "goal_manage", "plan_manage", "project_workspace_status",
         )).filterTo(sortedSetOf()) {
             it !in HIGH_RISK_TOOLS &&
                 io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier.classify(it) !=

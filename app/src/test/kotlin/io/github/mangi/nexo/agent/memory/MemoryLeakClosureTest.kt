@@ -6,8 +6,6 @@ import androidx.room.withTransaction
 import org.robolectric.RuntimeEnvironment
 import io.github.mangi.nexo.agent.tool.AgentMemoryToolHandler
 import io.github.mangi.nexo.agent.tool.InvalidToolArgumentException
-import io.github.mangi.nexo.agent.workflow.NotebookExtractedMemory
-import io.github.mangi.nexo.agent.workflow.NotebookExtractionDispatcher
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.zhh_lgtm.nexo.memory.AgentMemoryScope
@@ -315,21 +313,7 @@ class MemoryLeakClosureTest {
     }
 
     @Test
-    fun leakPath5_notebookProjectAndBreenoSyncStayOutOfGlobalLongTermResident() = runBlocking(Dispatchers.IO) {
-        // Notebook project item stays non-resident / project-scoped
-        NotebookExtractionDispatcher.commitMemory(
-            context,
-            NotebookExtractedMemory(
-                id = "nb-1",
-                layer = "project",
-                topic = "独立项目排期",
-                content = "本周完成数据库迁移与架构测试",
-                sourceNoteId = "note-1",
-            ),
-        )
-        val residentAfterNotebook = db.memoryDao().activeResident(AgentMemoryScope.GLOBAL.key, now, 24)
-        assertTrue(residentAfterNotebook.none { it.topic == "独立项目排期" })
-
+    fun leakPath5_breenoSyncStaysOutOfGlobalLongTermResident() = runBlocking(Dispatchers.IO) {
         // Breeno sync writes to episodic layer / L3_EVENT tier
         val breenoService = ColorOsBreenoMemorySyncService(
             context = context,

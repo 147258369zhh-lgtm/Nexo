@@ -46,7 +46,7 @@ internal class ProactiveLocalActions(
             val zoneId = payload.optString("zoneId").ifBlank { ZoneId.systemDefault().id }
             val key = UUID.nameUUIDFromBytes("proactive-reminder:${proposal.id}".toByteArray(Charsets.UTF_8)).toString()
             if (payload.has("dueAt")) {
-                if (dueAt <= clock() || !automation.createNotebookReminder(key, quote, dueAt, zoneId)) {
+                if (dueAt <= clock() || !automation.createReminder(key, quote, dueAt, zoneId)) {
                     throw ActionUnavailable()
                 }
                 "已加入定时任务" to null

@@ -59,7 +59,7 @@ object StewardGuideSearch {
             title = "计划模式、目标模式与会议室",
             location = "聊天输入框左下模式切换 / 侧边栏会议室",
             keywords = "计划模式 目标模式 plan goal 会议室 多智能体 主持 总结",
-            summary = "普通会话可自动触发或手动切换计划/目标模式，支持随时关闭状态卡片且新建会话严格隔离；会议室支持紧凑语音听写与主持人摘要展开/存记事本/转任务。",
+            summary = "普通会话可自动触发或手动切换计划/目标模式，支持随时关闭状态卡片且新建会话严格隔离；会议室支持紧凑语音听写与主持人摘要展开/转任务。",
             relatedCapabilities = listOf("navigation.prompt_injection"),
         ),
         FeatureGuideItem(

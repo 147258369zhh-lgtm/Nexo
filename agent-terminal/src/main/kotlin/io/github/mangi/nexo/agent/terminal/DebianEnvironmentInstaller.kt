@@ -60,18 +60,7 @@ class DebianEnvironmentInstaller(
     private val delegate = UbuntuEnvironmentInstaller(context, httpClient, backend)
 
     fun status(): DebianEnvironmentStatus {
-        val ubuntuStatus = delegate.status()
-        if (ubuntuStatus.state != DebianEnvironmentState.NOT_INSTALLED) return ubuntuStatus
-        val legacyRootfs = LinuxEnvironmentPaths.rootfsDir(context, LinuxDistribution.DEBIAN, backend)
-        val version = UbuntuEnvironmentInstaller.readInstalledVersion(legacyRootfs)
-        val state = when {
-            LinuxEnvironmentPaths.commonToolsReady(legacyRootfs.absolutePath, LinuxDistribution.DEBIAN) ->
-                DebianEnvironmentState.READY
-            LinuxEnvironmentPaths.rootfsReady(legacyRootfs.absolutePath) ->
-                DebianEnvironmentState.BASE_READY
-            else -> DebianEnvironmentState.NOT_INSTALLED
-        }
-        return DebianEnvironmentStatus(state, version)
+        return delegate.status()
     }
 
     suspend fun installBase(

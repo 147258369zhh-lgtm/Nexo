@@ -36,7 +36,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.LinkOff
@@ -163,7 +162,6 @@ internal fun AgentAppShell(
     onOpenSettings: () -> Unit,
     onOpenAppControl: () -> Unit,
     onOpenModelProviders: () -> Unit,
-    onOpenNotepad: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     homeTitle: String? = null,
     showMeetingsByDefault: Boolean = false,
@@ -244,7 +242,6 @@ internal fun AgentAppShell(
                                         onOpenCharacter = onOpenCharacter,
                                         onDetachCharacter = onDetachCharacter,
                                         onOpenAppControl = onOpenAppControl,
-                                        onOpenNotepad = onOpenNotepad,
                                     )
                                     if (currentRoute is AppRoute.Home) {
                                         Box(
@@ -356,7 +353,6 @@ private fun AgentTopBar(
     onOpenCharacter: () -> Unit,
     onDetachCharacter: (() -> Unit)?,
     onOpenAppControl: () -> Unit,
-    onOpenNotepad: (() -> Unit)? = null,
 ) {
     val isHome = route is AppRoute.Home
     val navigationIcon: @Composable () -> Unit = {
@@ -393,9 +389,6 @@ private fun AgentTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                onOpenNotepad?.let { openNotepad ->
-                    NotepadQuickButton(onClick = openNotepad, overWallpaper = overWallpaper)
-                }
                 TopBarOverflowMenu(
                     overWallpaper = overWallpaper,
                     onDetachCharacter = onDetachCharacter,
@@ -555,26 +548,6 @@ private fun HomeModeSwitch(
                 modifier = Modifier.weight(1f),
             )
         }
-    }
-}
-
-@Composable
-private fun NotepadQuickButton(
-    onClick: () -> Unit,
-    overWallpaper: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    NexoGlassIconButton(
-        onClick = onClick,
-        modifier = modifier.wallpaperTopBarPillBacking(overWallpaper),
-        size = 36.dp,
-    ) {
-        NexoSculptedIcon(
-            icon = Icons.Rounded.EditNote,
-            contentDescription = "打开记事本",
-            size = 18.dp,
-            tint = MiuixTheme.colorScheme.onSurface,
-        )
     }
 }
 

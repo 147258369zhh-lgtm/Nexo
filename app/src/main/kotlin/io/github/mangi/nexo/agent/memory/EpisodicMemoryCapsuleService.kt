@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
-import io.github.mangi.nexo.agent.workflow.NotebookRepository
 import io.github.mangi.nexo.data.repository.AgentMemoryRepository
 import io.github.mangi.nexo.data.repository.NexoBackupOperations
 import io.github.mangi.nexo.data.repository.NotificationHistoryRepository
@@ -16,7 +15,6 @@ import io.github.mangi.nexo.fork.tasks.ProactiveProposalCategory
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalRepository
 import io.github.mangi.nexo.fork.tasks.ProactiveProposalStatus
 import java.time.ZoneId
-import kotlinx.coroutines.flow.first
 
 /**
  * Privacy-First Episodic Memory Capsule (`L3_EVENT`) service.
@@ -110,28 +108,6 @@ internal class EpisodicMemoryCapsuleService(
                 isOtp = ProactiveNotificationClassifier::isOtpNotification,
             )
 
-            // 2. Recent Notebook entries (last 24h non-deleted summaries/titles)
-            val notebookSource = EpisodicSignalSource { fromMs, toMs ->
-                episodicResult {
-                    NotebookRepository(appCtx).summaries("all", "", 50).first()
-                        .filter { it.deletedAt == null && it.updatedAt in fromMs..toMs }
-                        .mapNotNull { note ->
-                            val title = note.title.trim()
-                            val preview = note.preview.trim().take(280)
-                            if (title.isBlank() && preview.isBlank()) return@mapNotNull null
-                            EpisodicSignal(
-                                id = "notebook:${note.id}:${note.revision}",
-                                category = EpisodicSignalCategory.NOTEBOOK_TRANSCRIPT,
-                                timestampMs = note.updatedAt,
-                                title = title.ifBlank { "笔记记录" }.take(80),
-                                text = preview,
-                                tags = listOf("笔记"),
-                                sourceLabel = "notebook",
-                            )
-                        }
-                }.getOrDefault(emptyList())
-            }
-
             // 3. Both active AND recently executed ProactiveProposalRepository items
             val proactiveSource = EpisodicSignalSource { fromMs, toMs ->
                 episodicResult {
@@ -166,7 +142,7 @@ internal class EpisodicMemoryCapsuleService(
                 }.getOrDefault(emptyList())
             }
 
-            return listOf(notificationSource, notebookSource, proactiveSource)
+            return listOf(notificationSource, proactiveSource)
         }
     }
 }

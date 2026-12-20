@@ -163,11 +163,14 @@ object NexoExecutionDiagnostics {
                 .put("omittedInputImages", 0)
                 .put("issues", JSONArray(listOf("CHECKPOINT_UNREADABLE")))
         }
-        val checkpoint = loaded.getOrNull() ?: return JSONObject()
-            .put("status", "missing")
-            .put("digestVerified", false)
-            .put("omittedInputImages", 0)
-            .put("issues", JSONArray(listOf("CHECKPOINT_MISSING")))
+        val checkpoint = loaded.getOrNull() ?: run {
+            val archived = store.checkpointSummary(run.request.runId) != null
+            return JSONObject()
+                .put("status", if (archived) "archived" else "missing")
+                .put("digestVerified", false)
+                .put("omittedInputImages", 0)
+                .put("issues", if (archived) JSONArray() else JSONArray(listOf("CHECKPOINT_MISSING")))
+        }
 
         val parsed = runCatching { JSONObject(checkpoint.payload) }.getOrNull()
         if (parsed == null) {

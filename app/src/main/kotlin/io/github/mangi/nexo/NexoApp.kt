@@ -113,6 +113,12 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         // Full archive restores replace Room/DataStore files and therefore must happen before any
         // database handle or preference store is opened. A failed apply rolls back synchronously.
         if (fullRuntime) {
+            io.github.mangi.nexo.agent.approval.ApprovalPreferenceStorage.open = { context ->
+                io.github.mangi.nexo.storage.MigratedPreferences.open(context, "nexo_execution_approval_v1")
+            }
+            io.github.mangi.nexo.data.repository.ProviderConnectionHealthStore.openStorage = { context ->
+                io.github.mangi.nexo.storage.MigratedPreferences.open(context, "provider_connection_health")
+            }
             runCatching {
                 if (NexoFullBackupArchive.applyPendingRestore(this@NexoApp)) {
                     runCatching {
@@ -171,6 +177,11 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         // overlay, input and playback services. Do not open another catalog/crash journal there.
         RootAccess.initialize(this)
         AppProcessPolicy.requireMainProcess(this)
+        applicationScope.launch(Dispatchers.IO) {
+            runStartupStep("Preference migration unavailable", errorLevel = true) {
+                io.github.mangi.nexo.storage.MigratedPreferences.migrateAll(this@NexoApp)
+            }
+        }
         io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon.initialize(this)
         SettingsDataStore.init(this)
         io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.initialize(this)
@@ -185,6 +196,19 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             runStartupStep("Retired database cleanup unavailable") {
                 val removed = io.github.mangi.nexo.storage.DatabaseRegistry.cleanupRetiredDatabases(this@NexoApp)
                 if (removed > 0) AndroidAgentLogger.info("Retired pre-consolidation databases cleaned up: count=$removed")
+            }
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(60_000L)
+            while (true) {
+                var removed = 0
+                runStartupStep("Checkpoint maintenance unavailable") {
+                    if (getDatabasePath(io.github.mangi.nexo.storage.DatabaseRegistry.RUN_DB_NAME).isFile) {
+                        removed = io.github.mangi.nexo.data.repository.NexoExecutionStore.get(this@NexoApp)
+                            .pruneExpiredCheckpoints()
+                    }
+                }
+                kotlinx.coroutines.delay(if (removed > 0) 60_000L else 6 * 60 * 60_000L)
             }
         }
         applicationScope.launch {

@@ -378,7 +378,7 @@ class NexoExecutionStoreTest {
     @Test fun unfinishedWorkflowMutationCannotBecomeASuccessfulRunAfterReopen() {
         start()
         val fact = ExecutionFact("workflow:start", RunEventType.WORKFLOW_UPDATE_STARTED, 4,
-            itemId = ItemId("workflow-1"), toolName = "notepad_manage")
+            itemId = ItemId("workflow-1"), toolName = "goal_manage")
         store.append(request.runId, fact)
         reopen()
         assertThrows(IllegalStateException::class.java) {

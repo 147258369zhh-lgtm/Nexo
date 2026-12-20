@@ -26,6 +26,7 @@ internal class SwitchPhoneRestoreTransaction(
     private val readBlockers: (Context) -> ApprovalPreferenceBackup,
     private val restoreApprovals: (Context, ApprovalPreferenceBackup?, ApprovalPreferenceBackup?) -> Unit,
     private val restoreDatabases: (Context, Set<BackupModuleId>, Map<BackupModuleId, SwitchPhoneModulePayload>, Boolean) -> Unit,
+    private val exportRestoredNotebook: (Context, File, List<LogicalTableSnapshot>) -> Unit,
     private val stageSettingsDataStore: (Context, Set<BackupModuleId>, Map<BackupModuleId, SwitchPhoneModulePayload>) -> Unit,
     private val applyPendingSettingsIfReady: suspend (Context, Boolean) -> Unit,
 ) {
@@ -149,6 +150,7 @@ internal class SwitchPhoneRestoreTransaction(
                 SwitchPhoneRollbackFiles.clearLiveResourceUnits(appContext, journal)
                 restoreDatabases(appContext, selectedModules, payloads, manifest.includeNotepad)
                 SwitchPhoneRestoreStage.applySelectedResources(appContext, staged, manifest, journal, layout.archive)
+                restoreLegacyNotebookTables(appContext, staged, payloads)
                 payloads[BackupModuleId.APP_SETTINGS]?.browserBookmarks?.let {
                     SwitchPhoneBookmarks.restore(appContext.filesDir, it)
                 }
@@ -220,12 +222,43 @@ internal class SwitchPhoneRestoreTransaction(
             rollback,
             touchedDbs,
             payloads.values.flatMap { it.prefs }.map { it.name }.distinct(),
-            layout.resourceSwapUnits(
+            (layout.resourceSwapUnits(
                 context.filesDir, staged, selectedModules, payloads.mapValues { it.value.resourceRoots },
                 payloads[BackupModuleId.APP_SETTINGS]?.browserBookmarks?.initialized == true, includeNotepad,
-            ),
+            ) + legacyNotebookTarget(payloads, staged)?.let { target ->
+                val roots = payloads[BackupModuleId.CONVERSATIONS_AND_BRANCHES]?.resourceRoots.orEmpty()
+                if (layout.notebookExportRoot in roots) emptyList() else listOf(target)
+            }.orEmpty()).distinct(),
             beforeSnapshot(),
         )
+    }
+
+    private fun legacyNotebookTarget(
+        payloads: Map<BackupModuleId, SwitchPhoneModulePayload>,
+        staged: File,
+    ): String? {
+        val conversations = payloads[BackupModuleId.CONVERSATIONS_AND_BRANCHES] ?: return null
+        val tables = conversations.tables.filter { it.table in layout.legacyNotebookTables }
+        val manifest = json.decodeFromString<SwitchPhoneBackupManifest>(File(staged, SWITCH_MANIFEST_ENTRY).readText())
+        val hasFiles = manifest.entries.any {
+            it.path.startsWith(layout.archive.resourceEntryPrefix(BackupModuleId.CONVERSATIONS_AND_BRANCHES) + "independent-notepad/")
+        }
+        if (tables.isEmpty() && !hasFiles) return null
+        return "${layout.notebookExportRoot}/${layout.archive.sha256Hex(File(staged, SWITCH_MANIFEST_ENTRY))}"
+    }
+
+    private fun restoreLegacyNotebookTables(
+        context: Context,
+        staged: File,
+        payloads: Map<BackupModuleId, SwitchPhoneModulePayload>,
+    ) {
+        val tables = payloads[BackupModuleId.CONVERSATIONS_AND_BRANCHES]?.tables.orEmpty()
+            .filter { it.table in layout.legacyNotebookTables }
+        val relativeTarget = legacyNotebookTarget(payloads, staged) ?: return
+        val target = File(context.filesDir, relativeTarget)
+        NexoBackupFileTree.requireSafeParents(context.dataDir, target.toPath())
+        check(target.mkdirs() || target.isDirectory)
+        exportRestoredNotebook(context, target, tables)
     }
 
     private fun rollbackFromJournal(context: Context, rollback: File, journalFile: File) {

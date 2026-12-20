@@ -108,7 +108,6 @@ class StartupCrashReproTest {
                         onOpenSettings = {},
                         onOpenAppControl = {},
                         onOpenModelProviders = {},
-                        onOpenNotepad = {},
                     ) {
                         AgentChatBody(
                             messages = emptyList(),

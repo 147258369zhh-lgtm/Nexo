@@ -94,7 +94,12 @@ object SwitchPhoneRestoreStage {
             val prefix = archive.resourceEntryPrefix(module)
             manifest.entries.filter { it.moduleId == module.wireId && it.path.startsWith(prefix) }.forEach { entry ->
                 val rel = archive.normalizeArchiveEntry(entry.path.removePrefix(prefix))
-                val destination = if (module == BackupModuleId.WORKSPACE_FILES &&
+                val destination = if (module == BackupModuleId.CONVERSATIONS_AND_BRANCHES &&
+                    rel.startsWith("independent-notepad/")
+                ) {
+                    val hash = archive.sha256Hex(File(staged, SWITCH_MANIFEST_ENTRY))
+                    File(filesDir, "workspace/notebook-export/$hash/legacy-files/${rel.removePrefix("independent-notepad/")}")
+                } else if (module == BackupModuleId.WORKSPACE_FILES &&
                     (rel == "workspace" || rel.startsWith("workspace/"))
                 ) {
                     // The original root has already been cleared. Re-probing could switch locations.

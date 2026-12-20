@@ -28,7 +28,7 @@ object LocalChatToolSchemaSelection {
         Regex("记住|记忆|memory|remember", RegexOption.IGNORE_CASE) to listOf("memory_get", "memory_write"),
         Regex("终端|命令|脚本|shell|linux|terminal", RegexOption.IGNORE_CASE) to listOf("terminal"),
         Regex("电量|设备状态|内存|存储|电池|网络|device|battery|network", RegexOption.IGNORE_CASE) to listOf("device_status", "network_info"),
-        Regex("笔记|便签|记事|note", RegexOption.IGNORE_CASE) to listOf("read_note", "search_notes", "notepad_manage"),
+        Regex("笔记|便签|记事|note", RegexOption.IGNORE_CASE) to listOf("read_note", "search_notes"),
         Regex("日程|日历|会议安排|calendar|schedule", RegexOption.IGNORE_CASE) to listOf("list_calendars", "search_calendar_events", "schedule_list"),
         Regex("步骤|清单|计划|规划|plan", RegexOption.IGNORE_CASE) to listOf("plan_manage"),
         Regex("持久目标|持续执行|直到完成|持续跟进|goal", RegexOption.IGNORE_CASE) to listOf("goal_manage"),

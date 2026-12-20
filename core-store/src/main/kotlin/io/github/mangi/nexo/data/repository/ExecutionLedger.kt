@@ -551,6 +551,15 @@ abstract class ExecutionLedger(
         buildList { while (rows.moveToNext()) add(readRun(rows)) }
     }
 
+    /** Invoke off the main thread from the host's idle maintenance scheduler. */
+    fun pruneExpiredCheckpoints(now: Long = System.currentTimeMillis()): Int =
+        CheckpointRetention(checks).prune(writableDatabase, now)
+
+    /** Archived data is intentionally separate from checkpoint(), which is used for recovery. */
+    fun checkpointSummary(runId: RunId): String? = NexoRunLedgerSchema.rawQuery(
+        readableDatabase, "SELECT summary_json FROM execution_checkpoint_summaries WHERE run_id=?", arrayOf(runId.value),
+    ).use { rows -> if (rows.moveToFirst()) rows.getString(0) else null }
+
     fun checkpointForBackup() {
         NexoRunLedgerSchema.rawQuery(writableDatabase, "PRAGMA wal_checkpoint(FULL)").use { cursor ->
             check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Execution ledger has pending writes" }

@@ -75,7 +75,7 @@ class NexoFullBackupArchiveTest {
         DatabaseRegistry.deleteAllForTests(context)
         File(context.dataDir, NexoRestoreLock.CONTROL_DIR_NAME).deleteRecursively()
         listOf(
-            "independent-notepad", "skills", "capability-center", "local_models", "linux-environment",
+            "independent-notepad", "workspace", "skills", "capability-center", "local_models", "linux-environment",
             "workflow-state", "meeting-artifacts", "terminal-user", "terminal", "plugin2", "memory", "learning",
             "conversation_attachment_drafts", "conversation_attachment_images", "media_artifacts",
         ).forEach { File(context.filesDir, it).deleteRecursively() }
@@ -137,14 +137,11 @@ class NexoFullBackupArchiveTest {
 
     @Test
     fun logicalArchiveExportsZeroRawDatabasesAndRestoresNotebookAndSkills() = runBlocking {
-        val notes = io.github.mangi.nexo.agent.workflow.NotebookRepository(context)
-        notes.initialize()
-        val audio = notes.saveAudio(byteArrayOf(1, 2, 3))
-        val first = notes.save(io.github.mangi.nexo.agent.workflow.NotepadEntry("backup-proof", 1234, "original", listOf(audio))).entry
-        val saved = notes.save(first.copy(text = "saved note"), true, "AI 修改前").entry
-        val folder = notes.createFolder("笔记备份")
-        notes.mutate(setOf(saved.id), "move", folder.id)
-        val expectedNote = notes.read(saved.id)!!
+        val noteFile = File(context.filesDir, "workspace/notebook-export/fixture/note.md").apply {
+            parentFile!!.mkdirs()
+            writeText("saved note")
+        }
+        val attachment = File(noteFile.parentFile, "audio.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
         val skillRoot = File(context.filesDir, "skills/backup-proof").apply { mkdirs() }
         val skillFile = File(skillRoot, "SKILL.md").apply { writeText("saved skill") }
@@ -163,7 +160,8 @@ class NexoFullBackupArchiveTest {
         assertTrue("modules/conversations_and_branches.json" in names)
         assertTrue("modules/skills_and_mcp.json" in names)
 
-        notes.save(expectedNote.copy(text = "changed note"))
+        noteFile.writeText("changed note")
+        attachment.writeBytes(byteArrayOf(4))
         skillFile.writeText("changed skill")
         LearningDatabase.get(context).skillEvolutionDao().save(recipe.copy(body = "changed body"))
         NexoDatabase.get(context).skillDao().upsertRegistryEntry(
@@ -174,11 +172,8 @@ class NexoFullBackupArchiveTest {
         DatabaseRegistry.closeAllForTests(context)
         assertTrue(NexoFullBackupArchive.applyPendingRestore(context))
 
-        val restoredNotes = io.github.mangi.nexo.agent.workflow.NotebookRepository(context)
-        restoredNotes.initialize()
-        assertEquals(expectedNote, restoredNotes.read(expectedNote.id))
-        assertEquals(1, restoredNotes.versions(expectedNote.id).size)
-        assertTrue(restoredNotes.attachment(audio).readBytes().contentEquals(byteArrayOf(1, 2, 3)))
+        assertEquals("saved note", noteFile.readText())
+        assertArrayEquals(byteArrayOf(1, 2, 3), attachment.readBytes())
         assertEquals("saved skill", skillFile.readText())
         assertEquals(recipe, LearningDatabase.get(context).skillEvolutionDao().recipe("backup-proof"))
         assertFalse(NexoDatabase.get(context).skillDao().registryEntries().single { it.skillId == "backup-proof" }.enabled)
@@ -186,7 +181,7 @@ class NexoFullBackupArchiveTest {
 
     @Test
     fun excludingNotepadPreservesCurrentNotesWhileRestoringConversations() = runBlocking {
-        val noteFile = File(context.filesDir, "independent-notepad/entries.json").apply {
+        val noteFile = File(context.filesDir, "workspace/notebook-export/fixture/note.md").apply {
             parentFile!!.mkdirs(); writeText("before")
         }
         NexoDatabase.get(context).conversationDao().insertConversations(
@@ -194,7 +189,7 @@ class NexoFullBackupArchiveTest {
         )
         val archive = ByteArrayOutputStream()
         NexoFullBackupArchive.export(context, archive, includeAppFiles = false, includeNotepad = false)
-        assertTrue(archiveEntryNames(archive.toByteArray()).none { it.contains("independent-notepad") })
+        assertTrue(archiveEntryNames(archive.toByteArray()).none { it.contains("notebook-export") || it.contains("independent-notepad") })
 
         noteFile.writeText("current")
         NexoDatabase.get(context).conversationDao().deleteConversations()

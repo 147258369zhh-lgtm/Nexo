@@ -29,13 +29,13 @@ class LinuxEnvironmentSettingsRepositoryTest {
     fun firstExecutionReadsPersistedSelectionEvenWhenStartupCacheIsStale() = runBlocking {
         val context = RuntimeEnvironment.getApplication().applicationContext as Context
         val beforeDistribution = SettingsDataStore.linuxDistributionFlow().first()
-        val beforeBackend = SettingsDataStore.linuxBackendFlow(LinuxDistribution.UBUNTU.wireName).first()
+        val beforeBackend = SettingsDataStore.linuxBackendFlow("ubuntu.explicit").first()
         try {
             LinuxEnvironmentSettingsRepository.select(LinuxDistribution.UBUNTU)
             LinuxEnvironmentSettingsRepository.selectBackend(LinuxDistribution.UBUNTU, LinuxExecutionBackend.CHROOT)
             // Persisted settings exist before asynchronous application warm-up has refreshed caches.
             SettingsDataStore.setLinuxDistribution(LinuxDistribution.UBUNTU.wireName)
-            SettingsDataStore.setLinuxBackend(LinuxDistribution.UBUNTU.wireName, LinuxExecutionBackend.PROOT.wireName)
+            SettingsDataStore.setLinuxBackend("ubuntu.explicit", LinuxExecutionBackend.PROOT.wireName)
             val selected = LinuxEnvironmentSettingsRepository.executionSelection(context)
             assertEquals(LinuxDistribution.UBUNTU, selected.distribution)
             assertEquals(LinuxExecutionBackend.PROOT, selected.backend)
@@ -43,7 +43,7 @@ class LinuxEnvironmentSettingsRepositoryTest {
             assertEquals(LinuxExecutionBackend.PROOT, LinuxEnvironmentSettingsRepository.backend(context, LinuxDistribution.UBUNTU))
         } finally {
             SettingsDataStore.setLinuxDistribution(beforeDistribution)
-            SettingsDataStore.setLinuxBackend(LinuxDistribution.UBUNTU.wireName, beforeBackend)
+            SettingsDataStore.setLinuxBackend("ubuntu.explicit", beforeBackend)
             LinuxEnvironmentSettingsRepository.initialize(context)
         }
     }
@@ -52,9 +52,9 @@ class LinuxEnvironmentSettingsRepositoryTest {
     fun backendSelectionPersistsWithoutMovingOrDeletingEitherEnvironment() = runBlocking {
         val context = RuntimeEnvironment.getApplication().applicationContext as Context
         val distribution = LinuxDistribution.DEBIAN
-        val before = SettingsDataStore.linuxBackendFlow(distribution.wireName).first()
-        val legacy = LinuxEnvironmentPaths.rootfsDir(context, distribution, LinuxExecutionBackend.CHROOT)
-        val ordinary = LinuxEnvironmentPaths.rootfsDir(context, distribution, LinuxExecutionBackend.PROOT)
+        val before = SettingsDataStore.linuxBackendFlow("ubuntu.explicit").first()
+        val legacy = LinuxEnvironmentPaths.legacyEnvironmentDir(context, distribution, LinuxExecutionBackend.CHROOT).resolve("rootfs")
+        val ordinary = LinuxEnvironmentPaths.legacyEnvironmentDir(context, distribution, LinuxExecutionBackend.PROOT).resolve("rootfs")
         legacy.mkdirs()
         ordinary.mkdirs()
         val legacyData = File(legacy, "backend-test-data")
@@ -64,16 +64,16 @@ class LinuxEnvironmentSettingsRepositoryTest {
         try {
             LinuxEnvironmentSettingsRepository.selectBackend(distribution, LinuxExecutionBackend.PROOT)
             LinuxEnvironmentSettingsRepository.initialize(context)
-            assertEquals(ordinary, LinuxEnvironmentPaths.rootfsDir(context, distribution))
-            assertEquals("proot", SettingsDataStore.linuxBackendFlow(distribution.wireName).first())
+            assertEquals(LinuxEnvironmentPaths.sharedUbuntuRootfsDir(context), LinuxEnvironmentPaths.rootfsDir(context, distribution))
+            assertEquals("proot", SettingsDataStore.linuxBackendFlow("ubuntu.explicit").first())
             LinuxEnvironmentSettingsRepository.selectBackend(distribution, LinuxExecutionBackend.CHROOT)
-            assertEquals(legacy, LinuxEnvironmentPaths.rootfsDir(context, distribution))
+            assertEquals(LinuxEnvironmentPaths.sharedUbuntuRootfsDir(context), LinuxEnvironmentPaths.rootfsDir(context, distribution))
             assertEquals("existing root data", legacyData.readText())
             assertEquals("ordinary data", ordinaryData.readText())
         } finally {
             legacyData.delete()
             ordinaryData.delete()
-            SettingsDataStore.setLinuxBackend(distribution.wireName, before)
+            SettingsDataStore.setLinuxBackend("ubuntu.explicit", before)
             LinuxEnvironmentSettingsRepository.initialize(context)
         }
     }

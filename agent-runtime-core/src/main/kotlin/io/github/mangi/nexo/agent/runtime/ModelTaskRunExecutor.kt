@@ -32,9 +32,7 @@ class ModelTaskRunExecutor<C>(
         val result = try {
             val kind = RuntimeModelTaskKind.from(request)
             require(request.history.isEmpty()) { "MODEL_TASK_HISTORY_NOT_ALLOWED" }
-            require(request.images.isEmpty() || kind == RuntimeModelTaskKind.NOTEPAD && request.config.supportsImageInput && request.images.size <= 4) {
-                "MODEL_TASK_IMAGES_NOT_ALLOWED"
-            }
+            require(request.images.isEmpty()) { "MODEL_TASK_IMAGES_NOT_ALLOWED" }
             require(request.prompt.length in 1..64_000 && request.config.systemPrompt.length in 1..16_000) {
                 "MODEL_TASK_INPUT_INVALID"
             }
@@ -47,10 +45,7 @@ class ModelTaskRunExecutor<C>(
             val guard = AgentRunBudgetGuard(budget)
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", config.systemPrompt))
-                .put(
-                    if (request.images.isEmpty()) JSONObject().put("role", "user").put("content", request.prompt)
-                    else AgentConversationCodec.userMessage(request.prompt, request.images),
-                )
+                .put(JSONObject().put("role", "user").put("content", request.prompt))
             val transcript = JSONArray()
             fun event(value: AgentEvent) { acceptEvent(value) }
             session.telemetry?.modelAttempt(config)

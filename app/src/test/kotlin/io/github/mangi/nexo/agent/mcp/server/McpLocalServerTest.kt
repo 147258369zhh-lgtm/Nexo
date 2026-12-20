@@ -24,15 +24,10 @@ import org.robolectric.annotation.Config
 class McpLocalServerTest {
     private val loopback = InetAddress.getByName("127.0.0.1")
     private var settings = McpServerSettings()
-    private var approved = false
-    private var beforeDecision: () -> Unit = {}
-    private val notes = mutableListOf<Pair<String, String>>()
     private val events = mutableListOf<String>()
     private val dispatcher = McpServerDispatcher(
         settings = { settings },
         deviceStatus = { JSONObject().put("batteryPercent", 61) },
-        confirmNote = { _, _ -> beforeDecision(); approved },
-        saveNote = { title, body -> notes += title to body },
         audit = { tool, outcome -> events += "$tool/$outcome" },
     )
     private fun host() = McpHttpServer(dispatcher, { it == "fixture" }, { _, _ -> })
@@ -62,23 +57,12 @@ class McpLocalServerTest {
         }
     }
 
-    @Test fun deniedOrRevokedCallsNeverWriteAndSummariesDoNotContainInputs() = runBlocking {
+    @Test fun retiredNoteToolCannotBeCalledAndSummariesDoNotContainInputs() = runBlocking {
         val note = request("note_create", JSONObject().put("title", "fixture-only").put("text", "body-only"))
-        suspend fun call() = checkNotNull(dispatcher.respond(note, null) { true }).getJSONObject("result").getBoolean("isError")
-        assertTrue(call())
-        settings = settings.copy(notes = true)
-        assertTrue(call())
-        approved = true
-        beforeDecision = { settings = settings.copy(notes = false) }
-        assertTrue(call())
-        assertTrue(notes.isEmpty())
-        beforeDecision = {}
-        settings = settings.copy(notes = true)
-        assertFalse(call())
-        assertEquals(listOf("fixture-only" to "body-only"), notes)
+        val response = checkNotNull(dispatcher.respond(note, null) { true })
+        assertEquals(-32602, response.getJSONObject("error").getInt("code"))
         note.remove("id")
         assertNull(dispatcher.respond(note, null) { true })
-        assertEquals(1, notes.size)
         assertFalse(events.joinToString().contains("only"))
     }
 

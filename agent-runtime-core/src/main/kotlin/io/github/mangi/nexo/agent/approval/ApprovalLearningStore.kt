@@ -31,7 +31,7 @@ class ApprovalLearningStore(
     private val audit: ApprovalAuditSink,
 ) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("nexo_execution_approval_v1", Context.MODE_PRIVATE)
+    private val prefs = ApprovalPreferenceStorage.open(appContext)
 
     fun learningEnabled(): Boolean = prefs.getBoolean("learning_enabled", true)
     fun validityDays(): Int = prefs.getInt("validity_days", 7).coerceIn(1, 30)

@@ -15,7 +15,6 @@ import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.tool.AgentStructuredDeviceTools
 import io.github.mangi.nexo.agent.web.AgentWebTools
 import io.github.mangi.nexo.agent.web.WebHttpTransport
-import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.agent.workflow.WorkflowToolExecutor
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.data.repository.WebToolsSettingsRepository
@@ -61,11 +60,6 @@ internal object NexoCliExpandedHandlers {
                 WorkflowCliBridgeHandler(
                     runner = { scope, tool, args ->
                         withContext(Dispatchers.IO) { WorkflowToolExecutor.execute(app, scope, tool, args) }
-                    },
-                    notepadRevision = { scope ->
-                        withContext(Dispatchers.IO) {
-                            GoalPlanNotepadStore.get(app).executionSnapshot(scope).notepadRevision?.revision ?: 0L
-                        }
                     },
                 ),
             )

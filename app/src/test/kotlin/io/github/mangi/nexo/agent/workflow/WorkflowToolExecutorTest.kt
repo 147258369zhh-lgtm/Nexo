@@ -125,28 +125,16 @@ class WorkflowToolExecutorTest {
                 }
                 approveTransition("start_running")
                 assertTrue(invoke(controller, "goal_manage", transition(id, "start_verification")).getBoolean("ok"))
-                val first = invoke(controller, "notepad_manage", JSONObject().put("action", "append").put("expected_revision", 0)
-                    .put("content", "PRIVATE_NOTE"))
-                assertTrue(first.toString(), first.getBoolean("ok"))
-                assertTrue(invoke(controller, "notepad_manage", JSONObject().put("action", "replace").put("expected_revision", 1)
-                    .put("content", "later version")).getBoolean("ok"))
-                val saved = WorkflowToolExecutor.execute(context, scope, "notepad_manage", JSONObject()
-                    .put("action", "revision").put("revision_ref", first.getString("execution_reference")))
-                assertEquals("PRIVATE_NOTE", saved.getString("content"))
-                assertEquals(first.getString("execution_reference"), saved.getString("execution_reference"))
-                assertEquals(1, saved.getLong("revision"))
                 val completed = withTimeout(3_000) { invoke(controller, "goal_manage", transition(id, "complete")) }
                 assertTrue(completed.toString(), completed.getBoolean("ok"))
                 assertTrue(completed.getString("execution_reference").startsWith("nexo-workflow://"))
                 assertNull(NexoAppControlConfirmation.pending.value)
                 assertEquals(GoalState.COMPLETED, GoalPlanNotepadStore.get(context).executionSnapshot(scope).goal?.state)
 
-                val lateWrite = invoke(controller, "notepad_manage", JSONObject().put("action", "append")
-                    .put("expected_revision", 2).put("content", "LATE_WRITE"))
+                val lateWrite = invoke(controller, "plan_manage", plan(1))
                 assertEquals("WORKFLOW_TERMINAL_SIDE_EFFECT_DENIED", lateWrite.getString("code"))
-                assertEquals(2L, GoalPlanNotepadStore.get(context).executionSnapshot(scope).notepadRevision?.revision)
-                assertTrue(WorkflowToolExecutor.execute(context, scope, "notepad_manage", JSONObject().put("action", "read"))
-                    .getBoolean("ok"))
+                assertEquals(1L, GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.revision)
+                assertTrue(WorkflowToolExecutor.execute(context, scope, "plan_manage", JSONObject().put("action", "status")).getBoolean("ok"))
 
                 // A fresh controller has no in-process latch; the persisted COMPLETED goal still stops writes.
                 val freshController = AgentRunController().apply {
@@ -163,10 +151,8 @@ class WorkflowToolExecutorTest {
                 val events = store.timeline(request().runId)
                 assertEquals(5, events.count { it.event.type == RunEventType.GOAL_UPDATED })
                 assertEquals(1, events.count { it.event.type == RunEventType.PLAN_UPDATED })
-                assertEquals(2, events.count { it.event.type == RunEventType.NOTEPAD_UPDATED })
                 assertFalse(events.toString().contains("PRIVATE_OBJECTIVE"))
-                assertFalse(events.toString().contains("PRIVATE_NOTE"))
-                assertTrue(store.items(request().runId).filter { it.kind == ItemKind.NOTEPAD_REVISION }.all { it.payloadRef != null })
+                assertNotNull(store.items(request().runId).single { it.kind == ItemKind.PLAN_REVISION }.payloadRef)
                 recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "done"), false)
             } finally { controller.cancel() }
         }
@@ -238,10 +224,10 @@ class WorkflowToolExecutorTest {
                 assertTrue(invoke(controller, "goal_manage", transition(id, "pause")).getBoolean("ok"))
                 assertEquals(GoalState.PAUSED, GoalPlanNotepadStore.get(context).executionSnapshot(scope).goal?.state)
 
-                val blocked = invoke(controller, "notepad_manage", JSONObject().put("action", "append")
-                    .put("expected_revision", 0).put("content", "must not be written"))
+                val verification = transition(id, "start_verification")
+                val blocked = invoke(controller, "goal_manage", verification)
                 assertEquals("WORKFLOW_PAUSED_SIDE_EFFECT_DENIED", blocked.getString("code"))
-                assertNull(GoalPlanNotepadStore.get(context).executionSnapshot(scope).notepadRevision)
+                assertEquals(1L, GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.revision)
 
                 val freshController = AgentRunController().apply {
                     bindExecutionIdentity(RunRequest(RunId("paused-run"), RunSource.GOAL, RunMode.GOAL,
@@ -271,8 +257,9 @@ class WorkflowToolExecutorTest {
                     assertTrue(resumed.toString(), resumed.getBoolean("ok"))
                 } finally { resume.cancelAndJoin() }
                 assertEquals(GoalState.RUNNING, GoalPlanNotepadStore.get(context).executionSnapshot(scope).goal?.state)
-                assertTrue(invoke(controller, "notepad_manage", JSONObject().put("action", "append")
-                    .put("expected_revision", 0).put("content", "after confirmed resume")).getBoolean("ok"))
+                val accepted = invoke(controller, "goal_manage", verification)
+                assertTrue(accepted.toString(), accepted.getBoolean("ok"))
+                assertEquals(GoalState.VERIFYING, GoalPlanNotepadStore.get(context).executionSnapshot(scope).goal?.state)
                 assertTrue(invoke(controller, "goal_manage", transition(id, "pause")).getBoolean("ok"))
                 val revised = invoke(controller, "goal_manage", JSONObject().put("action", "revise")
                     .put("goal_id", id).put("expected_revision", 0).put("objective", "revised objective"))
@@ -291,13 +278,13 @@ class WorkflowToolExecutorTest {
     }
 
     @Test fun mutationWithoutARealRunRecorderIsRejectedBeforeWritingAndRevisionScopeIsEnforced(): Unit = runBlocking {
-        val args = JSONObject().put("action", "append").put("expected_revision", 0).put("content", "fixture")
-        assertEquals("RUN_CONTEXT_REQUIRED", WorkflowToolExecutor.execute(context, scope, "notepad_manage", args).getString("code"))
-        assertEquals("WORKFLOW_LEDGER_UNAVAILABLE", invoke(AgentRunController(), "notepad_manage", args).getString("code"))
-        assertNull(GoalPlanNotepadStore.get(context).executionSnapshot(scope).notepadRevision)
+        val args = plan(0)
+        assertEquals("RUN_CONTEXT_REQUIRED", WorkflowToolExecutor.execute(context, scope, "plan_manage", args).getString("code"))
+        assertEquals("WORKFLOW_LEDGER_UNAVAILABLE", invoke(AgentRunController(), "plan_manage", args).getString("code"))
+        assertNull(GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan)
         val revisions = WorkflowRevisionStore(context)
-        val reference = revisions.save(scope, "notepad", JSONObject().put("content", "fixture"))
-        assertThrows(IllegalArgumentException::class.java) { revisions.read("other-scope", "notepad", reference) }
+        val reference = revisions.save(scope, "goal", JSONObject().put("content", "fixture"))
+        assertThrows(IllegalArgumentException::class.java) { revisions.read("other-scope", "goal", reference) }
         assertThrows(IllegalArgumentException::class.java) { revisions.read(scope, "plan", reference) }
     }
 
@@ -306,14 +293,13 @@ class WorkflowToolExecutorTest {
             val controller = AgentRunController(); val recorder = NexoExecutionRecorder(store, request())
             recorder.bindController(controller); recorder.start()
             store.writableDatabase.execSQL("""CREATE TRIGGER reject_workflow BEFORE INSERT ON execution_events
-                WHEN NEW.type='NOTEPAD_UPDATED' BEGIN SELECT RAISE(ABORT,'fixture'); END""")
-            val result = invoke(controller, "notepad_manage", JSONObject().put("action", "append").put("expected_revision", 0)
-                .put("content", "already saved"))
+                WHEN NEW.type='PLAN_UPDATED' BEGIN SELECT RAISE(ABORT,'fixture'); END""")
+            val result = invoke(controller, "plan_manage", plan(0, "already saved"))
             assertEquals("WORKFLOW_RESULT_UNRECORDED", result.getString("code"))
             assertTrue(result.getBoolean("mutation_applied"))
-            assertEquals("already saved", GoalPlanNotepadStore.get(context).executionSnapshot(scope).notepadRevision?.content)
+            assertEquals("already saved", GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.steps?.single()?.title)
             assertTrue(controller.abortFailure is WorkflowMutationCommitException)
-            assertFalse(store.timeline(request().runId).any { it.event.type == RunEventType.NOTEPAD_UPDATED })
+            assertFalse(store.timeline(request().runId).any { it.event.type == RunEventType.PLAN_UPDATED })
             recorder.finish(AgentRuntimeWire.RunResult("workflow-run", false, "", "unverified"), false)
         }
     }
@@ -324,10 +310,9 @@ class WorkflowToolExecutorTest {
             recorder.bindController(controller); recorder.start()
             store.writableDatabase.execSQL("""CREATE TRIGGER reject_intent BEFORE INSERT ON execution_events
                 WHEN NEW.type='WORKFLOW_UPDATE_STARTED' BEGIN SELECT RAISE(ABORT,'fixture'); END""")
-            val result = invoke(controller, "notepad_manage", JSONObject().put("action", "append").put("expected_revision", 0)
-                .put("content", "must not be saved"))
+            val result = invoke(controller, "plan_manage", plan(0, "must not be saved"))
             assertFalse(result.getBoolean("ok"))
-            assertNull(GoalPlanNotepadStore.get(context).executionSnapshot(scope).notepadRevision)
+            assertNull(GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan)
             assertFalse(store.timeline(request().runId).any { it.event.type == RunEventType.WORKFLOW_UPDATE_STARTED })
             recorder.finish(AgentRuntimeWire.RunResult("workflow-run", false, "", "fixture"), false)
         }

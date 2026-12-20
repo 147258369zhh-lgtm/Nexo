@@ -296,33 +296,6 @@ class ProactiveInboxAndMigrationTest {
     }
 
     @Test
-    fun notebookAutomationEmitsProactiveProposalInsteadOfSilentlyDropping() = runBlocking(Dispatchers.IO) {
-        val zone = ZoneId.of("Asia/Shanghai")
-        val now = ZonedDateTime.of(2026, 12, 5, 14, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val governance = AttentionGovernanceEngine(context, clock = { now }, zoneId = { zone }, dndActiveProvider = { false })
-        governance.setDailyProactiveCap(8)
-        val repo = ProactiveProposalRepository(
-            context = context,
-            clock = { now },
-            governance = governance,
-            headsUpNotifier = { _, _, _, _ -> },
-        )
-
-        val emitted = repo.emitNotebookReminderProposal(
-            noteId = "note-42",
-            quote = "明天上午9点提醒我提交周报",
-            dueAt = now + 19 * 3_600_000L,
-            zoneId = zone.id,
-        )
-        assertNotNull(emitted)
-        assertEquals(ProactiveProposalCategory.NOTEBOOK, emitted!!.parsedCategory())
-        assertEquals(ProactiveActions.ACTION_CREATE_REMINDER_TASK, emitted.actionType)
-        assertFalse(emitted.shortSummary.isBlank())
-        assertTrue(emitted.shortSummary.length <= 12)
-        assertEquals(1, repo.listActive().size)
-    }
-
-    @Test
     fun plugin2WatcherGlobalProposalEmitterRoutesIntoProactiveInboxWithDedup() = runBlocking(Dispatchers.IO) {
         val zone = ZoneId.of("Asia/Shanghai")
         val now = ZonedDateTime.of(2026, 12, 6, 11, 0, 0, 0, zone).toInstant().toEpochMilli()

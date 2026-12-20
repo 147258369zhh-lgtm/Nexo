@@ -111,7 +111,6 @@ class ToolExecutionPolicy(val effects: ToolEffectResolver) {
         return when (toolName) {
             "plan_manage" -> action in setOf("", "status", "revision", "set", "replace")
             "goal_manage" -> action in setOf("", "status", "revision")
-            "notepad_manage" -> action in setOf("", "read", "revision")
             else -> false
         }
     }
@@ -148,11 +147,10 @@ class ToolExecutionPolicy(val effects: ToolEffectResolver) {
                 else -> false
             }
             "plan_manage" -> action in setOf("status", "revision", "replace", "adopt")
-            "notepad_manage" -> action in setOf("read", "revision")
             else -> false
         }
     }
 
-    private val PLAN_MODE_CONTROL_TOOLS = setOf("goal_manage", "plan_manage", "notepad_manage")
+    private val PLAN_MODE_CONTROL_TOOLS = setOf("goal_manage", "plan_manage")
     private val TERMINAL_READ_ACTIONS = setOf("status", "read", "revision")
 }

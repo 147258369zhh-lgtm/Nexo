@@ -13,8 +13,7 @@ enum class RuntimeModelTaskKind(val source: String, val purpose: ProviderRequest
     SKILL("skill_evolution", ProviderRequestPurpose.SKILL_REVIEW, 90_000),
     SKILL_TRANSLATION("skill_translation", ProviderRequestPurpose.MEMORY_EXTRACTION, 30_000),
     TRANSCRIPT("transcript_refine", ProviderRequestPurpose.TRANSCRIPT_REFINE, 8_000),
-    PROMPT_OPTIMIZATION("prompt_optimization", ProviderRequestPurpose.PROMPT_OPTIMIZATION, 20_000),
-    NOTEPAD("notepad_organize", ProviderRequestPurpose.MEMORY_EXTRACTION, 90_000);
+    PROMPT_OPTIMIZATION("prompt_optimization", ProviderRequestPurpose.PROMPT_OPTIMIZATION, 20_000);
 
     companion object {
         fun from(request: AgentRuntimeWire.RunRequest): RuntimeModelTaskKind {
@@ -31,7 +30,7 @@ class RuntimeModelTaskClient(private val connect: (Context) -> AgentRuntimeClien
         ownerId: String, projectId: String? = null, images: List<AgentToolProtocol.ModelImage> = emptyList()): AgentRuntimeWire.RunRequest {
         require(instruction.isNotBlank() && instruction.length <= 16_000 && input.length in 1..64_000)
         require(ownerId.isNotBlank() && ownerId.length <= 512)
-        require(images.isEmpty() || kind == RuntimeModelTaskKind.NOTEPAD && config.supportsImageInput && images.size <= 4) { "记事本图片输入不可用" }
+        require(images.isEmpty()) { "MODEL_TASK_IMAGES_NOT_ALLOWED" }
         val id = "model-task-${UUID.randomUUID()}"
         return AgentRuntimeWire.RunRequest(id, input, AgentRuntimeRequestConfigResolver.restrictedConfig(config, instruction),
             images = images, operation = AgentRuntimeWire.OP_MODEL_TASK,

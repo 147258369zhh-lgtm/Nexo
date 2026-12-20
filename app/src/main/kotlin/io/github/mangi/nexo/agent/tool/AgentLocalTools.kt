@@ -377,7 +377,6 @@ internal class AgentLocalTools(
                 "request_user_input" -> AgentToolProtocol.ToolResult(io.github.mangi.nexo.agent.runtime.RunUserInput.executeSuspend(context, args).toString(), sensitive = true)
                 "goal_manage" -> textResult(workflowTool("goal_manage", args))
                 "plan_manage" -> textResult(workflowTool("plan_manage", args))
-                "notepad_manage" -> textResult(workflowTool("notepad_manage", args))
                 "voice_synthesize" -> textResult(io.github.mangi.nexo.data.repository.RunArtifactCapture.fileResult(
                     context, toolCall, VoiceSynthesisTool.execute(context, args).toString(), artifactSubjectType, artifactSubjectId))
                 "learning_feedback" -> textResult(learningFeedback(args) { AgentLearningFeedbackStore(context).append(it) })

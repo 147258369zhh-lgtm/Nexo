@@ -59,7 +59,7 @@ internal fun AgentToolTraceFormatter.finishedEvent(
             it.optString("path").substringAfterLast('/').substringAfterLast('\\').take(255).ifBlank { "文件" },
             io.github.mangi.nexo.data.repository.NexoArtifactMedia.mimeType(it.optString("mime_type"), it.optString("path"))))
     }.orEmpty() }
-    val workflow = if (toolCall.name in setOf("plan_manage", "goal_manage", "notepad_manage"))
+    val workflow = if (toolCall.name in setOf("plan_manage", "goal_manage"))
         runCatching { JSONObject(result.content) }.getOrNull()?.takeIf { it.optBoolean("ok") }
             ?.optString("execution_reference")?.takeIf {
                 it.matches(Regex("nexo-workflow://[a-f0-9]{64}/(?:plan|goal|notepad)/[a-f0-9]{64}"))

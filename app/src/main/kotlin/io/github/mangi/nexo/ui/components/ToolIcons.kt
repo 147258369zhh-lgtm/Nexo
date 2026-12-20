@@ -69,7 +69,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "goal_manage" -> Icons.Rounded.Flag
     "plan_manage" -> Icons.Rounded.AccountTree
-    "notepad_manage" -> Icons.Rounded.EditNote
     "request_user_input" -> Icons.Rounded.ChatBubble
     "memory_search" -> Icons.Rounded.Psychology
     "conversation_history" -> Icons.Rounded.ChatBubble

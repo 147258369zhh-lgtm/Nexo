@@ -14,7 +14,6 @@ import java.time.ZoneId
 
 data class McpServerSettings(
     val device: Boolean = false,
-    val notes: Boolean = false,
     val tlsAlias: String? = null,
 )
 
@@ -26,8 +25,7 @@ enum class LocalMcpTool(
     TIME("current_time", "查询当前时间，可指定 IANA 时区", mapOf("timezone" to 80)),
     TEXT("text_stats", "统计传入文本的字符、行与字节数", mapOf("text" to 8192)),
     DATE("date_difference", "计算两个日期相隔的天数，日期格式为 YYYY-MM-DD", mapOf("start" to 10, "end" to 10)),
-    DEVICE("device_status", "读取 Android 版本、剩余电量和充电状态"),
-    NOTE("note_create", "经本机逐次确认后新建一条笔记，不读取或修改已有笔记", mapOf("title" to 120, "text" to 4000));
+    DEVICE("device_status", "读取 Android 版本、剩余电量和充电状态");
 
     fun schema(): JSONObject {
         val properties = JSONObject()
@@ -38,8 +36,8 @@ enum class LocalMcpTool(
         return JSONObject().put("name", id).put("description", title)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", properties)
                 .put("required", JSONArray(required)).put("additionalProperties", false))
-            .put("annotations", JSONObject().put("readOnlyHint", this != NOTE)
-                .put("destructiveHint", false).put("openWorldHint", false).put("idempotentHint", this != NOTE))
+            .put("annotations", JSONObject().put("readOnlyHint", true)
+                .put("destructiveHint", false).put("openWorldHint", false).put("idempotentHint", true))
     }
 
     fun validate(values: JSONObject) {
@@ -48,7 +46,6 @@ enum class LocalMcpTool(
             if (this == TIME && !values.has(key)) return@forEach
             val value = values.opt(key)
             require(value is String && value.length <= max && (this == TEXT || value.isNotBlank()))
-            if (this == NOTE) require(value.none { it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' || it == '\u0000' })
         }
     }
 }
@@ -58,11 +55,10 @@ object McpServerToolPolicy {
     fun decision(settings: McpServerSettings, tool: LocalMcpTool): PolicyDecision {
         val enabled = when (tool) {
             LocalMcpTool.DEVICE -> settings.device
-            LocalMcpTool.NOTE -> settings.notes
             else -> true
         }
         if (!enabled) return PolicyDecision.Deny("MCP_TOOL_DISABLED", "未开放该工具")
-        val effect = if (tool == LocalMcpTool.NOTE) EffectClass.REVERSIBLE_WRITE else EffectClass.READ
+        val effect = EffectClass.READ
         return PolicyEngine.evaluate(PolicyRequest(
             origin = PolicyOrigin.MCP_REMOTE, actionName = tool.id, risk = PolicyRisk.fromEffectClass(effect),
             effectClass = effect, summary = tool.title, learnableScope = false,
@@ -73,8 +69,6 @@ object McpServerToolPolicy {
 class McpServerDispatcher(
     private val settings: () -> McpServerSettings,
     private val deviceStatus: () -> JSONObject,
-    private val confirmNote: suspend (String, String) -> Boolean,
-    private val saveNote: suspend (String, String) -> Unit,
     private val audit: (String, String) -> Unit,
     private val now: () -> Instant = Instant::now,
     private val serverVersion: String = "1.0",
@@ -146,8 +140,7 @@ class McpServerDispatcher(
     private suspend fun invoke(tool: LocalMcpTool, args: JSONObject, authorized: () -> Boolean): JSONObject? {
         val decision = McpServerToolPolicy.decision(settings(), tool)
         if (decision is PolicyDecision.Deny) return null
-        if (decision is PolicyDecision.AskUser && (tool != LocalMcpTool.NOTE ||
-            !confirmNote(args.getString("title"), args.getString("text")))) return null
+        if (decision is PolicyDecision.AskUser) return null
         if (!authorized() || decision != McpServerToolPolicy.decision(settings(), tool)) return null
         return when (tool) {
             LocalMcpTool.TIME -> {
@@ -163,11 +156,6 @@ class McpServerDispatcher(
                 java.time.LocalDate.parse(args.getString("start")), java.time.LocalDate.parse(args.getString("end")),
             ))
             LocalMcpTool.DEVICE -> deviceStatus()
-            LocalMcpTool.NOTE -> {
-                if (decision !is PolicyDecision.AskUser) return null
-                saveNote(args.getString("title"), args.getString("text"))
-                JSONObject().put("created", true)
-            }
         }
     }
 

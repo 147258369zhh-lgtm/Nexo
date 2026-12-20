@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcel
 import io.github.mangi.nexo.agent.voice.NexoAssistantOverlayService
-import io.github.mangi.nexo.core.NexoUiContract
 import io.github.mangi.nexo.ui.app.ArchivedConversationRequest
 import io.github.mangi.nexo.ui.voice.ACTION_SPEECH_SETTINGS
 import org.junit.Assert.assertEquals
@@ -18,14 +17,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class MainActivityLaunchRequestsTest {
-    @Test fun notebookNotificationSurvivesRecreationAndIsConsumedOnce() {
-        val intent = Intent(NexoUiContract.ACTION_OPEN_NOTEBOOK)
-        val pending = MainActivityLaunchRequests(conversationId = "current").accept(intent)
-        assertEquals(MainActivityLaunchRequests(conversationId = "current", notebook = true), pending)
-        assertEquals(pending, MainActivityLaunchRequests.restore(savedState(pending), intent))
-        val consumed = pending.copy(notebook = false)
-        assertEquals(consumed, MainActivityLaunchRequests.restore(savedState(consumed), intent))
-    }
     @Test
     fun `重建不重新执行已消费的启动会话`() {
         val originalIntent = Intent(NexoAssistantOverlayService.ACTION_OPEN_CONVERSATION)

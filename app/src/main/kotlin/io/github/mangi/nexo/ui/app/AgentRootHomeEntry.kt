@@ -299,14 +299,6 @@ private fun dispatchAgentHomeAction(
             action.version,
             action.text,
         )
-        is AgentHomeAction.InsertNotebookReference -> uiScope.launch {
-            val inserted = runCatching {
-                agentState.insertPluginDraft(action.conversationId, action.text)
-            }.getOrDefault(false)
-            if (!inserted) {
-                Toast.makeText(context, "会话已切换，未插入笔记引用，请回到目标会话重试", Toast.LENGTH_LONG).show()
-            }
-        }
         is AgentHomeAction.SubmitMessage -> {
             requestExecutionNotifications()
             agentState.sendCurrentMessage(action.text)

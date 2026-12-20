@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.agent.workflow
 
 import io.github.zhh_lgtm.nexo.application.api.GoalTransition
-import io.github.zhh_lgtm.nexo.application.api.WorkflowActor
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.zhh_lgtm.nexo.application.api.WorkflowStateEngine
@@ -32,7 +31,7 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Durable Goal, Plan and conversation Notepad state engine for one conversation/project scope. */
+/** Durable Goal and Plan state engine for one conversation/project scope. */
 open class WorkflowStoreEngine(
     filesDir: File,
     private val hasRemainingGoalBudget: (GoalSpec, RunBudget) -> Boolean = { _, _ -> true },
@@ -607,39 +606,6 @@ open class WorkflowStoreEngine(
         return plan.copy(revision = plan.revision + 1, progress = progress)
     }
 
-    @Synchronized
-    fun notepadManage(scopeId: String, arguments: JSONObject, actor: WorkflowActor = WorkflowActor.AGENT): JSONObject = runCatching {
-        val action = arguments.optString("action", "read")
-        val current = executionSnapshot(scopeId)
-        when (action) {
-            "read" -> notepadJson(current.notepadRevision).put("ok", true)
-            "replace", "append" -> {
-                if (actor != WorkflowActor.USER) {
-                    check(current.goal?.state !in pausedGoalStates) { "GOAL_PAUSED_SIDE_EFFECT_DENIED" }
-                    val expected = arguments.optLong("expected_revision", -1L)
-                    require(expected >= 0) { "expected_revision 不能为空" }
-                    require((current.notepadRevision?.revision ?: 0L) == expected) { "NOTEPAD_REVISION_CONFLICT" }
-                }
-                val value = arguments.optString("content", "")
-                val content = if (action == "append") {
-                    listOfNotNull(current.notepadRevision?.content?.takeIf(String::isNotBlank), value.takeIf(String::isNotBlank))
-                        .joinToString("\n\n")
-                } else {
-                    value
-                }
-                val revision = WorkflowStateEngine.appendNotepadRevision(
-                    current.notepadRevision,
-                    content,
-                    actor,
-                    System.currentTimeMillis(),
-                )
-                write(scopeId, current.copy(notepadRevision = revision, updatedAt = revision.createdAt))
-                notepadJson(revision).put("ok", true)
-            }
-            else -> error("UNKNOWN_NOTEPAD_ACTION")
-        }
-    }.getOrElse { failure -> failureJson(failure) }
-
     fun fingerprint(snapshot: WorkflowSnapshot): String = MessageDigest.getInstance("SHA-256")
         .digest(encode(snapshot).toString().toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -701,7 +667,6 @@ open class WorkflowStoreEngine(
         .put("mode", snapshot.mode.name)
         .put("goal", snapshot.goal?.let(::goalJson) ?: JSONObject.NULL)
         .put("plan", snapshot.plan?.let(::planJson) ?: JSONObject.NULL)
-        .put("notepad", notepadJson(snapshot.notepadRevision))
         .put("updated_at", snapshot.updatedAt)
 
     private fun parseTransition(value: String): GoalTransition = when (value) {

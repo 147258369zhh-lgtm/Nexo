@@ -703,12 +703,6 @@ internal fun BackupOptionsPanel(
                 },
             )
         }
-        SwitchPreference(
-            title = "包含独立记事本",
-            checked = options.includeNotepad,
-            enabled = enabled && BackupModuleId.CONVERSATIONS_AND_BRANCHES in options.selectedModules,
-            onCheckedChange = { change(options.copy(includeNotepad = it)) },
-        )
         val compressionOptions = NexoBackupCompression.entries.map { it.title }
         DialogChoicePreference(
             title = "打包方式",

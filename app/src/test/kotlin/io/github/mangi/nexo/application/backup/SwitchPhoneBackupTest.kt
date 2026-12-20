@@ -52,6 +52,7 @@ import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.MediaArtifactStore
 import io.github.mangi.nexo.storage.NexoAutomationDatabase
 import io.github.mangi.nexo.storage.NexoCoreDatabase
+import io.github.mangi.nexo.storage.NotebookExport
 import io.github.mangi.nexo.agent.browser.BrowserBookmarksStore
 import io.github.zhh_lgtm.nexo.kernel.api.BackupModuleId
 import io.github.zhh_lgtm.nexo.kernel.api.ProcessOwnership
@@ -1043,6 +1044,75 @@ class SwitchPhoneBackupTest {
         assertEquals(doc.id, kb.search(context, "不能被旧版备份覆盖").first().documentId)
         assertEquals(row, requireNotNull(kb.queryTable(context, table.id)).second.single())
         assertEquals(saved, BrowserBookmarksStore.load(context))
+    }
+
+    @Test
+    fun restoredNotebookRendersTablesAndExistingFilesInOneDirectory() {
+        val target = File(context.cacheDir, "restored-notebook-test")
+        target.deleteRecursively()
+        try {
+            val files = File(target, "legacy-files").apply { mkdirs() }
+            File(files, "attachment.txt").writeText("attachment")
+            val note = JSONObject().put("id", "note-1").put("title", "Title")
+                .put("text", "Body [file](notepad:attachment.txt)").put("onDeviceOnly", 0)
+            val records = JSONObject().put("notes", org.json.JSONArray().put(note))
+            NotebookExport.exportRestored(context, records, target)
+            val index = JSONObject(File(target, "index.json").readText())
+            val entry = index.getJSONArray("notes").getJSONObject(0)
+            assertFalse(entry.getBoolean("onDeviceOnly"))
+            assertTrue(File(target, entry.getString("path")).readText().contains("../../legacy-files/attachment.txt"))
+            assertEquals("attachment", File(files, "attachment.txt").readText())
+            assertFalse(File(files, "legacy-files").exists())
+        } finally {
+            target.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun interruptedLegacyNotebookRestoreRollsBackOnlyTheJournaledDirectory() {
+        val unit = "workspace/notebook-export/" + "a".repeat(64)
+        val target = File(context.filesDir, unit)
+        val sibling = File(target.parentFile, "unrelated/note.md")
+        sibling.parentFile!!.mkdirs()
+        sibling.writeText("keep")
+        try {
+            val control = NexoRestoreLock.controlDir(context).apply { mkdirs() }
+            val journal = SwitchPhoneRollbackFiles.capture(
+                context, NexoRestoreLock.rollbackDir(context), emptyList(), emptyList(), listOf(unit),
+            )
+            NexoRestoreLock.writeControl(
+                File(control, SwitchPhoneRollbackFiles.ROLLBACK_JOURNAL_NAME),
+                NexoBackupJsonStreams.json.encodeToString(journal),
+            )
+            NexoRestoreLock.writeState(context, NexoRestoreLock.STATE_APPLYING)
+            val note = JSONObject().put("id", "n").put("text", "partial")
+            NotebookExport.exportRestored(context, JSONObject().put("notes", org.json.JSONArray().put(note)), target)
+            assertTrue(File(target, "index.json").isFile)
+            assertFalse(NexoFullBackupArchive.applyPendingRestore(context))
+            assertFalse(target.exists())
+            assertEquals("keep", sibling.readText())
+        } finally {
+            sibling.delete()
+            target.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun restoredNotebookRendersLegacyFilesWithoutTables() {
+        val target = File(context.cacheDir, "restored-notebook-files-test")
+        target.deleteRecursively()
+        try {
+            val files = File(target, "legacy-files").apply { mkdirs() }
+            val entry = JSONObject().put("id", "legacy").put("title", "Old").put("text", "Content")
+            File(files, "entries.json").writeText(JSONObject().put("version", 1)
+                .put("entries", org.json.JSONArray().put(entry)).toString())
+            NotebookExport.exportRestored(context, JSONObject(), target)
+            val item = JSONObject(File(target, "index.json").readText()).getJSONArray("notes").getJSONObject(0)
+            assertTrue(item.getBoolean("onDeviceOnly"))
+            assertEquals("# Old\n\nContent\n", File(target, item.getString("path")).readText())
+        } finally {
+            target.deleteRecursively()
+        }
     }
 
     @Test

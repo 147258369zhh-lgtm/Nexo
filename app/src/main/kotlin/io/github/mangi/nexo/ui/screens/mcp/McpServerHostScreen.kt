@@ -7,12 +7,8 @@ import android.os.PersistableBundle
 import android.security.KeyChain
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
@@ -55,7 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val cardMargin = Modifier.padding(horizontal = 16.dp).padding(bottom = NexoUiMetrics.groupGap)
 
@@ -81,7 +76,6 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
     val host = McpServerHost
     val settings by host.settings.collectAsStateWithLifecycle()
     val state by host.state.collectAsStateWithLifecycle()
-    val pending by host.confirmation.collectAsStateWithLifecycle()
     var history by rememberSaveable { mutableStateOf(false) }
     var rotate by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
@@ -151,8 +145,6 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
                 DetailListRow("基础工具", "时间与时区、日期间隔、文本统计", Icons.Rounded.Schedule, value = "只读")
                 NexoSettingsSwitchPreference(settings.device, { enabled -> configure { it.copy(device = enabled) } },
                     "设备状态", summary = "仅系统版本、电量和充电状态", enabled = ready)
-                NexoSettingsSwitchPreference(settings.notes, { enabled -> configure { it.copy(notes = enabled) } },
-                    "新建笔记", summary = "须在本页逐次确认，45 秒后自动拒绝", enabled = ready)
             }
         }
         item {
@@ -171,17 +163,6 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
                     notice("已重置访问令牌")
                 }
             })
-    }
-    pending?.let { request ->
-        NexoWindowDialog(show = true, title = "允许外部助手新建笔记？",
-            onDismissRequest = { host.answer(request.id, false) }) {
-            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-                Text(request.title, style = MiuixTheme.textStyles.title3)
-                Text(request.text, modifier = Modifier.padding(top = 8.dp))
-            }
-            MiuixDialogActions(modifier = Modifier.padding(top = 16.dp), confirmText = "仅允许本次",
-                onCancel = { host.answer(request.id, false) }, onConfirm = { host.answer(request.id, true) })
-        }
     }
 }
 

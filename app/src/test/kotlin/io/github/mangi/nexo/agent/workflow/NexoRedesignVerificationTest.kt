@@ -220,7 +220,6 @@ class NexoRedesignVerificationTest {
         registry.register(ControlCliBridgeHandler(runner = { args -> JSONObject().put("ok", true).put("action", args.optString("action")) }))
         registry.register(WorkflowCliBridgeHandler(
             runner = { scope, tool, _ -> JSONObject().put("ok", true).put("scope", scope).put("tool", tool) },
-            notepadRevision = { 0L },
         ))
         registry.register(AutomationCliBridgeHandler(runner = { args -> JSONObject().put("ok", true).put("action", args.optString("action")) }))
         registry.register(PersonalCliBridgeHandler(runner = { tool, _ -> JSONObject().put("ok", true).put("tool", tool) }))

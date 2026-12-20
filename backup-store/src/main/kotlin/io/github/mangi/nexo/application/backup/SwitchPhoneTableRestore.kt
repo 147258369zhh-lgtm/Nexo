@@ -22,7 +22,10 @@ object SwitchPhoneTableRestore {
         val coreOrder = modules.flatMap { layout.coreTablesInInsertOrder(it, includeNotepad) }
         fun rows(database: String) = modules.flatMap { snapshots[it].orEmpty() }.filter { it.database == database }
         if (coreOrder.isNotEmpty()) {
-            val ordered = orderedSnapshots(coreOrder, rows(ProcessOwnership.CORE_DB_NAME))
+            val ordered = orderedSnapshots(
+                coreOrder,
+                rows(ProcessOwnership.CORE_DB_NAME).filterNot { it.table in layout.legacyNotebookTables },
+            )
             inSqliteTransaction(core()) { sqlite ->
                 LogicalSqlSnapshot.restoreTables(sqlite, ordered.map { it.table }.reversed(), ordered)
                 if (ordered.any { it.table == "kb_documents" }) {

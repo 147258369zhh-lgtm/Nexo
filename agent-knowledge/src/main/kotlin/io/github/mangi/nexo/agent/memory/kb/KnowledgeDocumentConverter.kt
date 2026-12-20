@@ -6,7 +6,6 @@ import android.provider.OpenableColumns
 import io.github.mangi.nexo.agent.terminal.LinuxCapabilityCatalog
 import io.github.mangi.nexo.agent.terminal.LinuxPackageProfile
 import io.github.mangi.nexo.agent.terminal.ProotCommandBuilder
-import io.github.mangi.nexo.agent.workflow.NotepadDocumentText
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -214,7 +213,7 @@ object KnowledgeDocumentConverter {
                     throw cancelled
                 } catch (_: Exception) {
                     try {
-                        NotepadDocumentText.extract(file) { job.ensureActive() }
+                        KnowledgeDocumentText.extract(file) { job.ensureActive() }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (err: Exception) {

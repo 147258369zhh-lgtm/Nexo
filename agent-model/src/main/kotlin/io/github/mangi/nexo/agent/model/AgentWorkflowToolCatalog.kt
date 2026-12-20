@@ -6,13 +6,11 @@ import org.json.JSONObject
 object AgentWorkflowToolCatalog {
     const val GOAL = "goal_manage"
     const val PLAN = "plan_manage"
-    const val NOTEPAD = "notepad_manage"
-    val names = setOf(GOAL, PLAN, NOTEPAD)
+    val names = setOf(GOAL, PLAN)
 
     fun appendTo(tools: JSONArray) {
         tools.put(goalSchema())
         tools.put(planSchema())
-        tools.put(notepadSchema())
         tools.put(inputSchema())
     }
 
@@ -130,17 +128,6 @@ object AgentWorkflowToolCatalog {
                     .put("additionalProperties", false),
                 required = false,
             )),
-        required = arrayOf("action"),
-    )
-
-    private fun notepadSchema(): JSONObject = function(
-        NOTEPAD,
-        "Read or edit the current conversation notepad. Every write creates a monotonic revision and requires expected_revision.",
-        JSONObject()
-            .put("action", enum("Action", listOf("read", "revision", "replace", "append")))
-            .put("revision_ref", string("Immutable revision reference returned by a prior write", required = false))
-            .put("content", string("New or appended content", required = false, maxLength = 1_000_000))
-            .put("expected_revision", integer("Revision observed before writing", 0, Int.MAX_VALUE, required = false)),
         required = arrayOf("action"),
     )
 

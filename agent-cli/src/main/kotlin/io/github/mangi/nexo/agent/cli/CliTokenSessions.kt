@@ -223,7 +223,7 @@ internal class CliTokenSessions(
                 "calendar" -> setOf("list_calendars", "search_calendar", "read_calendar_event", "create_calendar_event")
                 "knowledge" -> setOf("knowledge_search", "knowledge_read_section", "knowledge_table_query")
                 "control" -> setOf("nexo_control")
-                "workflow" -> setOf("plan_manage", "goal_manage", "notepad_manage")
+                "workflow" -> setOf("plan_manage", "goal_manage")
                 "automation" -> setOf("automation_manage")
                 "personal" -> setOf("search_notification_history", "app_usage_summary", "search_contacts", "search_messages")
                 "mail" -> setOf("mail_list_accounts", "mail_check_inbox")

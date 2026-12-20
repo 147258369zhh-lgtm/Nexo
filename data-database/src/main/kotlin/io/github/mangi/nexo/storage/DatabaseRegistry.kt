@@ -14,7 +14,7 @@ import java.io.File
 
 object DatabaseRegistry {
     const val CORE_DB_NAME: String = ProcessOwnership.CORE_DB_NAME
-    const val CORE_DB_VERSION: Int = 6
+    const val CORE_DB_VERSION: Int = 7
 
     const val RUN_DB_NAME: String = ProcessOwnership.RUN_DB_NAME
     const val RUN_DB_VERSION: Int = 1
@@ -36,7 +36,7 @@ object DatabaseRegistry {
             version = CORE_DB_VERSION,
             owner = NexoProcess.MAIN,
             backedUp = true,
-            description = "Core user state: conversations, branches, projects, providers, memory, learning, skills, MCP, roleplay, notebook",
+            description = "Core user state: conversations, branches, projects, providers, memory, learning, skills, MCP, roleplay",
         ),
         DatabaseDescriptor(
             fileName = RUN_DB_NAME,
@@ -182,12 +182,7 @@ object DatabaseRegistry {
         val appContext = context.applicationContext
         var removed = 0
         retiredDatabaseNames.forEach { retired ->
-            if (retired == RETIRED_NOTEBOOK_RELATIVE_PATH) {
-                val notebookFile = File(appContext.filesDir, "independent-notepad/notebook.db")
-                if (deleteFileAndSidecars(notebookFile)) {
-                    removed += 1
-                }
-            } else if (deleteDatabaseWithSidecars(appContext, retired)) {
+            if (retired != RETIRED_NOTEBOOK_RELATIVE_PATH && deleteDatabaseWithSidecars(appContext, retired)) {
                 removed += 1
             }
         }

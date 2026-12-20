@@ -21,7 +21,7 @@ data class RunWorkflowChange(
     val goalId: GoalId? = null,
 ) {
     init {
-        require(toolName in setOf("goal_manage", "plan_manage", "notepad_manage"))
+        require(toolName in setOf("goal_manage", "plan_manage"))
         require((budgetLimit == null) == (goalId == null))
         require(budgetLimit == null || type == RunEventType.GOAL_UPDATED)
         require(

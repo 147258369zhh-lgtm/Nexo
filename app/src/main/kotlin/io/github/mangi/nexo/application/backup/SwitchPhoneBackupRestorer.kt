@@ -10,6 +10,10 @@ import io.github.mangi.nexo.fork.a2a.A2ADatabase
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoAutomationDatabase
 import io.github.mangi.nexo.storage.NexoCoreDatabase
+import io.github.mangi.nexo.storage.NotebookExport
+import android.database.Cursor
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** App bindings for startup restore. Opening a database is deferred until its tables are selected. */
 internal object SwitchPhoneBackupRestorer : SwitchPhoneRestore<BackupSecretStores>(
@@ -34,6 +38,33 @@ internal object SwitchPhoneBackupRestorer : SwitchPhoneRestore<BackupSecretStore
             localBlockers = blockers,
         )
         SettingsGrantStore(context).invalidateAfterBackupRestore()
+    },
+    exportRestoredNotebook = { context, target, tables ->
+        val records = JSONObject()
+        tables.forEach { table ->
+            check(!records.has(table.table) && table.columns.distinct().size == table.columns.size)
+            val rows = JSONArray()
+            table.rows.forEach { row ->
+                check(row.size == table.columns.size)
+                val record = JSONObject()
+                row.forEachIndexed { index, cell ->
+                    val values = listOf(cell.longValue, cell.doubleValue, cell.stringValue, cell.blobBase64)
+                    val expected = when (cell.type) {
+                        Cursor.FIELD_TYPE_NULL -> -1
+                        Cursor.FIELD_TYPE_INTEGER -> 0
+                        Cursor.FIELD_TYPE_FLOAT -> 1
+                        Cursor.FIELD_TYPE_STRING -> 2
+                        Cursor.FIELD_TYPE_BLOB -> 3
+                        else -> error("Invalid notebook cell type")
+                    }
+                    check(values.withIndex().all { (i, value) -> (value != null) == (i == expected) })
+                    record.put(table.columns[index], if (expected == -1) JSONObject.NULL else values[expected])
+                }
+                rows.put(record)
+            }
+            records.put(table.table, rows)
+        }
+        NotebookExport.exportRestored(context, records, target)
     },
     restoreDatabases = { context, selectedModules, payloads, includeNotepad ->
         SwitchPhoneTableRestore.apply(

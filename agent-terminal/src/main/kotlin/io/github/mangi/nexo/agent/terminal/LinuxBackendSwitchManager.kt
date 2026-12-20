@@ -62,8 +62,6 @@ object LinuxBackendSwitchManager {
             LinuxOfflinePackageStore.restoreWorkspaceOwnership(appContext)
         }
 
-        LinuxEnvironmentSettingsRepository.selectBackend(effectiveDist, targetBackend)
-
         val targetInstaller = UbuntuEnvironmentInstaller(appContext, backend = targetBackend)
         val targetStatus = targetInstaller.status()
         if (targetStatus.state == DebianEnvironmentState.READY) {
@@ -73,6 +71,7 @@ object LinuxBackendSwitchManager {
             } else {
                 "已切换到 ${targetBackend.wireName}，并保留原有系统配置与已安装工具"
             }
+            LinuxEnvironmentSettingsRepository.selectBackend(effectiveDist, targetBackend)
             return@withContext LinuxBackendSwitchResult.Switched(
                 backend = targetBackend,
                 preparedOffline = false,
@@ -85,6 +84,7 @@ object LinuxBackendSwitchManager {
             VerifiedArtifactDownloader().verify(rootfsArtifact, LinuxOfflinePackageStore.rootfsFile(appContext, rootfsArtifact))
 
         if (!archiveReady && !LinuxEnvironmentPaths.rootfsReady(targetRootfs.absolutePath)) {
+            LinuxEnvironmentSettingsRepository.selectBackend(effectiveDist, targetBackend)
             return@withContext LinuxBackendSwitchResult.Switched(
                 backend = targetBackend,
                 preparedOffline = false,
@@ -166,6 +166,7 @@ object LinuxBackendSwitchManager {
             if (replayed.isNotEmpty()) append("（已离线恢复 ${replayed.size} 项工具：${replayed.joinToString(", ")}）")
             if (skipped.isNotEmpty()) append("；部分未缓存离线包待联网后可补齐：${skipped.joinToString(", ")}")
         }
+        LinuxEnvironmentSettingsRepository.selectBackend(effectiveDist, targetBackend)
         LinuxBackendSwitchResult.Switched(targetBackend, preparedOffline = true, summary = detail)
     }
 

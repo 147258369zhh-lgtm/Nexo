@@ -20,13 +20,13 @@ class ToolEffectResolver(private val isControlReadOnly: (String) -> Boolean) : W
         ACTION_SCOPED_READ,
         /** Delegated execution sandboxed to read-only by the runtime (`subagent`). */
         CONTEXT_SANDBOXED,
-        /** Planning / user-input coordination tools (`plan_manage`, `goal_manage`, `notepad_manage`). */
+        /** Planning / user-input coordination tools (`plan_manage`, `goal_manage`). */
         WORKFLOW_PLAN_TOOL,
         /** Mutating, arbitrary-shell, GUI-write, or unverified external tools; hidden and denied in read-only stages. */
         WRITE_ONLY,
     }
 
-    private val WORKFLOW_TOOLS = setOf("plan_manage", "goal_manage", "notepad_manage")
+    private val WORKFLOW_TOOLS = setOf("plan_manage", "goal_manage")
     private val NEXO_CONTROL_READ_ACTIONS = setOf("list", "search", "get", "audit")
     private val AUTOMATION_READ_ACTIONS = setOf("list", "dry_run", "trace")
     private val SUBAGENT_PROFILE_READ_ACTIONS = setOf("list", "get")

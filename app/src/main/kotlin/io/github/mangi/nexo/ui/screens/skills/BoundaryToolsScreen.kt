@@ -100,7 +100,7 @@ private val PERSONAL_DATA_TOOL_NAMES = setOf(
 )
 
 private val MEMORY_EXTENSION_TOOL_NAMES = setOf(
-    "goal_manage", "plan_manage", "notepad_manage", "request_user_input",
+    "goal_manage", "plan_manage", "request_user_input",
     "memory_get", "memory_write", "character_memory_get", "character_memory_write",
     "schedule_create", "schedule_list", "schedule_pause", "schedule_delete",
     "automation_manage", "nexo_control", "plugin", "learning_feedback",
@@ -111,7 +111,6 @@ private val MEMORY_EXTENSION_TOOL_NAMES = setOf(
 private val BOUNDARY_TOOL_FALLBACK_LABELS: Map<String, String> = mapOf(
     "goal_manage" to "管理目标",
     "plan_manage" to "管理计划",
-    "notepad_manage" to "管理便签",
     "delete_file" to "删除文件",
     "copy_file" to "复制文件",
     "move_file" to "移动文件",

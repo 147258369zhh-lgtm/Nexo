@@ -119,7 +119,6 @@
   <string name="ui_about_join_qq_group">加入 QQ 群</string>
   <string name="ui_about_qq_group_number">群号：%1$s</string>
   <string name="ui_about_qq_group_copied">QQ 群号 %1$s 已复制</string>
-  <string name="notepad_open">打开记事本</string>
   <string name="route_self_learning">自学习</string>
   <string name="route_agent_metrics">运行统计</string>
   <string name="route_agent_metrics_summary">查看用量、工具执行、Token 与最近运行轨迹</string>
@@ -1740,10 +1739,6 @@
   <string name="chat_mode_chat">普通会话</string>
   <string name="chat_mode_plan">计划</string>
   <string name="chat_mode_goal">目标</string>
-  <string name="notepad_save_failed">保存失败，文字仍保留在此处。</string>
-  <string name="notepad_discard_unsaved_message">记事本未能保存。要放弃未保存的修改并关闭吗？</string>
-  <string name="notepad_keep_editing">继续编辑</string>
-  <string name="notepad_discard_and_close">放弃并关闭</string>
   <string name="settings_tools_devices_title">系统与工具</string>
   <string name="settings_tools_devices_summary">Linux 工具箱、设备操作、助手手势与权限</string>
   <string name="settings_tab_intelligence">智能</string>

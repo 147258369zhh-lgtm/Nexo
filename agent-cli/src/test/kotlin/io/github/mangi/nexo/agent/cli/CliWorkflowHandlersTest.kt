@@ -13,46 +13,6 @@ import org.junit.Test
 
 class CliWorkflowHandlersTest {
     @Test
-    fun invalidOrUnreadableRevisionNeverDispatchesAnAppend() = runBlocking {
-        var calls = 0
-        var reads = 0
-        val handler = WorkflowCliBridgeHandler(
-            runner = { _, _, _ -> calls++; JSONObject().put("ok", true) },
-            notepadRevision = { reads++; error("store unavailable") },
-        )
-        val request = CliBridgeRequest("workflow", "note-append", positional = listOf("text"))
-        for (revision in listOf("", "-1", "NaN", "9223372036854775808")) {
-            val invalid = request.copy(args = mapOf("expected_revision" to revision))
-            assertEquals("INVALID_REVISION", handler.handle(invalid).errorCode)
-        }
-        assertEquals(0, reads)
-        assertEquals("WORKFLOW_NOTEPAD_WRITE_FAILED", handler.handle(request).errorCode)
-        assertEquals(1, reads)
-        assertEquals(0, calls)
-    }
-
-    @Test
-    fun revisionsUseLongWithoutReplacingTheCallersExpectedRevision() = runBlocking {
-        val seen = mutableListOf<Long>()
-        var reads = 0
-        val handler = WorkflowCliBridgeHandler(
-            runner = { scope, tool, args ->
-                assertEquals("session", scope)
-                assertEquals("notepad_manage", tool)
-                seen.add(args.getLong("expected_revision"))
-                JSONObject().put("ok", true)
-            },
-            notepadRevision = { reads++; 19L },
-        )
-        val request = CliBridgeRequest("workflow", "note-append", positional = listOf("text"), sessionKey = "session")
-        assertTrue(handler.handle(request.copy(args = mapOf("expected_revision" to "3000000000"))).ok)
-        assertTrue(handler.handle(request.copy(args = mapOf("expected-revision" to "12"))).ok)
-        assertTrue(handler.handle(request).ok)
-        assertEquals(1, reads)
-        assertEquals(listOf(3_000_000_000L, 12L, 19L), seen)
-    }
-
-    @Test
     fun partialFailureStopsAggregateAndKeepsTheSpecificError() = runBlocking {
         val tools = mutableListOf<String>()
         val handler = WorkflowCliBridgeHandler(
@@ -61,7 +21,6 @@ class CliWorkflowHandlersTest {
                 if (tool == "goal_manage") JSONObject().put("ok", false).put("code", "STORE_FAILURE")
                 else JSONObject().put("ok", true)
             },
-            notepadRevision = { error("unexpected") },
         )
         val response = handler.handle(CliBridgeRequest("workflow", "status"))
         assertEquals("STORE_FAILURE", response.errorCode)
@@ -92,11 +51,11 @@ class CliWorkflowHandlersTest {
     }
 
     @Test
-    fun cancellationDuringRevisionLookupEscapesWithoutWrite() {
+    fun cancellationDuringStatusLookupEscapes() {
         val signal = CancellationException("stop")
-        val handler = WorkflowCliBridgeHandler({ _, _, _ -> error("unexpected write") }, { throw signal })
+        val handler = WorkflowCliBridgeHandler { _, _, _ -> throw signal }
         assertSame(signal, assertThrows(CancellationException::class.java) {
-            runBlocking { handler.handle(CliBridgeRequest("workflow", "note-append", positional = listOf("text"))) }
+            runBlocking { handler.handle(CliBridgeRequest("workflow", "status")) }
         })
     }
 }

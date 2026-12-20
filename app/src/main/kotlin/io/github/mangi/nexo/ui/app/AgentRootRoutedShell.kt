@@ -47,7 +47,6 @@ internal fun AgentRootRoutedShell(
     val paneQuickJump = remember(controller) {
         PaneQuickJumpActions(
             onNavigateRoute = controller::navigateFromQuickJumpOrControl,
-            onOpenNote = { controller.openNotepad() },
         )
     }
     CompositionLocalProvider(LocalPaneQuickJump provides paneQuickJump) {
@@ -223,11 +222,6 @@ internal fun AgentRootRoutedShell(
             onDetachCharacter = if (conversationId != null && characterId != null) {
                 { agentState.detachCharacter(conversationId, characterId) }
             } else null,
-            onOpenNotepad = if (controller.activeMeetingRoomId == null) {
-                { controller.homeNotepadOpen = true }
-            } else {
-                null
-            },
         ) { padding ->
             Box(
                 modifier = Modifier

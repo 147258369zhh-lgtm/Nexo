@@ -5,7 +5,6 @@ import android.content.Intent
 
 /** UI launch names shared by runtime services without importing a concrete Activity. */
 object NexoUiContract {
-    const val ACTION_OPEN_NOTEBOOK = "io.github.mangi.nexo.action.OPEN_NOTEBOOK"
     const val ACTION_OPEN_TERMINAL = "io.github.zhh_lgtm.nexo.action.OPEN_TERMINAL"
     const val ACTION_OPEN_CONVERSATION_ID = "io.github.zhh_lgtm.nexo.action.OPEN_CONVERSATION_ID"
     const val EXTRA_CONVERSATION_ID = "io.github.zhh_lgtm.nexo.extra.CONVERSATION_ID"

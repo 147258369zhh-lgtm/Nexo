@@ -44,7 +44,6 @@ app/src/main/kotlin/io/github/mangi/nexo/agent/memory/MemoryMaintenanceScheduler
 app/src/main/kotlin/io/github/mangi/nexo/agent/runtime/PetNotificationPreferences.kt=1
 app/src/main/kotlin/io/github/mangi/nexo/agent/skill/SkillEvolution.kt=1
 app/src/main/kotlin/io/github/mangi/nexo/agent/voice/NexoAssistantOverlayService.kt=1
-app/src/main/kotlin/io/github/mangi/nexo/agent/workflow/NotebookRecordingService.kt=1
 app/src/main/kotlin/io/github/mangi/nexo/data/repository/AppearanceSettingsRepository.kt=1
 app/src/main/kotlin/io/github/mangi/nexo/fork/tasks/AutomationTriggers.kt=1
 app/src/main/kotlin/io/github/mangi/nexo/fork/tasks/ProactiveNotificationClassifier.kt=1

@@ -32,6 +32,9 @@ open class SwitchPhoneLayout(
     internal val EPHEMERAL_LEASE_TABLES: Set<String> = setOf("job_leases", "agent_task_leases")
     val MAIL_PRESET_ID_PATTERN: Regex = Regex("[a-z0-9][a-z0-9._-]{0,47}")
 
+    internal val legacyNotebookTables = listOf("folders", "notebook_metadata", "notes", "versions")
+    internal val notebookExportRoot = "workspace/notebook-export"
+
     private val MODEL_WEIGHT_EXTENSIONS = setOf(
         "gguf", "litertlm", "task", "mnn", "onnx", "bin", "safetensors", "pt", "pth", "tflite", "part", "tmp",
     )
@@ -59,9 +62,6 @@ open class SwitchPhoneLayout(
                     "branch_setup_receipts",
                 ),
             )
-            if (includeNotepad) {
-                addAll(listOf("folders", "notebook_metadata", "notes", "versions"))
-            }
             add("agent_text_chunks")
         }
         BackupModuleId.MEMORY_AND_PERSONA -> listOf(
@@ -150,7 +150,10 @@ open class SwitchPhoneLayout(
             add("conversation_attachment_images")
             add("conversation_attachment_drafts")
             add("roleplay")
-            if (includeNotepad) add("independent-notepad")
+            if (includeNotepad) {
+                add("independent-notepad")
+                add(notebookExportRoot)
+            }
         }
         BackupModuleId.MEMORY_AND_PERSONA -> listOf("memory", "learning")
         BackupModuleId.NEXO_PLUGINS -> listOf(
@@ -229,7 +232,12 @@ open class SwitchPhoneLayout(
                 resourceRoots(filesDir, module, includeNotepad) +
                     declared[module].orEmpty()
                 ).distinct()
-            declaredRoots.forEach { root ->
+            declaredRoots.forEach rootLoop@{ root ->
+                if (module == BackupModuleId.CONVERSATIONS_AND_BRANCHES &&
+                    (root == "independent-notepad" || root == notebookExportRoot) &&
+                    root !in declared[module].orEmpty()
+                ) return@rootLoop
+                if (root == "independent-notepad") return@rootLoop
                 if (module == BackupModuleId.APP_SETTINGS && root == "workflow-state") {
                     listOf(
                         File(filesDir, "workflow-state"),
@@ -260,7 +268,8 @@ open class SwitchPhoneLayout(
         miniAppDatabases: List<MiniAppLogicalDatabase>,
     ) {
         val tables = mapOf(
-            ProcessOwnership.CORE_DB_NAME to coreTablesInInsertOrder(module, includeNotepad),
+            ProcessOwnership.CORE_DB_NAME to (coreTablesInInsertOrder(module, includeNotepad) +
+                if (module == BackupModuleId.CONVERSATIONS_AND_BRANCHES && includeNotepad) legacyNotebookTables else emptyList()),
             ProcessOwnership.AUTOMATION_DB_NAME to automationTablesInInsertOrder(module),
             ProcessOwnership.A2A_DB_NAME to a2aTablesInInsertOrder(module),
         )

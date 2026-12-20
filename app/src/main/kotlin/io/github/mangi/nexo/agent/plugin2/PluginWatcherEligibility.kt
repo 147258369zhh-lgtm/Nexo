@@ -11,14 +11,12 @@ import io.github.mangi.nexo.agent.memory.MaintenanceEligibility
 import io.github.mangi.nexo.agent.memory.MemoryAutomationCapture
 import io.github.mangi.nexo.agent.memory.MemoryAutomationSettings
 import io.github.mangi.nexo.agent.voice.LocalSpeechRuntime
-import io.github.mangi.nexo.agent.workflow.NotebookRecording
 
 private const val MIN_BATTERY_PCT = 15
 
 internal fun defaultWatcherEligibility(context: Context, manual: Boolean): String? {
     if (MemoryAutomationCapture.activeRuns.get() > 0) return "等待 Agent 任务完成"
-    if (runCatching { NotebookRecording.state.value.active }.getOrDefault(false) ||
-        runCatching { LocalSpeechRuntime.hasActiveAudio() }.getOrDefault(false)
+    if (runCatching { LocalSpeechRuntime.hasActiveAudio() }.getOrDefault(false)
     ) return "等待录音或语音处理结束"
     val power = runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
     val thermalSevere = (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE

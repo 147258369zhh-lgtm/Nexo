@@ -12,7 +12,6 @@ object WorkflowToolMutationRules {
     fun kind(tool: String): String = when (tool) {
         "goal_manage" -> "goal"
         "plan_manage" -> "plan"
-        "notepad_manage" -> "notepad"
         else -> error("UNKNOWN_WORKFLOW_TOOL")
     }
 
@@ -23,7 +22,6 @@ object WorkflowToolMutationRules {
             else -> false
         }
         "plan_manage" -> action in setOf("status", "revision", "set", "replace", "adopt")
-        "notepad_manage" -> action in setOf("read", "revision")
         else -> false
     }
 

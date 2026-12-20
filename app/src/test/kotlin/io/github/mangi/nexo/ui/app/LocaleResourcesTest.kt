@@ -18,8 +18,6 @@ class LocaleResourcesTest {
 
     @Test
     fun supportedLocalesSelectExpectedResourcesAndOthersFallBackToEnglish() {
-        assertEquals("记事本未能保存。要放弃未保存的修改并关闭吗？", localizedString("zh-CN", R.string.notepad_discard_unsaved_message))
-        assertEquals("Discard and close", localizedString("fr-FR", R.string.notepad_discard_and_close))
         assertEquals("一般對話", localizedString("zh-TW", R.string.chat_mode_chat))
         assertEquals("Loading files…", localizedString("en-US", R.string.artifact_browser_loading))
         assertEquals("文件列表暂不可读取，请检查访问权限后重试。", localizedString("zh-CN", R.string.artifact_browser_load_failed))
@@ -120,9 +118,6 @@ class LocaleResourcesTest {
         assertEquals("Join QQ group", localizedString("en-US", R.string.ui_about_join_qq_group))
         assertEquals("加入 QQ 群", localizedString("zh-CN", R.string.ui_about_join_qq_group))
         assertEquals("加入 QQ 群", localizedString("zh-TW", R.string.ui_about_join_qq_group))
-        assertEquals("Open notepad", localizedString("en-US", R.string.notepad_open))
-        assertEquals("打开记事本", localizedString("zh-CN", R.string.notepad_open))
-        assertEquals("開啟記事本", localizedString("zh-TW", R.string.notepad_open))
         assertEquals("群号：1107693849", localizedString("zh-CN", R.string.ui_about_qq_group_number, "1107693849"))
         assertEquals("群號：1107693849", localizedString("zh-TW", R.string.ui_about_qq_group_number, "1107693849"))
         assertEquals("Group number: 1107693849", localizedString("fr-FR", R.string.ui_about_qq_group_number, "1107693849"))
@@ -168,11 +163,11 @@ class LocaleResourcesTest {
         )
         assertEquals(
             "已导入 1 个文件，其余文件无法读取或超过 32 MiB",
-            localizedQuantity("zh-CN", R.plurals.capability_workspace_partial_import, 1),
+            localizedQuantity("zh-CN", R.plurals.capability_workspace_partial_import, 1, 32),
         )
         assertEquals(
             "已匯入 2 個檔案，其餘檔案無法讀取或超過 32 MiB",
-            localizedQuantity("zh-TW", R.plurals.capability_workspace_partial_import, 2),
+            localizedQuantity("zh-TW", R.plurals.capability_workspace_partial_import, 2, 32),
         )
         for (locale in listOf("en-US", "zh-CN", "zh-TW", "fr-FR")) {
             assertEquals("Skills", localizedString(locale, R.string.route_skills))
@@ -191,12 +186,12 @@ class LocaleResourcesTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun localizedQuantity(languageTag: String, resourceId: Int, quantity: Int): String {
+    private fun localizedQuantity(languageTag: String, resourceId: Int, quantity: Int, vararg extra: Any): String {
         val resources = context.resources
         val configuration = Configuration(resources.configuration).apply {
             setLocale(Locale.forLanguageTag(languageTag))
         }
         resources.updateConfiguration(configuration, resources.displayMetrics)
-        return resources.getQuantityString(resourceId, quantity, quantity)
+        return resources.getQuantityString(resourceId, quantity, quantity, *extra)
     }
 }

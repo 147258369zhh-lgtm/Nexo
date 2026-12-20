@@ -29,7 +29,6 @@ internal object NexoExecutionProjection {
             RunEventType.WORKFLOW_UPDATE_STARTED, RunEventType.WORKFLOW_UPDATE_FAILED -> when (fact.toolName) {
                 "goal_manage" -> ItemKind.GOAL_UPDATE
                 "plan_manage" -> ItemKind.PLAN_REVISION
-                "notepad_manage" -> ItemKind.NOTEPAD_REVISION
                 else -> error("WORKFLOW_KIND_REQUIRED")
             }
             else -> return

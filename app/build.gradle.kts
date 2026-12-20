@@ -405,7 +405,6 @@ dependencies {
     implementation(project(":agent-projects"))
     implementation(project(":agent-roleplay"))
     implementation(project(":a2a-store"))
-    implementation(project(":agent-notebook"))
     implementation(project(":agent-phone"))
     implementation(project(":agent-cloud"))
     implementation(project(":agent-learning"))

@@ -192,7 +192,7 @@ internal class SemanticConversationArchiveClassifier(
             lastActiveAt: Long,
             messageCount: Int,
         ): ConversationArchiveDecision? {
-            val raw = context.applicationContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            val raw = io.github.mangi.nexo.storage.MigratedPreferences.open(context, CACHE_PREFS)
                 .getString(conversationId, null).orEmpty()
             if (raw.isBlank()) return null
             return runCatching {
@@ -223,7 +223,7 @@ internal class SemanticConversationArchiveClassifier(
                 .put("confidence", decision.confidence.toDouble())
                 .put("reason", decision.reason)
                 .toString()
-            context.applicationContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            io.github.mangi.nexo.storage.MigratedPreferences.open(context, CACHE_PREFS)
                 .edit()
                 .putString(conversationId, payload)
                 .apply()

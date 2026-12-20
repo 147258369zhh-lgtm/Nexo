@@ -100,11 +100,6 @@ open class MainActivity : ComponentActivity() {
                         },
                         openSpeechSettings = launchRequests.speechSettings,
                         openTerminal = launchRequests.terminal,
-                        openNotebook = launchRequests.notebook,
-                        onNotebookOpened = {
-                            launchRequests = launchRequests.copy(notebook = false)
-                            intent?.action = null
-                        },
                         onTerminalOpened = {
                             launchRequests = launchRequests.copy(terminal = false)
                             intent?.action = null

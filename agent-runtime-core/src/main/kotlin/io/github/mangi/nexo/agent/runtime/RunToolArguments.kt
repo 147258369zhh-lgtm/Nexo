@@ -19,7 +19,7 @@ object RunToolArguments {
     }
 
     private val WORKFLOW_AND_INPUT_TOOLS = setOf(
-        "plan_manage", "goal_manage", "notepad_manage", "request_user_input", "memory_search",
+        "plan_manage", "goal_manage", "request_user_input", "memory_search",
     )
 
     private val PLAN_STEP_KEYS = setOf(
@@ -37,7 +37,7 @@ object RunToolArguments {
         val raw = call.argumentsJson.trim()
         if (raw.isEmpty()) return call
         val needsStructuredNormalization = call.name in setOf(
-            "request_user_input", "plan_manage", "goal_manage", "notepad_manage",
+            "request_user_input", "plan_manage", "goal_manage",
         )
         if (!needsStructuredNormalization && !raw.contains("null")) return call
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return call
@@ -48,7 +48,7 @@ object RunToolArguments {
         if (call.name == "plan_manage" && normalizePlanManageArguments(parsed)) {
             changed = true
         }
-        if (call.name in setOf("goal_manage", "notepad_manage") && normalizeLowercaseEnumFields(parsed, call.name)) {
+        if (call.name == "goal_manage" && normalizeLowercaseEnumFields(parsed, call.name)) {
             changed = true
         }
         if (!changed) return call

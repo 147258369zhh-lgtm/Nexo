@@ -42,7 +42,7 @@ class ModelToolCatalogBuilderTest {
                     "memory_get", "knowledge_search", "knowledge_read_section", "knowledge_table_query",
                     "knowledge_table_upsert", "memory_write", "voice_synthesize", "cloud_document", "cloud_media",
                     "learning_feedback", "schedule_create", "schedule_list", "schedule_pause", "schedule_delete",
-                    "goal_manage", "plan_manage", "notepad_manage", "request_user_input", "nexo_control",
+                    "goal_manage", "plan_manage", "request_user_input", "nexo_control",
                     "plugin", "connector", "automation", "read_image", "terminal", "terminal_job",
                     "terminal_daemon", "file", "project_workspace_status", "project_workspace_publish",
                 ),

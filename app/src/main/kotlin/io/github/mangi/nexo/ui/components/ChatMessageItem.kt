@@ -846,7 +846,6 @@ private fun AgentMessageBlock(
                 rawContent = message.content,
                 expanded = expanded,
                 onToggleExpanded = { expanded = !expanded },
-                onSaveToNotebook = summaryActions?.let { actions -> { actions.onSaveToNotebook(message.id, message.content) } },
                 onExtractTask = summaryActions?.onExtractTask?.let { extract -> { extract(message.id, message.content) } },
                 expandedContent = fullBody,
             )
@@ -904,7 +903,6 @@ private fun AgentMessageBlock(
 private const val GreetingMessagePrefix = "greeting-"
 
 internal data class MeetingSummaryActions(
-    val onSaveToNotebook: (messageId: String, content: String) -> Unit,
     val onExtractTask: ((messageId: String, content: String) -> Unit)? = null,
 )
 

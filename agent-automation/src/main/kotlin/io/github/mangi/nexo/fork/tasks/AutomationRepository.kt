@@ -110,14 +110,14 @@ class AutomationRepository(
         id
     }
 
-    suspend fun createNotebookReminder(id: String, quote: String, dueAt: Long, zoneId: String): Boolean = db.withTransaction {
+    suspend fun createReminder(id: String, quote: String, dueAt: Long, zoneId: String): Boolean = db.withTransaction {
         if (tasks.definition(id) != null) return@withTransaction true
         if (dueAt <= System.currentTimeMillis()) return@withTransaction false
         // Literal notification only. Braces must not become workflow template variables.
         val literal = quote.replace('{', '｛').replace('}', '｝')
-        val title = "笔记提醒 · " + literal.take(70)
+        val title = "提醒 · " + literal.take(70)
         save(existing = null, title = title, prompt = literal,
-            spec = AutomationSpec(steps = listOf(WorkflowStep("notify", WorkflowStepKind.NOTIFY, "笔记提醒", literal)), allowedTools = emptyList()),
+            spec = AutomationSpec(steps = listOf(WorkflowStep("notify", WorkflowStepKind.NOTIFY, "提醒", literal)), allowedTools = emptyList()),
             trigger = null, schedule = AgentScheduleRule(AgentScheduleKind.ONCE, dueAt, timeZoneId = zoneId),
             kind = AgentTaskRunKind.MAINTENANCE, newId = id)
         true

@@ -38,7 +38,7 @@ examples:
   nexo calendar list | events [query] [--days 7] | read <id> | create --title <t> --start <time>
   nexo knowledge search <query> | read <doc_id> | tables | query <table> [q]
   nexo control list [--category c] | search <q> | get <id> | audit | execute <id> [--params '{}']
-  nexo workflow status | plan | goal | notepad | note-append <text>
+  nexo workflow status | plan | goal
   nexo automation list | dry-run <id> | trace <id> | enable <id> | disable <id> | run <id>
   nexo personal notifications|usage|activity|location|contacts|messages|calls|files|downloads|bills|todos|orders|memories|places [query]
   nexo mail accounts | inbox [account_id]
@@ -139,7 +139,7 @@ KNOWN_ACTIONS = {
     "calendar": {"list", "events", "read", "create"},
     "knowledge": {"search", "read", "tables", "query"},
     "control": {"list", "search", "get", "audit", "execute"},
-    "workflow": {"status", "plan", "goal", "notepad", "note-append"},
+    "workflow": {"status", "plan", "goal"},
     "automation": {"list", "dry-run", "trace", "enable", "disable", "run"},
     "personal": {
         "notifications", "usage", "activity", "location", "contacts", "messages",

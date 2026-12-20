@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
@@ -67,7 +66,6 @@ internal fun MeetingCompactSpeechCard(
     rawContent: String,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
-    onSaveToNotebook: (() -> Unit)? = null,
     onExtractTask: (() -> Unit)? = null,
     expandedContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -346,7 +344,7 @@ internal fun MeetingCompactSpeechCard(
             expandedContent()
         }
 
-        val hasSummaryActions = isSummary && rawContent.isNotBlank() && (onSaveToNotebook != null || onExtractTask != null)
+        val hasSummaryActions = isSummary && rawContent.isNotBlank() && onExtractTask != null
         if (hasSummaryActions || (expanded && digest != null)) {
             NexoHairlineDivider(startInset = 0.dp, endInset = 0.dp)
             FlowRow(
@@ -355,15 +353,6 @@ internal fun MeetingCompactSpeechCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (hasSummaryActions) {
-                    onSaveToNotebook?.let { save ->
-                        MeetingSummaryDockButton(
-                            label = "存入记事本",
-                            icon = Icons.AutoMirrored.Rounded.Notes,
-                            accent = colors.primary,
-                            primary = true,
-                            onClick = save,
-                        )
-                    }
                     onExtractTask?.let { extract ->
                         MeetingSummaryDockButton(
                             label = "提取为自动任务",

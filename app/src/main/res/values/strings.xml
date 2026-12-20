@@ -117,7 +117,6 @@
     <string name="ui_about_join_qq_group">Join QQ group</string>
     <string name="ui_about_qq_group_number">Group number: %1$s</string>
     <string name="ui_about_qq_group_copied">QQ group number %1$s copied</string>
-    <string name="notepad_open">Open notepad</string>
     <string name="route_self_learning">Self-learning</string>
   <string name="route_agent_metrics">Agent statistics</string>
   <string name="route_agent_metrics_summary">Usage, tool failures, tokens, and recent runs</string>
@@ -1761,10 +1760,6 @@
   <string name="chat_mode_chat">Chat</string>
   <string name="chat_mode_plan">Plan</string>
   <string name="chat_mode_goal">Goal</string>
-  <string name="notepad_save_failed">Could not save the note. Your text is still here.</string>
-  <string name="notepad_discard_unsaved_message">The note could not be saved. Discard your unsaved changes and close?</string>
-  <string name="notepad_keep_editing">Keep editing</string>
-  <string name="notepad_discard_and_close">Discard and close</string>
   <string name="settings_tools_devices_title">System &amp; tools</string>
   <string name="settings_tools_devices_summary">Linux, device tools, assistant, gestures and permissions</string>
   <string name="settings_tab_intelligence">Intelligence</string>

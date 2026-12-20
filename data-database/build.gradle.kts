@@ -38,7 +38,6 @@ ksp {
 dependencies {
     implementation(project(":agent-roleplay"))
     implementation(project(":a2a-store"))
-    implementation(project(":agent-notebook"))
     implementation(project(":agent-projects"))
     implementation(project(":media-store"))
     implementation(project(":agent-run"))

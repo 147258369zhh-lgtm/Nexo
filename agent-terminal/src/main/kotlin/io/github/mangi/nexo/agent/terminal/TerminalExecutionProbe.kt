@@ -6,7 +6,11 @@ import org.json.JSONObject
 
 /** 在实际命令 Shell 内采样；结果仅描述该进程，不作为后续调用的授权凭据。 */
 object TerminalExecutionProbe {
-    private val commands = listOf("sh", "toybox", "busybox", "cmd", "am", "pm", "dumpsys", "settings", "rg", "grep", "find", "python3")
+    private val commands = listOf(
+        "sh", "toybox", "busybox", "cmd", "am", "pm", "dumpsys", "settings",
+        "rg", "grep", "find", "python3", "curl", "git", "jq", "fd", "tree", "7z",
+        "aria2c", "sqlite3", "rsync", "uv", "node", "nexo",
+    )
 
     fun marker(): String = "__NEXO_RUNTIME_${UUID.randomUUID().toString().replace("-", "")}"
 

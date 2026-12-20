@@ -17,7 +17,7 @@ data class AgentContextLink(
     /** NexoExecutionStore 执行账本的 RunId，由 runId 稳定映射。 */
     val ledgerRunId: String,
     val conversationId: String,
-    /** Goal/Plan/Notepad 工作流状态所在作用域。 */
+    /** Goal/Plan 工作流状态所在作用域。 */
     val scopeId: String,
     /** 摘要覆盖的用户回合游标，必须等于快照的 coveredUserTurns。 */
     val compactedThrough: Int,

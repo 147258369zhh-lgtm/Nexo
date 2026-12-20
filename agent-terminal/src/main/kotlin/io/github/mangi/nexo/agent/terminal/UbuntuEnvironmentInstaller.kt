@@ -124,7 +124,6 @@ class UbuntuEnvironmentInstaller(
     ): DebianInstallResult = withContext(Dispatchers.IO) {
         val rootfs = rootfsDir()
         if (baseRootfsReady(rootfs)) return@withContext DebianInstallResult.AlreadyReady
-        LinuxEnvironmentSettingsRepository.selectBackend(LinuxDistribution.UBUNTU, backend)
         val abis = Build.SUPPORTED_ABIS.toList()
         val artifact = artifactForAbis(
             abis = abis,

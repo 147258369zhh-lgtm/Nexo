@@ -11,20 +11,14 @@ import androidx.compose.ui.semantics.onClick
 import io.github.mangi.nexo.agent.voice.ComposerVoiceCapture
 import io.github.mangi.nexo.agent.workflow.transcribeComposerSpeech
 import io.github.mangi.nexo.ui.voice.rememberSpeechReadiness
-import io.github.mangi.nexo.agent.workflow.NotebookRecording
-import io.github.mangi.nexo.agent.workflow.NotebookRepository
-import io.github.mangi.nexo.ui.voice.ComposerVoiceDestination
 import io.github.mangi.nexo.ui.voice.ComposerVoiceDropOverlay
-import io.github.mangi.nexo.ui.voice.ComposerVoiceDropTarget
 import io.github.mangi.nexo.ui.voice.ComposerVoiceGestureState
 import io.github.mangi.nexo.ui.voice.SpeechLifecycle
 import io.github.mangi.nexo.ui.voice.composerVoiceGesture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import io.github.mangi.nexo.ui.voice.SpeechDictationButton
@@ -401,7 +395,6 @@ internal fun AgentChatInputBar(
     fun cancelHeldVoice() {
         holdVoice.capture?.cancel()
         holdVoice.capture = null
-        holdVoice.throwFrom = null
         holdVoice.transcribing = false
         voiceDelivery?.cancel()
         voiceDelivery = null
@@ -410,47 +403,34 @@ internal fun AgentChatInputBar(
     DisposableEffect(holdVoice) { onDispose { cancelHeldVoice() } }
     fun voiceMessage(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     fun startHeldVoice(): Boolean {
-        if (voiceDelivery?.isActive == true || voicePanelOpen || dictation.state.value.active || NotebookRecording.state.value.active) return false
-        holdVoice.pointer.value = Offset.Zero
-        holdVoice.throwFrom = null
+        if (voiceDelivery?.isActive == true || voicePanelOpen || dictation.state.value.active) return false
         if (!recognitionReadiness.ready && recognitionReadiness.label != "正在检查配置") voiceMessage("识别不可用 · 上滑可保存录音")
         holdVoice.capture = ComposerVoiceCapture(context)
         return true
     }
-    fun releaseHeldVoice(destination: ComposerVoiceDestination, point: Offset) {
+    fun releaseHeldVoice() {
         val capture = holdVoice.capture ?: return
         holdVoice.capture = null
-        val toNotebook = destination == ComposerVoiceDestination.NOTEBOOK
         capture.stop()
-        if (toNotebook) holdVoice.throwFrom = point else holdVoice.transcribing = true
-        // Once the notebook drop has been accepted, persist it even if the composer is closed mid-flight.
-        val start = if (toNotebook) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
-        voiceDelivery = settingsScope.launch(start = start) {
+        holdVoice.transcribing = true
+        voiceDelivery = settingsScope.launch {
             try {
-                if (toNotebook) {
-                    val saved = withContext(NonCancellable + Dispatchers.IO) {
-                        val pcm = capture.finish()
-                        if (pcm.isEmpty()) false else { NotebookRepository(context).saveComposerRecording(pcm); true }
+                val pcm = capture.finish()
+                if (pcm.isEmpty()) { voiceMessage("没有录到声音，请按住后再说话"); return@launch }
+                val text = transcribeComposerSpeech(context, pcm)
+                val accepted = if (currentDraftReady) {
+                    val receipt = CompletableDeferred<Boolean>()
+                    submitVoice(text, false) { receipt.complete(it) }
+                    receipt.await()
+                } else false
+                if (!accepted) {
+                    // The user may already have typed a draft; keep it when sending is rejected.
+                    if (currentDraftReady) {
+                        val previous = draftEditor.field.text.toString()
+                        draftEditor.replace(listOf(previous, text).filter { it.isNotBlank() }.joinToString("\n"))
+                        draftEditor.persistNow()
                     }
-                    voiceMessage(if (saved) "语音已记入笔记" else "没有录到声音，请按住后再说话")
-                } else {
-                    val pcm = capture.finish()
-                    if (pcm.isEmpty()) { voiceMessage("没有录到声音，请按住后再说话"); return@launch }
-                    val text = transcribeComposerSpeech(context, pcm)
-                    val accepted = if (currentDraftReady) {
-                        val receipt = CompletableDeferred<Boolean>()
-                        submitVoice(text, false) { receipt.complete(it) }
-                        receipt.await()
-                    } else false
-                    if (!accepted) {
-                        // The user may already have typed a draft; keep it when sending is rejected.
-                        if (currentDraftReady) {
-                            val previous = draftEditor.field.text.toString()
-                            draftEditor.replace(listOf(previous, text).filter { it.isNotBlank() }.joinToString("\n"))
-                            draftEditor.persistNow()
-                        }
-                        voiceMessage(if (currentDraftReady) "未发出，转写已放入输入框" else "会话未就绪，语音未发送")
-                    }
+                    voiceMessage(if (currentDraftReady) "未发出，转写已放入输入框" else "会话未就绪，语音未发送")
                 }
             } catch (_: TimeoutCancellationException) {
                 voiceMessage("语音处理超时，请重试")
@@ -459,7 +439,7 @@ internal fun AgentChatInputBar(
             } catch (error: io.github.mangi.nexo.agent.voice.SpeechFailure) {
                 voiceMessage(error.userMessage)
             } catch (_: Exception) {
-                voiceMessage(if (toNotebook) "语音未能保存，请检查记事本后重试" else "语音未能发送，请检查识别设置后重试")
+                voiceMessage("语音未能发送，请检查识别设置后重试")
             } finally {
                 capture.cancel()
                 if (voiceDelivery === coroutineContext[Job]) {
@@ -1090,7 +1070,7 @@ private fun AgentNewConversationFloatingButton(
     gestureState: ComposerVoiceGestureState,
     availableRisePxProvider: () -> Int,
     onStart: () -> Boolean,
-    onRelease: (ComposerVoiceDestination, Offset) -> Unit,
+    onRelease: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1100,15 +1080,11 @@ private fun AgentNewConversationFloatingButton(
     val currentTarget = {
         val rise = availableRisePxProvider()
         with(density) {
-            ComposerVoiceDropTarget(
-                (rise - 46.dp.toPx()).coerceIn(76.dp.toPx(), 150.dp.toPx()),
-                radius = 53.dp.toPx(),
-                flickSpeed = 720.dp.toPx(),
-            )
+            (rise - 46.dp.toPx()).coerceIn(76.dp.toPx(), 150.dp.toPx())
         }
     }
     var activeTarget by remember { mutableStateOf(currentTarget()) }
-    val target = if (gestureState.capture != null || gestureState.throwFrom != null || gestureState.transcribing) {
+    val target = if (gestureState.capture != null || gestureState.transcribing) {
         activeTarget
     } else {
         currentTarget()
@@ -1117,7 +1093,6 @@ private fun AgentNewConversationFloatingButton(
     val scale by animateFloatAsState(
         targetValue = when {
             gestureState.capture != null -> 1.05f
-            gestureState.throwFrom != null -> 0.94f
             pressed -> 0.90f
             else -> 1f
         },
@@ -1158,16 +1133,11 @@ private fun AgentNewConversationFloatingButton(
                     else { if (event.type == KeyEventType.KeyUp) onClick(); true }
                 }
                 .focusable()
-                .composerVoiceGesture(target, onClick, { pressed = it }, {
+                .composerVoiceGesture(onClick, { pressed = it }, {
                     activeTarget = currentTarget()
                     onStart()
                 },
-                    onMove = { point ->
-                        if (activeTarget.contains(point) && !activeTarget.contains(gestureState.pointer.value)) {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        gestureState.pointer.value = point
-                    }, onRelease = onRelease, onCancel = onCancel)
+                    onRelease = onRelease, onCancel = onCancel)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -1177,7 +1147,7 @@ private fun AgentNewConversationFloatingButton(
             Text(label, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        ComposerVoiceDropOverlay(gestureState, target) { gestureState.throwFrom = null }
+        ComposerVoiceDropOverlay(gestureState, target)
     }
 }
 

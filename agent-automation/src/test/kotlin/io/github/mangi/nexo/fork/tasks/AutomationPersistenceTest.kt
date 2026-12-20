@@ -62,7 +62,7 @@ class AutomationPersistenceTest {
         withDatabase { db ->
             val repo = db.repository()
             val dao = db.tasks()
-            repeat(2) { assertTrue(repo.createNotebookReminder("reminder", "review", due, "UTC")) }
+            repeat(2) { assertTrue(repo.createReminder("reminder", "review", due, "UTC")) }
             assertEquals(1, dao.schedulesNow().size)
             assertEquals(0, dao.tick(due - 1).queuedRuns)
             assertEquals(1, List(2) { async { dao.tick(due).queuedRuns } }.awaitAll().sum())
@@ -89,7 +89,7 @@ class AutomationPersistenceTest {
         val due = System.currentTimeMillis() + 60_000
         withDatabase { db ->
             val repo = db.repository()
-            assertTrue(repo.createNotebookReminder("reminder", "review", due, "UTC"))
+            assertTrue(repo.createReminder("reminder", "review", due, "UTC"))
             repo.setEnabled("reminder", false)
             assertTrue(db.tasks().schedulesNow().single().paused)
             repo.setEnabled("reminder", true)

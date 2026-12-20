@@ -18,7 +18,6 @@ api agent-model agent-run
 api agent-model application-api
 api agent-model core-store
 api agent-model run-metrics
-api agent-notebook agent-automation
 api agent-run kernel-api
 api agent-runtime-core agent-cloud
 api agent-runtime-core agent-workflow
@@ -43,6 +42,3 @@ api system-hooks kernel-api
 api ui-foundation application-api
 api ui-metrics run-metrics
 api ui-terminal application-api
-direct agent-knowledge agent-notebook
-use agent-knowledge agent-notebook agent-knowledge/src/main/kotlin/io/github/mangi/nexo/agent/memory/kb/KnowledgeDocumentConverter.kt NotepadDocumentText
-visible agent-knowledge agent-notebook

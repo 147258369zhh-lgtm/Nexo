@@ -2,8 +2,6 @@ package io.github.mangi.nexo.agent.memory
 
 import android.app.Application
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
-import io.github.mangi.nexo.agent.workflow.NotebookRepository
-import io.github.mangi.nexo.agent.workflow.NotepadEntry
 import io.github.mangi.nexo.data.repository.NotificationHistoryRepository
 import io.github.mangi.nexo.fork.learning.LearningDatabase
 import io.github.mangi.nexo.fork.tasks.AttentionGovernanceEngine
@@ -366,7 +364,7 @@ class EpisodicMemoryCapsuleServiceTest {
     }
 
     @Test
-    fun defaultLocalSourcesWireNotificationsNotebookAndActiveExecutedProposalsAndMemorySearchExposesTimeline() = runBlocking(Dispatchers.IO) {
+    fun defaultLocalSourcesWireNotificationsAndActiveExecutedProposalsAndMemorySearchExposesTimeline() = runBlocking(Dispatchers.IO) {
         AttentionGovernancePrefs(context).clearForTests()
         val recentNow = System.currentTimeMillis()
         val db = LearningDatabase.get(context)
@@ -388,17 +386,6 @@ class EpisodicMemoryCapsuleServiceTest {
             text = "您的短信验证码为 556677，请勿泄露",
             subText = null,
             postedAt = recentNow - 90_000L,
-        )
-
-        // 2. Seed real NotebookRepository entry
-        val notebookRepo = NotebookRepository(context, clock = { recentNow - 60_000L })
-        notebookRepo.save(
-            NotepadEntry(
-                id = "note-ep-1",
-                createdAt = recentNow - 60_000L,
-                title = "离线地图插件想法",
-                text = "把高德瓦片与本地坐标系转换集成进自托管地图组件",
-            ),
         )
 
         // 3. Seed both active AND executed ProactiveProposalRepository items
@@ -448,12 +435,11 @@ class EpisodicMemoryCapsuleServiceTest {
             fromMs = recentNow - 24L * 3_600_000L,
             toMs = recentNow + 60_000L,
         )
-        assertTrue("Expected at least 4 collected signals across 3 real sources", report.signalsCollected >= 4)
-        assertTrue("Expected capsules across notification, notebook, and proactive sources", report.capsulesCreated >= 3)
+        assertTrue("Expected notification and proposal signals", report.signalsCollected >= 3)
+        assertTrue("Expected notification and proposal capsules", report.capsulesCreated >= 2)
         val allSummaries = report.capsules.joinToString("\n") { "${it.topic} ${it.summary}" }
         assertTrue("Notification highlight must be synthesized", allSummaries.contains("研发测试包裹"))
         assertFalse("OTP notification must NEVER be synthesized", allSummaries.contains("556677"))
-        assertTrue("Notebook entry must be synthesized", allSummaries.contains("离线地图插件想法"))
         assertTrue("Active proposal must be synthesized", allSummaries.contains(activeProp.title))
         assertTrue("Executed proposal must also be synthesized", allSummaries.contains(execProp.title))
 
@@ -470,7 +456,7 @@ class EpisodicMemoryCapsuleServiceTest {
                 id = "tc-ep-1",
                 name = "memory_search",
                 argumentsJson = JSONObject()
-                    .put("query", "最近离线地图插件想法")
+                    .put("query", "研发测试包裹")
                     .put("from_ms", recentNow - 24L * 3_600_000L)
                     .put("to_ms", recentNow + 60_000L)
                     .toString(),
@@ -480,6 +466,6 @@ class EpisodicMemoryCapsuleServiceTest {
         assertTrue(resultJson.getBoolean("ok"))
         val timeline = resultJson.getJSONArray("episodic_timeline")
         assertTrue("MemorySearchTool must surface episodic_timeline hits", timeline.length() >= 1)
-        assertTrue(timeline.toString().contains("离线地图插件想法"))
+        assertTrue(timeline.toString().contains("研发测试包裹"))
     }
 }

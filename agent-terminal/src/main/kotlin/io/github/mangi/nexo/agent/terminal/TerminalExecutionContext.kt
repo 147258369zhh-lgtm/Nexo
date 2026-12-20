@@ -117,7 +117,7 @@ data class TerminalExecutionContext(
             append("PRoot 下若已授予所有文件访问权限，宿主 \"/storage/emulated/0\" 也会默认挂载至 Linux 同路径；不支持真实内核挂载、systemd 与 Docker 守护进程，且避免在 PRoot 下使用 strace。")
         }
         if (linuxCommonToolsReady) {
-            append(" Linux 基础 CLI 已就绪：rg/fd/jq/tree/7z/aria2c/curl/git/sqlite3/rsync/uv/node/nexo。")
+            append(" Linux 基础工具安装记录已就绪，实际可用命令以 Shell 自检结果为准。")
         }
         if (linuxReady) {
             val cliLine = LinuxCliInventoryProbe.compactPromptLineForRootfs(linuxRootfsPath)

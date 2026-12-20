@@ -54,14 +54,10 @@ object WorkflowToolExecutor {
     private suspend fun executeOwned(context: Context, scope: String, tool: String, arguments: JSONObject,
         coordinated: Boolean = false, proposal: ReviewedProposal? = null): JSONObject {
         val store = GoalPlanNotepadStore.get(context)
-        val action = arguments.optString("action", if (tool == "notepad_manage") "read" else "status")
+        val action = arguments.optString("action", "status")
         if (action == "revision") {
             val reference = arguments.getString("revision_ref")
-            return WorkflowRevisionStore(context).read(scope, WorkflowToolMutationRules.kind(tool), reference).put("ok", true).also { result ->
-                // A goal's read-only verification can inspect a saved text deliverable,
-                // without counting the original write as verification of this goal version.
-                if (tool == "notepad_manage") result.put("execution_reference", reference)
-            }
+            return WorkflowRevisionStore(context).read(scope, WorkflowToolMutationRules.kind(tool), reference).put("ok", true)
         }
         val mutation = action !in setOf("read", "status")
         val controller = RuntimeInvocationScope.controller
@@ -178,7 +174,6 @@ object WorkflowToolExecutor {
                 } else {
                     store.planManage(scope, arguments)
                 }
-                "notepad_manage" -> store.notepadManage(scope, arguments)
                 else -> error("UNKNOWN_WORKFLOW_TOOL")
             }
             if (mutation && tool == "goal_manage" && result.optBoolean("ok") &&
@@ -274,9 +269,7 @@ object WorkflowToolExecutor {
             "plan_manage" -> result.getJSONObject("plan").let {
                 RunEventType.PLAN_UPDATED to it
             }
-            else -> JSONObject(result.toString()).also { it.remove("ok") }.let {
-                RunEventType.NOTEPAD_UPDATED to it
-            }
+            else -> error("UNKNOWN_WORKFLOW_TOOL")
         }
         val reference = WorkflowRevisionStore(context).save(scope, WorkflowToolMutationRules.kind(tool), body)
         val budget = if (type == RunEventType.GOAL_UPDATED && includeBudget) {

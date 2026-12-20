@@ -118,7 +118,6 @@
   <string name="ui_about_join_qq_group">加入 QQ 群</string>
   <string name="ui_about_qq_group_number">群號：%1$s</string>
   <string name="ui_about_qq_group_copied">QQ 群號 %1$s 已複製</string>
-  <string name="notepad_open">開啟記事本</string>
   <string name="route_self_learning">自學習</string>
   <string name="route_agent_metrics">執行統計</string>
   <string name="route_agent_metrics_summary">查看用量、工具執行、Token 與最近執行軌跡</string>
@@ -1669,10 +1668,6 @@
   <string name="chat_mode_chat">一般對話</string>
   <string name="chat_mode_plan">計畫</string>
   <string name="chat_mode_goal">目標</string>
-  <string name="notepad_save_failed">儲存失敗，文字仍保留在此處。</string>
-  <string name="notepad_discard_unsaved_message">記事本未能儲存。要放棄未儲存的修改並關閉嗎？</string>
-  <string name="notepad_keep_editing">繼續編輯</string>
-  <string name="notepad_discard_and_close">放棄並關閉</string>
   <string name="settings_tools_devices_title">系統與工具</string>
   <string name="settings_tools_devices_summary">Linux 工具箱、裝置操作、助手手勢與權限</string>
   <string name="settings_tab_intelligence">智慧</string>

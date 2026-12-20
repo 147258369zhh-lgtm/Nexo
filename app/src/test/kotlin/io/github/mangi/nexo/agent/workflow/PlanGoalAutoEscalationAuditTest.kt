@@ -101,7 +101,6 @@ class PlanGoalAutoEscalationAuditTest {
         )
         assertTrue("plan_manage" in planTools)
         assertTrue("request_user_input" in planTools)
-        assertTrue("notepad_manage" in planTools)
         assertTrue("read_file" in planTools)
         assertTrue("list_directory" in planTools)
         assertTrue("grep_files" in planTools)

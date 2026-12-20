@@ -91,8 +91,6 @@ internal class AgentRootSavedState(
     val taskToOpen: MutableState<String?> = mutableStateOf(null),
     val conversationPaneShowsMeetings: MutableState<Boolean> = mutableStateOf(activeMeetingRoomId.value != null),
     val meetingArchiveViewOpen: MutableState<Boolean> = mutableStateOf(false),
-    val homeNotepadOpen: MutableState<Boolean> = mutableStateOf(false),
-    val showNotebookRecording: MutableState<Boolean> = mutableStateOf(false),
     val createMeetingRoomDialogOpen: MutableState<Boolean> = mutableStateOf(false),
     val conversationPaneOpen: MutableState<Boolean> = mutableStateOf(false),
     val contextBudgetConversationId: MutableState<String?> = mutableStateOf(null),
@@ -121,8 +119,6 @@ internal class AgentRootController(
     var taskToOpen by saved.taskToOpen
     var conversationPaneShowsMeetings by saved.conversationPaneShowsMeetings
     var meetingArchiveViewOpen by saved.meetingArchiveViewOpen
-    var homeNotepadOpen by saved.homeNotepadOpen
-    var showNotebookRecording by saved.showNotebookRecording
     var createMeetingRoomDialogOpen by saved.createMeetingRoomDialogOpen
     var conversationPaneOpen by saved.conversationPaneOpen
     var contextBudgetConversationId by saved.contextBudgetConversationId
@@ -216,11 +212,6 @@ internal class AgentRootController(
 
     fun openConversationBrowser() { onClearFocus(); onOpenBrowserActivity() }
 
-    fun openNotepad(showRecording: Boolean = false) {
-        onClearFocus(); conversationPaneOpen = false; homeNotepadOpen = true
-        if (showRecording) showNotebookRecording = true
-    }
-
     fun navigateFromQuickJumpOrControl(destination: AppRoute) {
         onClearFocus(); conversationPaneOpen = false
         if (destination == AppRoute.Home) navigator.popToHome() else pushRoute(destination)
@@ -268,8 +259,6 @@ internal fun rememberAgentRootController(
         taskToOpen = rememberSaveable { mutableStateOf<String?>(null) },
         conversationPaneShowsMeetings = rememberSaveable { mutableStateOf(activeMeetingRoomId.value != null) },
         meetingArchiveViewOpen = rememberSaveable { mutableStateOf(false) },
-        homeNotepadOpen = rememberSaveable { mutableStateOf(false) },
-        showNotebookRecording = rememberSaveable { mutableStateOf(false) },
         createMeetingRoomDialogOpen = rememberSaveable { mutableStateOf(false) },
         conversationPaneOpen = rememberSaveable { mutableStateOf(false) },
         contextBudgetConversationId = rememberSaveable { mutableStateOf<String?>(null) },

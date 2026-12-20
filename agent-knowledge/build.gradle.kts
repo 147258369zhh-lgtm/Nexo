@@ -33,7 +33,6 @@ android {
 }
 
 dependencies {
-    implementation(project(":agent-notebook"))
     implementation(project(":agent-learning"))
     implementation(project(":agent-terminal"))
     implementation(project(":agent-model"))

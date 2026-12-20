@@ -8,7 +8,7 @@ object SkillRunQuality {
     private val attributableFailures = setOf("INVALID_ARGUMENT", "NOT_REGULAR_FILE")
 
     private val controlTools = SkillCoordination.controlTools() + NexoToolDiscoveryCatalog.NAMES +
-        listOf("plan_manage", "goal_manage", "notepad_manage", "wait")
+        listOf("plan_manage", "goal_manage", "wait")
 
     fun outcome(
         completed: Boolean,

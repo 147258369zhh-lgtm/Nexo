@@ -12,13 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
@@ -30,15 +26,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.agent.workflow.NotebookRecordingPhase
-import io.github.mangi.nexo.agent.workflow.NotebookRecordingState
 import io.github.mangi.nexo.data.model.AppearanceGlassStyle
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.model.AppearanceSkin
@@ -61,11 +53,6 @@ import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference
 import io.github.mangi.nexo.ui.components.NexoWindowBottomSheet
 import io.github.mangi.nexo.ui.components.NexoWindowDialog
 import io.github.mangi.nexo.ui.components.NexoWindowListPopup
-import io.github.mangi.nexo.ui.components.NotebookComposeButton
-import io.github.mangi.nexo.ui.components.NotebookPrimaryAction
-import io.github.mangi.nexo.ui.components.NotebookPill
-import io.github.mangi.nexo.ui.components.NotebookRecordButton
-import io.github.mangi.nexo.ui.components.NotebookRecordingPage
 import io.github.mangi.nexo.ui.components.nexoPageAtmosphere
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -422,70 +409,6 @@ class GlassOverlayAndSubpagePresentationTest {
         assertTrue("未弹出任何浮层时 LocalNexoRootBackdrop 必须为 null 防止采样未挂载层", idleRootBackdropNull)
         assertTrue("MiuixScaffold 内容内部不应暴露宿主 backdrop 触发自采样", scaffoldContentBackdropNull)
         assertTrue("底栏必须位于 backdrop 覆盖高度内 (composer=$composerBottom, backdrop=$backdropBoxBottom)", composerBottom in 1..backdropBoxBottom)
-    }
-
-    @Test
-    fun notepadPrimaryRecordAndSecondaryComposeKeepTheirSizesAcrossClearAndFrosted() {
-        var recordSize = IntSize.Zero
-        var composeSize = IntSize.Zero
-        var pauseHeight = 0
-        var finishHeight = 0
-        var expectedRecordPx = 0
-        var expectedComposePx = 0
-        val appearances = listOf(
-            AppearanceSettings(skin = AppearanceSkin.LIQUID_GLASS, glassStyle = AppearanceGlassStyle.CLEAR, themeMode = AppearanceThemeMode.LIGHT),
-            AppearanceSettings(skin = AppearanceSkin.FROST_GLASS, glassStyle = AppearanceGlassStyle.FROSTED, themeMode = AppearanceThemeMode.DARK),
-        )
-        appearances.forEach { appearance ->
-            val texts = renderAndCollectTexts(appearance) {
-                with(LocalDensity.current) {
-                    expectedRecordPx = 78.dp.roundToPx()
-                    expectedComposePx = 48.dp.roundToPx()
-                }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.onGloballyPositioned { recordSize = it.size }) {
-                            NotebookRecordButton(active = false, level = { 0.25f }, onClick = {})
-                        }
-                        Box(Modifier.onGloballyPositioned { composeSize = it.size }) {
-                            NotebookComposeButton(onClick = {})
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.onGloballyPositioned { pauseHeight = it.size.height }) {
-                            NotebookPill(
-                                label = "暂停",
-                                icon = Icons.Rounded.Pause,
-                                onClick = {},
-                                height = 44.dp,
-                            )
-                        }
-                        Box(Modifier.onGloballyPositioned { finishHeight = it.size.height }) {
-                            NotebookPrimaryAction(
-                                label = "完成并保存",
-                                icon = Icons.Rounded.Check,
-                                onClick = {},
-                                height = 44.dp,
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        NotebookRecordingPage(
-                            state = NotebookRecordingState(phase = NotebookRecordingPhase.RECORDING, durationMs = 12_000L, level = 0.4f),
-                            onBack = {},
-                            onPause = {},
-                            onFinish = {},
-                            onDiscard = {},
-                        )
-                    }
-                }
-            }
-            assertEquals(IntSize(expectedRecordPx, expectedRecordPx), recordSize)
-            assertEquals(IntSize(expectedComposePx, expectedComposePx), composeSize)
-            assertTrue("录音页配对主次按钮高度必须完全一致 (pause=$pauseHeight, finish=$finishHeight)",
-                pauseHeight > 0 && pauseHeight == finishHeight)
-            assertTrue("应正确渲染录音页面标题与按钮: $texts", texts.any { "完成并保存" in it })
-        }
     }
 
     private fun renderAndCollectTexts(

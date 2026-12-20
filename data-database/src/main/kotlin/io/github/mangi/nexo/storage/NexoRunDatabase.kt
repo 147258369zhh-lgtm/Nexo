@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.storage
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.annotation.VisibleForTesting
 import androidx.room.Database
 import androidx.room.Room
@@ -54,6 +55,15 @@ abstract class NexoRunDatabase : RoomDatabase() {
                     runCatching { current.close() }
                     instance = null
                     ownerContext = null
+                }
+                // SQLite can enable incremental auto-vacuum before the first table exists.
+                // Existing databases keep their original setting and are never rebuilt here.
+                val databaseFile = app.getDatabasePath(DATABASE_NAME)
+                if (!databaseFile.exists()) {
+                    databaseFile.parentFile?.mkdirs()
+                    SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { db ->
+                        db.execSQL("PRAGMA auto_vacuum=INCREMENTAL")
+                    }
                 }
                 Room.databaseBuilder(
                     app,

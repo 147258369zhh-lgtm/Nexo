@@ -34,7 +34,7 @@ class WorkflowRunPolicyTest {
         assertTrue(p.visible("read_file", EffectClass.READ))
         assertTrue(read())
         assertTrue(p.allows("request_user_input", EffectClass.READ, JSONObject()))
-        assertFalse(p.allows("notepad_manage", EffectClass.READ, JSONObject().put("action", "replace")))
+        assertFalse(p.allows("goal_manage", EffectClass.READ, JSONObject().put("action", "create")))
         state = state.copy(checklist = plan.copy(executionRunId = "old-run"))
         assertTrue(p.beginModelRound().presentReply)
         assertTrue(read())
@@ -46,7 +46,7 @@ class WorkflowRunPolicyTest {
         assertTrue(p.visible("read_file", EffectClass.READ))
         assertTrue(read())
         assertFalse(allowsWrite(p))
-        assertFalse(p.allows("notepad_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "append")))
+        assertFalse(p.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "append")))
     }
 
     @Test fun ordinaryChatDoesNotWaitForAPlanOrStartAutomaticContinuation() {
@@ -167,7 +167,7 @@ class WorkflowRunPolicyTest {
         p.refreshVisibility()
         assertFalse(p.visible("write_file", EffectClass.REVERSIBLE_WRITE))
         assertFalse(allowsWrite(p))
-        assertFalse(p.allows("notepad_manage", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "replace")))
+        assertFalse(p.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject().put("action", "replace")))
         assertTrue(p.allows("read_file", EffectClass.READ, JSONObject()))
         assertFalse(p.allows("goal_manage", EffectClass.REVERSIBLE_WRITE, transition("start_verification")))
         state = state.copy(plan = goalPlan.copy(progress = mapOf(step.id to PlanStepProgress(PlanStepState.DONE, evidenceRef = "checked"))))

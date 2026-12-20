@@ -29,10 +29,7 @@ object LinuxEnvironmentPaths {
 
     @Suppress("DEPRECATION")
     fun environmentDir(context: Context, distribution: LinuxDistribution, backend: LinuxExecutionBackend): File =
-        when (distribution) {
-            LinuxDistribution.UBUNTU -> TerminalPrivateStorage.sharedUbuntuEnvironment(context.filesDir)
-            LinuxDistribution.DEBIAN -> legacyEnvironmentDir(context, distribution, backend)
-        }
+        TerminalPrivateStorage.sharedUbuntuEnvironment(context.filesDir)
 
     fun legacyEnvironmentDir(context: Context, distribution: LinuxDistribution, backend: LinuxExecutionBackend): File =
         if (backend == LinuxExecutionBackend.CHROOT) {
@@ -46,17 +43,7 @@ object LinuxEnvironmentPaths {
 
     @Suppress("DEPRECATION")
     fun rootfsDir(context: Context, distribution: LinuxDistribution, backend: LinuxExecutionBackend): File =
-        when (distribution) {
-            LinuxDistribution.UBUNTU -> sharedUbuntuRootfsDir(context)
-            LinuxDistribution.DEBIAN -> {
-                val sharedUbuntu = sharedUbuntuRootfsDir(context)
-                if (rootfsReady(sharedUbuntu.absolutePath)) {
-                    sharedUbuntu
-                } else {
-                    File(legacyEnvironmentDir(context, distribution, backend), "rootfs")
-                }
-            }
-        }
+        sharedUbuntuRootfsDir(context)
 
     @Suppress("DEPRECATION")
     fun legacyRootfsDir(context: Context, distribution: LinuxDistribution): File =

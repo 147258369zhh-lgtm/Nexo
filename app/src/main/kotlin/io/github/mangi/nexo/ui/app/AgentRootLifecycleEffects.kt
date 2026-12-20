@@ -196,22 +196,12 @@ internal fun AgentRootLifecycleEffects(
     onArchivedConversationOpened: () -> Unit,
     sharedContent: IncomingShareRequest?,
     onSharedContentAccepted: () -> Unit,
-    openNotebook: Boolean,
-    onNotebookOpened: () -> Unit,
     onAssistantConversationOpened: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    LaunchedEffect(openNotebook) {
-        if (openNotebook) {
-            controller.homeNotepadOpen = true
-            controller.showNotebookRecording = true
-            onNotebookOpened()
-        }
-    }
 
     val runtimeActive by AgentRuntimeService.keepScreenOn.collectAsStateWithLifecycle()
     val homeWorkActive = if (controller.activeMeetingRoomId != null) {

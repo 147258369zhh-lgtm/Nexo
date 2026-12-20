@@ -369,7 +369,6 @@ class NexoExecutionGateTest {
         listOf(
             "plan_manage" to JSONObject().put("action", "status"),
             "goal_manage" to JSONObject().put("action", "status"),
-            "notepad_manage" to JSONObject().put("action", "read"),
         ).forEach { (name, arguments) ->
             assertEquals(name, CapabilityAuthorization.Allowed, NexoExecutionGate.authorize(
                 context, plan, name, arguments, AgentRunController(), System.currentTimeMillis() + 60_000,

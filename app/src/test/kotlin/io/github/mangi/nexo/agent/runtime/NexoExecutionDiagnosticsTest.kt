@@ -68,7 +68,7 @@ class NexoExecutionDiagnosticsTest {
             val controller = AgentRunController()
             recorder.bindController(controller)
             recorder.start()
-            controller.recordWorkflowChange(RunWorkflowChange("pending", RunEventType.WORKFLOW_UPDATE_STARTED, "notepad_manage"))
+            controller.recordWorkflowChange(RunWorkflowChange("pending", RunEventType.WORKFLOW_UPDATE_STARTED, "plan_manage"))
             val result = NexoExecutionDiagnostics.inspect(store, store.find(request.runId)!!, null)
             assertEquals(1, result.getInt("unresolvedWorkflowEffects"))
             assertEquals(0, result.getInt("workflowRevisions"))

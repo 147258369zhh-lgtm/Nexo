@@ -32,11 +32,10 @@ abstract class CheckStageZeroDependencies : DefaultTask() {
             "agent-model" to setOf("agent-android", "agent-roleplay"),
             "agent-media" to setOf("agent-projects", "agent-terminal", "agent-web"),
             "agent-connector" to setOf("agent-a2a"),
-            "agent-knowledge" to setOf("agent-notebook"),
         )
         val files = sources.files.associateBy { it.relativeTo(root.get().asFile).invariantSeparatorsPath }
         val frozenFiles = files.keys.filter {
-            it.startsWith("agent-notebook/") || it.startsWith("agent-workflow/")
+            it.startsWith("agent-workflow/")
         }.toSet()
         val expected = frozen.get().asFile.readLines().filter(String::isNotBlank).toSet()
         check(frozenFiles == expected) {
@@ -94,8 +93,8 @@ abstract class CheckStageZeroDependencies : DefaultTask() {
     }
 }
 
-val watchedConsumers = setOf("agent-model", "agent-media", "agent-connector", "agent-knowledge")
-val watchedOwners = setOf("agent-android", "agent-roleplay", "agent-projects", "agent-terminal", "agent-web", "agent-a2a", "agent-notebook")
+val watchedConsumers = setOf("agent-model", "agent-media", "agent-connector")
+val watchedOwners = setOf("agent-android", "agent-roleplay", "agent-projects", "agent-terminal", "agent-web", "agent-a2a")
 val stageZero = tasks.register<CheckStageZeroDependencies>("checkNexoStageZeroDependencies") {
     group = "verification"
     description = "Check actual Gradle project exports, compile visibility and Stage 0 source boundaries."

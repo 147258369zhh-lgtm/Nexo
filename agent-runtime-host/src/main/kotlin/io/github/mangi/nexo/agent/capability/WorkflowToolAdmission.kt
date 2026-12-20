@@ -76,7 +76,7 @@ internal class WorkflowToolAdmission(
         ) {
             return CapabilityAuthorization.Denied(
                 "PLAN_MODE_SIDE_EFFECT_DENIED",
-                "计划模式只允许只读调研和计划、目标、记事本草稿；本次工具未执行",
+                "计划模式只允许只读调研和计划、目标草稿；本次工具未执行",
             )
         }
         return null

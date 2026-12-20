@@ -42,6 +42,7 @@ abstract class SwitchPhoneRestore<Stores : Any>(
     readBlockers: (Context) -> ApprovalPreferenceBackup,
     restoreApprovals: (Context, ApprovalPreferenceBackup?, ApprovalPreferenceBackup?) -> Unit,
     restoreDatabases: (Context, Set<BackupModuleId>, Map<BackupModuleId, SwitchPhoneModulePayload>, Boolean) -> Unit,
+    exportRestoredNotebook: (Context, File, List<LogicalTableSnapshot>) -> Unit,
 ) {
     private val verifier = SwitchPhoneBackupVerifier(
         layout.archive, NexoBackupJsonStreams.json, currentVersions, payloads::verifySecrets,
@@ -49,7 +50,7 @@ abstract class SwitchPhoneRestore<Stores : Any>(
     private val deferred = SwitchPhoneDeferredRestore(settings, logger, applySecrets)
     private val transaction = SwitchPhoneRestoreTransaction(
         layout, verifier, payloads, logger, closeDatabases, beforeSnapshot, readBlockers, restoreApprovals,
-        restoreDatabases, deferred::stageSettingsDataStore, deferred::applyPendingSettingsIfReady,
+        restoreDatabases, exportRestoredNotebook, deferred::stageSettingsDataStore, deferred::applyPendingSettingsIfReady,
     )
 
     suspend fun inspect(

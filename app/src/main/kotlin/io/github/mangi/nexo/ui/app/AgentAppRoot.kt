@@ -59,8 +59,6 @@ internal fun AgentAppRoot(
     onSharedContentAccepted: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
-    openNotebook: Boolean = false,
-    onNotebookOpened: () -> Unit = {},
     onTerminalOpened: () -> Unit = {},
     onSpeechSettingsOpened: () -> Unit = {},
     onAssistantConversationOpened: (Boolean) -> Unit = {},
@@ -134,8 +132,6 @@ internal fun AgentAppRoot(
         onArchivedConversationOpened = onArchivedConversationOpened,
         sharedContent = sharedContent,
         onSharedContentAccepted = onSharedContentAccepted,
-        openNotebook = openNotebook,
-        onNotebookOpened = onNotebookOpened,
         onAssistantConversationOpened = onAssistantConversationOpened,
     )
 

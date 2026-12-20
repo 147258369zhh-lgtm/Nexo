@@ -101,14 +101,15 @@ class UbuntuSharedRootfsAndLegacyFallbackTest {
             assertEquals(1, entries.size)
             assertEquals(LinuxDistribution.UBUNTU, entries.single().distribution)
 
-            // 3. Legacy DEBIAN rootfs fallback when Ubuntu not yet ready, then prefers ready Ubuntu rootfs.
+            // 3. Legacy rootfs remains intact while all execution targets Ubuntu.
             ubuntuRootfs.deleteRecursively()
             legacyDebianRootfs.mkdirs()
             File(legacyDebianRootfs, LinuxEnvironmentPaths.READY_MARKER).writeText("version=13\n")
             assertEquals(
-                legacyDebianRootfs.absolutePath,
+                ubuntuRootfs.absolutePath,
                 LinuxEnvironmentPaths.rootfsDir(context, LinuxDistribution.DEBIAN, LinuxExecutionBackend.CHROOT).absolutePath,
             )
+            assertTrue(File(legacyDebianRootfs, LinuxEnvironmentPaths.READY_MARKER).isFile)
 
             ubuntuRootfs.mkdirs()
             File(ubuntuRootfs, LinuxEnvironmentPaths.READY_MARKER).writeText("version=24.04.5\n")
@@ -146,22 +147,12 @@ class UbuntuSharedRootfsAndLegacyFallbackTest {
         // Root device with shared Ubuntu rootfs ready (both chrootReady & prootReady true) defaults to CHROOT.
         assertEquals(
             LinuxExecutionBackend.CHROOT,
-            LinuxEnvironmentSettingsRepository.resolveBackend(
-                legacyReady = false,
-                prootReady = true,
-                rootAvailable = true,
-                chrootReady = true,
-            ),
+            LinuxEnvironmentSettingsRepository.resolveBackend(rootAvailable = true),
         )
         // Non-Root device with shared Ubuntu rootfs ready defaults to PROOT.
         assertEquals(
             LinuxExecutionBackend.PROOT,
-            LinuxEnvironmentSettingsRepository.resolveBackend(
-                legacyReady = false,
-                prootReady = true,
-                rootAvailable = false,
-                chrootReady = true,
-            ),
+            LinuxEnvironmentSettingsRepository.resolveBackend(rootAvailable = false),
         )
     }
 

@@ -72,7 +72,7 @@ class DatabaseRegistryAndConsolidationTest {
         ConversationExtensionDatabase.get(context).conversationExtensionDao().extensions()
         ProjectDatabase.get(context).projectDao().allBindings()
         LearningDatabase.get(context).memoryDao().entries()
-        NexoCoreDatabase.get(context).notebook().allNotes()
+        NexoCoreDatabase.get(context).openHelper.writableDatabase
         MemoryPromptUsage.recent(context)
 
         NexoRunDatabase.get(context).runtimeRunDao().runtimeResults()
@@ -100,7 +100,7 @@ class DatabaseRegistryAndConsolidationTest {
 
         val versions = DatabaseRegistry.currentVersions()
         assertEquals(DatabaseRegistry.CORE_DB_VERSION, versions[DatabaseRegistry.CORE_DB_NAME])
-        assertEquals(6, DatabaseRegistry.CORE_DB_VERSION)
+        assertEquals(7, DatabaseRegistry.CORE_DB_VERSION)
         assertEquals(1, versions[DatabaseRegistry.RUN_DB_NAME])
         assertEquals(DatabaseRegistry.AUTOMATION_DB_VERSION, versions[DatabaseRegistry.AUTOMATION_DB_NAME])
         assertEquals(2, versions[DatabaseRegistry.METRICS_DB_NAME])
@@ -168,12 +168,12 @@ class DatabaseRegistryAndConsolidationTest {
         }
 
         val removed = DatabaseRegistry.cleanupRetiredDatabases(context)
-        assertEquals(5, removed)
+        assertEquals(4, removed)
         retiredFiles.forEach { name ->
             assertFalse(context.getDatabasePath(name).exists())
             assertFalse(File("${context.getDatabasePath(name).path}-wal").exists())
         }
-        assertFalse(legacyNotebook.exists())
+        assertEquals("legacy-notebook", legacyNotebook.readText())
         assertTrue(context.getDatabasePath(DatabaseRegistry.CORE_DB_NAME).exists())
         assertTrue(pluginMiniapp.exists())
     }

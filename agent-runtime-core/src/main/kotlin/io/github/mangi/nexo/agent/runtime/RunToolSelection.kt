@@ -44,17 +44,14 @@ object RunToolSelection {
         when (mode) {
             RunMode.PLAN -> {
                 add("plan_manage")
-                add("notepad_manage")
             }
             RunMode.GOAL -> {
                 add("goal_manage")
                 add("plan_manage")
-                add("notepad_manage")
             }
             RunMode.CHAT -> if (hasWorkflowScope) {
                 // Always expose lightweight plan_manage so complex chat tasks can display live step progress.
                 add("plan_manage")
-                add("notepad_manage")
                 if (allowAutoEscalation) add("goal_manage")
             }
             else -> Unit

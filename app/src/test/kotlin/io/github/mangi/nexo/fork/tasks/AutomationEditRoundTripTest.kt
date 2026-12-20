@@ -73,7 +73,7 @@ class AutomationEditRoundTripTest {
             val id = "note-$clock"
             val time = LocalTime.parse(clock)
             val due = date.atTime(time).atZone(zone).toInstant().toEpochMilli() + 29_321
-            assertTrue(repository.createNotebookReminder(id, "Check parcel", due, zone.id))
+            assertTrue(repository.createReminder(id, "Check parcel", due, zone.id))
             val original = requireNotNull(dao.definition(id))
             val schedule = dao.schedulesNow().single { it.definitionId == id }
             val local = schedule.toRule().startInTimeZone()

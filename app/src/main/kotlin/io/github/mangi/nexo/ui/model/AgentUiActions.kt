@@ -16,7 +16,6 @@ sealed interface AgentHomeAction {
     data class SelectedSkillIdsChanged(val skillIds: List<String>) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class InputSyncApplied(val conversationId: String?, val version: Int, val text: String) : AgentHomeAction
-    data class InsertNotebookReference(val conversationId: String?, val text: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
     data class SteerQueuedMessage(val id: String) : AgentHomeAction

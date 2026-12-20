@@ -23,7 +23,6 @@ internal object CapabilitySearchAliases {
         "grep_files" to "files code search 搜索文件内容 全文检索 查找代码 审计代码",
         "plan_manage" to "plan checklist 计划模式 计划清单 步骤规划 任务拆解 执行进度",
         "goal_manage" to "goal objective 持久目标 目标模式 验收条件 预算 长程任务",
-        "notepad_manage" to "notepad notes 记事本 便签 草稿 记录",
         "request_user_input" to "ask question clarify popup 提问 询问用户 选择框 确认需求 弹窗 澄清",
         "deliver_file" to "交付文件 发送文件 导出成果 分享文件 workspace 产物 deliver artifact",
         "cloud_document" to "ocr embedding rerank 扫描件识字 文字识别 解析文档 提取表格 翻译 向量",

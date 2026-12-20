@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.agent.workflow
 
-import io.github.zhh_lgtm.nexo.application.api.WorkflowActor
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.GoalState
@@ -97,18 +96,10 @@ class AgentWorkflowCoreTest {
         assertTrue(created.getBoolean("ok"))
         assertEquals(GoalState.RUNNING, store.executionSnapshot(scope).goal?.state)
 
-        val notepad = store.notepadManage(
-            scope,
-            JSONObject().put("action", "replace").put("expected_revision", 0).put("content", "记录结果"),
-            actor = WorkflowActor.AGENT,
-        )
-        assertTrue(notepad.getBoolean("ok"))
-        assertEquals("记录结果", store.snapshot(scope).notepadRevision?.content)
-
         val paused = store.goalManage(scope, JSONObject().put("action", "pause").put("reason", "等待确认"), policy = goalPolicy)
         assertTrue(paused.getBoolean("ok"))
         assertEquals(GoalState.PAUSED, store.executionSnapshot(scope).goal?.state)
         assertTrue(WorkflowToolMutationRules.workflowPausedAllows("goal_manage", "transition", JSONObject().put("transition", "resume")))
-        assertFalse(WorkflowToolMutationRules.workflowPausedAllows("notepad_manage", "replace", JSONObject()))
+        assertFalse(WorkflowToolMutationRules.workflowPausedAllows("plan_manage", "progress", JSONObject()))
     }
 }

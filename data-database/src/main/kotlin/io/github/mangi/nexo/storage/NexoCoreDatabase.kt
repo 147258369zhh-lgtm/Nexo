@@ -25,11 +25,6 @@ import io.github.mangi.nexo.agent.skill.SkillEvolutionDao
 import io.github.mangi.nexo.agent.skill.SkillExperience
 import io.github.mangi.nexo.agent.skill.SkillRecipe
 import io.github.mangi.nexo.agent.skill.SkillRecipeVersion
-import io.github.mangi.nexo.agent.workflow.NotebookDao
-import io.github.mangi.nexo.agent.workflow.NotebookFolder
-import io.github.mangi.nexo.agent.workflow.NotebookMetadata
-import io.github.mangi.nexo.agent.workflow.NotebookNote
-import io.github.mangi.nexo.agent.workflow.NotebookVersion
 import io.github.mangi.nexo.data.db.AgentTextChunkEntity
 import io.github.mangi.nexo.data.db.BranchSetupReceiptEntity
 import io.github.mangi.nexo.data.db.CharacterDao
@@ -106,21 +101,19 @@ import io.github.mangi.nexo.fork.projects.ProjectSubjectBindingEntity
         SkillExperience::class,
         SkillRecipe::class,
         SkillRecipeVersion::class,
-        NotebookNote::class,
-        NotebookFolder::class,
-        NotebookVersion::class,
-        NotebookMetadata::class,
         MemoryPromptUsageEntity::class,
         CredentialVaultEntity::class,
         KbDocumentEntity::class,
         KbChunkEntity::class,
         KbTableEntity::class,
         KbTableRowEntity::class,
+        LegacyPreferenceEntity::class,
     ],
     version = DatabaseRegistry.CORE_DB_VERSION,
     exportSchema = true,
 )
 abstract class NexoCoreDatabase : RoomDatabase() {
+    abstract fun legacyPreferenceDao(): LegacyPreferenceDao
     abstract fun conversationDao(): ConversationDao
     abstract fun providerDao(): ProviderDao
     abstract fun skillDao(): SkillDao
@@ -131,7 +124,6 @@ abstract class NexoCoreDatabase : RoomDatabase() {
     abstract fun learningDao(): LearningDao
     abstract fun memoryDao(): MemoryAutomationDao
     abstract fun skillEvolutionDao(): SkillEvolutionDao
-    abstract fun notebook(): NotebookDao
     abstract fun memoryPromptUsageDao(): MemoryPromptUsageDao
     abstract fun credentialVaultDao(): CredentialVaultDao
     abstract fun knowledgeBaseDao(): KnowledgeBaseDao
@@ -249,6 +241,20 @@ abstract class NexoCoreDatabase : RoomDatabase() {
             }
         }
 
+        internal fun MIGRATION_6_7(context: Context): Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                NotebookExport.export(context, db)
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `migrated_preferences` (" +
+                        "`namespace` TEXT NOT NULL, `key` TEXT NOT NULL, `type` TEXT NOT NULL, `value` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`namespace`, `key`))",
+                )
+                listOf("notes", "folders", "versions", "notebook_metadata").forEach { table ->
+                    db.execSQL("DROP TABLE IF EXISTS `$table`")
+                }
+            }
+        }
+
         @Volatile
         private var instance: NexoCoreDatabase? = null
         @Volatile
@@ -276,9 +282,10 @@ abstract class NexoCoreDatabase : RoomDatabase() {
                     NexoCoreDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7(app))
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
+                            NotebookExport.exportLegacyIfPresent(app)
                             installCoreTriggers(db)
                         }
 

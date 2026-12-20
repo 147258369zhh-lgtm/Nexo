@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.ui.app
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.components.ConversationFolderDialogs
-import io.github.mangi.nexo.ui.components.IndependentNotepadDialog
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoTextField as TextField
@@ -26,7 +24,6 @@ import io.github.mangi.nexo.ui.screens.meeting.MeetingRoomCreateDialog
 import io.github.mangi.nexo.ui.screens.meeting.MeetingRoomDeleteDialog
 import io.github.mangi.nexo.ui.screens.meeting.MeetingRoomRenameDialog
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 
 @Composable
@@ -37,31 +34,6 @@ internal fun AgentRootDialogsAndSheets(
     uiScope: CoroutineScope,
 ) {
     val context = LocalContext.current
-
-    if (controller.homeNotepadOpen) {
-        val conversationId = agentState.conversationPaneState.selectedConversationId
-        IndependentNotepadDialog(
-            context = context,
-            onDismiss = { controller.homeNotepadOpen = false },
-            currentConversationId = conversationId,
-            showRecording = controller.showNotebookRecording,
-            onRecordingShown = { controller.showNotebookRecording = false },
-            onReference = { text ->
-                uiScope.launch {
-                    val inserted = runCatching {
-                        agentState.insertPluginDraft(conversationId, text)
-                    }.getOrDefault(false)
-                    if (!inserted) {
-                        Toast.makeText(
-                            context,
-                            "会话已切换，未插入笔记引用，请回到目标会话重试",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                }
-            },
-        )
-    }
 
     if (controller.createMeetingRoomDialogOpen) {
         MeetingRoomCreateDialog(
