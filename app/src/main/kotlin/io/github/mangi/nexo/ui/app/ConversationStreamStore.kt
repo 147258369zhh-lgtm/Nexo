@@ -70,6 +70,8 @@ internal class ConversationStreamStore(
     val runtimeRecoveryInProgress = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(ConversationStreamUiState())
+    private data class PendingRevision(val runId: String, val messageId: String, val edit: Boolean)
+    private val pendingRevisions = mutableMapOf<String, PendingRevision>()
     val state: StateFlow<ConversationStreamUiState> = _state.asStateFlow()
 
     // Collaborator ports wired by AgentAppState.
@@ -425,14 +427,29 @@ internal class ConversationStreamStore(
             )
             when (decision.pendingDeleteResolution) {
                 AgentRunSettlementPolicy.PendingDeleteResolution.COMMIT -> {
+                    pendingRevisions.remove(conversationId)
                     onDeleteSettledConversation(conversationId)
                     return@launch
                 }
                 AgentRunSettlementPolicy.PendingDeleteResolution.ABORT -> {
+                    pendingRevisions.remove(conversationId)
                     onAbortPendingConversationDelete(conversationId)
                     return@launch
                 }
                 AgentRunSettlementPolicy.PendingDeleteResolution.NONE -> Unit
+            }
+            val revision = pendingRevisions.remove(conversationId)
+            if (revision != null && revision.runId == runId) {
+                if (resultSaved && acknowledged && runStore.activeRunId(conversationId) == null) {
+                    if (revision.edit) {
+                        if (readSelectedConversationId() == conversationId) beginMessageEdit(revision.messageId)
+                    } else {
+                        deleteMessageTurn(conversationId, revision.messageId)
+                    }
+                } else {
+                    gateway.showToastRes(R.string.conversation_persistence_failed, long = true)
+                }
+                return@launch
             }
             if (!decision.mayContinue) return@launch
             if (decision.shouldScheduleAutoTitle) {
@@ -574,7 +591,9 @@ internal class ConversationStreamStore(
 
     fun beginMessageEdit(messageId: String) {
         val homeState = readHomeState()
-        if (homeState.isStreaming || homeState.messageEdit != null) return
+        if (homeState.messageEdit != null) return
+        val conversationId = readSelectedConversationId() ?: return
+        if (deferRevisionIfRunning(conversationId, homeState, messageId, edit = true)) return
         if (homeState.roleplay != null) {
             val next = ConversationMessageRevisionBuilder.buildRoleplayEditState(homeState, messageId) ?: return
             updateCurrentConversation(next, true)
@@ -615,9 +634,28 @@ internal class ConversationStreamStore(
     }
 
     fun deleteMessageTurn(messageId: String) {
-        val homeState = readHomeState()
-        if (homeState.isStreaming || homeState.messageEdit != null) return
         val conversationId = readSelectedConversationId() ?: return
+        deleteMessageTurn(conversationId, messageId)
+    }
+
+    private fun deferRevisionIfRunning(
+        conversationId: String, state: AgentChatHomeUiState, messageId: String, edit: Boolean,
+    ): Boolean {
+        val runId = runStore.activeRunId(conversationId)
+        if (runId == null && !state.isStreaming && !state.isCompacting) return false
+        if (runId != null && conversationId !in pendingConversationDeletes &&
+            state.messages.any { it.id == messageId } && conversationId !in pendingRevisions
+        ) {
+            pendingRevisions[conversationId] = PendingRevision(runId, messageId, edit)
+            stopRun(runId)
+        }
+        return true
+    }
+
+    private fun deleteMessageTurn(conversationId: String, messageId: String) {
+        val homeState = readConversationsById()[conversationId] ?: return
+        if (homeState.messageEdit != null) return
+        if (deferRevisionIfRunning(conversationId, homeState, messageId, edit = false)) return
         if (homeState.roleplay != null && messageId.startsWith("greeting-")) {
             val updated = ConversationMessageRevisionBuilder.buildGreetingDeleteState(homeState, messageId) ?: return
             updateConversation(conversationId, updated, true)
@@ -625,7 +663,7 @@ internal class ConversationStreamStore(
             persistConversations(null)
             return
         }
-        if (revisionBoundary(messageId) == null) return
+        if (AgentConversationRevisionReducer.boundary(homeState, messageId) == null) return
         val removed = AgentConversationRevisionReducer.deleteFromTurn(homeState, messageId) ?: return
         invalidateAutoTitle(conversationId)
         val removedIds = homeState.messages.mapTo(mutableSetOf()) { it.id }.apply {

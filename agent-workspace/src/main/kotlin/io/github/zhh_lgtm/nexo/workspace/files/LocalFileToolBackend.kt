@@ -50,6 +50,15 @@ class LocalFileToolBackend(
 
     override fun stat(path: String): FileToolStat = metadata(File(resolve(path)).toPath())
 
+    override fun editTargetIdentity(path: String): String? {
+        val target = File(resolve(path)).toPath()
+        val file = Files.readAttributes(target, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        val parent = Files.readAttributes(target.parent, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        val fileKey = file.fileKey() ?: return null
+        val parentKey = parent.fileKey() ?: return null
+        return "$target|$parentKey|$fileKey"
+    }
+
     override fun readBytes(path: String, offset: Long, limit: Int): ByteArray {
         require(offset >= 0 && limit in 1..limits.readBytes)
         val file = File(resolve(path))
@@ -372,9 +381,9 @@ class LocalFileToolBackend(
     }
 
     private fun verifyExpected(path: Path, current: FileToolStat?, revision: String?, sha256: String?) {
-        if (revision != null && current?.revision != revision) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入")
+        if (revision != null && current?.revision != revision) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入", retryableUnwrittenChange = true)
         if (sha256 != null) {
-            if (current == null || current.sizeBytes > limits.writeBytes) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入")
+            if (current == null || current.sizeBytes > limits.writeBytes) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入", retryableUnwrittenChange = true)
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0
             Files.newInputStream(path).use { input ->
@@ -384,12 +393,12 @@ class LocalFileToolBackend(
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > limits.writeBytes) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入")
+                    if (total > limits.writeBytes) throw FileToolException("FILE_CHANGED", "文件已变化，本次未写入", retryableUnwrittenChange = true)
                     digest.update(buffer, 0, count)
                 }
             }
             if (digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) } != sha256) {
-                throw FileToolException("FILE_CHANGED", "文件内容已变化，本次未写入")
+                throw FileToolException("FILE_CHANGED", "文件内容已变化，本次未写入", retryableUnwrittenChange = true)
             }
         }
     }

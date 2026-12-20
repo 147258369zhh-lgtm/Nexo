@@ -17,7 +17,10 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
     fun forTaskRun(taskRunId: String, underlyingRunIds: Set<String>): List<ArtifactRecord> =
         store.forTaskRun(taskRunId, underlyingRunIds).map { it.toContract() }
 
-    override fun record(record: ArtifactRecord): ArtifactRecord {
+    override fun record(record: ArtifactRecord): ArtifactRecord = register(record)
+
+    internal fun register(record: ArtifactRecord, sourcePath: String? = null, sourceHash: String? = null,
+        exported: Boolean = false): ArtifactRecord {
         val mediaType = resolvedMediaType(record)
         val stored = store.record(
             runId = record.runId,
@@ -29,6 +32,7 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
             projectId = record.projectId,
             id = record.id, subjectType = record.subjectType, subjectId = record.subjectId, location = record.location,
             mediaType = mediaType, sizeBytes = record.sizeBytes,
+            sourcePath = sourcePath, sourceHash = sourceHash, exported = exported,
             verifiedAt = record.verifiedAt ?: record.createdAt.takeIf { record.status == ArtifactStatus.VERIFIED },
         )
         val registered = stored.toContract()
@@ -36,6 +40,7 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
         if (registered.status == ArtifactStatus.VERIFIED) runCatching {
             GeneratedFilesPublicationStore.publishIfNeeded(context, registered)
         }.onFailure { failure ->
+            if (failure is java.util.concurrent.CancellationException) throw failure
             io.github.mangi.nexo.core.AndroidAgentLogger.warn(
                 "Generated file SAF publish failed: id=${registered.id} type=${failure.javaClass.simpleName}",
             )
@@ -46,7 +51,7 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
     private fun resolvedMediaType(record: ArtifactRecord): String = runCatching {
         if (record.status != ArtifactStatus.VERIFIED) return@runCatching NexoArtifactMedia.mimeType(record.mediaType, record.label, record.path)
         val uri = if (record.location == "content") artifactContentUri(record.path) else null
-        val supplied = record.mediaType ?: uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() }
+        val supplied = record.mediaType ?: uri?.let { context.contentResolver.getType(it) }
         val explicit = NexoArtifactMedia.mimeType(supplied, "")
         if (explicit !in setOf("application/octet-stream", "binary/octet-stream", "application/unknown")) return@runCatching explicit
         val source = when (record.location) {
@@ -65,10 +70,18 @@ class NexoArtifactLedger(private val context: Context) : ArtifactLedger {
             if (count <= 0) byteArrayOf() else buffer.copyOf(count)
         } } ?: byteArrayOf()
         NexoArtifactMedia.detectedMimeType(supplied, record.label, record.path, header)
-    }.getOrElse { NexoArtifactMedia.mimeType(record.mediaType, record.label, record.path) }
+    }.getOrElse {
+        if (it is java.util.concurrent.CancellationException) throw it
+        NexoArtifactMedia.mimeType(record.mediaType, record.label, record.path)
+    }
 
     override fun updateStatus(id: String, status: ArtifactStatus, now: Long): Boolean =
         store.updateStatus(id, status.wireValue, now)
+
+    fun setPinned(id: String, pinned: Boolean) = store.setPinned(id, pinned)
+    fun markExported(id: String) = store.markExported(id)
+    fun removeConversation(id: String) = store.removeConversation(id)
+    fun workspaceChanged(source: java.io.File, destination: java.io.File? = null) = store.workspaceChanged(source, destination)
 
     override fun remove(id: String): Boolean = store.remove(id)
 

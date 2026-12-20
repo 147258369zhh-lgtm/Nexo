@@ -182,6 +182,11 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 io.github.mangi.nexo.storage.MigratedPreferences.migrateAll(this@NexoApp)
             }
         }
+        applicationScope.launch(Dispatchers.IO) {
+            io.github.mangi.nexo.core.StoragePressure.warnings.collect { warning ->
+                io.github.mangi.nexo.core.AndroidAgentLogger.warn(warning.message)
+            }
+        }
         io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon.initialize(this)
         SettingsDataStore.init(this)
         io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.initialize(this)

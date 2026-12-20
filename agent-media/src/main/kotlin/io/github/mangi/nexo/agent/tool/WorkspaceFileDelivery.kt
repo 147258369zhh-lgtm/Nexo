@@ -16,7 +16,7 @@ class WorkspaceFileDelivery(
     private val requiredPath: (JSONObject) -> String,
 ) {
     fun execute(call: AgentToolProtocol.ToolCall, args: JSONObject, action: () -> String): String {
-        if (call.name in setOf("write_file", "edit_file", "move_file", "copy_file")) {
+        if (call.name in setOf("write_file", "edit_file", "move_file", "copy_file", "delete_file")) {
             return delivery.locked(args.optString("destination").ifBlank { args.optString("path") }) {
                 captureFile(call, args, action())
             }
@@ -55,7 +55,7 @@ class WorkspaceFileDelivery(
                         subjectType = run.artifactSubjectType.takeIf { run.artifactSubjectId != null },
                         subjectId = run.artifactSubjectId,
                     )
-                }
+                }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }
             }
             return
         }
@@ -78,7 +78,7 @@ class WorkspaceFileDelivery(
                 metadata = mapOf("artifactId" to artifactId, "source" to toolName),
                 workspaceRoot = mountedRoot.absolutePath,
             )
-        }
+        }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }
     }
 
     fun deliverFile(toolCall: AgentToolProtocol.ToolCall, args: JSONObject): String {
@@ -128,7 +128,7 @@ class WorkspaceFileDelivery(
                 workspaceRoot = mountedRoot.absolutePath,
             )
             checked.put("handle_id", handle.id)
-        }
+        }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }
         return checked.toString()
     }
 

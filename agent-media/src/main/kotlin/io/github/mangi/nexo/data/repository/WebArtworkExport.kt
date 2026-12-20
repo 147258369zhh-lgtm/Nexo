@@ -27,6 +27,7 @@ object WebArtworkExport {
         val id = UUID.randomUUID().toString()
         val label = "Nexo-作品-${bundleId.take(10)}.zip"
         val file = File(directory, "$id.zip")
+        io.github.mangi.nexo.core.StoragePressure.beforeWrite(directory)
         val staging = File.createTempFile(".artwork-", ".partial", directory)
         var moved = false
         try {
@@ -37,11 +38,11 @@ object WebArtworkExport {
             Files.move(staging.toPath(), file.toPath())
             moved = true
             val now = System.currentTimeMillis()
-            ledger.record(ArtifactRecord(id = "artwork-$id", runId = parent?.runId ?: "web-artwork-$bundleId",
+            ledger.register(ArtifactRecord(id = "artwork-$id", runId = parent?.runId ?: "web-artwork-$bundleId",
                 path = file.relativeTo(workspace).invariantSeparatorsPath, label = label, kind = "file",
                 status = ArtifactStatus.VERIFIED, createdAt = now, verifiedAt = now, projectId = parent?.projectId,
                 subjectType = parent?.subjectType, subjectId = parent?.subjectId, location = "workspace",
-                mediaType = "application/zip", sizeBytes = file.length()))
+                mediaType = "application/zip", sizeBytes = file.length()), exported = true)
         } catch (failure: Exception) {
             if (moved) file.delete()
             throw failure

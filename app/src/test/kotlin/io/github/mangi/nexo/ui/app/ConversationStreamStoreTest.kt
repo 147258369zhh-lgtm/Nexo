@@ -159,6 +159,69 @@ class ConversationStreamStoreTest {
     }
 
     @Test
+    fun deletingDuringRunCancelsAndWaitsForSettlementBeforeTruncatingHistory() {
+        val u1 = UserMessageUi("u1", "first")
+        val u2 = UserMessageUi("u2", "second")
+        val history = listOf(
+            ConversationMessage("user", "first", messageId = "u1"),
+            ConversationMessage("user", "second", messageId = "u2"),
+        )
+        val fixture = Fixture(emptyChatState(false).copy(messages = listOf(u1, u2), history = history, journal = history, isStreaming = true))
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+
+        fixture.store.deleteMessageTurn("u2")
+        assertEquals(listOf("run-1"), fixture.gateway.cancelledRuns)
+        assertEquals(listOf("u1", "u2"), fixture.conversations.getValue("c1").messages.map { it.id })
+
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "stopped"))
+        val result = fixture.conversations.getValue("c1")
+        assertEquals(listOf("u1"), result.messages.map { it.id })
+        assertEquals(listOf("u1"), result.history.map { it.messageId })
+        assertEquals(listOf("u1"), result.journal.map { it.messageId })
+    }
+
+    @Test
+    fun failedSettlementDoesNotApplyPendingDelete() {
+        val fixture = Fixture()
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+        fixture.store.deleteMessageTurn("u0")
+        fixture.nextPersistResult = false
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "stopped"))
+        assertTrue(fixture.emptiedConversations.isEmpty())
+        assertTrue(fixture.conversations.getValue("c1").messages.any { it.id == "u0" })
+    }
+
+    @Test
+    fun editingDuringRunWaitsForSettlement() {
+        val fixture = Fixture()
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+        fixture.store.beginMessageEdit("u0")
+        assertNull(fixture.conversations.getValue("c1").messageEdit)
+        assertEquals(listOf("run-1"), fixture.gateway.cancelledRuns)
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "stopped"))
+        assertEquals("u0", fixture.conversations.getValue("c1").messageEdit?.targetMessageId)
+    }
+
+    @Test
+    fun pendingDeleteStaysWithOriginalConversationAfterSelectionChanges() {
+        val first = UserMessageUi("first", "first")
+        val second = UserMessageUi("second", "second")
+        val history = listOf(
+            ConversationMessage("user", "first", messageId = first.id),
+            ConversationMessage("user", "second", messageId = second.id),
+        )
+        val fixture = Fixture(emptyChatState(false).copy(messages = listOf(first, second), history = history, journal = history))
+        val other = emptyChatState(false).copy(messages = listOf(UserMessageUi("other", "other")))
+        fixture.conversations["c2"] = other
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+        fixture.store.deleteMessageTurn("second")
+        fixture.selectedId = "c2"
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "stopped"))
+        assertEquals(listOf("first"), fixture.conversations.getValue("c1").messages.map { it.id })
+        assertEquals(other, fixture.conversations.getValue("c2"))
+    }
+
+    @Test
     fun messageEditDeleteAndRegenerateRespectTurnBoundaries() {
         val u1 = UserMessageUi("u1", "First question")
         val a1 = AgentMessageUi("a1", "First answer", isStreaming = false)
@@ -219,6 +282,7 @@ class ConversationStreamStoreTest {
         ),
     ) {
         val conversations = mutableMapOf("c1" to initialState)
+        var selectedId = "c1"
         val titles = mutableMapOf("c1" to "Chat 1")
         var timestampUpdates = 0
         var nextPersistResult = true
@@ -230,13 +294,13 @@ class ConversationStreamStoreTest {
             scope = scope,
             defaultThinkingEnabled = false,
             gateway = gateway,
-            readSelectedConversationId = { "c1" },
-            readHomeState = { conversations.getValue("c1") },
+            readSelectedConversationId = { selectedId },
+            readHomeState = { conversations.getValue(selectedId) },
             readConversationsById = { conversations },
             readConversationTitle = { titles[it] },
             isModelPickerChanging = { false },
             updateCurrentConversation = { next, updateTimestamp ->
-                conversations["c1"] = next
+                conversations[selectedId] = next
                 if (updateTimestamp) timestampUpdates++
             },
             updateConversation = { id, next, updateTimestamp ->

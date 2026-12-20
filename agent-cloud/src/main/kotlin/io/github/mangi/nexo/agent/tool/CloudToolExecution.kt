@@ -164,10 +164,14 @@ object CloudToolExecution {
                     .replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|]"), "_").trim('.', ' ').take(120).ifBlank { "cloud-output" }
                 val output = File(folder, "${UUID.randomUUID()}-$safeName")
                 val temporary = File(folder, ".${UUID.randomUUID()}.partial")
+                var registeredOutput = false
+                var moved = false
                 try {
+                    io.github.mangi.nexo.core.StoragePressure.beforeWrite(folder, bytes.size.toLong())
                     FileOutputStream(temporary).use { it.write(bytes); it.fd.sync() }
                     controller.throwIfStopped()
                     check(temporary.renameTo(output)) { "云端成果写入失败" }
+                    moved = true
                     val result = JSONObject().put("ok", true).put("path", output.path).put("label", safeName)
                         .put("bytes", output.length()).put("mime_type", mime)
                         .put("content_uri", FileProvider.getUriForFile(context, "${context.packageName}.files", output).toString())
@@ -177,9 +181,19 @@ object CloudToolExecution {
                     )
                     val id = registered.optString("artifact_id").takeIf(String::isNotBlank)
                         ?: throw CloudApiException("cloud_output_registration_failed", outcomeUnknown = true)
+                    registeredOutput = true
                     artifacts += RunArtifactReference(id, safeName, registered.optString("mime_type", mime))
                     registered
-                } finally { temporary.delete() }
+                } catch (cancelled: java.util.concurrent.CancellationException) {
+                    throw cancelled
+                } catch (failure: CloudApiException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    throw CloudApiException("cloud_output_write_failed", outcomeUnknown = true)
+                } finally {
+                    temporary.delete()
+                    if (moved && !registeredOutput) VerifiedFileDelivery.discardUnregisteredOutput(context, output)
+                }
             }, scopeKey = CloudMediaTaskStore.subjectScopeKey(subjectType ?: "run", subjectId ?: runId, projectId),
             )
             try {

@@ -25,7 +25,7 @@ data class FileToolWriteResult(
     val atomic: Boolean,
 )
 
-class FileToolException(val code: String, message: String, val outcomeUnknown: Boolean = false) : Exception(message)
+class FileToolException(val code: String, message: String, val outcomeUnknown: Boolean = false, val retryableUnwrittenChange: Boolean = false) : Exception(message)
 
 /** 参数中的路径均属于后端自身的命名空间；实现必须在每次操作时重新检查访问边界。 */
 interface FileToolBackend {
@@ -34,6 +34,10 @@ interface FileToolBackend {
     fun checkActive() = Unit
     fun resolve(path: String): String
     fun stat(path: String): FileToolStat
+    /** Stable target identity for guarded edit retries, or null when it cannot be established. */
+    fun editTargetIdentity(path: String): String? = null
+    /** True only when the backend can guarantee target identity continuously through a retry. */
+    val supportsGuardedEditRetry: Boolean get() = false
     fun readBytes(path: String, offset: Long, limit: Int): ByteArray
 
     /** Hash the snapshot bytes without returning them through the tool channel. */

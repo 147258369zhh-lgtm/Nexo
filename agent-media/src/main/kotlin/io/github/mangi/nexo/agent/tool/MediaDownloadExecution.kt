@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.tool
 
+import io.github.mangi.nexo.core.StoragePressure
 import io.github.mangi.nexo.agent.model.AgentHttpClient
 import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
@@ -85,9 +86,11 @@ object MediaDownloadExecution {
                         val name = suggested.substringAfterLast('/').substringAfterLast('\\')
                             .replace(Regex("[\\p{Cntrl}\\\\/:*?\"<>|]"), "_").trim('.', ' ').take(120).ifBlank { "download" }
                         val folder = outputs.prepare("downloads")
+                        StoragePressure.beforeWrite(folder, declaredLength.takeIf { it >= 0 })
                         val file = File(folder, "${digest(call.id).take(24)}-${UUID.randomUUID()}-$name")
                         val partial = File(folder, ".${UUID.randomUUID()}.partial")
                         var moved = false
+                        var registeredOutput = false
                         try {
                             val payload = response.body.byteStream().use {
                                 saveBody(it, partial, declaredLength, budget, deadline, expectedHash, controller)
@@ -107,12 +110,13 @@ object MediaDownloadExecution {
                             publishStarted = true
                             val registered = VerifiedFileDelivery.register(context, file, owner, receipt, automatic = false)
                             val artifactId = registered.optString("artifact_id").takeIf(String::isNotBlank) ?: error("DOWNLOAD_REGISTRATION_FAILED")
+                            registeredOutput = true
                             val mime = NexoArtifactMedia.mimeType(registered.optString("mime_type"), name, file.path)
                             return AgentToolProtocol.ToolResult(registered.put("sha256", payload.sha256).toString(), sensitive = true,
                                 artifacts = listOf(RunArtifactReference(artifactId, name, mime)))
                         } finally {
                             if (!moved) partial.delete()
-                            if (moved && !publishStarted) file.delete()
+                            if (moved && !registeredOutput) VerifiedFileDelivery.discardUnregisteredOutput(context, file)
                         }
                     }
                 } finally { cancellation.close() }
@@ -124,6 +128,7 @@ object MediaDownloadExecution {
             try { return attempt() }
             catch (failure: java.io.IOException) {
                 controller.throwIfCancelled()
+                if (failure is DownloadWriteException) throw failure
                 val causes = generateSequence<Throwable>(failure, Throwable::cause).take(6).toList()
                 val timeout = causes.any { it is SocketTimeoutException }
                 val transient = timeout || causes.any { cause ->
@@ -155,11 +160,15 @@ object MediaDownloadExecution {
         deadline: Long,
         expectedHash: String?,
         controller: RunCancellationHandle,
+        openOutput: (File) -> FileOutputStream = { FileOutputStream(it) },
     ): DownloadedBody {
         val hash = MessageDigest.getInstance("SHA-256")
         val header = ByteArray(4096)
         var count = 0L
-        FileOutputStream(partial).use { sink ->
+        val sink = try { openOutput(partial) } catch (failure: java.io.IOException) {
+            throw DownloadWriteException(failure)
+        }
+        sink.use { sink ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 controller.throwIfCancelled()
@@ -173,15 +182,22 @@ object MediaDownloadExecution {
                 }
                 count += read
                 hash.update(buffer, 0, read)
-                sink.write(buffer, 0, read)
+                try { sink.write(buffer, 0, read) } catch (failure: java.io.IOException) {
+                    throw DownloadWriteException(failure)
+                }
             }
-            sink.fd.sync()
+            try { sink.fd.sync() } catch (failure: java.io.IOException) {
+                throw DownloadWriteException(failure)
+            }
         }
         check(count > 0 && (declaredLength < 0 || count == declaredLength)) { "DOWNLOAD_INCOMPLETE" }
         val sha256 = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         check(expectedHash == null || expectedHash == sha256) { "DOWNLOAD_HASH_MISMATCH" }
         return DownloadedBody(count, sha256, header.copyOf(minOf(count, header.size.toLong()).toInt()))
     }
+
+    private class DownloadWriteException(cause: java.io.IOException) :
+        java.io.IOException("保存下载文件失败，请检查存储空间和目录权限", cause)
 
     private fun digest(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 255) }

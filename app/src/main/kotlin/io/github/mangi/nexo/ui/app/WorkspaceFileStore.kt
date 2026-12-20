@@ -183,7 +183,8 @@ internal class WorkspaceFileStore(
         val source = resolve(backend, path)
         requireNotRoot(source)
         val safeName = validateName(newName)
-        backend.move(source, absoluteUnder(File(source).parent ?: root.path, safeName))
+        val moved = backend.move(source, absoluteUnder(File(source).parent ?: root.path, safeName))
+        artifactStore.workspaceChanged(File(source), File(moved.path))
         Unit
     }
 
@@ -203,7 +204,8 @@ internal class WorkspaceFileStore(
         requireNotRoot(source)
         val destination = resolve(backend, destinationDirectory)
         requireDirectory(backend, destination)
-        backend.move(source, absoluteUnder(destination, File(source).name))
+        val moved = backend.move(source, absoluteUnder(destination, File(source).name))
+        artifactStore.workspaceChanged(File(source), File(moved.path))
         Unit
     }
 
@@ -213,6 +215,7 @@ internal class WorkspaceFileStore(
         requireNotRoot(source)
         val stat = backend.stat(source)
         backend.delete(source, recursive = stat.kind == FileToolKind.DIRECTORY)
+        artifactStore.workspaceChanged(File(source))
     }
 
     suspend fun prepareShare(path: String): Uri = withContext(Dispatchers.IO) {

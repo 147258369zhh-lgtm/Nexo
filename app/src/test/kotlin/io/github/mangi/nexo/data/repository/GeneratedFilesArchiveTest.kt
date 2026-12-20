@@ -34,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
@@ -178,6 +179,25 @@ class GeneratedFilesArchiveTest {
         assertArrayEquals(data, requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
         assertEquals(uri.toString(), ledger.find(record.id)?.path)
         assertEquals(listOf("report.pdf"), provider.fileNames())
+    }
+
+    @Test fun legacyNoteRemainsLocalAndDoesNotReappearAfterRemoval() {
+        selectArchiveRoot()
+        val snapshot = File(context.filesDir, "workspace/notebook-export/" + "a".repeat(64))
+        val path = "notes/folder/" + "b".repeat(64) + ".md"
+        val note = File(snapshot, path).apply { parentFile!!.mkdirs(); writeText("local only") }
+        val entries = org.json.JSONArray().put(JSONObject().put("type", "note").put("path", path))
+        File(snapshot, "index.json").writeText(JSONObject().put("version", 1)
+            .put("onDeviceOnly", true).put("notes", entries).toString())
+        val ledger = NexoArtifactLedger(context)
+        val record = ledger.list().single { it.kind == "local-note" }
+        assertEquals(note.absoluteFile.invariantSeparatorsPath, record.path)
+        assertFalse(GeneratedFilesPublicationStore.publishIfNeeded(context, record))
+        assertTrue(provider.fileNames().isEmpty())
+        assertTrue(ledger.remove(record.id))
+        assertFalse(note.exists())
+        WorkspaceArtifactStore(context).notifyExternalRefresh()
+        assertNull(ledger.find(record.id))
     }
 
     @Test fun disabledArchiveAndImportedOrUnverifiedContentAreNotPublished() {

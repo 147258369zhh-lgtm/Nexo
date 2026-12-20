@@ -47,6 +47,10 @@ data class WorkspaceArtifact(
     val location: String = "workspace",
     val mediaType: String? = null,
     val sizeBytes: Long? = null,
+    val pinned: Boolean = false,
+    val exported: Boolean = false,
+    val sourcePath: String? = null,
+    val sourceHash: String? = null,
 ) {
     companion object {
         const val STATUS_PENDING = "pending"
@@ -78,7 +82,19 @@ class WorkspaceArtifactStore(context: Context) {
             .flatMap { runs[it].orEmpty() }.sortedWith(displayOrder).take(MAX_RECORDS).toList()
     }
 
-    private fun snapshot(): ArtifactSnapshot = synchronized(lock) { read() }
+    private val legacyRoot = File(filesDir, "workspace/notebook-export")
+
+    private fun snapshot(): ArtifactSnapshot = synchronized(lock) {
+        val stamp = legacyRoot.lastModified()
+        val current = read()
+        if (stamp == 0L || current.legacyStamp == stamp) return current
+        mutate {
+            val latest = read()
+            val additions = LegacyArtifactIndex.discover(filesDir, latest.byId.keys)
+            if (additions.isNotEmpty()) write(latest.rows + additions)
+            read().also { it.legacyStamp = stamp }
+        }
+    }
 
     fun changes(): StateFlow<Long> = changeSignal
 
@@ -136,9 +152,15 @@ class WorkspaceArtifactStore(context: Context) {
         location: String = "workspace",
         mediaType: String? = null,
         sizeBytes: Long? = null,
+        sourcePath: String? = null,
+        sourceHash: String? = null,
+        exported: Boolean = false,
         verifiedAt: Long? = now.takeIf { status == WorkspaceArtifact.STATUS_VERIFIED },
     ): WorkspaceArtifact = mutate {
         val normalized = normalizePath(path, location)
+        if (location == "workspace" && status == WorkspaceArtifact.STATUS_VERIFIED && kind == "file" && runId != "manual-import") {
+            require(!TerminalArtifactScan.isIntermediate(normalized)) { "ARTIFACT_INTERMEDIATE_FILE" }
+        }
         require(id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,255}"))) { "ARTIFACT_ID_INVALID" }
         require((subjectType == null) == (subjectId == null)) { "ARTIFACT_SUBJECT_INVALID" }
         require(subjectType == null || subjectType in setOf("conversation", "meeting", "task")) { "ARTIFACT_SUBJECT_INVALID" }
@@ -151,6 +173,8 @@ class WorkspaceArtifactStore(context: Context) {
             WorkspaceArtifact.STATUS_FAILED,
         )) { "ARTIFACT_STATUS_INVALID" }
         val artifact = withActualWorkspaceSize(WorkspaceArtifact(
+            sourcePath = sourcePath?.let { normalizePath(it) },
+            sourceHash = sourceHash,
             id = id,
             runId = runId,
             path = normalized,
@@ -169,13 +193,9 @@ class WorkspaceArtifactStore(context: Context) {
             existing.subjectType == subjectType && existing.subjectId == subjectId && existing.projectId == artifact.projectId) {
             "ARTIFACT_ID_CONFLICT"
         }
-        WorkspaceArtifactCapacityPolicy.requireAdmission(
-            existing = history,
-            incoming = artifact,
-            usableBytes = filesDir.usableSpace,
-        )
-        write(history.filterNot { it.id == id } + artifact)
-        artifact
+        val saved = artifact.copy(pinned = existing?.pinned == true, exported = exported || existing?.exported == true)
+        write(history.filterNot { it.id == id } + saved)
+        saved
     }
 
     fun updateStatus(id: String, status: String, now: Long = System.currentTimeMillis()): Boolean = mutate {
@@ -195,21 +215,49 @@ class WorkspaceArtifactStore(context: Context) {
                 ))
             }
         }
-        if (changed) {
-            updated.firstOrNull { it.id == id }?.let { candidate ->
-                WorkspaceArtifactCapacityPolicy.requireAdmission(history, candidate, filesDir.usableSpace)
-            }
-            write(updated)
-        }
+        if (changed) write(updated)
         changed
     }
 
-    fun remove(id: String): Boolean = mutate {
-        val history = read().rows
-        val next = history.filterNot { it.id == id }
-        if (next.size == history.size) return@mutate false
-        write(next)
+    fun setPinned(id: String, pinned: Boolean) = updateFlags(id) { it.copy(pinned = pinned) }
+    fun markExported(id: String) = updateFlags(id) { it.copy(exported = true) }
+
+    private fun updateFlags(id: String, update: (WorkspaceArtifact) -> WorkspaceArtifact): Boolean = mutate {
+        val current = read()
+        val item = current.byId[id] ?: return@mutate false
+        val next = update(item)
+        if (next != item) write(current.rows.map { if (it.id == id) next else it })
         true
+    }
+
+    fun remove(id: String): Boolean = mutate {
+        val current = read()
+        val item = current.byId[id] ?: return@mutate false
+        ArtifactRemoval(filesDir).apply(current.rows, listOf(item), ::write, explicit = true)
+        true
+    }
+
+    fun removeConversation(id: String) = mutate {
+        require(id.isNotBlank())
+        val current = read()
+        val owned = current.bySubject["conversation" to id].orEmpty().filterNot {
+            it.pinned || it.exported || it.kind == "local-note"
+        }
+        ArtifactRemoval(filesDir).apply(current.rows, owned, ::write, explicit = false)
+    }
+
+    internal fun discardUnregisteredOutput(file: File) = mutate {
+        val root = WorkspaceLayout.workspace(filesDir.canonicalFile)
+        if (root.canonicalFile != root || VerifiedFileDelivery.inRoot(root, file) == null) return@mutate
+        val relative = file.relativeTo(root).invariantSeparatorsPath
+        if (read().rows.none { it.location == "workspace" && (it.sourcePath == relative || it.path == relative) }) {
+            Files.deleteIfExists(file.toPath())
+        }
+    }
+
+    fun workspaceChanged(source: File, destination: File? = null) = mutate {
+        val current = read()
+        ArtifactRemoval(filesDir).reconcile(current.rows, source, destination, ::write)
     }
 
     // Shared by instances in this process. Check path and file identity on every read so an
@@ -223,6 +271,8 @@ class WorkspaceArtifactStore(context: Context) {
                     cached = CachedSnapshot(path, before, result)
                 }
             }
+    } catch (cancelled: java.util.concurrent.CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
         throw IllegalStateException("ARTIFACT_INDEX_INVALID", error)
     }
@@ -267,6 +317,9 @@ class WorkspaceArtifactStore(context: Context) {
                     subjectId = item.optString("subjectId").takeIf(String::isNotBlank),
                     location = item.optString("location", "workspace"),
                     mediaType = item.optString("mediaType").takeIf(String::isNotBlank),
+                    pinned = item.optBoolean("pinned"), exported = item.optBoolean("exported"),
+                    sourcePath = item.optString("sourcePath").takeIf(String::isNotBlank)?.let { normalizePath(it) },
+                    sourceHash = item.optString("sourceHash").takeIf(String::isNotBlank),
                     sizeBytes = if (item.isNull("sizeBytes")) null else item.getLong("sizeBytes"),
                 ))
             }
@@ -276,6 +329,7 @@ class WorkspaceArtifactStore(context: Context) {
     private fun write(items: List<WorkspaceArtifact>) {
         val parent = file.parentFile ?: return
         if (!parent.exists() && !parent.mkdirs()) error("ARTIFACT_INDEX_UNAVAILABLE")
+        io.github.mangi.nexo.core.StoragePressure.beforeWrite(parent)
         val temporary = File(parent, "${file.name}.tmp")
         try {
             FileOutputStream(temporary).use { output ->
@@ -293,6 +347,10 @@ class WorkspaceArtifactStore(context: Context) {
                     item.subjectId?.let { json.name("subjectId").value(it) }
                     json.name("location").value(item.location)
                     item.mediaType?.let { json.name("mediaType").value(it) }
+                    if (item.pinned) json.name("pinned").value(true)
+                    if (item.exported) json.name("exported").value(true)
+                    item.sourcePath?.let { json.name("sourcePath").value(it) }
+                    item.sourceHash?.let { json.name("sourceHash").value(it) }
                     item.sizeBytes?.let { json.name("sizeBytes").value(it) }
                     json.endObject()
                 }
@@ -306,13 +364,19 @@ class WorkspaceArtifactStore(context: Context) {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            throw IllegalStateException("ARTIFACT_INDEX_WRITE_FAILED", error)
+            throw IllegalStateException("ARTIFACT_INDEX_WRITE_FAILED：无法保存文件清单，请检查存储空间和权限", error)
         } finally {
             // Only our lock holder owns the temporary file; failed writes never replace the index.
             if (temporary.exists()) temporary.delete()
         }
-        cached = null
+        val version = stamp(file.toPath())
+        val previous = cached?.takeIf { it.path == file.toPath() }?.snapshot
+        cached = version?.takeIf { it.size <= MAX_CACHED_BYTES }?.let {
+            CachedSnapshot(file.toPath(), it, ArtifactSnapshot(items).apply { legacyStamp = previous?.legacyStamp ?: 0L })
+        }
         changeSignal.update { it + 1L }
     }
 
@@ -348,6 +412,7 @@ class WorkspaceArtifactStore(context: Context) {
     private data class CachedSnapshot(val path: Path, val stamp: FileStamp, val snapshot: ArtifactSnapshot)
 
     private class ArtifactSnapshot(val rows: List<WorkspaceArtifact>) {
+        var legacyStamp = 0L
         val ordered by lazy { rows.sortedWith(displayOrder) }
         val byId by lazy { buildMap { rows.forEach { putIfAbsent(it.id, it) } } }
         val bySubject by lazy { ordered.filter { it.subjectId != null }.groupBy { it.subjectType to it.subjectId } }
@@ -362,35 +427,5 @@ class WorkspaceArtifactStore(context: Context) {
         val displayOrder = compareByDescending<WorkspaceArtifact> { it.createdAt }.thenBy { it.id }
         val lock = Any()
         val changeSignal = MutableStateFlow(0L)
-    }
-}
-
-/** Admission for files explicitly registered in the durable artifact ledger. */
-object WorkspaceArtifactCapacityPolicy {
-    const val MAX_MANAGED_BYTES = 512L * 1024L * 1024L
-    const val MIN_FREE_BYTES = 64L * 1024L * 1024L
-
-    fun requireAdmission(
-        existing: List<WorkspaceArtifact>,
-        incoming: WorkspaceArtifact,
-        usableBytes: Long,
-    ) {
-        if (incoming.status != WorkspaceArtifact.STATUS_VERIFIED || incoming.location != "workspace") return
-        var managedBytes = incoming.sizeBytes ?: 0L
-        require(managedBytes <= MAX_MANAGED_BYTES) { "ARTIFACT_STORAGE_QUOTA_EXCEEDED" }
-        existing.asSequence()
-            .filter { it.id != incoming.id }
-            .filter { it.status == WorkspaceArtifact.STATUS_VERIFIED && it.location == "workspace" }
-            .forEach { item ->
-                val itemBytes = item.sizeBytes ?: 0L
-                require(itemBytes <= MAX_MANAGED_BYTES - managedBytes) {
-                    "ARTIFACT_STORAGE_QUOTA_EXCEEDED"
-                }
-                managedBytes += itemBytes
-            }
-        require(managedBytes <= MAX_MANAGED_BYTES) {
-            "ARTIFACT_STORAGE_QUOTA_EXCEEDED"
-        }
-        require(usableBytes >= MIN_FREE_BYTES) { "ARTIFACT_STORAGE_LOW_SPACE" }
     }
 }

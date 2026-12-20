@@ -64,6 +64,18 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         maxLines: Int = 200,
         expectedRevision: String? = null,
     ): String = fileToolOperation("read_file") {
+        try {
+            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, expectedRevision)
+        } catch (error: FileToolException) {
+            if (error.code != "FILE_CHANGED" || error.outcomeUnknown || offsetBytes != 0L) throw error
+            backend.checkActive()
+            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, null).put("revision_refreshed", true)
+        }
+    }
+
+    private fun readFileOnce(
+        path: String, offsetBytes: Long, maxBytes: Int, startLine: Int?, maxLines: Int, expectedRevision: String?,
+    ): JSONObject {
         require(offsetBytes >= 0 && maxBytes > 0 && maxLines > 0)
         require(startLine == null || (startLine > 0 && offsetBytes == 0L))
         val stat = regularFile(path, expectedRevision)
@@ -86,7 +98,7 @@ class AgentFileOperations(private val backend: FileToolBackend) {
             }
             if (line < startLine && offset < stat.sizeBytes) {
                 verifyUnchanged(stat)
-                return@fileToolOperation base("read_file").put("path", stat.path).put("revision", stat.revision)
+                return base("read_file").put("path", stat.path).put("revision", stat.revision)
                     .put("content", "").put("bytes_read", 0).put("offset_bytes", offsetBytes)
                     .put("next_offset_bytes", offset).put("next_line", line)
                     .put("start_line_reached", false).put("truncated", true).put("stop_reason", "scan_limit")
@@ -108,7 +120,7 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         val truncated = nextOffset < stat.sizeBytes
         val newlines = content.count { it == '\n' }
         verifyUnchanged(stat)
-        base("read_file").put("path", stat.path).put("revision", stat.revision)
+        return base("read_file").put("path", stat.path).put("revision", stat.revision)
             .put("size_bytes", stat.sizeBytes).put("offset_bytes", offset).put("bytes_read", consumed)
             .put("next_offset_bytes", nextOffset).put("content", content)
             .put("start_line", line ?: JSONObject.NULL).put("next_line", line?.plus(newlines) ?: JSONObject.NULL)
@@ -127,10 +139,29 @@ class AgentFileOperations(private val backend: FileToolBackend) {
     ): String = fileToolOperation("list_directory") {
         require(limit > 0 && offset >= 0)
         val resolved = backend.resolve(path)
-        val page = backend.list(resolved, offset, limit.coerceAtMost(200), expectedRevision)
+        var restarted = false
+        val page = try {
+            backend.list(resolved, offset, limit.coerceAtMost(200), expectedRevision)
+        } catch (error: FileToolException) {
+            if (error.code != "STALE_CURSOR" || expectedRevision == null) throw error
+            val current = backend.stat(resolved)
+            val delimiter = when (backend) {
+                is ShellFileToolBackend -> '.'
+                is io.github.zhh_lgtm.nexo.workspace.files.LocalFileToolBackend -> '|'
+                else -> throw error
+            }
+            if (current.kind != FileToolKind.DIRECTORY ||
+                current.revision.substringBefore(delimiter) != expectedRevision.substringBefore(delimiter)) {
+                throw FileToolException("DIRECTORY_REPLACED", "目录已被替换，请重新确认目录")
+            }
+            backend.checkActive()
+            restarted = true
+            backend.list(resolved, 0, limit.coerceAtMost(200), current.revision)
+        }
         val entries = JSONArray()
         val result = base("list_directory").put("path", resolved).put("revision", page.revision)
-            .put("entries", entries).put("offset", offset).put("next_offset", page.nextOffset)
+            .put("entries", entries).put("offset", if (restarted) 0 else offset).put("next_offset", page.nextOffset)
+            .put("cursor_rescanned", restarted)
             .put("truncated", false).put("has_more", false).put("stop_reason", "output_limit")
         // 先保留最长状态字段的空间，分页必须停在尚未发布的条目前，不能截断完整 JSON。
         var outputChars = result.toString().length
@@ -152,7 +183,7 @@ class AgentFileOperations(private val backend: FileToolBackend) {
             consumed++
         }
         val hasMore = page.hasMore || consumed < page.entries.size
-        val nextOffset = if (consumed == page.entries.size) page.nextOffset else offset + consumed
+        val nextOffset = if (consumed == page.entries.size) page.nextOffset else (if (restarted) 0 else offset) + consumed
         result.put("next_offset", nextOffset).put("truncated", hasMore).put("has_more", hasMore)
             .put("stop_reason", when { !hasMore -> "eof"; outputLimited -> "output_limit"; else -> "entry_limit" })
     }
@@ -180,6 +211,22 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         edits: List<TextEditSpec>,
         expectedRevision: String? = null,
     ): String = fileToolOperation("edit_file") {
+        val resolvedPath = backend.resolve(path)
+        val targetIdentity = backend.editTargetIdentity(resolvedPath)
+        try {
+            editFileOnce(path, edits, expectedRevision, resolvedPath, targetIdentity, false)
+        } catch (error: FileToolException) {
+            if (error.code != "FILE_CHANGED" || error.outcomeUnknown || !error.retryableUnwrittenChange || !backend.supportsGuardedEditRetry || targetIdentity == null) throw error
+            backend.checkActive()
+            if (backend.resolve(path) != resolvedPath || backend.editTargetIdentity(resolvedPath) != targetIdentity) throw error
+            editFileOnce(path, edits, expectedRevision, resolvedPath, targetIdentity, true)
+        }
+    }
+
+    private fun editFileOnce(
+        path: String, edits: List<TextEditSpec>, expectedRevision: String?, resolvedPath: String,
+        targetIdentity: String?, retrying: Boolean,
+    ): JSONObject {
         if (edits.isEmpty() || edits.size > 50) {
             throw FileToolException("INVALID_ARGUMENT", "edits 必须包含 1 到 50 项修改")
         }
@@ -188,7 +235,10 @@ class AgentFileOperations(private val backend: FileToolBackend) {
             encodeBounded(spec.oldText)
             encodeBounded(spec.newText)
         }
-        val stat = backend.stat(backend.resolve(path))
+        if (backend.resolve(path) != resolvedPath || (targetIdentity != null && backend.editTargetIdentity(resolvedPath) != targetIdentity)) {
+            throw FileToolException("FILE_CHANGED", "写入目标已变化")
+        }
+        val stat = backend.stat(resolvedPath)
         if (stat.kind != FileToolKind.FILE) throw FileToolException("NOT_REGULAR_FILE", "目标不是普通文件")
         // 模型常复用同一次读取得到的 revision 连续编辑。revision 过期但 old_text 仍唯一匹配时，
         // 当前内容就是安全的重试基线；写入仍同时校验此次读到的 revision 与原文摘要。
@@ -213,7 +263,7 @@ class AgentFileOperations(private val backend: FileToolBackend) {
                 val found = working.indexOf(spec.oldText, position)
                 if (found < 0) break
                 count++
-                if (!spec.replaceAll && count > 1) {
+                if ((!spec.replaceAll || retrying || revisionRefreshed) && count > 1) {
                     throw FileToolException("AMBIGUOUS_MATCH", "old_text 命中多处，请提供更多上下文或明确 replace_all=true")
                 }
                 position = found + spec.oldText.length
@@ -231,10 +281,13 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         }
         val replacement = encodeBounded(working)
         verifyUnchanged(stat)
+        if (backend.resolve(path) != resolvedPath || (targetIdentity != null && backend.editTargetIdentity(resolvedPath) != targetIdentity)) {
+            throw FileToolException("FILE_CHANGED", "写入目标已变化")
+        }
         val sha256 = MessageDigest.getInstance("SHA-256").digest(originalBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val result = backend.write(stat.path, replacement, append = false, expectedRevision = stat.revision, expectedSha256 = sha256)
-        base("edit_file").put("path", result.stat.path).put("revision", result.stat.revision)
+        return base("edit_file").put("path", result.stat.path).put("revision", result.stat.revision)
             .put("replacements", totalReplacements).put("edits_applied", edits.size)
             .put("bytes_written", replacement.size).put("atomic", result.atomic)
             .put("source_sha256", MessageDigest.getInstance("SHA-256").digest(replacement).joinToString("") { "%02x".format(it) })

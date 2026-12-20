@@ -21,12 +21,12 @@ open class VerifiedArtifactFiles(context: Context) {
         val record = ledger.find(id) ?: return null
         if (record.status != ArtifactStatus.VERIFIED) return null
         if (record.location == "content") record.path else localFile(record).toURI().toString()
-    }.getOrNull()
+    }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull()
 
     private fun localFile(record: ArtifactRecord): File =
         requireLocalArtifact(record, WorkspaceLayout.workspace(appContext.filesDir))
 
-    fun record(id: String): ArtifactRecord? = runCatching { ledger.find(id) }.getOrNull()
+    fun record(id: String): ArtifactRecord? = runCatching { ledger.find(id) }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull()
 
     /** Reads only a verified text artifact, with a hard limit before allocating its body. */
     suspend fun readText(id: String, maxBytes: Int = 2 * 1024 * 1024): String = withContext(Dispatchers.IO) {
@@ -69,13 +69,13 @@ open class VerifiedArtifactFiles(context: Context) {
         val allowed = ledger.list(10_000).filter { other ->
             other.status == ArtifactStatus.VERIFIED && other.runId == record.runId && other.location != "content" &&
                 (other.subjectType == record.subjectType && other.subjectId == record.subjectId)
-        }.mapNotNull { other -> runCatching { other to localFile(other) }.getOrNull() }
+        }.mapNotNull { other -> runCatching { other to localFile(other) }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull() }
         allowed.firstOrNull { it.second == candidate }?.second ?: allowed.filter { (other, file) ->
             // Transport attachments have collision-safe physical names; their original labels
             // remain the names used by sibling HTML/CSS documents.
             file.parentFile == root && other.label == relative.substringAfterLast('/')
         }.singleOrNull()?.second
-    }.getOrNull()
+    }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull()
 
     /** Copies the verified artifact into the caller-selected SAF destination. */
     suspend fun exportTo(id: String, destination: Uri) = withContext(Dispatchers.IO) {
@@ -89,6 +89,7 @@ open class VerifiedArtifactFiles(context: Context) {
         } else {
             localFile(record).inputStream()
         }
+        io.github.mangi.nexo.core.StoragePressure.beforeWrite(appContext.filesDir, record.sizeBytes)
         // The caller owns the destination. Never delete it on an I/O error or cancellation.
         input.use { source ->
             val buffer = ByteArray(64 * 1024)
@@ -106,6 +107,8 @@ open class VerifiedArtifactFiles(context: Context) {
                 sink.flush()
             }
         }
+        ledger.markExported(id)
+        Unit
     }
 
     private fun sameDocument(source: Uri, destination: Uri): Boolean {
@@ -172,6 +175,8 @@ private fun requireLocalArtifact(record: ArtifactRecord, workspace: File): File 
 
 internal fun verifiedLocalArtifact(record: ArtifactRecord, workspace: File): File? = try {
     requireLocalArtifact(record, workspace)
+} catch (cancelled: java.util.concurrent.CancellationException) {
+    throw cancelled
 } catch (_: IllegalStateException) {
     null
 } catch (_: java.io.IOException) {

@@ -147,8 +147,9 @@ object RunArtifactCapture {
         callId: String,
         index: Int,
         source: File,
-    ): File? = runCatching {
-        if (source.length() <= 0L || source.length() > MAX_MIRROR_BYTES) return@runCatching null
+    ): File? {
+        return try {
+        if (source.length() <= 0L || source.length() > MAX_MIRROR_BYTES) return null
         val folder = RunArtifactDirectory.prepareCapture(workspaceRoot, runId, mirror = true)
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$callId\u0000$index\u0000${source.absolutePath}".toByteArray(Charsets.UTF_8))
@@ -156,11 +157,23 @@ object RunArtifactCapture {
         val safeName = source.name.replace(Regex("[\\p{Cntrl}\\\\/:*?\"<>|]"), "_").trim('.', ' ').take(120)
             .ifBlank { "file-$index" }
         val target = folder.resolve("$digest-$safeName")
-        if (Files.isSymbolicLink(target.toPath()) || target.canonicalFile != target) return@runCatching null
-        Files.copy(source.toPath(), target.toPath(), NOFOLLOW_LINKS, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        if (!Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS)) return@runCatching null
+        if (Files.isSymbolicLink(target.toPath()) || target.canonicalFile != target) return null
+        io.github.mangi.nexo.core.StoragePressure.beforeWrite(folder, source.length())
+        val temporary = Files.createTempFile(folder.toPath(), ".mirror-", ".partial")
+        try {
+            Files.copy(source.toPath(), temporary, NOFOLLOW_LINKS, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            Files.move(temporary, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+        if (!Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS)) return null
         target
-    }.getOrNull()
+    } catch (cancelled: java.util.concurrent.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    }
 
     private fun fileArtifactId(runId: String, callId: String, path: String): String = "artifact-" +
         MessageDigest.getInstance("SHA-256").digest("$runId\u0000$callId\u0000$path".toByteArray(Charsets.UTF_8))
@@ -176,8 +189,7 @@ object RunArtifactCapture {
         linuxWorkspace: Pair<String, String>? = null, linuxRootfsPath: String? = null,
         transportAttachment: Boolean,
     ): String {
-        if (call.name !in setOf("write_file", "edit_file", "copy_file", "move_file", "voice_synthesize")) return raw
-        val request = RunExecutionScope.current()?.executionIdentity ?: return raw
+        if (call.name !in setOf("write_file", "edit_file", "copy_file", "move_file", "delete_file", "voice_synthesize")) return raw
         val result = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optBoolean("ok") } ?: return raw
         val receiptPath = result.optString("path").takeIf {
             if (linuxWorkspace != null) it.startsWith('/') else File(it).isAbsolute
@@ -185,6 +197,24 @@ object RunArtifactCapture {
         try {
             val workspaceFile = WorkspaceLayout.workspace(context.filesDir).canonicalFile
             val workspace = workspaceFile.toPath()
+            fun mutationPath(value: String): File? = if (linuxWorkspace != null) {
+                linuxWorkspaceFile(value, linuxWorkspace.first, linuxWorkspace.second, workspaceFile)
+            } else {
+                File(value).takeIf { it.isAbsolute }?.canonicalFile
+                    ?.takeIf { it.toPath().startsWith(workspace) }
+            }
+            if (call.name == "delete_file" && result.optBoolean("deleted")) {
+                mutationPath(receiptPath)?.let { WorkspaceArtifactStore(context).workspaceChanged(it) }
+                return result.toString()
+            }
+            if (call.name == "move_file") {
+                val source = mutationPath(result.optString("moved_from"))
+                val destination = mutationPath(receiptPath)
+                if (source != null && destination != null) {
+                    WorkspaceArtifactStore(context).workspaceChanged(source, destination)
+                }
+            }
+            val request = RunExecutionScope.current()?.executionIdentity ?: return raw
             val path = if (linuxWorkspace != null) {
                 linuxWorkspaceFile(receiptPath, linuxWorkspace.first, linuxWorkspace.second, workspaceFile)?.path
                     ?: linuxRootfsMirroredFile(receiptPath, linuxRootfsPath, workspaceFile, request.runId.value, call.id)?.path
@@ -193,6 +223,12 @@ object RunArtifactCapture {
             val produced = File(path).canonicalFile.toPath()
             if (!produced.toFile().isFile) {
                 return if (linuxWorkspace != null) result.put("artifact_registration", "requires_deliver_file").toString() else raw
+            }
+            val lowerName = produced.fileName.toString().lowercase()
+            if (!transportAttachment && call.name != "voice_synthesize" &&
+                listOf(".tmp", ".partial", ".part", ".crdownload", ".temp", ".pyc", ".o", ".class")
+                    .any { lowerName.endsWith(it) }) {
+                return result.put("artifact_registration", "filtered_temporary").toString()
             }
             val localWorkspace = produced.startsWith(workspace)
             if (transportAttachment && (!localWorkspace || File(path).toPath() != produced)) {
@@ -324,11 +360,17 @@ object RunArtifactCapture {
         val noFollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
         if (allowCreate && Files.notExists(path, noFollow)) {
             try {
-                java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.CREATE_NEW,
-                    java.nio.file.StandardOpenOption.WRITE).use { channel ->
-                    val buffer = java.nio.ByteBuffer.wrap(bytes)
-                    while (buffer.hasRemaining()) channel.write(buffer)
-                    channel.force(true)
+                io.github.mangi.nexo.core.StoragePressure.beforeWrite(path.parent.toFile(), bytes.size.toLong())
+                val temporary = Files.createTempFile(path.parent, ".attachment-", ".partial")
+                try {
+                    java.nio.channels.FileChannel.open(temporary, java.nio.file.StandardOpenOption.WRITE).use { channel ->
+                        val buffer = java.nio.ByteBuffer.wrap(bytes)
+                        while (buffer.hasRemaining()) channel.write(buffer)
+                        channel.force(true)
+                    }
+                    Files.move(temporary, path)
+                } finally {
+                    Files.deleteIfExists(temporary)
                 }
                 return true
             } catch (_: java.nio.file.FileAlreadyExistsException) {

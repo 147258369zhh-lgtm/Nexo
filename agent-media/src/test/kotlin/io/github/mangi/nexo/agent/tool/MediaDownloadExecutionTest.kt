@@ -3,6 +3,8 @@ package io.github.mangi.nexo.agent.tool
 import io.github.mangi.nexo.agent.model.SimpleModelCallControl
 import io.github.mangi.nexo.data.repository.NexoArtifactMedia
 import java.io.ByteArrayInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -38,6 +40,25 @@ class MediaDownloadExecutionTest {
         assertThrows(IllegalStateException::class.java) { save(body, length = 9) }
         assertThrows(IllegalStateException::class.java) { save(body, hash = "bad") }
         assertThrows(IllegalStateException::class.java) { save(ByteArray(0)) }
+    }
+
+    @Test
+    fun writeFailureReportsStorageError() {
+        val partial = temp.newFile()
+        val failure = assertThrows(IOException::class.java) {
+            MediaDownloadExecution.saveBody(
+                ByteArrayInputStream(ByteArray(10)), partial, -1, 100, Long.MAX_VALUE, null, controller,
+                openOutput = { file ->
+                    object : FileOutputStream(file) {
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                            throw IOException("disk full")
+                        }
+                    }
+                },
+            )
+        }
+        assertEquals("disk full", failure.cause?.message)
+        assertEquals("保存下载文件失败，请检查存储空间和目录权限", failure.message)
     }
 
     @Test

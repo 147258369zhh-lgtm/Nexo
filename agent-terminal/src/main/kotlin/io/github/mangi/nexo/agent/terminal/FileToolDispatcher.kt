@@ -17,6 +17,7 @@ object FileToolDispatcher {
                 fun guarded(raw: String): String = backend.resolve(raw).also { resolved ->
                     require("://" !in raw && java.io.File(resolved).parent != null && resolved != backend.resolve("")) { "不能修改文件系统或工作区根目录" }
                 }
+                var movedFrom: String? = null
                 val result = when (name) {
                     "make_directory" -> {
                         val target = guarded(args.requiredText("path"))
@@ -42,7 +43,7 @@ object FileToolDispatcher {
                     }
                     "copy_file", "move_file" -> {
                         val source = guarded(args.requiredText("source")); val destination = guarded(args.requiredText("destination"))
-                        if (name == "copy_file") backend.copy(source, destination) else backend.move(source, destination)
+                        if (name == "copy_file") backend.copy(source, destination) else backend.move(source, destination).also { movedFrom = source }
                     }
                     else -> {
                         val target = guarded(args.requiredText("path"))
@@ -52,6 +53,7 @@ object FileToolDispatcher {
                 }
                 JSONObject().put("ok", true).put("tool", name).put("file", result.toJson()).put("path", result.path)
                     .put("size_bytes", result.sizeBytes).put("kind", result.kind.wireName)
+                    .apply { movedFrom?.let { put("moved_from", it) } }
             }
             "file_sha256" -> operations.sha256(path)
             "stat_file" -> operations.statFile(args.requiredText("path"))

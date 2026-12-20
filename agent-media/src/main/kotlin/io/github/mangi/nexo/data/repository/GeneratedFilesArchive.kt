@@ -192,6 +192,7 @@ object GeneratedFilesArchive {
         tree.ensureAccess(write = true)
         val resolver = context.applicationContext.contentResolver
         val publishedDirectories = mutableListOf<String>()
+        io.github.mangi.nexo.core.StoragePressure.beforeWrite(context.filesDir, expectedBytes)
         val input = openSource() ?: return null
         var parent = tree.rootId
         var staging: ArchiveTransfer? = null
@@ -284,6 +285,7 @@ object GeneratedFilesArchive {
             } ?: error("GENERATED_FILE_STAGE_CHANGED")
             check(tree.matchesContent(finalId, checkNotNull(ready.fingerprint))) { "GENERATED_FILE_STAGE_UNVERIFIED" }
             runCatching { DocumentsContract.deleteDocument(resolver, tree.uriFor(checkNotNull(ready.stagingId))) }
+                .onFailure { if (it is java.util.concurrent.CancellationException) throw it }
             journal?.save(acknowledged.copy(phase = ArchivePhase.PUBLISHED))
             return Published(tree.uriFor(finalId).toString(), ready.relativePath)
         } finally {
@@ -297,7 +299,7 @@ object GeneratedFilesArchive {
                     val document = tree.document(id)
                     !document.directory && document.name == pending.stagingName && tree.matchesContent(id, written) &&
                         DocumentsContract.deleteDocument(resolver, tree.uriFor(id))
-                }.getOrDefault(false)
+                }.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrDefault(false)
                 if (deleted) journal?.clear()
             }
         }
@@ -364,12 +366,15 @@ object GeneratedFilesArchive {
         }
         var synced = 0
         for (artifact in candidates) {
-            val existing = runCatching { GeneratedFilesPublicationStore.read(context, artifact.id, settings) }.getOrNull()
+            val existing = runCatching { GeneratedFilesPublicationStore.read(context, artifact.id, settings) }
+                .onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull()
             if (existing != null) {
+                WorkspaceArtifactStore(context).markExported(artifact.id)
                 synced++
                 continue
             }
-            val published = runCatching { GeneratedFilesPublicationStore.publishIfNeeded(context, artifact) }.getOrDefault(false)
+            val published = runCatching { GeneratedFilesPublicationStore.publishIfNeeded(context, artifact) }
+                .onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrDefault(false)
             if (published) synced++
         }
         GeneratedFilesArchiveSettingsStore.recordSyncResult(context, synced)
@@ -405,7 +410,7 @@ object GeneratedFilesArchive {
         return tree.create(parentId, candidate, directory = true)
     }
 
-    private val NON_OUTPUT_KINDS = setOf("input", "directory")
+    private val NON_OUTPUT_KINDS = setOf("input", "directory", "plugin-export", "reward-export", "local-note")
     private val NON_OUTPUT_RUNS = setOf("manual-import", "subject-import", "subject-directory")
     private const val MAX_EXTERNAL_FILE_BYTES = 256L * 1024 * 1024
 }
@@ -428,8 +433,10 @@ object GeneratedFilesPublicationStore {
         return synchronized(lock(tree)) {
             if (GeneratedFilesArchiveSettingsStore.read(context) != settings) return@synchronized false
             val journal = GeneratedFilePublicationJournal(context, artifact.id, tree)
-            if (readLocked(context, artifact.id, tree, journal) != null) return@synchronized false
-            GeneratedFilesArchive.publishArtifact(context, artifact, settings, journal) != null
+            val existing = readLocked(context, artifact.id, tree, journal)
+            val published = existing == null && GeneratedFilesArchive.publishArtifact(context, artifact, settings, journal) != null
+            if (existing != null || published) WorkspaceArtifactStore(context).markExported(artifact.id)
+            published
         }
     }
 
@@ -475,6 +482,8 @@ object GeneratedFilesPublicationStore {
                         throw ArchiveOutcomeUncertain(failure)
                     } catch (failure: SecurityException) {
                         throw ArchiveOutcomeUncertain(failure)
+                    } catch (cancelled: java.util.concurrent.CancellationException) {
+                        throw cancelled
                     } catch (failure: IllegalStateException) {
                         throw ArchiveOutcomeUncertain(failure)
                     } ?: throw ArchiveOutcomeUncertain()
@@ -511,6 +520,7 @@ object GeneratedFilesPublicationStore {
                 .put("message", "归档文件已移除或移动；Nexo 保留原文件，不会自动再次归档。")
         } catch (_: IOException) { null }
         catch (_: SecurityException) { null }
+        catch (cancelled: java.util.concurrent.CancellationException) { throw cancelled }
         catch (_: IllegalStateException) { null }
         if (published != null) {
             return result.put("publication", "published")
@@ -607,6 +617,8 @@ class GeneratedFilePublicationJournal(context: Context, artifactId: String, tree
             check(phase == ArchivePhase.WRITING || (stagingId != null && hash != null))
             ArchiveTransfer(phase, raw.getString("parentId"), raw.getString("stagingName"), raw.getString("path"),
                 stagingId, hash, raw.optString("renamedId").takeIf(String::isNotBlank))
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             throw ArchiveOutcomeUncertain(failure)
         }

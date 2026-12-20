@@ -108,6 +108,13 @@ internal object TerminalArtifactScan {
             }
     }
 
+    fun isIntermediate(path: String): Boolean {
+        val parts = path.lowercase().split('/')
+        val name = parts.last()
+        return parts.dropLast(1).any { it in EXCLUDED_DIRECTORIES } ||
+            name in EXCLUDED_FILENAMES || EXCLUDED_SUFFIXES.any { name.endsWith(it) }
+    }
+
     fun isAutoDeliverableTerminalFile(file: File, deliverableExtensionsOnly: Boolean): Boolean {
         val name = file.name
         if (name.isBlank() || name.startsWith('.')) return false
@@ -129,7 +136,7 @@ internal object TerminalArtifactScan {
     )
     private val EXCLUDED_FILENAMES = setOf("thumbs.db", "desktop.ini")
     private val EXCLUDED_SUFFIXES = setOf(
-        ".tmp", ".partial", ".lock", ".pyc", ".pyo", ".swp", ".swo", ".bak", ".o", ".a", ".class", ".d", ".pid", "~",
+        ".tmp", ".partial", ".part", ".crdownload", ".obj", ".temp", ".lock", ".pyc", ".pyo", ".swp", ".swo", ".bak", ".o", ".a", ".class", ".d", ".pid", "~",
     )
     private val DELIVERABLE_EXTENSIONS = setOf(
         "pdf", "png", "jpg", "jpeg", "webp", "gif", "svg", "bmp",

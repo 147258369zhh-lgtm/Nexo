@@ -4,6 +4,13 @@ import android.content.Context
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.tool.ToolPreconditionException
 import io.github.mangi.nexo.data.repository.GeneratedFilesArchive
+import io.github.mangi.nexo.data.repository.CustomExportArtifacts
+import io.github.mangi.nexo.core.StoragePressure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.nio.file.Files
+import java.util.UUID
 import io.github.mangi.nexo.data.repository.GeneratedFilesArchiveSettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -243,14 +250,42 @@ class Plugin2AgentCommands(
                 require(pluginId.isNotEmpty()) { "export 需要提供 plugin_id" }
                 val rec = store.findRecord(pluginId)
                     ?: throw ToolPreconditionException("PLUGIN2_NOT_FOUND", "未安装插件或 Mini App：$pluginId")
-                val exportDir = File(store.rootDir, "exports").apply { mkdirs() }
+                val exportDir = File(store.rootDir, "exports").apply { check(isDirectory || mkdirs()) }
                 val safeName = Plugin2Development.safeFolderName(pluginId)
-                val outFile = File(exportDir, "$safeName-v${rec.version}.nexusapp")
+                val outFile = File(exportDir, "$safeName-v${rec.version}-${UUID.randomUUID()}.nexusapp")
                 val dataJson = manager.storageEngine.exportDataJson(pluginId)
-                val bytes = outFile.outputStream().use { out ->
-                    NexusAppPackager.exportToZip(rec, out, includeDataJson = dataJson)
+                StoragePressure.beforeWrite(exportDir)
+                val staging = File.createTempFile(".plugin-export-", ".partial", exportDir)
+                var moved = false
+                val bytes: Long
+                val artifactId: String
+                try {
+                    bytes = staging.outputStream().use { out ->
+                        val checkedOutput = object : java.io.FilterOutputStream(out) {
+                            override fun write(value: Int) {
+                                checkActive()
+                                out.write(value)
+                            }
+                            override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                                checkActive()
+                                out.write(buffer, offset, length)
+                            }
+                        }
+                        NexusAppPackager.exportToZip(rec, checkedOutput, includeDataJson = dataJson)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    checkActive()
+                    Files.move(staging.toPath(), outFile.toPath())
+                    moved = true
+                    artifactId = CustomExportArtifacts.record(context, outFile.absolutePath, outFile.name,
+                        "plugin-export", "device", "application/zip", outFile.length())
+                } catch (failure: Throwable) {
+                    if (moved) outFile.delete()
+                    throw failure
+                } finally {
+                    staging.delete()
                 }
-                val published = runCatching {
+                val published = try {
                     val archiveSettings = GeneratedFilesArchiveSettingsStore.read(context)
                     if (archiveSettings.enabled && archiveSettings.configured && archiveSettings.syncPluginExports) {
                         GeneratedFilesArchive.publishCustomFile(
@@ -259,14 +294,22 @@ class Plugin2AgentCommands(
                             subFolder = safeName,
                             fileName = outFile.name,
                             expectedBytes = outFile.length(),
-                        ) { outFile.inputStream() }
+                        ) { outFile.inputStream() }?.also { CustomExportArtifacts.markExported(context, artifactId) }
                     } else null
-                }.getOrNull()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                        "Plugin export archive failed: type=${failure.javaClass.simpleName}",
+                    )
+                    null
+                }
                 JSONObject()
                     .put("ok", true)
                     .put("plugin_id", pluginId)
                     .put("version", rec.version)
                     .put("package_path", outFile.absolutePath)
+                    .put("artifact_id", artifactId)
                     .put("bytes", bytes)
                     .put("secrets_excluded", true)
                     .apply {

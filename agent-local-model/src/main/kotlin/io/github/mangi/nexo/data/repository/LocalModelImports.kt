@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.github.mangi.nexo.agent.model.mnn.MnnModelPackage
+import io.github.mangi.nexo.core.StoragePressure
 import io.github.mangi.nexo.data.model.Model
 import java.io.BufferedOutputStream
 import java.io.File
@@ -250,6 +251,7 @@ private suspend fun LocalModelStore.copyLimited(input: InputStream, target: File
 
 private suspend fun LocalModelStore.copyLimitedToStream(input: InputStream, target: File, maxBytes: Long): Long {
     require(maxBytes >= 0) { "MNN 模型超过 8 GiB 安全上限" }
+    StoragePressure.beforeWrite(target.parentFile)
     var written = 0L
     FileOutputStream(target).use { fileOutput ->
         BufferedOutputStream(fileOutput).use { output ->

@@ -125,4 +125,122 @@ class FileCursorIdentityTest {
             assertEquals("STALE_CURSOR", (failure as FileToolException).code)
         } finally { root.toFile().deleteRecursively() }
     }
+
+    @Test fun expiredSearchCursorRescansOriginalQueryAndKeepsQueryBinding() {
+        val root = java.nio.file.Files.createTempDirectory("nexo-cursor-replay")
+        try {
+            java.nio.file.Files.writeString(root.resolve("a.txt"), "needle one\nneedle two\nneedle three\n")
+            val search = FileToolSearch(LocalFileToolBackend(RuntimeFileTransferLimits, root.toFile()))
+            val first = JSONObject(search.grep(root.toString(), "needle", "**/*", 1, null, false, true))
+            val cursor = first.getString("next_cursor")
+            java.nio.file.Files.writeString(root.resolve("a.txt"), "prefix\nneedle one\nneedle two\nneedle three\n")
+            val resumed = JSONObject(search.grep(root.toString(), "needle", "**/*", 1, cursor, false, true))
+            assertTrue(resumed.toString(), resumed.getBoolean("ok"))
+            assertTrue(resumed.getBoolean("cursor_rescanned"))
+            assertEquals(3, resumed.getJSONArray("matches").getJSONObject(0).getInt("line"))
+            val wrongQuery = JSONObject(search.grep(root.toString(), "other", "**/*", 1, cursor, false, true))
+            assertEquals("INVALID_CURSOR", wrongQuery.getString("code"))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    @Test fun changedFileReadRealignsLinesAndEditPreservesConcurrentChanges() {
+        val root = java.nio.file.Files.createTempDirectory("nexo-file-retry")
+        try {
+            val path = root.resolve("a.txt")
+            java.nio.file.Files.writeString(path, "one\ntarget\n")
+            val delegate = LocalFileToolBackend(RuntimeFileTransferLimits, root.toFile())
+            val oldRevision = delegate.stat(path.toString()).revision
+            java.nio.file.Files.writeString(path, "added\none\ntarget\n")
+            val ops = AgentFileOperations(delegate)
+            val read = JSONObject(ops.readFile(path.toString(), startLine = 2, expectedRevision = oldRevision))
+            assertTrue(read.toString(), read.getBoolean("ok"))
+            assertTrue(read.getBoolean("revision_refreshed"))
+            assertTrue(read.getString("content").startsWith("one\n"))
+            val changed = object : io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend by delegate {
+                override val supportsGuardedEditRetry = true
+                override fun editTargetIdentity(path: String) = "fixture:unchanged-inode"
+                var firstWrite = true
+                override fun write(path: String, bytes: ByteArray, append: Boolean, expectedRevision: String?, expectedSha256: String?): io.github.zhh_lgtm.nexo.workspace.files.FileToolWriteResult {
+                    if (firstWrite) {
+                        firstWrite = false
+                        java.nio.file.Files.writeString(root.resolve("a.txt"), "concurrent\nadded\none\ntarget\n")
+                        throw FileToolException("FILE_CHANGED", "changed", retryableUnwrittenChange = true)
+                    }
+                    return delegate.write(path, bytes, append, expectedRevision, expectedSha256)
+                }
+            }
+            val edit = JSONObject(AgentFileOperations(changed).editFile(path.toString(), "target", "done"))
+            assertTrue(edit.toString(), edit.getBoolean("ok"))
+            assertEquals("concurrent\nadded\none\ndone\n", java.nio.file.Files.readString(path))
+            val ambiguous = JSONObject(ops.editFile(path.toString(), "n", "x", expectedRevision = oldRevision))
+            assertEquals("AMBIGUOUS_MATCH", ambiguous.getString("code"))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    @Test fun staleRevisionOnRealBackendRealignsOnlyUniqueExactText() {
+        val root = java.nio.file.Files.createTempDirectory("nexo-edit-realign")
+        try {
+            val path = root.resolve("a.txt")
+            java.nio.file.Files.writeString(path, "target\n")
+            val backend = LocalFileToolBackend(RuntimeFileTransferLimits, root.toFile())
+            val revision = backend.stat(path.toString()).revision
+            java.nio.file.Files.writeString(path, "new line\ntarget\n")
+            val ops = AgentFileOperations(backend)
+            val result = JSONObject(ops.editFile(path.toString(), "target", "done", expectedRevision = revision))
+            assertTrue(result.toString(), result.getBoolean("revision_refreshed"))
+            assertEquals("new line\ndone\n", java.nio.file.Files.readString(path))
+            val rejected = JSONObject(ops.editFile(path.toString(), "n", "x", replaceAll = true, expectedRevision = revision))
+            assertEquals("AMBIGUOUS_MATCH", rejected.getString("code"))
+            assertEquals("new line\ndone\n", java.nio.file.Files.readString(path))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    @Test fun editDoesNotRetryAfterTargetReplacement() {
+        val root = java.nio.file.Files.createTempDirectory("nexo-edit-replaced")
+        try {
+            val path = root.resolve("a.txt")
+            val replacement = root.resolve("replacement.txt")
+            java.nio.file.Files.writeString(path, "target")
+            java.nio.file.Files.writeString(replacement, "target")
+            val delegate = LocalFileToolBackend(RuntimeFileTransferLimits, root.toFile())
+            val changed = object : io.github.zhh_lgtm.nexo.workspace.files.FileToolBackend by delegate {
+                override val supportsGuardedEditRetry = true
+                override fun editTargetIdentity(path: String) = if (writes == 0) "old-inode" else "new-inode"
+                var writes = 0
+                override fun write(path: String, bytes: ByteArray, append: Boolean, expectedRevision: String?, expectedSha256: String?): io.github.zhh_lgtm.nexo.workspace.files.FileToolWriteResult {
+                    writes++
+                    java.nio.file.Files.move(replacement, root.resolve("a.txt"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    throw FileToolException("FILE_CHANGED", "changed", retryableUnwrittenChange = true)
+                }
+            }
+            val result = JSONObject(AgentFileOperations(changed).editFile(path.toString(), "target", "done"))
+            assertEquals("FILE_CHANGED", result.getString("code"))
+            assertEquals(1, changed.writes)
+            assertEquals("target", java.nio.file.Files.readString(path))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    @Test fun oldAndSkippedCursorsRestartFromBeginningWhenStale() {
+        val root = java.nio.file.Files.createTempDirectory("nexo-old-cursor")
+        try {
+            java.nio.file.Files.writeString(root.resolve("a.txt"), "needle one\nneedle two\n")
+            val search = FileToolSearch(LocalFileToolBackend(RuntimeFileTransferLimits, root.toFile()))
+            val first = JSONObject(search.grep(root.toString(), "needle", "**/*", 1, null, false, true))
+            val original = first.getString("next_cursor")
+            for (skipped in listOf(false, true)) {
+                val state = JSONObject(String(java.util.Base64.getUrlDecoder().decode(original), Charsets.UTF_8))
+                if (skipped) state.put("skipped", 1) else state.remove("emitted")
+                val cursor = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(state.toString().toByteArray(Charsets.UTF_8))
+                java.nio.file.Files.writeString(root.resolve("a.txt"), "prefix $skipped\nneedle one\nneedle two\n")
+                val result = JSONObject(search.grep(root.toString(), "needle", "**/*", 1, cursor, false, true))
+                assertTrue(result.toString(), result.getBoolean("ok"))
+                assertTrue(result.getBoolean("rescan_from_start"))
+                assertEquals(2, result.getJSONArray("matches").getJSONObject(0).getInt("line"))
+                val wrong = JSONObject(search.grep(root.toString(), "other", "**/*", 1, cursor, false, true))
+                assertEquals("INVALID_CURSOR", wrong.getString("code"))
+            }
+        } finally { root.toFile().deleteRecursively() }
+    }
+
 }

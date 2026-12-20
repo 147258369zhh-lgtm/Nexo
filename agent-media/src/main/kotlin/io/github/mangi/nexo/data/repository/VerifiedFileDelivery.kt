@@ -2,6 +2,8 @@ package io.github.mangi.nexo.data.repository
 
 import io.github.zhh_lgtm.nexo.workspace.files.WorkspaceLayout
 import android.content.Context
+import io.github.mangi.nexo.core.StoragePressure
+import java.util.concurrent.CancellationException
 import android.webkit.MimeTypeMap
 import io.github.zhh_lgtm.nexo.application.api.ArtifactRecord
 import io.github.zhh_lgtm.nexo.application.api.ArtifactStatus
@@ -31,9 +33,20 @@ object VerifiedFileDelivery {
         }
         if (file.toFile().canonicalFile.toPath() != file || !Files.isRegularFile(file, NOFOLLOW_LINKS)) return null
         file.toFile()
-    }.getOrNull()
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
     data class Owner(val run: String, val project: String?, val type: String?, val id: String?)
+
+    /** Only for new, uniquely named files in a managed download/cloud run directory. */
+    fun discardUnregisteredOutput(context: Context, file: File) {
+        try {
+            WorkspaceArtifactStore(context).discardUnregisteredOutput(file)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            io.github.mangi.nexo.core.AndroidAgentLogger.warn("Output cleanup failed: ${failure.javaClass.simpleName}")
+        }
+    }
 
     fun register(
         context: Context, source: File, owner: Owner, receipt: JSONObject,
@@ -45,13 +58,16 @@ object VerifiedFileDelivery {
             return receipt.put("artifact_registration", "requires_deliver_file").put("delivery_error", code)
                 .put("delivery_verified", false).put("subject_verified", false)
         }
+        var unregistered: File? = null
         try {
-            val workspace = WorkspaceLayout.workspace(context.filesDir).canonicalFile
+            val workspace = WorkspaceLayout.workspace(context.filesDir.canonicalFile)
+            if (workspace.canonicalFile != workspace) return@locked failed("DELIVERY_OUTSIDE_WORKSPACE")
             val original = inRoot(workspace, source) ?: return@locked failed("DELIVERY_OUTSIDE_WORKSPACE")
             val relative = original.relativeTo(workspace).invariantSeparatorsPath
             if (relative.length > 1024 || relative.startsWith("artifacts/delivered/")) {
                 return@locked failed("DELIVERY_PATH_INVALID")
             }
+            if (TerminalArtifactScan.isIntermediate(relative)) return@locked failed("DELIVERY_INTERMEDIATE_FILE")
             val outputKey = relative.split('/').let { parts ->
                 val index = parts.indexOf(WorkspaceLayout.OUTPUT_ROOT)
                 if (index < 0) null else parts.getOrNull(index + 1)
@@ -90,7 +106,10 @@ object VerifiedFileDelivery {
                 }
                 check(Files.isDirectory(parent, NOFOLLOW_LINKS))
             }
+            val ledger = NexoArtifactLedger(context)
+            val previous = ledger.find(id)
             if (Files.notExists(target.toPath(), NOFOLLOW_LINKS)) {
+                StoragePressure.beforeWrite(parent.toFile(), size)
                 val temporary = Files.createTempFile(parent, ".capture-", ".partial")
                 try {
                     Files.newInputStream(original.toPath(), NOFOLLOW_LINKS).use { input ->
@@ -101,6 +120,7 @@ object VerifiedFileDelivery {
                     }
                     if (!validContent(temporary, original.extension.lowercase())) return@locked failed("DELIVERY_INVALID_CONTENT")
                     Files.move(temporary, target.toPath())
+                    if (previous == null) unregistered = target
                 } finally {
                     Files.deleteIfExists(temporary)
                 }
@@ -110,16 +130,16 @@ object VerifiedFileDelivery {
                 !validContent(snapshot.toPath(), original.extension.lowercase())) {
                 return@locked failed("DELIVERY_READBACK_FAILED")
             }
-            val ledger = NexoArtifactLedger(context)
             val now = System.currentTimeMillis()
             val mime = receipt.optString("mime_type").takeIf(String::isNotBlank)
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(original.extension.lowercase())
             val label = receipt.optString("label").substringAfterLast('/').substringAfterLast('\\')
                 .trim().take(255).ifEmpty { original.name }
-            val previous = ledger.find(id)
             if (previous == null) {
-                ledger.record(ArtifactRecord(id, owner.run, path, label, "file", ArtifactStatus.VERIFIED,
-                    now, now, owner.project, owner.type, owner.id, "workspace", mime, size))
+                ledger.register(ArtifactRecord(id, owner.run, path, label, "file", ArtifactStatus.VERIFIED,
+                    now, now, owner.project, owner.type, owner.id, "workspace", mime, size),
+                    sourcePath = relative, sourceHash = hash)
+                unregistered = null
             }
             val read = ledger.find(id) ?: return@locked failed("DELIVERY_READBACK_FAILED")
             if (read.runId != owner.run || read.projectId != owner.project || read.subjectType != owner.type ||
@@ -138,13 +158,37 @@ object VerifiedFileDelivery {
                 .put("delivery_verified", true).put("subject_verified", hasSubject)
             if (explicit) receipt.put("path", relative)
             try {
-                if (previous != null && explicit) runCatching { GeneratedFilesPublicationStore.publishIfNeeded(context, read) }
+                if (previous != null && explicit) {
+                    runCatching { GeneratedFilesPublicationStore.publishIfNeeded(context, read) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
                 GeneratedFilesPublicationStore.attachReceipt(context, id, receipt)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 receipt.put("publication", "failed").put("message", "会话文件可用，归档未成功。")
             }
-        } catch (_: Exception) {
-            failed("DELIVERY_READBACK_FAILED")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (failure is java.io.IOException || failure.cause is java.io.IOException) {
+                failed("DELIVERY_WRITE_FAILED").put("message", "文件保存失败，请检查剩余存储空间和读写权限。")
+            } else failed("DELIVERY_READBACK_FAILED")
+        } finally {
+            unregistered?.let { target ->
+                // Publication can be cancelled after the index replacement. Preserve committed bytes.
+                try {
+                    if (NexoArtifactLedger(context).find(checkNotNull(target.parentFile).name) == null) {
+                        Files.deleteIfExists(target.toPath())
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    io.github.mangi.nexo.core.AndroidAgentLogger.warn(
+                        "Unable to verify delivery cleanup: ${failure.javaClass.simpleName}",
+                    )
+                }
+            }
         }
     }
 
@@ -213,5 +257,5 @@ object VerifiedFileDelivery {
             "pdf" -> Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(5).decodeToString() == "%PDF-" }
             else -> Files.size(path) > 0
         }
-    }.getOrDefault(false)
+    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
 }

@@ -222,6 +222,9 @@ internal class AndroidSessionBranchStorage(private val appContext: Context) : Se
         if (!unbindPrompt(conversationId)) {
             AndroidAgentLogger.warn("Conversation prompt binding cleanup failed")
         }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            io.github.mangi.nexo.data.repository.NexoArtifactLedger(appContext).removeConversation(conversationId)
+        }
         ConversationDraftRepository.get(appContext).remove(ConversationSubject.chat(conversationId))
         ConversationBranchSetupCoordinator.cleanDeleted(appContext, conversationId)
         CharacterMemoryRepository.discard(appContext, CharacterMemoryRepository.storyKey(conversationId))

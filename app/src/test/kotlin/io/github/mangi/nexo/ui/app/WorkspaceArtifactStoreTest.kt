@@ -118,32 +118,18 @@ class WorkspaceArtifactStoreTest {
         }
     }
 
-    @Test fun verifiedArtifactsEnforceManagedSizeAndFreeSpace() {
-        val existing = io.github.mangi.nexo.data.repository.WorkspaceArtifact(
-            id = "existing",
-            runId = "run",
-            path = "existing.bin",
-            label = "existing.bin",
-            status = io.github.mangi.nexo.data.repository.WorkspaceArtifact.STATUS_VERIFIED,
-            createdAt = 1L,
-            sizeBytes = io.github.mangi.nexo.data.repository.WorkspaceArtifactCapacityPolicy.MAX_MANAGED_BYTES - 4L,
-        )
-        val incoming = existing.copy(id = "incoming", path = "incoming.bin", label = "incoming.bin", sizeBytes = 8L)
-
-        val quota = runCatching {
-            io.github.mangi.nexo.data.repository.WorkspaceArtifactCapacityPolicy.requireAdmission(
-                listOf(existing), incoming, usableBytes = Long.MAX_VALUE,
+    @Test fun largeExistingFileIsRegisteredWithItsActualSize() {
+        val root = io.github.mangi.nexo.agent.terminal.TerminalPrivateStorage.workspace(context.filesDir)
+        val file = File(root, "capacity-test/large.bin").apply { parentFile!!.mkdirs() }
+        try {
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(1_073_741_825L) }
+            val item = WorkspaceArtifactStore(context).record(
+                "run", "capacity-test/large.bin", status = WorkspaceArtifact.STATUS_VERIFIED, sizeBytes = 1L,
             )
-        }.exceptionOrNull()
-        assertEquals("ARTIFACT_STORAGE_QUOTA_EXCEEDED", quota?.message)
-
-        val lowSpace = runCatching {
-            io.github.mangi.nexo.data.repository.WorkspaceArtifactCapacityPolicy.requireAdmission(
-                listOf(existing.copy(sizeBytes = 0L)),
-                incoming.copy(sizeBytes = 1L),
-                usableBytes = io.github.mangi.nexo.data.repository.WorkspaceArtifactCapacityPolicy.MIN_FREE_BYTES - 1L,
-            )
-        }.exceptionOrNull()
-        assertEquals("ARTIFACT_STORAGE_LOW_SPACE", lowSpace?.message)
+            assertEquals(file.length(), item.sizeBytes)
+            assertEquals(file.length(), WorkspaceArtifactStore(context).find(item.id)?.sizeBytes)
+        } finally {
+            file.delete()
+        }
     }
 }

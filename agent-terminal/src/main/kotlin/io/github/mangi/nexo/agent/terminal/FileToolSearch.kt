@@ -33,6 +33,48 @@ class FileToolSearch(
     ): String = search(path, glob, query, limit, cursor, includeHidden, caseSensitive, regex, contextLines)
 
     private fun search(
+        path: String, pattern: String, query: String?, limit: Int, cursor: String?,
+        includeHidden: Boolean, caseSensitive: Boolean, regex: Boolean, contextLines: Int,
+    ): String {
+        fun run(pageLimit: Int, pageCursor: String?) = searchOnce(
+            path, pattern, query, pageLimit, pageCursor, includeHidden, caseSensitive, regex, contextLines,
+        )
+        val first = run(limit, cursor)
+        if (cursor.isNullOrBlank() || JSONObject(first).optString("code") != "STALE_CURSOR") return first
+        fun restart(): String {
+            backend.checkActive()
+            val restarted = JSONObject(run(limit, null))
+            if (restarted.optBoolean("ok")) restarted.put("cursor_rescanned", true).put("rescan_from_start", true)
+            return restarted.toString()
+        }
+        val emitted = try {
+            val json = JSONObject(String(Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8))
+            if (!json.has("emitted") || json.optInt("skipped") != 0) null
+            else json.getLong("emitted").also { require(it >= 0) }
+        } catch (_: IllegalArgumentException) { return first }
+          catch (_: org.json.JSONException) { return first }
+        if (emitted == null) return restart()
+        var remaining = emitted
+        var replayCursor: String? = null
+        var pages = 0
+        while (remaining > 0) {
+            if (++pages > MAX_REPLAY_PAGES) return restart()
+            val replay = JSONObject(run(minOf(remaining, 200L).toInt(), replayCursor))
+            if (!replay.optBoolean("ok")) return replay.toString()
+            if (replay.optInt("total_skipped") != 0) return restart()
+            remaining -= replay.getInt("count")
+            replayCursor = if (replay.isNull("next_cursor")) null else replay.getString("next_cursor")
+            if (replayCursor == null) {
+                if (remaining > 0) return restart()
+                return replay.put("matches", JSONArray()).put("count", 0).put("cursor_rescanned", true).toString()
+            }
+        }
+        val resumed = JSONObject(run(limit, replayCursor))
+        if (resumed.optBoolean("ok")) resumed.put("cursor_rescanned", true)
+        return resumed.toString()
+    }
+
+    private fun searchOnce(
         path: String,
         pattern: String,
         query: String?,
@@ -67,12 +109,23 @@ class FileToolSearch(
             .put("regex", regex).put("context_lines", contextLines)
             .put("environment", backend.environment).put("identity", backend.identity).toString())
         val state = if (cursor.isNullOrBlank()) State(mutableListOf(Frame("", 0, rootStat.revision))) else decodeCursor(cursor, signature)
+        var stale = false
         if (!cursor.isNullOrBlank()) state.frames.forEach { frame ->
             val current = if (frame.relative.isEmpty()) rootStat else backend.stat(join(root, frame.relative))
+            val delimiter = when (backend) {
+                is ShellFileToolBackend -> '.'
+                is LocalFileToolBackend -> '|'
+                else -> null
+            }
+            if (current.kind != FileToolKind.DIRECTORY || delimiter != null &&
+                current.revision.substringBefore(delimiter) != frame.revision.substringBefore(delimiter)) {
+                throw FileToolException("DIRECTORY_REPLACED", "搜索目录已被替换，请重新确认目录")
+            }
             if (current.revision != frame.revision.substringBefore('#')) {
-                throw FileToolException("STALE_CURSOR", "搜索目录已变化，请重新开始搜索")
+                stale = true
             }
         }
+        if (stale) throw FileToolException("STALE_CURSOR", "搜索目录已变化，请重新开始搜索")
         val startedAt = nanoTime()
         val timeExpired = { nanoTime() - startedAt >= softTimeLimitNanos }
         val matches = JSONArray()
@@ -195,6 +248,7 @@ class FileToolSearch(
                 state.pending = null
             }
         }
+        if (state.emitted >= 0) state.emitted += matches.length()
         val hasMore = state.pending != null || state.frames.isNotEmpty()
         if (hasMore && stopReason == "complete") stopReason = "result_limit"
         JSONObject().put("ok", true).put("tool", if (query == null) "glob_files" else "grep_files")
@@ -285,6 +339,7 @@ class FileToolSearch(
         val frames = JSONArray()
         state.frames.forEach { frames.put(JSONObject().put("path", it.relative).put("offset", it.offset).put("revision", it.revision)) }
         val json = JSONObject().put("version", 1).put("signature", signature).put("frames", frames).put("skipped", state.skipped)
+        if (state.emitted >= 0) json.put("emitted", state.emitted)
         state.pending?.let { json.put("pending", JSONObject().put("path", it.relative).put("offset", it.offset).put("line", it.line)
             .put("revision", it.revision).put("tail", it.tail).put("matched", it.lineMatched)) }
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(json.toString().toByteArray(Charsets.UTF_8))
@@ -305,12 +360,14 @@ class FileToolSearch(
             val offset = frame.getInt("offset").also { require(it >= 0) }
             frames += Frame(relative, offset, frame.getString("revision"))
         }
+        require(frames.isNotEmpty() && frames.first().relative.isEmpty())
         val pending = json.optJSONObject("pending")?.let {
             Pending(it.getString("path").also(::validateRelative), it.getLong("offset").also { offset -> require(offset >= 0) },
                 it.getLong("line").also { line -> require(line > 0) }, it.getString("revision"),
                 it.getString("tail").also { tail -> require(tail.length <= 512) }, it.getBoolean("matched"))
         }
-        State(frames, pending, json.getInt("skipped").also { require(it >= 0) })
+        State(frames, pending, json.getInt("skipped").also { require(it >= 0) },
+            if (json.has("emitted")) json.getLong("emitted").also { require(it >= 0) } else -1)
     } catch (_: IllegalArgumentException) {
         throw FileToolException("INVALID_CURSOR", "搜索游标无效或不属于当前搜索条件")
     } catch (_: org.json.JSONException) {
@@ -351,11 +408,12 @@ class FileToolSearch(
 
     private data class Frame(val relative: String, var offset: Int, var revision: String)
     private data class Pending(val relative: String, var offset: Long, var line: Long, val revision: String, var tail: String = "", var lineMatched: Boolean = false, val beforeLines: ArrayDeque<String> = ArrayDeque())
-    private data class State(val frames: MutableList<Frame>, var pending: Pending? = null, var skipped: Int = 0)
+    private data class State(val frames: MutableList<Frame>, var pending: Pending? = null, var skipped: Int = 0, var emitted: Long = 0)
     private data class NextFile(val file: Pending?, val visited: Int, val timeLimited: Boolean = false)
     private data class CachedPage(val offset: Int, val page: FileToolDirectoryPage)
 
     companion object {
+        const val MAX_REPLAY_PAGES = 1_000
         const val MAX_ENTRIES = 2_000
         const val MAX_BYTES = 256 * 1024
         const val MAX_MATCH_CHARS = 12_000

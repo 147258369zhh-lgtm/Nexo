@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.StoragePressure
 import io.github.mangi.nexo.agent.network.NexoHttpClient
 import io.github.mangi.nexo.agent.network.TailscaleTrafficScope
 import android.content.Context
-import android.os.StatFs
 import io.github.mangi.nexo.agent.model.ModelHttpTransport
 import io.github.mangi.nexo.agent.model.mnn.MnnModelPackage
 import java.io.BufferedOutputStream
@@ -136,7 +136,7 @@ internal suspend fun LocalModelStore.downloadArtifact(
             offset = 0
         }
         val total = if (completeSha == null) {
-            fetchModel(context, validated, part, metaFile, id, offset, metadata, expectedSize,
+            fetchModel(validated, part, metaFile, id, offset, metadata, expectedSize,
                 hasExpectedHash = !expectedSha.isNullOrBlank(), onProgress = onProgress)
         } else offset
         val actualSize = part.length()
@@ -206,7 +206,7 @@ internal suspend fun LocalModelStore.downloadArtifact(
         failure.rethrowStop()
         currentCoroutineContext().ensureActive()
         // 可续传的失败保留 .part；其它失败（格式错、大小不符、文件损坏）立即清理。
-        val keepPartial = if (failure is LocalModelException) failure.retryable else failure is IOException
+        val keepPartial = if (failure is LocalModelException) failure.retryable else failure is IOException && failure !is ModelWriteException
         if (!keepPartial) {
             part.delete()
             metaFile.delete()
@@ -214,14 +214,14 @@ internal suspend fun LocalModelStore.downloadArtifact(
         if (failure is LocalModelException) throw failure
         throw LocalModelException(
             "下载失败：${failure.message.orEmpty().take(160)}",
-            retryable = failure is IOException,
+            retryable = failure is IOException && failure !is ModelWriteException,
             cause = failure,
         )
     }
 }
 
 private suspend fun LocalModelStore.fetchModel(
-    context: Context, validated: String, part: File, metaFile: File, id: String,
+    validated: String, part: File, metaFile: File, id: String,
     offset: Long, metadata: LocalModelPartMeta?, expectedSize: Long?,
     hasExpectedHash: Boolean,
     onProgress: suspend (downloaded: Long, total: Long?) -> Unit,
@@ -282,8 +282,8 @@ private suspend fun LocalModelStore.fetchModel(
             throw LocalModelException("下载地址返回了网页而不是模型文件，请检查链接是否需要登录或已失效")
         }
         // 续传只需要剩余空间，不能拿完整文件大小去卡已经下了一大半的任务。
-        ensureFreeSpace(context, total?.let { (it - startBytes).coerceAtLeast(0L) })
-        writePartMeta(
+        StoragePressure.beforeWrite(checkNotNull(part.parentFile), total?.let { (it - startBytes).coerceAtLeast(0L) })
+        try { writePartMeta(
             metaFile,
             LocalModelPartMeta(
                 id = id,
@@ -291,7 +291,7 @@ private suspend fun LocalModelStore.fetchModel(
                 etag = res.header("ETag") ?: metadata?.etag?.takeIf { startBytes > 0 },
                 lastModified = res.header("Last-Modified") ?: metadata?.lastModified?.takeIf { startBytes > 0 },
             ),
-        )
+        ) } catch (failure: IOException) { throw ModelWriteException(failure) }
         copyResponseBody(
             body = res.body.byteStream(),
             part = part,
@@ -306,35 +306,26 @@ private suspend fun LocalModelStore.fetchModel(
     }
 }
 
-private fun ensureFreeSpace(context: Context, expectedBytes: Long?) {
-    val required = requiredFreeBytes(expectedBytes) ?: return
-    val available = StatFs(context.filesDir.absolutePath).availableBytes
-    if (available < required) {
-        throw LocalModelException(
-            "存储空间不足：约需 ${LocalModelFiles.formatBytes(required)}，当前可用 " +
-                LocalModelFiles.formatBytes(available),
-        )
-    }
-}
-
-/** 导入前无法预知大小的上限：可用空间减去 64 MiB 余量，且不超过 8 GiB。 */
+/** 解压仍受防止压缩炸弹的格式上限约束。低空间只预警。 */
 internal fun availableArtifactBudget(context: Context): Long {
-    val available = StatFs(context.filesDir.absolutePath).availableBytes
-    val budget = available - 64L * 1024 * 1024
-    if (budget <= 0) throw LocalModelException("设备存储空间不足，无法保存模型文件")
-    return minOf(MAX_ARTIFACT_BYTES, budget)
+    StoragePressure.beforeWrite(context.filesDir)
+    return MAX_ARTIFACT_BYTES
 }
 
-private suspend fun copyResponseBody(
+internal suspend fun copyResponseBody(
     body: InputStream,
     part: File,
     offset: Long,
     total: Long?,
     responseEnd: Long?,
     onProgress: suspend (downloaded: Long, total: Long?) -> Unit,
+    openOutput: (File, Boolean) -> FileOutputStream = { file, append -> FileOutputStream(file, append) },
 ) {
     val buffer = ByteArray(256 * 1024)
-    FileOutputStream(part, offset > 0).use { fileOutput ->
+    val fileOutput = try { openOutput(part, offset > 0) } catch (failure: IOException) {
+        throw ModelWriteException(failure)
+    }
+    fileOutput.use { fileOutput ->
         BufferedOutputStream(fileOutput).use { output ->
             body.buffered().use { input ->
                 var downloaded = offset
@@ -349,15 +340,15 @@ private suspend fun copyResponseBody(
                     if (downloaded > MAX_ARTIFACT_BYTES) {
                         throw LocalModelException("模型文件超过 8 GiB 安全上限")
                     }
-                    output.write(buffer, 0, read)
+                    try { output.write(buffer, 0, read) } catch (failure: IOException) { throw ModelWriteException(failure) }
                     if (downloaded - lastReport >= 4L * 1024 * 1024 || downloaded == total) {
-                        output.flush()
+                        try { output.flush() } catch (failure: IOException) { throw ModelWriteException(failure) }
                         lastReport = downloaded
                         onProgress(downloaded, total)
                     }
                 }
-                output.flush()
-                fileOutput.fd.sync()
+                try { output.flush() } catch (failure: IOException) { throw ModelWriteException(failure) }
+                try { fileOutput.fd.sync() } catch (failure: IOException) { throw ModelWriteException(failure) }
                 if (responseEnd != null && downloaded < responseEnd) {
                     throw LocalModelException("下载不完整，已保留临时文件供续传", retryable = true)
                 }
@@ -365,3 +356,5 @@ private suspend fun copyResponseBody(
         }
     }
 }
+
+internal class ModelWriteException(cause: IOException) : IOException("保存模型文件失败，请检查存储空间和目录权限", cause)
