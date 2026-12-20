@@ -27,7 +27,30 @@ object SubagentSessionStore {
         }
     }
 
+    interface Persistence {
+        fun load(conversationKey: String, subagentId: String): Entry?
+        fun save(conversationKey: String, entry: Entry)
+    }
+
     private val lock = Any()
+    private var persistence: Persistence? = null
+
+    fun configurePersistence(storage: Persistence) = synchronized(lock) {
+        if (persistence == null) {
+            // Preserve sessions created before the Android host was initialized.
+            buckets.forEach { (conversation, bucket) ->
+                bucket.entries.values.forEach { storage.save(conversation, it) }
+            }
+            buckets.clear()
+            persistence = storage
+        }
+    }
+    internal fun resetPersistenceForTest() = synchronized(lock) {
+        persistence = null
+        active.clear()
+        buckets.clear()
+    }
+
     // Running attempts must outlive eviction of the conversation's resumable history.
     private val active = mutableMapOf<Pair<String, String>, Entry>()
     private val buckets = object : LinkedHashMap<String, ConversationBucket>(8, 0.75f, true) {
@@ -44,15 +67,23 @@ object SubagentSessionStore {
     }
 
     fun get(conversationKey: String, subagentId: String): Entry? = synchronized(lock) {
-        active[conversationKey to subagentId] ?: buckets[conversationKey]?.entries?.get(subagentId)
+        active[conversationKey to subagentId]
+            ?: persistence?.load(conversationKey, subagentId)
+            ?: buckets[conversationKey]?.entries?.get(subagentId)
     }
 
     fun resume(conversationKey: String, previous: Entry): Entry? = synchronized(lock) {
         val id = previous.subagentId
-        val cached = buckets[conversationKey]?.entries ?: return null
-        if (cached[id] !== previous || active.containsKey(conversationKey to id)) return null
-        cached.remove(id)
-        Entry(id, previous.profile, previous.history, AtomicBoolean(true)).also {
+        if (active.containsKey(conversationKey to id)) return null
+        val storage = persistence
+        val stored = if (storage != null) {
+            storage.load(conversationKey, id) ?: return null
+        } else {
+            val cached = buckets[conversationKey]?.entries ?: return null
+            if (cached[id] !== previous) return null
+            cached.remove(id) ?: return null
+        }
+        Entry(id, stored.profile, stored.history, AtomicBoolean(true)).also {
             active[conversationKey to id] = it
         }
     }
@@ -83,9 +114,15 @@ object SubagentSessionStore {
 
     fun releaseRunning(conversationKey: String, attempt: Entry) {
         synchronized(lock) {
-            if (!active.remove(conversationKey to attempt.subagentId, attempt)) return
-            attempt.running.set(false)
-            buckets.getOrPut(conversationKey) { ConversationBucket() }.entries[attempt.subagentId] = attempt
+            if (active[conversationKey to attempt.subagentId] !== attempt) return
+            try {
+                val storage = persistence
+                if (storage != null) storage.save(conversationKey, attempt)
+                else buckets.getOrPut(conversationKey) { ConversationBucket() }.entries[attempt.subagentId] = attempt
+            } finally {
+                active.remove(conversationKey to attempt.subagentId)
+                attempt.running.set(false)
+            }
         }
     }
 }

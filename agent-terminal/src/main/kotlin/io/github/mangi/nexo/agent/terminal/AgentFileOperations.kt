@@ -16,6 +16,8 @@ data class TextEditSpec(
     val oldText: String,
     val newText: String,
     val replaceAll: Boolean = false,
+    val lineHash: String? = null,
+    val lineNumber: Int? = null,
 )
 
 class AgentFileOperations(private val backend: FileToolBackend) {
@@ -33,7 +35,7 @@ class AgentFileOperations(private val backend: FileToolBackend) {
     fun statFile(path: String): String = fileToolOperation("stat_file") { base("stat_file").put("file", backend.stat(backend.resolve(path)).toJson()) }
 
     fun summarizeCsv(path: String, expectedRevision: String?, args: JSONObject): String = fileToolOperation("read_file") {
-        if (listOf("offset_bytes", "start_line", "max_bytes", "max_lines").any(args::has))
+        if (listOf("offset_bytes", "start_line", "max_bytes", "max_lines", "include_line_hashes").any(args::has))
             throw FileToolException("INVALID_ARGUMENT", "整表汇总不能与分页参数一起使用")
         val options = args.optJSONObject("csv_summary")
         val groupBy = options?.opt("group_by") as? String
@@ -63,18 +65,20 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         startLine: Int? = null,
         maxLines: Int = 200,
         expectedRevision: String? = null,
+        includeLineHashes: Boolean = false,
     ): String = fileToolOperation("read_file") {
         try {
-            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, expectedRevision)
+            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, expectedRevision, includeLineHashes)
         } catch (error: FileToolException) {
             if (error.code != "FILE_CHANGED" || error.outcomeUnknown || offsetBytes != 0L) throw error
             backend.checkActive()
-            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, null).put("revision_refreshed", true)
+            readFileOnce(path, offsetBytes, maxBytes, startLine, maxLines, null, includeLineHashes).put("revision_refreshed", true)
         }
     }
 
     private fun readFileOnce(
         path: String, offsetBytes: Long, maxBytes: Int, startLine: Int?, maxLines: Int, expectedRevision: String?,
+        includeLineHashes: Boolean,
     ): JSONObject {
         require(offsetBytes >= 0 && maxBytes > 0 && maxLines > 0)
         require(startLine == null || (startLine > 0 && offsetBytes == 0L))
@@ -120,7 +124,24 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         val truncated = nextOffset < stat.sizeBytes
         val newlines = content.count { it == '\n' }
         verifyUnchanged(stat)
+        val hashes = JSONArray()
+        if (includeLineHashes && line != null) {
+            var start = 0
+            var number = line
+            while (start < content.length && hashes.length() < 200) {
+                backend.checkActive()
+                val newline = content.indexOf('\n', start)
+                if (newline < 0 && truncated) break
+                val endOfLine = if (newline < 0) content.length else newline
+                val rawEnd = if (endOfLine > start && content[endOfLine - 1] == '\r' && newline >= 0) endOfLine - 1 else endOfLine
+                hashes.put(JSONObject().put("line_number", number).put("line_hash", FileEditMatcher.lineHash(content.substring(start, rawEnd))))
+                number++
+                if (newline < 0) break
+                start = newline + 1
+            }
+        }
         return base("read_file").put("path", stat.path).put("revision", stat.revision)
+            .also { if (includeLineHashes) it.put("line_hashes", hashes) }
             .put("size_bytes", stat.sizeBytes).put("offset_bytes", offset).put("bytes_read", consumed)
             .put("next_offset_bytes", nextOffset).put("content", content)
             .put("start_line", line ?: JSONObject.NULL).put("next_line", line?.plus(newlines) ?: JSONObject.NULL)
@@ -256,27 +277,11 @@ class AgentFileOperations(private val backend: FileToolBackend) {
         var working = originalBytes.toString(Charsets.UTF_8)
         var totalReplacements = 0
         edits.forEach { spec ->
-            var count = 0
-            var position = 0
-            while (true) {
-                backend.checkActive()
-                val found = working.indexOf(spec.oldText, position)
-                if (found < 0) break
-                count++
-                if ((!spec.replaceAll || retrying || revisionRefreshed) && count > 1) {
-                    throw FileToolException("AMBIGUOUS_MATCH", "old_text 命中多处，请提供更多上下文或明确 replace_all=true")
-                }
-                position = found + spec.oldText.length
-            }
-            if (count == 0) {
-                if (revisionRefreshed && totalReplacements == 0) {
-                    throw FileToolException("FILE_CHANGED", "文件已变化且 old_text 不再匹配，请重新读取后编辑")
-                }
-                throw FileToolException("MATCH_NOT_FOUND", "未找到 old_text，文件未修改；请重新读取并使用原文")
-            }
-            val estimatedChars = working.length.toLong() + count.toLong() * (spec.newText.length - spec.oldText.length)
-            if (estimatedChars > MAX_EDIT_BYTES) throw FileToolException("CONTENT_TOO_LARGE", "替换后的文本超过编辑大小限制")
-            working = working.replace(spec.oldText, spec.newText)
+            val (next, count) = FileEditMatcher.apply(
+                working, spec, retrying || revisionRefreshed, revisionRefreshed && totalReplacements == 0,
+                MAX_EDIT_BYTES.toInt(), backend::checkActive,
+            )
+            working = next
             totalReplacements += count
         }
         val replacement = encodeBounded(working)

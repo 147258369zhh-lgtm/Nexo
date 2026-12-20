@@ -49,6 +49,25 @@ class AgentContextSessionStateTest {
         .put(JSONObject().put("role", "assistant").put("content", "第二项已完成".repeat(300)))
         .put(JSONObject().put("role", "user").put("content", "当前待完成请求"))
 
+    @Test fun taskBoundaryFoldsOnlyOldResultsAndCommitsOnce() {
+        val source = history()
+        for (id in listOf("previous", "current")) {
+            val function = JSONObject().put("name", "read_file").put("arguments", "{}")
+            val call = JSONObject().put("id", id).put("type", "function").put("function", function)
+            source.put(JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(call)))
+            source.put(JSONObject().put("role", "tool").put("tool_call_id", id).put("content", id.repeat(900)))
+        }
+        val host = Host()
+        val session = AgentContextSession(model(), source, 0, host)
+        session.compactCompletedTask()
+        assertTrue(source.getJSONObject(6).getString("content").contains("微压缩"))
+        assertEquals("current".repeat(900), source.getJSONObject(8).getString("content"))
+        assertEquals("当前待完成请求", source.getJSONObject(4).getString("content"))
+        session.compactCompletedTask()
+        assertEquals(1, host.snapshots.size)
+        assertEquals("MICRO_COMPACTED", host.updates.last().reasonCode)
+    }
+
     @Test fun stopDuringTokenCountDoesNotFallBackToLocalEstimation() {
         val stop = io.github.mangi.nexo.agent.runtime.AgentRunCancelledException()
         val host = Host(estimateFailure = stop)

@@ -217,6 +217,13 @@ open class RunLifecycle(
         check(modelBudget == null) { "MODEL_BUDGET_ALREADY_BOUND" }
         modelBudget = port
     }
+    private val credentials = RunResourceScope { aborted ?: AgentRunCancelledException() }
+
+    fun onCredentialCleanup(revoke: () -> Unit) { credentials.register(revoke) }
+    fun closeCredentials() = credentials.close()
+    val credentialsActive: Boolean get() = !credentials.isClosed && !isCancelled &&
+        instructionParent?.credentialsActive != false
+
     private val resources = RunResourceScope { aborted ?: AgentRunCancelledException() }
     private val approvalObservers = CopyOnWriteArraySet<(RunApprovalChange) -> Unit>()
     private val approvals = ConcurrentHashMap.newKeySet<String>()
@@ -407,6 +414,7 @@ open class RunLifecycle(
             pauseDeferred.also { pauseDeferred = null }
         }
         gate?.complete(Unit)
+        closeCredentials()
         resources.close()
     }
 
@@ -422,6 +430,7 @@ open class RunLifecycle(
             pauseDeferred.also { pauseDeferred = null }
         }
         gate?.complete(Unit)
+        closeCredentials()
         resources.close()
     }
 

@@ -110,7 +110,12 @@ object PromptAssembler {
             addAll(grouped["continuation"].orEmpty())
         }
         val wanted = resolved.recommendedTools.withIndex().associate { it.value to it.index }
-        val tools = if (wanted.isEmpty()) permitted else JSONArray((0 until permitted.length())
+        // Prefer presets when constructing a fixed catalog. A live discovery prefix already has a
+        // publication order and subsequent recommendations may only extend it at the end.
+        val discovery = (0 until permitted.length()).any {
+            permitted.optJSONObject(it)?.optJSONObject("function")?.optString("name") == "tool_activate"
+        }
+        val tools = if (wanted.isEmpty() || discovery) permitted else JSONArray((0 until permitted.length())
             .map(permitted::getJSONObject).sortedBy { wanted[it.optJSONObject("function")?.optString("name")] ?: Int.MAX_VALUE })
         val missing = wanted.keys - (0 until tools.length()).mapNotNull {
             tools.optJSONObject(it)?.optJSONObject("function")?.optString("name")

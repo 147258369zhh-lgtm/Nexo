@@ -223,7 +223,12 @@ class SubagentDurableExecutionTest {
                 if (++calls == 1) out.put("content", "").put("finish_reason", "tool_calls").put("tool_calls", JSONArray(
                     """[{"id":"read","type":"function","function":{"name":"conversation_history","arguments":"{}"}}]"""))
                 else {
-                    val text = request.messages.getJSONObject(request.messages.length() - 1).getString("content")
+                    val tail = request.messages.getJSONObject(request.messages.length() - 1)
+                    assertTrue(tail.getBoolean(io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER))
+                    assertTrue(tail.getString("content").contains("Meter ctx="))
+                    val receipt = request.messages.getJSONObject(request.messages.length() - 2)
+                    assertEquals("read", receipt.getString("tool_call_id"))
+                    val text = receipt.getString("content")
                     assertEquals(1, JSONObject(text).getInt("total_messages"))
                     out.put("content", "public-child").put("finish_reason", "stop")
                 }

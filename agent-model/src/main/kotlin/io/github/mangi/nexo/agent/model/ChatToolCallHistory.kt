@@ -45,6 +45,28 @@ internal object ChatToolCallHistory {
         }
     }
 
+    /** Mistral accepts exactly nine ASCII alphanumerics. Reserve legal IDs before allocating new ones. */
+    fun projectMistralIds(messages: JSONArray) {
+        val reserved = referencedIds(messages).toMutableSet()
+        val legal = Regex("[A-Za-z0-9]{9}")
+        var sequence = 0
+        for (index in 0 until messages.length()) {
+            val assistant = messages.optJSONObject(index) ?: continue
+            if (assistant.optString("role") != "assistant") continue
+            val calls = assistant.optJSONArray("tool_calls") ?: continue
+            val pairs = completeBatch(messages, index, calls) ?: continue
+            for (pair in pairs) {
+                if (legal.matches(pair.id)) continue
+                var id: String
+                do {
+                    id = "n" + (sequence++).toString(36).padStart(8, '0')
+                } while (!reserved.add(id))
+                pair.call.put("id", id)
+                pair.result.put("tool_call_id", id)
+            }
+        }
+    }
+
     private fun completeBatch(
         messages: JSONArray,
         assistantIndex: Int,

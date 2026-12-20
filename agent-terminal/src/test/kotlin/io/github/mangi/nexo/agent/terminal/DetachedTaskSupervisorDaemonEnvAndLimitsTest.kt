@@ -101,9 +101,11 @@ class DetachedTaskSupervisorDaemonEnvAndLimitsTest {
         )
         assertFalse("Chroot daemon payload must omit ulimit -t", daemonPayload.contains("ulimit -t"))
         assertTrue(daemonPayload.contains("NEXO_CLI_URL=http://127.0.0.1:41234"))
-        assertTrue(daemonPayload.contains("NEXO_CLI_TOKEN=tok-daemon-abc"))
+        assertTrue(daemonPayload.contains("read -r NEXO_CLI_TOKEN"))
+        assertFalse(daemonPayload.contains("tok-daemon-abc"))
         assertTrue(daemonPayload.contains("NEXO_OPENAI_BASE_URL=http://127.0.0.1:41234/v1"))
-        assertTrue(daemonPayload.contains("NEXO_OPENAI_API_KEY=tok-daemon-abc"))
+        assertTrue(daemonPayload.contains("read -r NEXO_OPENAI_API_KEY"))
+        assertFalse(daemonPayload.contains("tok-daemon-abc"))
     }
 
     @Test
@@ -158,7 +160,8 @@ class DetachedTaskSupervisorDaemonEnvAndLimitsTest {
         assertNotNull(prootPayload)
         assertFalse("PRoot user daemon must NOT include ulimit -t", prootPayload!!.contains("ulimit -t"))
         assertTrue(prootPayload.contains("NEXO_CLI_URL=http://127.0.0.1:45555"))
-        assertTrue(prootPayload.contains("NEXO_CLI_TOKEN=scoped-daemon-token"))
+        assertTrue(prootPayload.contains("read -r NEXO_CLI_TOKEN"))
+        assertFalse(prootPayload.contains("scoped-daemon-token"))
         assertTrue(prootPayload.contains("NEXO_OPENAI_BASE_URL=http://127.0.0.1:45555/v1"))
         assertFalse(prootPayload.contains("/evil.so"))
 
@@ -181,7 +184,8 @@ class DetachedTaskSupervisorDaemonEnvAndLimitsTest {
         assertNotNull(chrootRawPayload)
         assertFalse("Chroot raw daemon must NOT include ulimit -t", chrootRawPayload!!.contains("ulimit -t"))
         assertTrue(chrootRawPayload.contains("NEXO_CLI_URL=http://127.0.0.1:45555"))
-        assertTrue(chrootRawPayload.contains("NEXO_CLI_TOKEN=scoped-daemon-token"))
+        assertTrue(chrootRawPayload.contains("read -r NEXO_CLI_TOKEN"))
+        assertFalse(chrootRawPayload.contains("scoped-daemon-token"))
 
         // Android raw daemon path exports CLI env cleanly
         val androidRawPayload = chrootSupervisor.buildRawPayload(
@@ -193,7 +197,12 @@ class DetachedTaskSupervisorDaemonEnvAndLimitsTest {
         )
         assertNotNull(androidRawPayload)
         assertTrue(androidRawPayload!!.contains("export NEXO_CLI_URL="))
-        assertTrue(androidRawPayload.contains("export NEXO_CLI_TOKEN="))
+        assertFalse(androidRawPayload.contains("scoped-daemon-token"))
+        val builder = ProcessBuilder("sh", "-c", androidRawPayload)
+        BridgeEnvironment(safeEnv).inject(builder)
+        assertTrue(builder.environment()["NEXO_CLI_TOKEN"] == "scoped-daemon-token")
+        assertTrue(builder.environment()["NEXO_OPENAI_API_KEY"] == "scoped-daemon-token")
+        assertFalse(builder.command().any { it.contains("scoped-daemon-token") })
     }
 
     private fun assertEqualsTrim(expected: String, actual: String) {

@@ -40,6 +40,31 @@ class ToolResourceGateTest {
         joinAll(first, second)
         assertEquals(listOf(1, 3, 2), order)
     }
+    @Test fun filesystemReadsOverlapAndWritesWaitForAllReaders() = runBlocking {
+        val gate = ToolResourceGate()
+        val release = CompletableDeferred<Unit>()
+        val started = AtomicInteger()
+        val readers = (1..5).map {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                gate.withResource("filesystem", true) {
+                    started.incrementAndGet()
+                    release.await()
+                }
+            }
+        }
+        assertEquals(4, started.get())
+        var wrote = false
+        val writer = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.withResource("filesystem", false) { wrote = true }
+        }
+        assertFalse(wrote)
+        release.complete(Unit)
+        readers.joinAll()
+        writer.join()
+        assertEquals(5, started.get())
+        assertTrue(wrote)
+    }
+
     @Test fun childCannotInheritParentLease() = runBlocking {
         val gate = ToolResourceGate()
         gate.withResource("files", false) {

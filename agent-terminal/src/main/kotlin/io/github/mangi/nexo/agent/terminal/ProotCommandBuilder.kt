@@ -123,12 +123,14 @@ object ProotCommandBuilder {
         if (restrictDirectNetwork) {
             args += "NEXO_NETWORK_ISOLATED=1"
         }
-        extraEnv.forEach { (key, value) ->
+        val bridge = BridgeEnvironment(extraEnv)
+        bridge.publicValues.forEach { (key, value) ->
             if (key.matches(SAFE_ENV_KEY) && key !in FORBIDDEN_GUEST_ENV_KEYS && '\u0000' !in value) {
                 args += "$key=$value"
             }
         }
         if (command != null) args += "NO_COLOR=1"
+        args += bridge.guest()
         args += "/bin/sh"
         if (command != null) args += listOf("-lc", command)
         val hostDirsToPrepare = buildList {
@@ -142,7 +144,7 @@ object ProotCommandBuilder {
         return "[ -x ${shellQuote(proot)} ] && [ -x ${shellQuote(loader)} ] || { echo NEXO_PROOT_UNAVAILABLE >&2; exit 127; }; " +
             "mkdir -p $hostDirsToPrepare || exit 125; " +
             "export PROOT_LOADER=${shellQuote(loader)} PROOT_TMP_DIR=${shellQuote(tempDirectory.absolutePath)} PROOT_NO_SECCOMP=1; " +
-            "unset LD_PRELOAD; " + args.joinToString(" ", transform = ::shellQuote)
+            "unset LD_PRELOAD; " + bridge.wrap(args.joinToString(" ", transform = ::shellQuote))
     }
 
     fun isValidExtraReadOnlyMount(

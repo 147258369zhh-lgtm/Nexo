@@ -25,6 +25,8 @@ internal class NexoCliBridgeServer(
     private val a2aGrantResolver: (suspend (runId: String, toolName: String) -> Boolean)? = null,
     private val openAiProxy: NexoCliOpenAiProxy? = null,
     openAiProxyEnabled: Boolean = true,
+    private val boundaryProvider: () -> io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy =
+        io.github.mangi.nexo.agent.runtime.AgentBoundaryStore::load,
     private val learnedPreferenceResolver: ((ApprovalActionScope) -> Boolean)? = null,
 ) : CliBridgeRuntime(
     registry = registry,
@@ -46,6 +48,8 @@ internal class NexoCliBridgeServer(
     internal fun attachContext(context: Context) {
         appContext = context.applicationContext ?: context
     }
+
+    override fun toolsAllowed(tools: Set<String>): Boolean = tools.all(boundaryProvider()::isAllowed)
 
     override fun learnedPreference(scope: ApprovalActionScope): Boolean =
         learnedPreferenceResolver?.invoke(scope) ?: appContext?.let { ctx ->

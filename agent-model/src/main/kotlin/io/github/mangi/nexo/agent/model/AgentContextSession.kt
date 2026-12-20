@@ -72,6 +72,22 @@ class AgentContextSession(
         )
     }
 
+    /** Called only after the whole batch is journaled. Never force a summary or drop turns here. */
+    fun compactCompletedTask() {
+        val micro = AgentContextMicroCompactor.microCompact(messages, host.currentSystemCount(), keepRecentToolRounds = 1)
+        if (!micro.reduced) return
+        val operation = java.util.UUID.randomUUID().toString()
+        host.emit(ContextCompactionUpdate(operation, ContextCompactionUpdate.PHASE_STARTED, micro.tokensBefore))
+        try {
+            commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, micro.tokensBefore, "MICRO_COMPACTED")
+        } catch (failure: Exception) {
+            if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+            host.checkActive()
+            host.emit(ContextCompactionUpdate(operation, "failed", micro.tokensBefore, reasonCode = "CONTEXT_CHECKPOINT_FAILED"))
+            throw failure
+        }
+    }
+
     suspend fun compact(
         force: Boolean = false,
         final: Boolean = false,

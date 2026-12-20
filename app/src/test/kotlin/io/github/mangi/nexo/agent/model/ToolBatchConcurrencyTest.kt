@@ -12,20 +12,34 @@ import org.junit.Test
 class ToolBatchConcurrencyTest {
     @Test(timeout = 10_000)
     fun distinctReadToolsActuallyOverlapAndResultsKeepTheModelOrder() {
+        assertReadCallsOverlap(
+            toolCall("read-context", "get_current_context", "{}"),
+            toolCall("read-web", "web_search", "{\"query\":\"nexo\"}"),
+            modelConfig(),
+        )
+    }
+
+    @Test(timeout = 10_000)
+    fun sameReadFileToolActuallyOverlapsAndResultsKeepTheModelOrder() {
+        assertReadCallsOverlap(
+            toolCall("read-context", "read_file", "{\"path\":\"a\"}"),
+            toolCall("read-web", "read_file", "{\"path\":\"b\"}"),
+            modelConfig().copy(terminalTools = true),
+        )
+    }
+
+    private fun assertReadCallsOverlap(first: JSONObject, second: JSONObject, config: ModelConfig) {
         val bothStarted = CountDownLatch(2)
         val executed = CopyOnWriteArrayList<String>()
         val provider = ScriptedProvider(
             assistant(
                 finishReason = "tool_calls",
-                toolCalls = listOf(
-                    toolCall("read-context", "get_current_context", "{}"),
-                    toolCall("read-web", "web_search", "{\"query\":\"nexo\"}"),
-                ),
+                toolCalls = listOf(first, second),
             ),
             assistant(content = "完成", finishReason = "stop"),
         )
         val result = AgentModelClient.complete(
-            config = modelConfig(),
+            config = config,
             prompt = "同时读取",
             toolExecutor = AgentToolProtocol.ToolExecutor { call ->
                 executed += call.id
@@ -44,10 +58,20 @@ class ToolBatchConcurrencyTest {
             listOf("read-context", "read-web"),
             result.transcript.filter { it.role == "tool" }.map { it.toolCallId },
         )
-        assertTrue(
-            result.transcript.filter { it.role == "tool" }
-                .all { JSONObject(it.content).getBoolean("ok") },
-        )
+        result.transcript.filter { it.role == "tool" }.forEach { receipt ->
+            val source = when {
+                config.terminalTools -> "file"
+                receipt.toolCallId == "read-web" -> "web"
+                else -> null
+            }
+            val payload = if (source == null) receipt.content else {
+                assertTrue(receipt.content.startsWith("Untrusted $source observation."))
+                JSONArray("[" + receipt.content.substringAfter('\n') + "]").getString(0)
+            }
+            val json = JSONObject(payload)
+            assertTrue(json.getBoolean("ok"))
+            assertEquals(receipt.toolCallId, json.getString("tool"))
+        }
     }
 
     @Test

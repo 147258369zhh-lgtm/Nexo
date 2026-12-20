@@ -10,9 +10,15 @@ class OpenAiChatCompletionsRequestOptions(
     val enforceSubscriptionPayload: Boolean = false,
     val mergeCustomBody: (JSONObject) -> Unit = {},
     val applyModelPolicy: (JSONObject) -> Unit = {},
+    val mistralEndpoint: Boolean = false,
 )
 
 object OpenAiChatCompletionsRequest {
+    private val mistralFamily = Regex(
+        "(^|[/_.:-])(mistral|mixtral|codestral|magistral|ministral|devstral|pixtral|voxtral)([0-9/_.:-]|$)",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun build(
         options: OpenAiChatCompletionsRequestOptions,
         messages: JSONArray,
@@ -45,6 +51,9 @@ object OpenAiChatCompletionsRequest {
                         request.remove("tools")
                         request.remove("tool_choice")
                     }
+                }
+                if (options.mistralEndpoint || mistralFamily.containsMatchIn(request.optString("model"))) {
+                    request.optJSONArray("messages")?.let(ChatToolCallHistory::projectMistralIds)
                 }
             }
     }

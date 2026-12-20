@@ -380,6 +380,7 @@ internal class AgentRuntimeRunExecutor(
                 archivedEvents, entrySurfaceGuard, checkpointRecorder,
             )
         } finally {
+            runController.closeCredentials()
             toolResources.retainAll(toolsBinding, guiRun, browserBinding, executionDeadline)
             MemoryAutomationCapture.activeRuns.decrementAndGet()
             cleanupStop = toolResources.cleanup(

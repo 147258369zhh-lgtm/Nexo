@@ -9,7 +9,7 @@ object ResponsesRequestBuilder {
         messages: JSONArray,
         tools: JSONArray,
     ): JSONObject {
-        val sanitized = if (config.supportsTools) AgentToolSchema.sanitizeFunctionCatalog(tools) else JSONArray()
+        val sanitized = if (config.supportsTools) ProviderToolSchemas.projectUnionTypes(AgentToolSchema.sanitizeFunctionCatalog(tools)) else JSONArray()
         return OpenAiResponsesRequest.build(
             options = OpenAiResponsesRequestOptions(
                 model = config.model,

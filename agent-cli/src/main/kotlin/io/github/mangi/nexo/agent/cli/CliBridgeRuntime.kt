@@ -7,7 +7,6 @@ import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeCommand
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRegistry
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRequest
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeResponse
-import io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalItem
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyDecision
@@ -32,6 +31,7 @@ abstract class CliBridgeRuntime protected constructor(
     approvalRecorder: ((CliBridgeRequest, PolicyDecision.AskUser) -> String)?,
     approvalTtlMs: Long,
 ) : AutoCloseable {
+    protected open fun toolsAllowed(tools: Set<String>): Boolean = true
     protected abstract val proxy: NexoCliOpenAiProxy
     protected abstract fun learnedPreference(scope: ApprovalActionScope): Boolean
     protected abstract suspend fun persistApproval(item: PendingApprovalItem)
@@ -40,7 +40,7 @@ abstract class CliBridgeRuntime protected constructor(
     private val sessions = CliTokenSessions(::resolveLiveA2aGrant)
     private val approvals = CliApprovalPolicy(
         sessions, permissionModeProvider, loadProtectedPackages, protectedPackagesUnavailable,
-        canonicalDigest, ::learnedPreference, approvalRecorder, approvalTtlMs, ::persistApproval,
+        canonicalDigest, ::learnedPreference, approvalRecorder, approvalTtlMs, ::persistApproval, ::toolsAllowed,
     )
     private val listener = CliLoopbackServer(::handleClient)
     val defaultToken: String get() = sessions.defaultToken
@@ -56,7 +56,17 @@ abstract class CliBridgeRuntime protected constructor(
         sessionKey: String? = null,
         a2aPeerId: String? = null,
         a2aPeerAllowedTools: Set<String>? = null,
-    ): String = sessions.issueScopedToken(origin, runId, sessionKey, a2aPeerId, a2aPeerAllowedTools)
+        boundary: CliRunBoundary? = null,
+    ): String {
+        val token = sessions.issueScopedToken(origin, runId, sessionKey, a2aPeerId, a2aPeerAllowedTools, boundary)
+        try {
+            boundary?.onFinish?.invoke { revokeToken(token) }
+        } catch (error: Throwable) {
+            revokeToken(token)
+            throw error
+        }
+        return token
+    }
 
     fun revokeToken(token: String) = sessions.revokeToken(token)
 
@@ -67,6 +77,7 @@ abstract class CliBridgeRuntime protected constructor(
         a2aPeerId: String? = null,
         a2aPeerAllowedTools: Set<String>? = null,
         includeOpenAiEnv: Boolean = openAiProxyEnabled,
+        boundary: CliRunBoundary? = null,
     ): Map<String, String> {
         val url = start()
         val token = if (
@@ -74,7 +85,7 @@ abstract class CliBridgeRuntime protected constructor(
             runId == null &&
             sessionKey == null &&
             a2aPeerId == null &&
-            a2aPeerAllowedTools == null
+            a2aPeerAllowedTools == null && boundary == null
         ) {
             defaultToken
         } else {
@@ -83,7 +94,7 @@ abstract class CliBridgeRuntime protected constructor(
                 runId = runId,
                 sessionKey = sessionKey,
                 a2aPeerId = a2aPeerId,
-                a2aPeerAllowedTools = a2aPeerAllowedTools,
+                a2aPeerAllowedTools = a2aPeerAllowedTools, boundary = boundary,
             )
         }
         return buildMap {
@@ -99,7 +110,10 @@ abstract class CliBridgeRuntime protected constructor(
         }
     }
 
-    override fun close() = listener.close()
+    override fun close() {
+        sessions.revokeAllScoped()
+        listener.close()
+    }
 
     private suspend fun handleClient(parsed: CliHttpRequestReader.Request): OpenAiProxyReply {
         val binding = sessions.authenticate(parsed.headers["authorization"])
@@ -138,6 +152,8 @@ abstract class CliBridgeRuntime protected constructor(
             namespace = namespace,
             action = action,
             origin = binding.origin,
+            args = mapOf("body_digest" to java.security.MessageDigest.getInstance("SHA-256")
+                .digest(rawBody.toByteArray()).joinToString("") { "%02x".format(it) }),
             runId = binding.runId,
             sessionKey = binding.sessionKey,
         )
@@ -168,14 +184,7 @@ abstract class CliBridgeRuntime protected constructor(
             CliBridgeResponse.EXIT_NOT_FOUND,
         )
         val commandMeta = handler.commands().firstOrNull { it.action == request.action }
-            ?: CliBridgeCommand(
-                namespace = request.namespace,
-                action = request.action,
-                summary = "Execute ${request.fullCommandName}",
-                effectClass = EffectClass.HIGH_RISK,
-                policyRisk = PolicyRisk.HIGH_RISK_IRREVERSIBLE,
-                dataSensitivity = DataSensitivity.NORMAL,
-            )
+            ?: return CliProtocol.error(404, "UNKNOWN_ACTION", "Unsupported CLI action", CliBridgeResponse.EXIT_NOT_FOUND)
 
         return approvals.authorize(binding, request, commandMeta, proxy = false) {
             val response = CliProtocol.execute(handler, request, timeoutMs)

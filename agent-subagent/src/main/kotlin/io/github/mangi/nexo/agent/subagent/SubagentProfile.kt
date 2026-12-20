@@ -11,6 +11,7 @@ import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
+@kotlinx.serialization.Serializable
 data class SubagentModelRequirements(
     val prefersReasoning: Boolean = false,
     val prefersStructuredOutput: Boolean = false,
@@ -23,6 +24,7 @@ data class SubagentModelRequirements(
  * 所有 Subagent 均剥夺 `subagent` / `subagent_profile` 自身（禁止递归派发与自修改）
  * 以及独占式物理屏幕 GUI 与交互式浏览器工具，确保多个 Subagent 并发运行时互不干扰。
  */
+@kotlinx.serialization.Serializable
 data class SubagentProfile(
     val name: String,
     val summary: String,

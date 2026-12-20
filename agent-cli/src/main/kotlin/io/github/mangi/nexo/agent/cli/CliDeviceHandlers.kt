@@ -159,7 +159,7 @@ class CalendarCliBridgeHandler(
                 request.args["days"]?.toIntOrNull()?.let { args.put("days", it.coerceIn(1, 365)) }
                 request.args["start_time"]?.let { args.put("start_time", it) }
                 request.args["end_time"]?.let { args.put("end_time", it) }
-                dispatch("search_calendar", args, request.runId, "CALENDAR_SEARCH_FAILED")
+                dispatch("search_calendar_events", args, request.runId, "CALENDAR_SEARCH_FAILED")
             }
 
             "read" -> {
@@ -217,7 +217,7 @@ class PersonalCliBridgeHandler(
         "location" to ("get_current_location" to "Read latest cached device location (PRIVATE_READ_ONLY)"),
         "contacts" to ("search_contacts" to "Search device contacts (PRIVATE_READ_ONLY)"),
         "messages" to ("search_messages" to "Search device messages (PRIVATE_READ_ONLY)"),
-        "calls" to ("search_calls" to "Search device call logs (PRIVATE_READ_ONLY)"),
+        "calls" to ("search_call_history" to "Search device call logs (PRIVATE_READ_ONLY)"),
         "files" to ("search_files" to "Search indexed personal files (PRIVATE_READ_ONLY)"),
         "downloads" to ("search_downloads" to "Search device downloads (PRIVATE_READ_ONLY)"),
         "bills" to ("search_bills" to "Search personal bills and invoices (PRIVATE_READ_ONLY)"),

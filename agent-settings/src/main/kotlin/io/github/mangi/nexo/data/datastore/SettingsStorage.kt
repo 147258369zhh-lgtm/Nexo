@@ -45,6 +45,18 @@ internal val settingsJson = Json {
 }
 
 abstract class SettingsStorage : LinuxSettingsStorage {
+    private val cliFirstKey = booleanPreferencesKey("agent_cli_first_v1")
+
+    suspend fun cliFirstEnabled(): Boolean {
+        ensureInitialized()
+        return dataStore.data.first()[cliFirstKey] ?: false
+    }
+
+    suspend fun setCliFirstEnabled(enabled: Boolean) {
+        ensureInitialized()
+        dataStore.edit { it[cliFirstKey] = enabled }
+    }
+
     private val SPEECH_SETTINGS = stringPreferencesKey("speech_settings_v1")
     private val SPEECH_SETTINGS_REVISION = longPreferencesKey("speech_settings_revision_v1")
     private val WEB_TOOLS_SETTINGS = stringPreferencesKey("web_tools_settings_v1")

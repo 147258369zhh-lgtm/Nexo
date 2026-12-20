@@ -30,6 +30,36 @@ object ProviderToolSchemas {
         }
     }
 
+    fun projectUnionTypes(tools: JSONArray): JSONArray {
+        for (index in 0 until tools.length()) {
+            val schema = tools.optJSONObject(index)?.optJSONObject("function")?.optJSONObject("parameters") ?: continue
+            projectSchema(schema)
+        }
+        return tools
+    }
+
+    private fun projectSchema(schema: JSONObject) {
+        val types = schema.optJSONArray("type")
+        if (types != null && types.length() > 0 && !schema.has("anyOf")) {
+            val variants = JSONArray()
+            for (index in 0 until types.length()) {
+                val type = types.opt(index)
+                if (type !is String || type.isBlank()) return
+                variants.put(JSONObject().put("type", type))
+            }
+            schema.remove("type")
+            schema.put("anyOf", variants)
+        }
+        schema.optJSONObject("properties")?.let { properties ->
+            properties.keys().forEach { key -> properties.optJSONObject(key)?.let(::projectSchema) }
+        }
+        schema.optJSONObject("items")?.let(::projectSchema)
+        for (keyword in listOf("oneOf", "anyOf", "allOf")) {
+            val variants = schema.optJSONArray(keyword) ?: continue
+            for (index in 0 until variants.length()) variants.optJSONObject(index)?.let(::projectSchema)
+        }
+    }
+
     private fun validSchema(schema: JSONObject, requireObjectRoot: Boolean = false): Boolean {
         if (requireObjectRoot && schema.optString("type") != "object") return false
 

@@ -199,20 +199,27 @@ class NexoLazyToolCatalog(
 
     fun localSchemas(fullCatalog: JSONArray, recommended: Collection<String> = emptyList(),
         capabilities: ToolCapabilityFacts? = null, compact: Boolean = false): JSONArray {
-        val ids = activeToolIds(capabilities).toMutableSet()
+        val ids = linkedSetOf<String>()
         val currentInitialIds = initialSelection(recommended, compact)
+        val activated = activeToolIds(capabilities)
         if (now() < validUntil) currentInitialIds.forEach { id ->
             if (id !in ids && denial(id, capabilities) == null) {
                 ids.add(id)
             }
         }
+        // Reserve slots before the first activation. The bounded active set always fits at the tail.
+        val selectedIds = if (compact) ids.take(MAX_COMPACT_SCHEMAS - MAX_ACTIVE_TOOLS).toMutableSet() else ids
+        selectedIds.addAll(activated)
         return JSONArray().also { selected ->
+            val schemasByName = linkedMapOf<String, JSONObject>()
             for (index in 0 until fullCatalog.length()) {
                 val schema = fullCatalog.optJSONObject(index) ?: continue
                 val name = schema.optJSONObject("function")?.optString("name").orEmpty()
-                if (ids.remove(name)) selected.put(JSONObject(schema.toString()))
+                if (name.isNotBlank()) schemasByName.putIfAbsent(name, schema)
             }
-            ids.forEach { id -> externalSchema(id)?.let { selected.put(JSONObject(it.toString())) } }
+            selectedIds.forEach { id ->
+                (schemasByName[id] ?: externalSchema(id))?.let { selected.put(JSONObject(it.toString())) }
+            }
         }
     }
 
@@ -439,6 +446,8 @@ class NexoLazyToolCatalog(
         const val DEFAULT_SEARCH_LIMIT = 8
         const val MAX_SEARCH_LIMIT = 20
         const val MAX_ACTIVE_TOOLS = 16
+        // Leave room for the three discovery operations under a 64-tool provider limit.
+        const val MAX_COMPACT_SCHEMAS = 61
         val GUI_COMPANION_TOOLS = listOf(
             "observe_screen", "tap_element", "tap", "type_text", "press_key",
             "scroll", "present_to_user", "release_gui",

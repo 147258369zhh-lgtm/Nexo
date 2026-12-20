@@ -28,6 +28,7 @@ import io.github.mangi.nexo.agent.memory.MemorySearchTool
 import io.github.mangi.nexo.agent.memory.TaskMemoryContextLoader
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
 import io.github.mangi.nexo.agent.model.AgentConversationToolCatalog
+import io.github.mangi.nexo.agent.model.FreeHandTools
 import io.github.mangi.nexo.agent.model.ModelConfig
 import io.github.mangi.nexo.agent.model.AgentToolProtocol
 import io.github.mangi.nexo.agent.model.AgentRunBudgetGuard
@@ -267,6 +268,9 @@ internal class RunToolRouter(
         for (i in 0 until externalTools.length()) tools.put(externalTools.getJSONObject(i))
         if (subagentAllowed()) AgentSubagentToolCatalog.appendSchemas(tools, maxParallelAgents = env.subagentParallelism)
         if (historyTool != null) tools.put(AgentConversationToolCatalog.schema())
+        if (request.operation in setOf(AgentRuntimeWire.OP_CHAT, AgentRuntimeWire.OP_RESUME_INPUT)) {
+            tools.put(FreeHandTools.schema())
+        }
         if (env.characterMemoryTools != null && env.memoryEnabled) CharacterMemoryTools.appendSchemas(tools)
         if (env.memoryToolAvailable("memory_search")) tools.put(MemorySearchTool.schema())
         plugin2Tools.values.forEach { entry ->
@@ -291,6 +295,7 @@ internal class RunToolRouter(
 
     private fun visibleToRun(name: String): Boolean {
         if (env.simpleChatMode) return false
+        if (name == FreeHandTools.COMPACT && !FreeHandTools.strong(env.currentModel.get())) return false
         val plugin = plugin2Tools[name]
         return env.memoryToolAvailable(name) && runHosts.isAvailable(name) &&
             (plugin == null || Plugin2ToolCatalog.isCurrent(plugin, plugin2Runtime.store))
@@ -378,6 +383,7 @@ internal class RunToolRouter(
 
     private val subagentExecutor = SubagentExecutor(
         conversationKey = browserKey,
+        sessionPersistence = io.github.mangi.nexo.agent.subagent.SubagentSqlitePersistence.get(appContext),
         parentController = runController,
         promptScope = env.promptScope,
         configProvider = { profileName, explicitProviderId, explicitModelId, explicitReasoningEffort, estimatedInputTokens ->
@@ -576,6 +582,10 @@ internal class RunToolRouter(
             } else {
                 onDispatch(call, "subagent"); subagentExecutor.execute(call.round, call)
             }
+        }
+        if (call.name == FreeHandTools.COMPACT) {
+            onDispatch(call, "context")
+            return FreeHandTools.request(env.currentModel.get())
         }
         if (call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
             onDispatch(call, "conversation-history"); return historyTool.execute(call)

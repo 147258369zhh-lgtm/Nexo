@@ -27,6 +27,13 @@ class AgentRunController(
 
     @Volatile var approvalPolicy: io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot? = null
         private set
+    @Volatile var delegatedToolAllowed: ((String) -> Boolean)? = null
+    fun allowsCliTool(name: String): Boolean =
+        !isOnDeviceOnly && credentialsActive && approvalPolicy?.toolPolicy?.isAllowed(name) != false &&
+            delegatedToolAllowed?.invoke(name) != false && instructionParent?.allowsCliTool(name) != false
+
+    val cliPolicy: io.github.zhh_lgtm.nexo.approval.RunPolicySnapshot? get() = approvalPolicy ?: instructionParent?.approvalPolicy
+
     val isLocalFullAccess: Boolean
         get() = !isRemoteA2AInbound &&
             (approvalPolicy?.currentMode == io.github.zhh_lgtm.nexo.approval.AgentPermissionMode.FULL_ACCESS ||

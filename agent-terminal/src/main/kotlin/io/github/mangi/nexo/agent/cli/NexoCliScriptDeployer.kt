@@ -13,7 +13,7 @@ import java.io.File
  */
 object NexoCliScriptDeployer {
     const val GUEST_CLI_PATH: String = "/usr/local/bin/nexo"
-    const val SCRIPT_VERSION: String = "4"
+    const val SCRIPT_VERSION: String = "5"
     private const val VERSION_TAG: String = "# nexo-cli-version=$SCRIPT_VERSION"
 
     fun renderPosixScript(): String = """
@@ -386,9 +386,9 @@ nexo_body="{\"namespace\":\"$(nexo_json_escape "${'$'}nexo_ns")\",\"action\":\"$
 nexo_tmp_hdr=$(mktemp /tmp/nexo-cli-hdr.XXXXXX)
 nexo_tmp_out=$(mktemp /tmp/nexo-cli-out.XXXXXX)
 trap 'rm -f "${'$'}nexo_tmp_hdr" "${'$'}nexo_tmp_out"' EXIT
-curl -sS --max-time "$((nexo_timeout + 5))" -D "${'$'}nexo_tmp_hdr" -o "${'$'}nexo_tmp_out" \
+printf 'Authorization: Bearer %s\n' "${'$'}NEXO_CLI_TOKEN" | curl -sS --max-time "$((nexo_timeout + 5))" -D "${'$'}nexo_tmp_hdr" -o "${'$'}nexo_tmp_out" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${'$'}NEXO_CLI_TOKEN" \
+  -H @- \
   -H "X-Nexo-Timeout-Sec: ${'$'}nexo_timeout" \
   -X POST --data "${'$'}nexo_body" "${'$'}{NEXO_CLI_URL%/}/v1/invoke" || {
     printf '{"ok":false,"exit_code":1,"error_code":"CLI_BRIDGE_IO","message":"curl request failed"}\n'

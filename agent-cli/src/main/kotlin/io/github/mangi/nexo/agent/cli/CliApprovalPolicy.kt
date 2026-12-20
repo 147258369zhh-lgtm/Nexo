@@ -26,6 +26,7 @@ internal class CliApprovalPolicy(
     private val approvalRecorder: ((CliBridgeRequest, PolicyDecision.AskUser) -> String)?,
     private val approvalTtlMs: Long,
     private val persist: suspend (PendingApprovalItem) -> Unit,
+    private val globalAllows: (Set<String>) -> Boolean,
 ) {
     suspend fun authorize(
         binding: CliTokenBinding,
@@ -34,7 +35,17 @@ internal class CliApprovalPolicy(
         proxy: Boolean,
         execute: suspend () -> OpenAiProxyReply,
     ): OpenAiProxyReply {
-        val activeMode = permissionModeProvider()
+        val boundary = binding.boundary
+        val tools = CliCommandBoundary.tools(request)
+        fun allowed() = sessions.active(binding) && globalAllows(tools) &&
+            (boundary == null || tools.all(boundary.allows))
+        fun deny() = if (proxy) NexoCliOpenAiProxy.openAiError(
+            403, "policy_denied", "CLI_BOUNDARY_DENIED", "CLI call outside active Run boundary",
+            exitCode = CliBridgeResponse.EXIT_POLICY_DENIED,
+        ) else CliProtocol.error(403, "CLI_BOUNDARY_DENIED", "CLI call outside active Run boundary",
+            CliBridgeResponse.EXIT_POLICY_DENIED)
+        if (!allowed()) return deny()
+        val activeMode = stricter(permissionModeProvider(), boundary?.mode?.invoke())
         val protectedPackages = loadProtectedPackages()
         if (protectedPackages == null) {
             val denied = protectedPackagesUnavailable
@@ -44,6 +55,7 @@ internal class CliApprovalPolicy(
             }
             return CliProtocol.error(403, denied.reasonCode, denied.message, CliBridgeResponse.EXIT_POLICY_DENIED)
         }
+        val wasSensitive = sessions.sensitive(binding)
         val policyRequest = sessions.buildPolicyRequest(binding, request, command, protectedPackages)
         val rawDecision = PolicyEngine.evaluate(policyRequest, activeMode)
         val effectiveRunId = resolveEffectiveRunId(binding, request)
@@ -59,7 +71,14 @@ internal class CliApprovalPolicy(
             rawDecision
         }
         return when (decision) {
-            is PolicyDecision.Allow -> execute()
+            is PolicyDecision.Allow -> {
+                // A suspended lookup must never outlive a cancellation, restriction or new private read.
+                val peerAllowed = sessions.isA2aPeerAllowed(binding, request, command)
+                val currentMode = permissionModeProvider()
+                if (!peerAllowed || !allowed() || !wasSensitive && sessions.sensitive(binding) ||
+                    stricter(currentMode, boundary?.mode?.invoke()) != activeMode
+                ) deny() else execute()
+            }
             is PolicyDecision.AskUser -> {
                 val approvalId = recordPendingApproval(binding, request, command, policyRequest, decision, argsDigest)
                 if (proxy) {
@@ -76,6 +95,12 @@ internal class CliApprovalPolicy(
                 )
             } else CliProtocol.denied(decision)
         }
+    }
+
+    private fun stricter(a: AgentPermissionMode, b: AgentPermissionMode?): AgentPermissionMode = when {
+        a == AgentPermissionMode.MANUAL_APPROVAL || b == AgentPermissionMode.MANUAL_APPROVAL -> AgentPermissionMode.MANUAL_APPROVAL
+        a == AgentPermissionMode.SMART_APPROVAL || b == AgentPermissionMode.SMART_APPROVAL -> AgentPermissionMode.SMART_APPROVAL
+        else -> a
     }
 
     private fun resolveEffectiveRunId(binding: CliTokenBinding, request: CliBridgeRequest): String =

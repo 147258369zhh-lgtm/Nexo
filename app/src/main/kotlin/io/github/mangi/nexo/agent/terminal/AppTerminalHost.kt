@@ -69,7 +69,7 @@ internal object AppTerminalHost : TerminalHost {
     ): CliShellCallerContext {
         if (controller == null) return CliShellCallerContext()
         val source = controller.executionIdentity?.source ?: controller.recoverySurface
-        val runId = controller.executionIdentity?.runId?.value ?: controller.approvalPolicy?.runId
+        val runId = controller.executionIdentity?.runId?.value ?: controller.cliPolicy?.runId
         val origin = when {
             controller.isRemoteA2AInbound || source == RunSource.A2A_INBOUND -> PolicyOrigin.A2A_REMOTE
             controller.sourcePluginIds.isNotEmpty() -> PolicyOrigin.PLUGIN_DRAFT_CONFIRMED
@@ -78,7 +78,7 @@ internal object AppTerminalHost : TerminalHost {
         }
         val a2aPeerId = if (origin == PolicyOrigin.A2A_REMOTE) controller.recoveryActorId else null
         val a2aAllowedTools = if (origin == PolicyOrigin.A2A_REMOTE) {
-            controller.approvalPolicy?.toolPolicy?.allowedTools?.toSet() ?: emptySet()
+            controller.cliPolicy?.toolPolicy?.allowedTools?.toSet() ?: emptySet()
         } else null
         return CliShellCallerContext(
             origin = origin,
@@ -96,9 +96,21 @@ internal object AppTerminalHost : TerminalHost {
             runId = "plugin2:$pluginId",
         )
 
+    internal fun cliBoundary(controller: AgentRunController?) = controller?.let {
+        io.github.mangi.nexo.agent.cli.CliRunBoundary(
+            active = { it.credentialsActive },
+            allows = it::allowsCliTool,
+            mode = { it.cliPolicy?.currentMode },
+            sensitive = it.dataBoundary::containsSensitiveData,
+            recordPrivateRead = it.dataBoundary::recordCliPrivateRead,
+            onFinish = it::onCredentialCleanup,
+        )
+    }
+
     override fun defaultCliBridgeEnv(): Map<String, String> {
         val ctx = TerminalRuntime.applicationContextOrNull ?: return emptyMap()
-        val caller = resolveCliCallerContext()
+        val controller = RuntimeInvocationScope.controller
+        val caller = resolveCliCallerContext(controller)
         val cliEnv = runCatching {
             NexoCliBridgeServer.ensureStartedForContext(ctx).envForShell(
                 origin = caller.origin,
@@ -106,6 +118,7 @@ internal object AppTerminalHost : TerminalHost {
                 sessionKey = caller.sessionKey,
                 a2aPeerId = caller.a2aPeerId,
                 a2aPeerAllowedTools = caller.a2aPeerAllowedTools,
+                boundary = cliBoundary(controller),
             )
         }.getOrDefault(emptyMap())
         val adbEnv = adbEnv(ctx)
@@ -125,6 +138,7 @@ internal object AppTerminalHost : TerminalHost {
                 sessionKey = caller.sessionKey,
                 a2aPeerId = caller.a2aPeerId,
                 a2aPeerAllowedTools = caller.a2aPeerAllowedTools,
+                boundary = cliBoundary(controller),
             )
         }.getOrDefault(emptyMap())
     }

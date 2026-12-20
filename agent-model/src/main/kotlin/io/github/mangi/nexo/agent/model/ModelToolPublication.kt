@@ -37,7 +37,17 @@ class ModelToolPublication<Capabilities>(
             return publishedTools
         }
         if (hasDiscoveryCatalog) {
-            publishedTools = extensionTools(candidateTools(capabilities))
+            val fresh = extensionTools(candidateTools(capabilities))
+            val byName = (0 until fresh.length()).map(fresh::getJSONObject)
+                .associateBy(::toolName).toMutableMap()
+            publishedTools = JSONArray().also { ordered ->
+                for (index in 0 until publishedTools.length()) {
+                    byName.remove(toolName(publishedTools.getJSONObject(index)))?.let(ordered::put)
+                }
+                for (index in 0 until fresh.length()) {
+                    byName.remove(toolName(fresh.getJSONObject(index)))?.let(ordered::put)
+                }
+            }
             return publishedTools
         }
 
@@ -55,6 +65,20 @@ class ModelToolPublication<Capabilities>(
     }
 
     companion object {
+        fun exceedsToolLimit(built: JSONArray, additional: JSONArray, limit: Int = 64): Boolean {
+            val names = mutableSetOf<String>()
+            for (schemas in listOf(built, additional)) {
+                for (index in 0 until schemas.length()) {
+                    val schema = schemas.optJSONObject(index) ?: continue
+                    if (!ProviderToolSchemas.isPublishable(schema)) continue
+                    val name = toolName(schema) ?: continue
+                    names.add(name)
+                    if (names.size > limit) return true
+                }
+            }
+            return false
+        }
+
         fun candidates(
             built: JSONArray,
             additional: JSONArray,

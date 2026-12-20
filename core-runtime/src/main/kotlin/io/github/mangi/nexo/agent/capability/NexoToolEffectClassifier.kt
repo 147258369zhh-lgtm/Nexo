@@ -42,7 +42,7 @@ object NexoToolEffectClassifier {
         "read_file", "file_sha256", "list_directory", "stat_file", "glob_files", "grep_files",
         "read_image", "recent_notifications", "search_notification_history", "recent_app_activity",
         "app_usage_summary", "get_current_location", "get_device_environment", "get_setting",
-        "memory_search", "conversation_history", "request_user_input",
+        "memory_search", "conversation_history", "context_compact", "request_user_input",
         "knowledge_search", "knowledge_read_section", "knowledge_table_query",
         "project_workspace_status",
         "mail_list_accounts", "mail_check_inbox", "drive_status", "drive_list_folder",

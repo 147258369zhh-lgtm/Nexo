@@ -198,6 +198,9 @@ class AgentLoop<C>(
                 override suspend fun attachToolObservations(round: Int, receipts: List<ToolOutcome>) {
                     appendToolImages(round, receipts)
                     checkRepetitiveToolBatch(receipts)
+                    if (receipts.any { FreeHandTools.requested(it.call, it.result) } && FreeHandTools.strong(config)) {
+                        context.compactCompletedTask()
+                    }
                 }
 
                 override fun unanswered(receipt: ToolOutcome) = UserDecisionBarrier.isUnanswered(receipt.call, receipt.result)
@@ -266,7 +269,7 @@ class AgentLoop<C>(
     ): AgentTurnDriver.Reply<ModelTurn.Reply, AgentToolProtocol.ToolCall> {
         val workflowRound = workflow?.beginModelRound()
         val presentReply = workflowRound?.presentReply != false
-        val refreshedTools = if (purpose.allowsTools && !SignedToolContext.hasPendingResponse(messages)) {
+        val refreshedTools = if (needsToolRefresh(messages, purpose, precedingTools ?: tools)) {
             visibleTools(workflow)
         } else null
         val turn = ModelTurn(

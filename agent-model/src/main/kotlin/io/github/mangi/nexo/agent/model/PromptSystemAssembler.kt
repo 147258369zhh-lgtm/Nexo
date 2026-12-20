@@ -307,8 +307,6 @@ object PromptSystemAssembler {
             )
         }
         roleplayContext?.personaMessage()?.let(messages::put)
-        val live = PlatformCapabilityPrompt.live(runtimeSummary ?: resolvePlatformSummary())
-        messages.put(PromptAssembler.memoryMessage(PromptSource.RECENT, live, pinned = true))
         val composedMemory = memoryContext.enabled && promptInjection.composition != null
         if (composedMemory) addComposedMemory(messages, memoryContext, promptInjection, roleplayContext == null)
         else buildMemorySystemMessage(memoryContext)?.let(messages::put)

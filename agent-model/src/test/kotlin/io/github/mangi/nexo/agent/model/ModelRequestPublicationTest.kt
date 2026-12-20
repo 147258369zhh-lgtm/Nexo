@@ -98,6 +98,40 @@ class ModelRequestPublicationTest {
         assertEquals(1, confirmed)
     }
 
+    @Test fun dynamicTailIsProjectedPerRequestWithoutMutatingHistory() = runBlocking {
+        val sent = mutableListOf<JSONArray>()
+        val control = SimpleModelCallControl()
+        val history = JSONArray().put(JSONObject().put("role", "system").put("content", "stable"))
+            .put(JSONObject().put("role", "user").put("content", "question"))
+        val delegate = object : SuspendingModelProvider<SimpleModelCallControl> {
+            override val id = "test"
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, false, false, false, false, false, false)
+            override suspend fun completeSummary(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit) = completeSuspend(request, runController, onEvent)
+            override fun complete(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse = error("unexpected")
+            override suspend fun completeSuspend(request: ProviderRequest, runController: SimpleModelCallControl,
+                onEvent: (ProviderEvent) -> Unit): ProviderResponse {
+                sent.add(request.messages)
+                return ProviderResponse(JSONObject().put("content", "ok"))
+            }
+        }
+        var tail = "Meter ctx=1%"
+        val provider = AuditedModelProvider(
+            delegate, ModelRequestPublication(1) { _, _ -> }, ResolvedPromptInjection(), PromptRunScope(),
+            "run", false, false, { 70 }, PromptAssemblyAuditStore({ null }) { "test" to JSONObject() }, null,
+            dynamicTail = { tail },
+        )
+        val request = ProviderRequest(config, history, JSONArray())
+        provider.completeSuspend(request, control) {}
+        tail = "Meter ctx=2%"
+        provider.completeSuspend(request, control) {}
+        assertEquals(2, history.length())
+        assertEquals(sent[0].getJSONObject(0).toString(), sent[1].getJSONObject(0).toString())
+        assertEquals("Meter ctx=1%", sent[0].getJSONObject(2).getString("content"))
+        assertEquals("Meter ctx=2%", sent[1].getJSONObject(2).getString("content"))
+    }
+
     @Test fun unpublishedCallsNeverReachTheLiveGateOrDiscovery() = runBlocking {
         val publication = ModelRequestPublication(1) { _, _ -> }
         val guarded = publication.guardedExecutor(

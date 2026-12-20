@@ -43,39 +43,56 @@ object GeminiInteractionsClient {
             set("Content-Type", JSON_CONTENT_TYPE)
             set("Accept", "text/event-stream")
         }.build()
-        val httpRequest = Request.Builder().url(ProviderUrls.geminiInteractionsUrl(baseUrl))
+        val body = GeminiInteractionsRequest.build(options, messages, tools)
+        ProviderBudgetOutputLimit.apply(body, options.model, budgetCeiling, contextCeiling, capabilities.endpoint)
+        var httpRequest = Request.Builder().url(ProviderUrls.geminiInteractionsUrl(baseUrl))
             .headers(headers)
-            .apply {
-                val body = GeminiInteractionsRequest.build(options, messages, tools)
-                ProviderBudgetOutputLimit.apply(body, options.model, budgetCeiling, contextCeiling, capabilities.endpoint)
-                post(body.toString().toRequestBody(jsonMediaType))
-            }
+            .post(body.toString().toRequestBody(jsonMediaType))
             .build()
-        val call = clientForEndpoint(httpRequest.url.toString()).newCall(httpRequest)
-        val binding = registerCancellation(call::cancel)
-        try {
-            checkActive()
-            onEvent(ProviderEvent.RequestStarted)
-            call.execute().use { response ->
-                onEvent(ProviderEvent.ResponseHeaders(response.code))
+        var retried = false
+        while (true) {
+            val call = clientForEndpoint(httpRequest.url.toString()).newCall(httpRequest)
+            val binding = registerCancellation(call::cancel)
+            try {
                 checkActive()
-                if (!response.isSuccessful) throw AgentModelFailure.http(
-                    response.code, response.peekBody(16_384).string(), includeParameterDetails = true,
-                )
-                val previousAssistant = (messages.length() - 1 downTo 0).firstNotNullOfOrNull {
-                    messages.optJSONObject(it)?.takeIf { message -> message.optString("role") == "assistant" }
+                onEvent(ProviderEvent.RequestStarted)
+                val response = call.execute()
+                try {
+                    onEvent(ProviderEvent.ResponseHeaders(response.code))
+                    checkActive()
+                    if (!response.isSuccessful) {
+                        val errorBody = response.peekBody(16_384).string()
+                        val generation = body.optJSONObject("generation_config")
+                        if (!retried && generation != null &&
+                            ProviderThinkingRejection.matches(
+                                response.code, errorBody, listOf("thinking_level", "thinking_summaries").filter(generation::has),
+                            )
+                        ) {
+                            generation.remove("thinking_level")
+                            generation.remove("thinking_summaries")
+                            httpRequest = httpRequest.newBuilder().post(body.toString().toRequestBody(jsonMediaType)).build()
+                            retried = true
+                            continue
+                        }
+                        throw AgentModelFailure.http(response.code, errorBody, includeParameterDetails = true)
+                    }
+                    val previousAssistant = (messages.length() - 1 downTo 0).firstNotNullOfOrNull {
+                        messages.optJSONObject(it)?.takeIf { message -> message.optString("role") == "assistant" }
+                    }
+                    val pendingSuggestions = previousAssistant?.let(GeminiEphemeralState::pendingSuggestions) ?: JSONArray()
+                    val assistant = GeminiInteractionsStream(onEvent, pendingSuggestions)
+                        .read(response.body.byteStream(), checkActive)
+                    onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
+                    return ProviderResponse(assistant)
+                } finally {
+                    response.close()
                 }
-                val pendingSuggestions = previousAssistant?.let(GeminiEphemeralState::pendingSuggestions) ?: JSONArray()
-                val assistant = GeminiInteractionsStream(onEvent, pendingSuggestions)
-                    .read(response.body.byteStream(), checkActive)
-                onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
-                return ProviderResponse(assistant)
+            } catch (failure: Throwable) {
+                checkActive()
+                throw failure
+            } finally {
+                binding.close()
             }
-        } catch (failure: Throwable) {
-            checkActive()
-            throw failure
-        } finally {
-            binding.close()
         }
     }
 }

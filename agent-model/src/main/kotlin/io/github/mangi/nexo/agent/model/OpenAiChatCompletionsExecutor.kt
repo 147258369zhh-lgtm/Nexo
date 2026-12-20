@@ -40,6 +40,8 @@ object OpenAiChatCompletionsExecutor {
         val requestJsonObject = request.purpose == ProviderRequestPurpose.SKILL_REVIEW &&
             config.supportsStructuredOutput && !localLoopback
         val requestJson = buildRequestJson(config, request.messages, request.effectiveTools).apply {
+            if (!localLoopback && request.sessionId.isNotBlank() && !has("prompt_cache_key")
+            ) put("prompt_cache_key", java.util.UUID.nameUUIDFromBytes(request.sessionId.toByteArray(Charsets.UTF_8)).toString())
             if (requestJsonObject) put("response_format", JSONObject().put("type", "json_object"))
             if (!modelNameOverride.isNullOrBlank()) put("model", modelNameOverride)
             if (!request.purpose.allowsTools) {
@@ -78,9 +80,9 @@ object OpenAiChatCompletionsExecutor {
                         existingToolCallIds = existingToolCallIds,
                         checkActive = runController::throwIfCancelled,
                         onHttpError = { status, body ->
-                            if (status == 400 && request.purpose.allowsAutomaticRetry &&
+                            if ((status == 400 || status == 422) && request.purpose.allowsAutomaticRetry &&
                                 compatibilityAttempt < MAX_COMPATIBILITY_RETRIES
-                            ) throw OpenAiCompatibilityRetry(body)
+                            ) throw OpenAiCompatibilityRetry(status, body)
                         },
                         onEvent = { event ->
                             if (event is ProviderEvent.BlockStart ||
@@ -104,16 +106,21 @@ object OpenAiChatCompletionsExecutor {
                     } else {
                         null
                     }
-                    1 -> payloadWithoutTools(candidate, retry.body)
+                    1 -> if (shouldRetryWithConservativePayload(retry.body, candidate)) {
+                        conservativePayload(candidate, retry.body)
+                            .takeIf { it.toString() != candidate.toString() } ?: payloadWithoutTools(candidate, retry.body)
+                    } else {
+                        null
+                    }
                     else -> null
                 }
-                if (repaired != null) {
+                if (repaired != null && (compatibilityAttempt == 0 || repaired.toString() != candidate.toString())) {
                     candidate = repaired
                     compatibilityAttempt += 1
                     continue
                 }
                 throw AgentModelFailure.http(
-                    status = 400,
+                    status = retry.status,
                     body = retry.body,
                     includeParameterDetails = true,
                 )
@@ -143,7 +150,7 @@ object OpenAiChatCompletionsExecutor {
         }
     }
 
-    private class OpenAiCompatibilityRetry(val body: String) : RuntimeException()
+    private class OpenAiCompatibilityRetry(val status: Int, val body: String) : RuntimeException()
 
     fun rejectsJsonObject(body: String): Boolean {
         val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
@@ -160,12 +167,15 @@ object OpenAiChatCompletionsExecutor {
         body: String,
         request: JSONObject,
     ): Boolean {
-        if (request.length() == 0) return false
         val lower = body.lowercase()
-        val modelRejected = ("model" in lower || "model_not_found" in lower) &&
-            listOf("does not exist", "not found", "unknown model", "unsupported model", "invalid model")
-                .any(lower::contains)
-        return !modelRejected
+        val rejected = listOf("unsupported", "not supported", "does not support", "unknown parameter",
+            "unrecognized", "not allowed", "invalid parameter", "invalid value").any(lower::contains)
+        val namedParameter = listOf("reasoning", "thinking", "stream_options", "include_usage",
+            "tool", "function", "developer", "prefix", "prefill", "thinking_signature_invalid", "prompt_cache_key").any(lower::contains) ||
+            ("signature" in lower && "thinking" in lower)
+        return request.length() > 0 && (rejected && namedParameter ||
+            "thinking_signature_invalid" in lower || ("invalid" in lower && "signature" in lower && "thinking" in lower))
+
     }
 
     fun conservativePayload(
@@ -174,6 +184,10 @@ object OpenAiChatCompletionsExecutor {
     ): JSONObject {
         val payload = JSONObject(source.toString())
         val lower = errorBody.lowercase()
+        if ("prompt_cache_key" in lower && payload.has("prompt_cache_key")) {
+            payload.remove("prompt_cache_key")
+            return payload
+        }
         val mentionsTools = listOf("tool", "function", "tool_choice").any(lower::contains)
         val mentionsReasoning = listOf("reasoning", "thinking", "enable_thinking").any(lower::contains)
         val mentionsStreamOptions = "stream_options" in lower || "include_usage" in lower
@@ -210,11 +224,12 @@ object OpenAiChatCompletionsExecutor {
             }
         }
 
-        if (mentionsReasoning || !mentionsTools && !mentionsStreamOptions) {
+        if (mentionsReasoning) {
             listOf("reasoning_effort", "reasoning", "thinking", "enable_thinking", "thinking_budget")
                 .forEach(payload::remove)
+            if (!mentionsThinkingSignature) return payload
         }
-        if (mentionsStreamOptions || !mentionsReasoning && !mentionsTools) {
+        if (mentionsStreamOptions) {
             payload.remove("stream_options")
         }
         if (mentionsRoleOrPrefix) {
@@ -248,7 +263,10 @@ object OpenAiChatCompletionsExecutor {
         val tools = source.optJSONArray("tools") ?: return null
         if (tools.length() == 0) return null
         val lower = errorBody.lowercase()
-        if (listOf("tool", "function", "tool_choice").none(lower::contains)) return null
+        if ("tool_choice" in lower && !Regex("\\btools\\b|\\bfunctions\\b").containsMatchIn(lower)) return null
+        if (listOf("tool", "function").none(lower::contains) ||
+            listOf("unsupported", "not supported", "does not support", "unknown parameter", "unrecognized")
+                .none(lower::contains)) return null
         val modelRejected = ("model" in lower || "model_not_found" in lower) &&
             listOf("does not exist", "not found", "unknown model", "unsupported model", "invalid model")
                 .any(lower::contains)
@@ -275,13 +293,15 @@ object OpenAiChatCompletionsExecutor {
             providerType = config.providerType,
         )
         val usableTools = if (config.supportsTools) {
-            AgentToolSchema.sanitizeFunctionCatalog(tools)
+            ProviderToolSchemas.projectUnionTypes(AgentToolSchema.sanitizeFunctionCatalog(tools))
         } else {
             JSONArray()
         }
         return OpenAiChatCompletionsRequest.build(
             options = OpenAiChatCompletionsRequestOptions(
                 model = config.model,
+                mistralEndpoint = config.baseUrl.substringAfter("://").substringBefore('/').substringBefore(':')
+                    .equals("api.mistral.ai", ignoreCase = true),
                 includeStreamUsage = sourceType != ProviderSourceTypes.OPENROUTER,
                 extraBodyJson = config.extraBodyJson,
                 enforceSubscriptionPayload = config.authMode == ProviderAuthModes.XAI_GROK,

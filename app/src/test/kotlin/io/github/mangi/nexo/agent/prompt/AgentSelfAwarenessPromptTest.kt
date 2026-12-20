@@ -55,7 +55,16 @@ class AgentSelfAwarenessPromptTest {
             .put(schema("get_current_context"))
             .put(schema("tool_search"))
             .put(schema("tool_activate"))
-        val projected = ModelRequestProjector.forRequest(ProviderRequest(config, initial.messages, coreOnlyTools)).messages
+        val status = io.github.mangi.nexo.agent.model.PlatformCapabilityPrompt.live(
+            PromptPlatformSummary(linuxReady = true, activeDevPortsCount = 2, installedMiniAppsCount = 3, mcpServersCount = 1),
+        )
+        val projected = ModelRequestProjector.forRequest(ModelRequestProjector.withDynamicTail(
+            ProviderRequest(config, initial.messages, coreOnlyTools), status,
+        )).messages
+        val tail = projected.getJSONObject(projected.length() - 1)
+        assertEquals("user", tail.getString("role"))
+        assertEquals(status, tail.getString("content"))
+        assertTrue(tail.getBoolean(PROMPT_INJECTION_MARKER))
         val systemText = (0 until projected.length())
             .map(projected::getJSONObject)
             .filter { it.getString("role") == "system" }
@@ -67,10 +76,14 @@ class AgentSelfAwarenessPromptTest {
         assertTrue(systemText.contains("Plugin 2.0"))
         assertTrue(systemText.contains("Tailscale"))
         assertTrue(systemText.contains("A2A"))
-        assertTrue(systemText.contains("Linux=就绪"))
-        assertTrue(systemText.contains("活跃开发端口=2"))
-        assertTrue(systemText.contains("已装微应用=3"))
-        assertTrue(systemText.contains("MCP=1"))
+        assertFalse(systemText.contains("Linux=就绪"))
+        assertTrue(status.contains("Linux=就绪"))
+        assertFalse(systemText.contains("活跃开发端口=2"))
+        assertTrue(status.contains("活跃开发端口=2"))
+        assertFalse(systemText.contains("已装微应用=3"))
+        assertTrue(status.contains("已装微应用=3"))
+        assertFalse(systemText.contains("MCP=1"))
+        assertTrue(status.contains("MCP=1"))
         assertTrue(systemText.contains("tool_search"))
         assertTrue(systemText.contains("tool_activate"))
     }

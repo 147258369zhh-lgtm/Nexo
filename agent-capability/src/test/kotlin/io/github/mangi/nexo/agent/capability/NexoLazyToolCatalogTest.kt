@@ -16,6 +16,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NexoLazyToolCatalogTest {
+    @Test fun activationAppendsAfterExistingSelectionRegardlessOfCatalogOrder() {
+        val catalog = NexoLazyToolCatalog(
+            InMemoryCapabilityDirectory(listOf(readFile, terminal)),
+            toolAllowed = { true }, discoveryAllowed = { true }, initialToolIds = setOf("terminal"),
+        )
+        fun schema(name: String) = JSONObject().put("type", "function").put("function",
+            JSONObject().put("name", name).put("parameters", JSONObject().put("type", "object")))
+        val full = JSONArray().put(schema("read_file")).put(schema("terminal"))
+        val before = catalog.localSchemas(full)
+        val compactBefore = catalog.localSchemas(full, compact = true)
+        assertTrue(catalog.execute("tool_activate", JSONObject().put("tool_id", "read_file"))!!.getBoolean("ok"))
+        val after = catalog.localSchemas(full)
+        val compactAfter = catalog.localSchemas(full, compact = true)
+        assertEquals(compactBefore.getJSONObject(0).toString(), compactAfter.getJSONObject(0).toString())
+        assertEquals("read_file", compactAfter.getJSONObject(1).getJSONObject("function").getString("name"))
+        assertEquals(before.getJSONObject(0).toString(), after.getJSONObject(0).toString())
+        assertEquals("read_file", after.getJSONObject(1).getJSONObject("function").getString("name"))
+    }
+
     @Test fun exactLookupNeverSubstitutesAnUnrelatedToolOrExposesPrivateMetadata() {
         val browser = descriptor("browser_use", EffectClass.GUI_ACTION)
         val other = descriptor("skills_list", EffectClass.READ).copy(shortDescription = "browser use")

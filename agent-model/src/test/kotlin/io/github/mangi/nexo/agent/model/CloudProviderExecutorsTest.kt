@@ -38,6 +38,60 @@ class CloudProviderExecutorsTest {
     )
 
     @Test
+    fun genericErrorsDoNotTriggerCompatibilityRetry() {
+        val request = JSONObject("""{"reasoning_effort":"high","stream_options":{"include_usage":true}}""")
+        assertFalse(OpenAiChatCompletionsExecutor.shouldRetryWithConservativePayload("internal server error", request))
+        assertFalse(OpenAiChatCompletionsExecutor.shouldRetryWithConservativePayload("invalid message", request))
+        assertEquals(request.toString(), OpenAiResponsesExecutor.conservativePayload(request, "internal server error").toString())
+    }
+
+    @Test
+    fun toolCompatibilityRequiresAnExplicitRejection() {
+        val request = JSONObject("""{"tools":[{"type":"function"}],"tool_choice":"auto"}""")
+        assertTrue(OpenAiChatCompletionsExecutor.shouldRetryWithConservativePayload("tools are not supported", request))
+        assertFalse(OpenAiChatCompletionsExecutor.shouldRetryWithConservativePayload("invalid tool result", request))
+        val repaired = OpenAiChatCompletionsExecutor.conservativePayload(request, "tools are not supported")
+        assertTrue(repaired.has("tools"))
+        assertFalse(repaired.has("tool_choice"))
+        assertFalse(OpenAiChatCompletionsExecutor.payloadWithoutTools(repaired, "tools are not supported")!!.has("tools"))
+        assertEquals(null, OpenAiChatCompletionsExecutor.payloadWithoutTools(request, "tool_choice is not supported"))
+    }
+
+    @Test
+    fun thinkingRejectionPreservesOtherRequestFields() {
+        val request = JSONObject("""{"reasoning_effort":"high","stream_options":{"include_usage":true},"tool_choice":"auto","messages":[{"role":"developer","content":"keep"}]}""")
+        val repaired = OpenAiChatCompletionsExecutor.conservativePayload(request, "unsupported reasoning_effort and tool_choice")
+        assertFalse(repaired.has("reasoning_effort"))
+        assertTrue(repaired.has("stream_options"))
+        assertEquals("auto", repaired.getString("tool_choice"))
+        assertEquals("developer", repaired.getJSONArray("messages").getJSONObject(0).getString("role"))
+        assertTrue(request.has("reasoning_effort"))
+    }
+
+    @Test
+    fun responsesThinkingRejectionPreservesOtherFields() {
+        val request = JSONObject("""{"reasoning":{"effort":"high"},"store":false,"tool_choice":"auto"}""")
+        val repaired = OpenAiResponsesExecutor.conservativePayload(request, "unsupported reasoning and tool_choice")
+        assertFalse(repaired.has("reasoning"))
+        assertTrue(repaired.has("store"))
+        assertEquals("auto", repaired.getString("tool_choice"))
+    }
+
+    @Test
+    fun projectsShorthandUnionWithoutMutatingToolCatalog() {
+        val catalog = JSONArray("""[{"type":"function","function":{"name":"find","parameters":{"type":"object","properties":{"value":{"type":["string","null"]}}}}}]""")
+        val original = catalog.toString()
+        val sanitized = AgentToolSchema.sanitizeFunctionCatalog(catalog)
+        val projected = ProviderToolSchemas.projectUnionTypes(sanitized)
+        val value = projected.getJSONObject(0).getJSONObject("function").getJSONObject("parameters")
+            .getJSONObject("properties").getJSONObject("value")
+        assertFalse(value.has("type"))
+        assertEquals("string", value.getJSONArray("anyOf").getJSONObject(0).getString("type"))
+        assertEquals("null", value.getJSONArray("anyOf").getJSONObject(1).getString("type"))
+        assertEquals(original, catalog.toString())
+    }
+
+    @Test
     fun conservativePayloadStripsInvalidThinkingSignatureAndDeveloperRole() {
         val payload = JSONObject()
             .put("model", "claude-sonnet")
@@ -65,9 +119,11 @@ class CloudProviderExecutorsTest {
     @Test
     fun openAiChatExecutorRetriesCompat400AndSucceedsOverLoopback() {
         val attempts = AtomicInteger(0)
+        val keys = java.util.concurrent.CopyOnWriteArrayList<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/chat/completions") { ex ->
             val body = ex.requestBody.bufferedReader().use { it.readText() }
+            keys += JSONObject(body).optString("prompt_cache_key")
             val attempt = attempts.incrementAndGet()
             if (attempt == 1) {
                 val err = """{"error":{"message":"unknown parameter stream_options"}}""".toByteArray()
@@ -90,6 +146,7 @@ class CloudProviderExecutorsTest {
                 config = config,
                 messages = JSONArray().put(JSONObject().put("role", "user").put("content", "hi")),
                 tools = JSONArray(),
+                sessionId = "stable-private-session",
             )
             val client = ModelHttpTransportPolicy.forEndpoint(OkHttpClient(), url)
             val control = SimpleModelCallControl()
@@ -105,6 +162,9 @@ class CloudProviderExecutorsTest {
                 onEvent = {},
             )
             assertEquals(2, attempts.get())
+            assertTrue(keys.first().isNotBlank())
+            assertFalse(keys.first().contains("stable-private-session"))
+            assertEquals(listOf(keys.first(), keys.first()), keys.toList())
             assertEquals("hello from retry", response.assistantMessage.optString("content"))
         } finally {
             server.stop(0)

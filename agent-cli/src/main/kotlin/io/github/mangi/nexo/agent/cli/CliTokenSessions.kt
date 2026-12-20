@@ -8,6 +8,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.HardRedLine
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyOrigin
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRequest
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRisk
+import io.github.zhh_lgtm.nexo.approval.DataSensitivityClassifier
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -17,6 +18,7 @@ internal data class CliTokenBinding(
     val origin: PolicyOrigin,
     val runId: String? = null,
     val sessionKey: String? = null,
+    val boundary: CliRunBoundary? = null,
     val a2aPeerId: String? = null,
     val a2aPeerAllowedTools: Set<String>? = null,
 )
@@ -34,16 +36,18 @@ internal class CliTokenSessions(
         tokenBindings[token] = CliTokenBinding(token = token, origin = PolicyOrigin.LOCAL_USER)
     }
 
-    fun issueScopedToken(
+    @Synchronized fun issueScopedToken(
         origin: PolicyOrigin,
         runId: String? = null,
         sessionKey: String? = null,
         a2aPeerId: String? = null,
         a2aPeerAllowedTools: Set<String>? = null,
+        boundary: CliRunBoundary? = null,
     ): String {
         val token = generateToken()
         tokenBindings[token] = CliTokenBinding(
             token = token,
+            boundary = boundary,
             origin = origin,
             runId = runId,
             sessionKey = sessionKey,
@@ -53,23 +57,38 @@ internal class CliTokenSessions(
         return token
     }
 
-    fun revokeToken(token: String) {
-        if (token != defaultToken) {
-            tokenBindings.remove(token)
-        }
+    @Synchronized fun revokeToken(token: String) {
+        if (token == defaultToken) return
+        val removed = tokenBindings.remove(token) ?: return
         privateDataTaintedTokens.remove(token)
+        removed.runId?.let { id ->
+            if (tokenBindings.values.none { it.runId == id }) privateDataTaintedRuns.remove(id)
+        }
     }
 
-    fun authenticate(header: String?): CliTokenBinding? =
-        verifyTokenConstantTime(extractBearerToken(header))
+    @Synchronized fun revokeAllScoped() {
+        tokenBindings.keys.toList().forEach(::revokeToken)
+    }
 
-    fun recordSuccess(binding: CliTokenBinding, request: CliBridgeRequest, command: CliBridgeCommand) {
+    fun active(binding: CliTokenBinding) =
+        tokenBindings[binding.token] === binding && binding.boundary?.active?.invoke() != false
+
+    fun authenticate(header: String?): CliTokenBinding? =
+        verifyTokenConstantTime(extractBearerToken(header))?.takeIf(::active)
+
+    fun sensitive(binding: CliTokenBinding) = binding.boundary?.sensitive?.invoke() == true ||
+        binding.token in privateDataTaintedTokens ||
+        (binding.runId != null && binding.runId in privateDataTaintedRuns)
+
+    @Synchronized fun recordSuccess(binding: CliTokenBinding, request: CliBridgeRequest, command: CliBridgeCommand) {
         if (!isPrivateReadCommand(request, command)) return
+        binding.boundary?.recordPrivateRead?.invoke()
+        if (!active(binding)) return
         privateDataTaintedTokens.add(binding.token)
         binding.runId?.takeIf(String::isNotBlank)?.let(privateDataTaintedRuns::add)
     }
 
-    private suspend fun isA2aPeerAllowed(
+    suspend fun isA2aPeerAllowed(
         binding: CliTokenBinding,
         request: CliBridgeRequest,
         command: CliBridgeCommand,
@@ -78,18 +97,29 @@ internal class CliTokenSessions(
         if (command.effectClass == EffectClass.HIGH_RISK || command.effectClass == EffectClass.DESTRUCTIVE) {
             return false
         }
-        val candidates = requiredA2aToolNames(request.namespace, request.action)
+        val tools = CliCommandBoundary.tools(request)
         val allowlist = binding.a2aPeerAllowedTools
-        if (allowlist != null) {
-            val matched = candidates.firstOrNull { it in allowlist } ?: return false
-            val liveCheck = resolveLiveA2aGrant(binding.runId, matched)
-            return liveCheck ?: true
+        val alias = "nexo_cli.${request.namespace}.${request.action}"
+        val primary = CliCommandBoundary.tool(request)
+        for (tool in tools) {
+            // A command alias covers its primary tool, but cannot grant additional tools.
+            val candidates = if (tool == primary && !(request.namespace == "workflow" && request.action == "status")) setOf(tool, alias) else setOf(tool)
+            if (allowlist != null) {
+                val matched = candidates.firstOrNull { it in allowlist } ?: return false
+                if (resolveLiveA2aGrant(binding.runId, matched) == false) return false
+            } else {
+                val runId = binding.runId?.takeIf(String::isNotBlank) ?: return false
+                var granted = false
+                for (candidate in candidates) {
+                    if (resolveLiveA2aGrant(runId, candidate) == true) {
+                        granted = true
+                        break
+                    }
+                }
+                if (!granted) return false
+            }
         }
-        val runId = binding.runId?.takeIf(String::isNotBlank) ?: return false
-        for (candidate in candidates) {
-            if (resolveLiveA2aGrant(runId, candidate) == true) return true
-        }
-        return false
+        return true
     }
 
     suspend fun buildPolicyRequest(
@@ -102,30 +132,27 @@ internal class CliTokenSessions(
             ?: request.args["target"]
             ?: request.args["path"]
             ?: request.positional.firstOrNull().orEmpty()
-        val isTainted = binding.token in privateDataTaintedTokens ||
-            (binding.runId != null && binding.runId in privateDataTaintedRuns)
+        val isTainted = sensitive(binding)
         val requestedSensitivity = request.args["sensitivity"]?.let(DataSensitivity::fromWireValue)
         val baseSensitivity = if (command.dataSensitivity == DataSensitivity.PRIVATE_READ_ONLY ||
             requestedSensitivity == DataSensitivity.PRIVATE_READ_ONLY
         ) DataSensitivity.PRIVATE_READ_ONLY else DataSensitivity.NORMAL
-        val effectiveSensitivity = if (
-            isTainted &&
-            (command.effectClass == EffectClass.EXTERNAL_SIDE_EFFECT || command.policyRisk == PolicyRisk.EXTERNAL_EGRESS)
-        ) {
+        val egress = command.effectClass == EffectClass.EXTERNAL_SIDE_EFFECT ||
+            command.policyRisk == PolicyRisk.EXTERNAL_EGRESS || CliCommandBoundary.canExport(request)
+        // A network-capable shell can forward a private response directly, without a second CLI call.
+        val releaseToShell = binding.boundary != null && isPrivateReadCommand(request, command)
+        val effectiveSensitivity = if (isTainted && egress || releaseToShell) {
             DataSensitivity.PRIVATE_READ_ONLY
-        } else {
-            baseSensitivity
-        }
-        val calledBusTool = if (request.namespace in setOf("bus", "mcp") && request.action == "call") {
-            (request.args["tool"] ?: request.positional.getOrNull(1)).orEmpty().trim().lowercase()
-        } else ""
-        val explicitRedLine = if (calledBusTool in SOCIAL_SEND_BUS_TOOLS) {
-            HardRedLine.UNSOLICITED_SOCIAL_MESSAGE
-        } else {
-            null
+        } else baseSensitivity
+        val nested = CliCommandBoundary.nested(request)
+        val explicitRedLine = when {
+            nested in SOCIAL_SEND_BUS_TOOLS -> HardRedLine.UNSOLICITED_SOCIAL_MESSAGE
+            releaseToShell || (egress && effectiveSensitivity == DataSensitivity.PRIVATE_READ_ONLY) ->
+                HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS
+            else -> null
         }
         val peerAllowed = isA2aPeerAllowed(binding, request, command)
-        return PolicyRequest(
+        val policy = PolicyRequest(
             origin = request.origin,
             actionName = "nexo_cli.${request.namespace}.${request.action}",
             risk = command.policyRisk,
@@ -149,19 +176,30 @@ internal class CliTokenSessions(
             protectedPackages = protectedPackages,
             a2aPeerAllowed = peerAllowed,
             a2aPeerId = binding.a2aPeerId,
-            isUserSelectedLlmProvider = request.namespace in setOf("llm", "embed", "vision") && request.action in setOf("complete", "models", "text", "compute", "ocr", "ask"),
             explicitRedLine = explicitRedLine,
             extraTags = setOf("nexo_cli", request.namespace),
         )
+        if (nested == null) return policy
+        val args = request.args["args"] ?: request.args["params"] ?: request.args["parameters"]
+            ?: request.positional.getOrNull(if (request.namespace == "control") 1 else 2).orEmpty()
+        val details = cliResult { org.json.JSONObject(args) }.getOrNull()
+        val nestedLine = io.github.zhh_lgtm.nexo.approval.HardRedLineDetector.detect(policy.copy(
+            // A read-only transport descriptor says nothing about its nested action.
+            risk = if (policy.risk == PolicyRisk.READ_ONLY) PolicyRisk.STANDARD_WRITE else policy.risk,
+            actionName = nested, explicitRedLine = null, argumentsSummary = args,
+            targetPackage = details?.optString("package")?.ifBlank { null } ?: policy.targetPackage,
+            target = details?.optString("path")?.ifBlank { null } ?: policy.target,
+            buttonOrControlLabel = details?.optString("label"),
+        ))
+        return policy.copy(explicitRedLine = nestedLine ?: explicitRedLine)
     }
 
     private fun isPrivateReadCommand(request: CliBridgeRequest, command: CliBridgeCommand): Boolean {
         if (command.dataSensitivity == DataSensitivity.PRIVATE_READ_ONLY) return true
-        if (request.namespace == "bus" && request.action == "call") {
-            val tool = (request.args["tool"] ?: request.positional.getOrNull(1)).orEmpty().trim().lowercase()
-            if (tool == "mail_check_inbox") return true
-        }
-        return false
+        val tool = CliCommandBoundary.nested(request) ?: CliCommandBoundary.tool(request)
+        val args = request.args["args"] ?: request.args["params"] ?: request.args["parameters"]
+            ?: request.positional.getOrNull(if (request.namespace == "control") 1 else 2).orEmpty()
+        return tool in privateTools || DataSensitivityClassifier.isPrivateReadOnly(tool, args)
     }
 
     private fun verifyTokenConstantTime(candidate: String?): CliTokenBinding? {
@@ -196,42 +234,9 @@ internal class CliTokenSessions(
             "post_social", "publish_post", "reply_message", "post_comment",
         )
 
-        private fun requiredA2aToolNames(namespace: String, action: String): Set<String> {
-            val ns = namespace.trim().lowercase()
-            val act = action.trim().lowercase()
-            val fullCli = "nexo_cli.$ns.$act"
-            val mapped = when (ns) {
-                "memory" -> setOf("memory_get", "memory_search")
-                "browser" -> setOf("browser_use")
-                "artifact" -> setOf("read_file", "list_directory")
-                "capabilities" -> setOf("get_current_context", "device_status")
-                "plugin" -> setOf("plugin")
-                "notify" -> setOf("notify")
-                "llm" -> setOf("llm", "llm_complete")
-                "embed" -> setOf("embed", "local_embed")
-                "speech" -> setOf("speech", "voice_synthesize", "speech_asr")
-                "vision" -> setOf("vision", "vision_ocr", "vision_ask")
-                "bus" -> setOf("bus", "connector_call")
-                "mcp" -> setOf("mcp", "mcp_call")
-                "device" -> setOf("device_status", "network_info")
-                "clipboard" -> setOf("clipboard", "clipboard_get", "clipboard_set")
-                "share" -> setOf("deliver_file", "share")
-                "schedule" -> setOf("schedule_list", "list_schedules")
-                "app" -> setOf("launch_app", "search_apps")
-                "intent" -> setOf("open_uri")
-                "web" -> setOf("web_search", "fetch_url")
-                "note" -> setOf("search_notes", "read_note", "create_note")
-                "calendar" -> setOf("list_calendars", "search_calendar", "read_calendar_event", "create_calendar_event")
-                "knowledge" -> setOf("knowledge_search", "knowledge_read_section", "knowledge_table_query")
-                "control" -> setOf("nexo_control")
-                "workflow" -> setOf("plan_manage", "goal_manage")
-                "automation" -> setOf("automation_manage")
-                "personal" -> setOf("search_notification_history", "app_usage_summary", "search_contacts", "search_messages")
-                "mail" -> setOf("mail_list_accounts", "mail_check_inbox")
-                "drive" -> setOf("drive_status", "drive_list_folder")
-                else -> setOf(ns, "${ns}_$act")
-            }
-            return mapped + fullCli
-        }
+        private val privateTools = setOf(
+            "mail_check_inbox", "search_contacts", "search_messages", "search_call_history",
+            "search_notification_history", "read_notifications", "clipboard_get", "get_clipboard", "get_current_location",
+        )
     }
 }

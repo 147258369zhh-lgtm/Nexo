@@ -10,6 +10,15 @@ import org.json.JSONObject
 
 object ModelRequestProjector {
 
+    /** The live status belongs to the outgoing turn only, never to persisted user history. */
+    fun withDynamicTail(request: ProviderRequest, tail: String?): ProviderRequest {
+        if (tail.isNullOrBlank() || request.purpose != ProviderRequestPurpose.CHAT) return request
+        return request.copy(messages = JSONArray(request.messages.toString()).put(
+            JSONObject().put("role", "user").put("content", tail)
+                .put(io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER, true),
+        ))
+    }
+
     /** Apply the actual per-request schema after policy, workflow and extension filtering. */
     fun forRequest(
         request: ProviderRequest,

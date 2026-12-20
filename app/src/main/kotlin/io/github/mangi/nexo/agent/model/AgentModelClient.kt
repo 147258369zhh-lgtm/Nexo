@@ -21,7 +21,9 @@ import io.github.mangi.nexo.agent.capability.NexoLazyToolCatalog
 import io.github.mangi.nexo.agent.capability.NexoToolDescriptors
 import io.github.mangi.nexo.agent.tool.AgentToolRequirements
 import io.github.zhh_lgtm.nexo.kernel.api.RunBudget
+import io.github.mangi.nexo.agent.terminal.TerminalEnvironment
 import io.github.mangi.nexo.agent.terminal.TerminalExecutionContext
+import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import org.json.JSONArray
 
 internal object AgentModelClient {
@@ -82,14 +84,14 @@ internal object AgentModelClient {
         )
         val projectedHistory = runHistory.messages
         val provider = BudgetedAgentProvider.wrap(provider)
-        // Signed tool responses must keep their original catalogue until the chain ends.
-        // A catalogue containing only discovery tools would otherwise stay locked even
-        // after tool_activate succeeds. Publish the policy-filtered schemas up front.
+        // Signed continuations retain their existing declarations and can append new activations.
         val localChat = embedded && !compactOnly && !rewriteReply && !textOnlyFallback &&
             LocalChatToolSchemaSelection.enabled(
                 config, runController.workflowPolicy?.mode, promptScope, simpleChat, lightweightChatToolsEnabled,
             )
-        val useLazyDiscovery = lazyToolCatalog != null && (!embedded || localChat) && provider.capabilities.endpoint !in setOf(
+        val useLazyDiscovery = lazyToolCatalog != null && !compactOnly && !rewriteReply && !textOnlyFallback &&
+            config.supportsTools
+        val defaultDiscovery = !embedded && !runController.isOnDeviceOnly && provider.capabilities.endpoint !in setOf(
             EndpointKind.ANTHROPIC_MESSAGES, EndpointKind.GEMINI_INTERACTIONS, EndpointKind.VERTEX_GENERATE_CONTENT,
         )
         val discoveryNames = if (useLazyDiscovery) io.github.mangi.nexo.agent.capability.NexoToolDiscoveryCatalog.NAMES else emptySet()
@@ -178,6 +180,14 @@ internal object AgentModelClient {
             AndroidAgentLogger.warn("云工具配置读取失败，请检查服务商设置后重试（${failure.javaClass.simpleName}）")
             false
         }
+        val cliOptIn = useLazyDiscovery && !embedded && config.terminalTools && FreeHandTools.strong(config) &&
+            executionContext?.linuxEnvironment == TerminalEnvironment.UBUNTU &&
+            SettingsDataStore.applicationContextOrNull() != null && try {
+                SettingsDataStore.cliFirstEnabled()
+            } catch (failure: java.io.IOException) {
+                AndroidAgentLogger.warn("CLI 偏好读取失败，保留常规工具（${failure.javaClass.simpleName}）")
+                false
+            }
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (simpleChat || rewriteReply || textOnlyFallback || !config.supportsTools) return JSONArray()
             val fullTools = AgentToolCatalog.build(
@@ -197,18 +207,29 @@ internal object AgentModelClient {
             val ordinaryLocal = localChat && runController.workflowPolicy?.mode.let {
                 it == null || it == io.github.zhh_lgtm.nexo.kernel.api.RunMode.CHAT
             }
-            lazyToolCatalog?.updateModelSchemas(fullTools, additionalTools)
+            val offeredExtras = if (FreeHandTools.strong(config) && !embedded) additionalTools else JSONArray().also { allowed ->
+                for (i in 0 until additionalTools.length()) {
+                    val tool = additionalTools.optJSONObject(i) ?: continue
+                    if (tool.optJSONObject("function")?.optString("name") != FreeHandTools.COMPACT) allowed.put(tool)
+                }
+            }
+            lazyToolCatalog?.updateModelSchemas(fullTools, offeredExtras)
             if (restoreTools) {
                 restoreTools = false
                 lazyToolCatalog?.restoreUsedTools(projectedHistory)
             }
-            val discover = useLazyDiscovery && !embedded && !runController.isOnDeviceOnly && lazyToolCatalog.enabled()
-            val compact = !embedded && config.knownContextWindow?.let { it <= 8192 } == true
+            val oversized = ModelToolPublication.exceedsToolLimit(fullTools, offeredExtras)
+            val discover = useLazyDiscovery && lazyToolCatalog.enabled() &&
+                (defaultDiscovery || oversized || cliOptIn)
+            val compact = oversized || (!embedded && config.knownContextWindow?.let { it <= 8192 } == true)
             val matches = lazyToolCatalog?.matchMcp(prompt, capabilities).orEmpty()
-            val recommendations = promptInjection.recommendedTools + matches
+            val cliFirst = discover && FreeHandTools.cliFirst(config, cliOptIn, cliOptIn && executionContext?.linuxReady == true)
+            val recommendations = promptInjection.recommendedTools + matches +
+                (if (FreeHandTools.strong(config) && !embedded) setOf(FreeHandTools.COMPACT) else emptySet()) +
+                (if (cliFirst) setOf("terminal") else emptySet())
             val candidates = ModelToolPublication.candidates(
                 built = fullTools,
-                additional = additionalTools,
+                additional = offeredExtras,
                 discover = discover,
                 localSchemas = lazyToolCatalog?.let { catalog ->
                     { schemas -> catalog.localSchemas(schemas, recommendations, capabilities, compact) }
@@ -226,7 +247,10 @@ internal object AgentModelClient {
                     io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().filterSchemas(schemas, discoveryNames)
                 },
             )
-            if (!ordinaryLocal || runController.isOnDeviceOnly || lazyToolCatalog == null) return candidates
+            if (cliFirst && lazyToolCatalog != null) {
+                return FreeHandTools.select(candidates, lazyToolCatalog.activeToolIds(capabilities))
+            }
+            if (discover || !ordinaryLocal || runController.isOnDeviceOnly || lazyToolCatalog == null) return candidates
             return io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().filterSchemas(
                 lazyToolCatalog.appendDiscoverySchemas(candidates), discoveryNames,
             )
@@ -240,6 +264,9 @@ internal object AgentModelClient {
                 )
             }
         }
+        var liveSummary = initialRuntimeSummary
+        var lastUsage: io.github.mangi.nexo.agent.runtime.AgentTokenUsage? = null
+        val meterStartedNanos = System.nanoTime()
         val auditedProvider = AuditedModelProvider(
             provider, requestPublication, promptInjection, promptScope, operationId,
             compactOnly = compactOnly,
@@ -247,6 +274,25 @@ internal object AgentModelClient {
             thresholdPercent = ContextBudgetPolicy::currentThresholdPercent,
             audit = io.github.mangi.nexo.agent.prompt.promptAssemblyAuditStore,
             confirmUsage = memoryContext.recordConfirmedUsage,
+            dynamicTail = if (initialRuntimeSummary == null || compactOnly || rewriteReply || textOnlyFallback) null else { request ->
+                val estimated = AgentModelContextBudgetPolicy.estimateMessages(request.messages) +
+                    AgentModelContextBudgetPolicy.estimateTextTokens(request.effectiveTools.toString())
+                val context = request.effectiveConfig.knownContextWindow?.takeIf { it > 0 }
+                    ?.let { "${(estimated.toLong() * 100 / it).coerceAtMost(999)}%" } ?: "?"
+                val usage = lastUsage
+                val cache = usage?.inputTokens?.takeIf { it > 0 }?.let { input ->
+                    usage?.cachedTokens?.let { "${(it.toLong() * 100 / input).coerceAtMost(100)}%" }
+                } ?: "?"
+                val cost = usage?.upstreamCost?.let { "$it ${usage.upstreamCurrency ?: "USD"}" } ?: "?"
+                val seconds = (System.nanoTime() - meterStartedNanos).coerceAtLeast(0) / 1_000_000_000
+                val limit = budgetGuard.effectiveBudget().hardToolCalls?.toString() ?: "∞"
+                "${PlatformCapabilityPrompt.live(checkNotNull(liveSummary))}\n" +
+                    (if (cliOptIn && executionContext?.linuxReady == true && FreeHandTools.canPreferCli(request.effectiveTools)) {
+                        "优先使用 Ubuntu terminal 完成命令行任务。需要其他能力时先用工具发现和激活，遵守权限与审批。\n"
+                    } else "") +
+                    "Meter ctx=$context cache=$cache last_cost=$cost elapsed=${seconds}s tools=${budgetGuard.toolCallsUsed()}/$limit"
+            },
+            observeProviderEvent = { event -> if (event is ProviderEvent.Usage) lastUsage = event.usage },
         )
         config = admission.afterExtensions(extensions::tools)
         val emitEvent: (AgentEvent) -> Unit = { event ->
@@ -337,7 +383,11 @@ internal object AgentModelClient {
             projectRoleMessages = roleplayContext?.let { it::projectMessages },
             initialSupplementIndex = initialSupplementIndex,
             initialRound = initialRound,
-            toolsForRound = { publication.forRound(capabilitiesProvider()) },
+            toolsForRound = {
+                val capabilities = capabilitiesProvider()
+                if (liveSummary != null) liveSummary = platformSummary(capabilities)
+                publication.forRound(capabilities)
+            },
             metricsScope = metricsScope,
             budgetGuard = budgetGuard,
             maxParallelAgents = maxParallelAgents,

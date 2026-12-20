@@ -194,4 +194,31 @@ class SharedFolderMountsTest {
             SharedFolderMounts.validateSource("/sdcard/Download", existing, workspacePath = workspace),
         )
     }
+    @Test
+    fun chrootSharedMountsUsePrivateTmpfsAndReportMountFailures() {
+        val payload = ShellProcessSupervisor(workspacePath = "/projects/current").buildLinuxPayload(
+            rootfsPath = "/rootfs",
+            command = "true",
+            sharedMounts = listOf(SharedFolderMount("downloads", "/sdcard/Download")),
+            linuxBackend = LinuxExecutionBackend.CHROOT,
+        )
+        assertTrue(payload.contains("mount -t tmpfs -o mode=0755"))
+        assertTrue(payload.contains("nexo_mount_tmpfs "))
+        assertTrue(payload.contains("NEXO_LINUX_MOUNT_FAILED"))
+        assertTrue(payload.contains("nexo_mount_required "))
+        val tmpfsMount = payload.indexOf("nexo_mount_tmpfs \"${'$'}nexo_rootfs/workspace/mounts")
+        assertTrue(tmpfsMount >= 0)
+        assertTrue(tmpfsMount < payload.indexOf("workspace/mounts/downloads"))
+    }
+
+    @Test
+    fun workspaceOwnershipFixupPrunesLargeDirectories() {
+        val script = ShellProcessSupervisor.buildWorkspaceOwnershipFixupScript("/workspace")
+        listOf(".git", "node_modules", "build", ".gradle").forEach { name ->
+            assertTrue(script.contains("-name $name"))
+        }
+        assertTrue(script.contains("-prune -o -user 0"))
+        assertFalse(script.contains("chown -hR"))
+    }
+
 }

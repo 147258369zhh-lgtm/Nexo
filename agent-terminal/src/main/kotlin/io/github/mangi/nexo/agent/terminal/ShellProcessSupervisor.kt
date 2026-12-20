@@ -59,13 +59,13 @@ class ShellProcessSupervisor(
                     nexo_ws_owner=${'$'}("${'$'}nexo_busybox" stat -c '%u:%g' "${'$'}nexo_ws_host" 2>/dev/null || true)
                     if [ -n "${'$'}nexo_ws_owner" ] && [ "${'$'}nexo_ws_owner" != "0:0" ]; then
                       nexo_ws_uid=${'$'}{nexo_ws_owner%%:*}
-                      "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" -user 0 -exec "${'$'}nexo_busybox" chown -h "${'$'}nexo_ws_owner" {} + 2>/dev/null || true
+                      "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" \( -name .git -o -name node_modules -o -name build -o -name .gradle \) -prune -o -user 0 -exec "${'$'}nexo_busybox" chown -h "${'$'}nexo_ws_owner" {} + 2>/dev/null || true
                       "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" -user "${'$'}nexo_ws_uid" -type d ! -perm -0700 -exec "${'$'}nexo_busybox" chmod u+rwx {} + 2>/dev/null || true
                     fi
                   else
                     nexo_ws_owner=${'$'}(stat -c '%u:%g' "${'$'}nexo_ws_host" 2>/dev/null || true)
                     if [ -n "${'$'}nexo_ws_owner" ] && [ "${'$'}nexo_ws_owner" != "0:0" ]; then
-                      chown -hR "${'$'}nexo_ws_owner" "${'$'}nexo_ws_host" 2>/dev/null || true
+                      find "${'$'}nexo_ws_host" \( -name .git -o -name node_modules -o -name build -o -name .gradle \) -prune -o -user 0 -exec chown -h "${'$'}nexo_ws_owner" {} + 2>/dev/null || true
                     fi
                   fi
                   ${AndroidBusyBox.readSelinuxContextScript(ctxQuoted, fallbackSourceExpr = "\"${'$'}nexo_ws_host\"", variable = "nexo_ws_ctx")}
@@ -91,6 +91,8 @@ class ShellProcessSupervisor(
     @Volatile
     internal var lastStartFailureDetail: String? = null
         private set
+
+    internal fun boundedFileQuery(command: String): String = linuxLimits?.command(command) ?: command
 
     fun startShellProcess(
         identity: String,
@@ -146,12 +148,16 @@ class ShellProcessSupervisor(
             File.createTempFile("nexo-terminal-", ".owner")
         }.getOrNull() ?: return null
         val ownershipToken = UUID.randomUUID().toString().replace("-", "")
+        val internalReader = readOnlyFileQuery && environment.isLinux && identity == "root" &&
+            resolvedBackend == LinuxExecutionBackend.CHROOT && command == null && !pty
         val adbLease = TerminalRuntime.applicationContextOrNull
-            ?.takeIf { !isolateFromHostStorage }
+            ?.takeIf { !isolateFromHostStorage && !internalReader }
             ?.let { runCatching { NexoLocalAdbBridgeServer.acquireForContext(it) }.getOrNull() }
         var leaseTransferred = false
         try {
-            val mergedEnv = if (environment.isLinux && !isolateFromHostStorage) cliEnvProvider() + extraEnv else extraEnv
+            val mergedEnv = if (environment.isLinux && !isolateFromHostStorage && !internalReader) {
+                cliEnvProvider() + extraEnv
+            } else extraEnv
             val launcher = try {
                 buildTrackedShellLauncher(
                     ownershipFile = ownershipFile,
@@ -185,10 +191,12 @@ class ShellProcessSupervisor(
             }
             val process = runCatching {
                 val builder = if (identity == "root") {
-                    ProcessBuilder("su", "-c", launcher)
+                    if (BridgeEnvironment(mergedEnv).required) ProcessBuilder("su", "-p", "-c", launcher)
+                    else ProcessBuilder("su", "-c", launcher)
                 } else {
                     ProcessBuilder("sh", "-c", launcher)
                 }
+                BridgeEnvironment(mergedEnv).inject(builder)
                 if (environment == TerminalEnvironment.ANDROID) {
                     val envMap = builder.environment()
                     if (identity == "user") {
@@ -511,7 +519,10 @@ class ShellProcessSupervisor(
         forDaemon: Boolean = false,
         readOnlyFileQuery: Boolean = false,
     ): String {
-        val boundedCommand = linuxLimits?.command(command, forDaemon = forDaemon) ?: command
+        // The internal chroot reader applies CPU limits in each child, never to its idle interpreter.
+        val boundedCommand = if (readOnlyFileQuery && command == null && linuxBackend == LinuxExecutionBackend.CHROOT) {
+            null
+        } else linuxLimits?.command(command, forDaemon = forDaemon) ?: command
         val effectiveBackend = linuxBackend ?: LinuxEnvironmentPaths.backendOf(rootfsPath)
         if (effectiveBackend == LinuxExecutionBackend.PROOT) {
             return ProotCommandBuilder.payload(
@@ -562,14 +573,18 @@ class ShellProcessSupervisor(
                 "\"${'$'}nexo_busybox\" mkdir -p ${shellQuote(host)} 2>/dev/null || true\n" +
                     "nexo_mount_optional ${shellQuote(host)} \"\$nexo_rootfs\"${shellQuote(guest)} bind"
             }
-        val extraEnvArgs = extraEnv.entries
+        val bridge = BridgeEnvironment(extraEnv)
+        val extraEnvArgs = bridge.publicValues.entries
             .filter { (key, value) -> key.matches(SAFE_ENV_KEY) && key !in FORBIDDEN_ENV_KEYS && '\u0000' !in value }
             .joinToString(" ") { (key, value) -> shellQuote("$key=$value") }
         val extraEnvSuffix = if (extraEnvArgs.isEmpty()) "" else " $extraEnvArgs"
         // name 经 SharedFolderMounts 校验只含 [A-Za-z0-9._-]，可安全拼进双引号路径。
-        val mountsBlock = if (isolateFromHostStorage) "" else SharedFolderMounts.validated(sharedMounts, workspaceHost).joinToString("\n") { mount ->
-            "nexo_mount_optional ${shellQuote(mount.sourcePath)} " +
-                "\"\$nexo_rootfs${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${mount.name}\" bind"
+        val validatedMounts = if (isolateFromHostStorage) emptyList() else SharedFolderMounts.validated(sharedMounts, workspaceHost)
+        val mountsBlock = if (validatedMounts.isEmpty()) "" else buildString {
+            appendLine("nexo_mount_tmpfs \"\$nexo_rootfs${SharedFolderMounts.LINUX_MOUNTS_ROOT}\"")
+            validatedMounts.forEach { mount ->
+                appendLine("nexo_mount_required ${shellQuote(mount.sourcePath)} \"\$nexo_rootfs${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${mount.name}\" bind")
+            }
         }
         val wsCtxSource = TerminalRuntime.applicationContextOrNull?.filesDir?.absolutePath
             ?: File(workspaceHost).parentFile?.absolutePath
@@ -587,8 +602,12 @@ class ShellProcessSupervisor(
               nexo_source=${'$'}1
               nexo_target=${'$'}2
               nexo_options=${'$'}3
-              "${'$'}nexo_busybox" mkdir -p "${'$'}nexo_target" || exit 125
-              "${'$'}nexo_busybox" mount -o "${'$'}nexo_options" "${'$'}nexo_source" "${'$'}nexo_target" || exit 125
+              "${'$'}nexo_busybox" mkdir -p "${'$'}nexo_target" || { echo 'NEXO_LINUX_MOUNT_FAILED' >&2; exit 125; }
+              "${'$'}nexo_busybox" mount -o "${'$'}nexo_options" "${'$'}nexo_source" "${'$'}nexo_target" || { echo 'NEXO_LINUX_MOUNT_FAILED' >&2; exit 125; }
+            }
+            nexo_mount_tmpfs() {
+              "${'$'}nexo_busybox" mkdir -p "${'$'}1" || { echo 'NEXO_LINUX_MOUNT_FAILED' >&2; exit 125; }
+              "${'$'}nexo_busybox" mount -t tmpfs -o mode=0755 tmpfs "${'$'}1" || { echo 'NEXO_LINUX_MOUNT_FAILED' >&2; exit 125; }
             }
             nexo_mount_optional() {
               nexo_source=${'$'}1
@@ -608,7 +627,7 @@ class ShellProcessSupervisor(
                   { "${'$'}nexo_busybox" umount "${'$'}nexo_target" 2>/dev/null || true; return 1; }
               fi
             }
-            "${'$'}nexo_busybox" mount -t proc proc "${'$'}nexo_rootfs/proc" || exit 125
+            "${'$'}nexo_busybox" mount -t proc proc "${'$'}nexo_rootfs/proc" || { echo 'NEXO_LINUX_MOUNT_FAILED' >&2; exit 125; }
             nexo_mount_required /dev "${'$'}nexo_rootfs/dev" rbind
             nexo_mount_optional /sys "${'$'}nexo_rootfs/sys" rbind
             if [ -d /storage/emulated/0 ]; then
@@ -623,44 +642,29 @@ class ShellProcessSupervisor(
         val chownFixup = if (readOnlyFileQuery) "" else """
             if [ -n "${'$'}nexo_ws_owner" ] && [ "${'$'}nexo_ws_owner" != "0:0" ]; then
               nexo_ws_uid=${'$'}{nexo_ws_owner%%:*}
-              "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" -user 0 -exec "${'$'}nexo_busybox" chown -h "${'$'}nexo_ws_owner" {} + 2>/dev/null || true
+              "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" \( -name .git -o -name node_modules -o -name build -o -name .gradle \) -prune -o -user 0 -exec "${'$'}nexo_busybox" chown -h "${'$'}nexo_ws_owner" {} + 2>/dev/null || true
               "${'$'}nexo_busybox" find "${'$'}nexo_ws_host" -user "${'$'}nexo_ws_uid" -type d ! -perm -0700 -exec "${'$'}nexo_busybox" chmod u+rwx {} + 2>/dev/null || true
             fi
             ${AndroidBusyBox.applySelinuxContextScript("\"${'$'}nexo_ws_host\"", variable = "nexo_ws_ctx")}
         """.trimIndent()
+        val guestPrefix = bridge.guest().joinToString(" ", transform = ::shellQuote)
+        val guestCommand = if (boundedCommand == null) "/bin/sh" else "/bin/sh -lc \"\$nexo_payload\""
+        val color = if (boundedCommand == null && !readOnlyFileQuery) "" else " NO_COLOR=1"
+        val launch = """
+            "${'$'}nexo_busybox" chroot "${'$'}nexo_rootfs" "${'$'}@" -i \
+              HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType$color \
+              LANG=C.UTF-8 LC_ALL=C.UTF-8 VIRTUAL_ENV=${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} \
+              PATH=${ProotCommandBuilder.DEFAULT_LINUX_PATH}$extraEnvSuffix \
+              $guestPrefix $guestCommand
+        """.trimIndent()
         val innerScriptTail = """
-            nexo_rc=0
-            if [ "${'$'}nexo_mode" = command ]; then
-              if [ -x "${'$'}nexo_rootfs/usr/bin/env" ]; then
-                "${'$'}nexo_busybox" chroot "${'$'}nexo_rootfs" /usr/bin/env -i \
-                  HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType NO_COLOR=1 \
-                  LANG=C.UTF-8 LC_ALL=C.UTF-8 VIRTUAL_ENV=${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} \
-                  PATH=${ProotCommandBuilder.DEFAULT_LINUX_PATH}$extraEnvSuffix \
-                  /bin/sh -lc "${'$'}nexo_payload"
-                nexo_rc=${'$'}?
-              else
-                "${'$'}nexo_busybox" chroot "${'$'}nexo_rootfs" /bin/busybox env -i \
-                  HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType NO_COLOR=1 \
-                  LANG=C.UTF-8 LC_ALL=C.UTF-8 VIRTUAL_ENV=${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} \
-                  PATH=${ProotCommandBuilder.DEFAULT_LINUX_PATH}$extraEnvSuffix \
-                  /bin/sh -lc "${'$'}nexo_payload"
-                nexo_rc=${'$'}?
-              fi
-            elif [ -x "${'$'}nexo_rootfs/usr/bin/env" ]; then
-              "${'$'}nexo_busybox" chroot "${'$'}nexo_rootfs" /usr/bin/env -i \
-                HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType \
-                LANG=C.UTF-8 LC_ALL=C.UTF-8 VIRTUAL_ENV=${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} \
-                PATH=${ProotCommandBuilder.DEFAULT_LINUX_PATH}$extraEnvSuffix \
-                /bin/sh
-              nexo_rc=${'$'}?
+            if [ -x "${'$'}nexo_rootfs/usr/bin/env" ]; then
+              set -- /usr/bin/env
             else
-              "${'$'}nexo_busybox" chroot "${'$'}nexo_rootfs" /bin/busybox env -i \
-                HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType \
-                LANG=C.UTF-8 LC_ALL=C.UTF-8 VIRTUAL_ENV=${ProotCommandBuilder.DEFAULT_GLOBAL_VENV} \
-                PATH=${ProotCommandBuilder.DEFAULT_LINUX_PATH}$extraEnvSuffix \
-                /bin/sh
-              nexo_rc=${'$'}?
+              set -- /bin/busybox env
             fi
+            ${bridge.wrap(launch)}
+            nexo_rc=${'$'}?
             $chownFixup
             exit "${'$'}nexo_rc"
         """.trimIndent()

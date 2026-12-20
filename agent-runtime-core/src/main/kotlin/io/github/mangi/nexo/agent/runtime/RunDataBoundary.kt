@@ -29,6 +29,11 @@ class RunDataBoundary {
     fun sensitivity(): DataSensitivity =
         if (containsSensitiveData()) DataSensitivity.PRIVATE_READ_ONLY else DataSensitivity.NORMAL
 
+    fun recordCliPrivateRead() {
+        origins.add(Origin.EXTERNAL_TOOL)
+        origins.add(Origin.SENSITIVE_RESULT)
+    }
+
     fun recordHostedResult() { origins.add(Origin.WEB_CONTENT) }
 
     fun recordResult(toolName: String, result: AgentToolProtocol.ToolResult, argumentsJson: String = "") {

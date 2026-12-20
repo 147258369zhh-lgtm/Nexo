@@ -74,4 +74,12 @@ class LinuxPackageInstallDiagnosticsTest {
         assertTrue(reason.contains("Noto font missing"))
         assertFalse(reason.contains("NEXO_VERSION"))
     }
+    @Test fun mountFailureIsDistinctFromPackageErrors() {
+        val mount = linuxPackageFailureReason(InstallerCommandResult(125, "mount failed\nNEXO_LINUX_MOUNT_FAILED"))
+        assertTrue(mount.contains("挂载失败"))
+        val install = linuxPackageFailureReason(InstallerCommandResult(1, "E: Unable to locate package example"))
+        assertTrue(install.contains("Unable to locate package"))
+        assertFalse(install.contains("挂载失败"))
+    }
+
 }

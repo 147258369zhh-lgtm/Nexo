@@ -16,10 +16,16 @@ class AuditedModelProvider<C : ModelCallControl>(
     private val thresholdPercent: () -> Int,
     private val audit: PromptAssemblyAuditStore,
     private val confirmUsage: ((String, ConfirmedPromptUsage) -> Unit)?,
+    private val dynamicTail: ((ProviderRequest) -> String)? = null,
+    private val observeProviderEvent: (ProviderEvent) -> Unit = {},
 ) : SuspendingModelProvider<C>, ModelProvider<C> by provider {
+    private val domains = DomainToolProjection()
+
     private fun projectAndAudit(request: ProviderRequest): ProviderRequest {
+        val tail = if (request.purpose == ProviderRequestPurpose.CHAT) dynamicTail?.invoke(request) else null
+        val withTail = ModelRequestProjector.withDynamicTail(request, tail)
         val projected = ModelRequestProjector.forRequest(
-            request,
+            withTail,
             promptInjection,
             thresholdPercent(),
         )
@@ -54,7 +60,11 @@ class AuditedModelProvider<C : ModelCallControl>(
         request: ProviderRequest, runController: C, onEvent: (ProviderEvent) -> Unit,
     ): ProviderResponse {
         return publication.publish(projectAndAudit(request), onEvent, ::recordConfirmedUsage) { projected, emit ->
-            provider.complete(projected, runController, emit)
+            val wire = domains.project(projected)
+            wire.decode(provider.complete(wire.request, runController) { event ->
+                observeProviderEvent(event)
+                emit(event)
+            })
         }
     }
 
@@ -62,7 +72,11 @@ class AuditedModelProvider<C : ModelCallControl>(
         request: ProviderRequest, runController: C, onEvent: (ProviderEvent) -> Unit,
     ): ProviderResponse {
         return publication.publish(projectAndAudit(request), onEvent, ::recordConfirmedUsage) { projected, emit ->
-            provider.completeSuspend(projected, runController, emit)
+            val wire = domains.project(projected)
+            wire.decode(provider.completeSuspend(wire.request, runController) { event ->
+                observeProviderEvent(event)
+                emit(event)
+            })
         }
     }
 }

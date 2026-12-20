@@ -534,6 +534,7 @@ class DetachedTaskSupervisor(
                 val launcher = "if command -v setsid >/dev/null 2>&1; then exec setsid -w sh -c ${shellQuote(script)}; else exec sh -c ${shellQuote(script)}; fi"
                 val builder = ProcessBuilder("sh", "-c", launcher).apply {
                     environment()[NEXO_PROCESS_OWNER_ENV] = token
+                    BridgeEnvironment(daemonCliEnv).inject(this)
                     if (environment == TerminalEnvironment.ANDROID) {
                         environment()["HOME"] = workspace
                         daemonCliEnv.forEach { (k, v) -> environment()[k] = v }
@@ -668,10 +669,11 @@ class DetachedTaskSupervisor(
         if (lifetime.isRevoked) return OneShotShellResult(-3, ByteArray(0), "ROOT_REVOKED".toByteArray())
         val process = runCatching {
             val builder = if (identity == "root") {
-                ProcessBuilder("su", "-c", payload)
+                if (safeEnv.isEmpty()) ProcessBuilder("su", "-c", payload) else ProcessBuilder("su", "-p", "-c", payload)
             } else {
                 ProcessBuilder("sh", "-c", payload)
             }
+            BridgeEnvironment(safeEnv).inject(builder)
             if (identity != "root") {
                 safeEnv.forEach { (k, v) -> builder.environment()[k] = v }
             }
@@ -742,7 +744,7 @@ class DetachedTaskSupervisor(
         forDaemon: Boolean = true,
     ): String? = when (environment) {
         TerminalEnvironment.ANDROID -> {
-            val envPrefix = safeEnv.entries.joinToString("") { (k, v) -> "export $k=${shellQuote(v)}; " }
+            val envPrefix = BridgeEnvironment(safeEnv).publicValues.entries.joinToString("") { (k, v) -> "export $k=${shellQuote(v)}; " }
             oneShotSupervisor.buildAndroidPayload(identity, envPrefix + script)
         }
         else -> {

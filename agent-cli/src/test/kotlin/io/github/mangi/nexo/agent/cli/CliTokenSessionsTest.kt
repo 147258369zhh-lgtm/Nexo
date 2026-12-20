@@ -40,6 +40,39 @@ class CliTokenSessionsTest {
             sessions.buildPolicyRequest(binding, request, read, emptySet()).dataSensitivity)
     }
 
+    @Test fun nestedPrivateReadsUseCanonicalClassifierAndPropagateToRun() = runBlocking {
+        var runSensitive = false
+        val boundary = CliRunBoundary(
+            active = { true }, allows = { true }, mode = { null },
+            sensitive = { runSensitive }, recordPrivateRead = { runSensitive = true }, onFinish = {},
+        )
+        val sessions = CliTokenSessions { _, _ -> null }
+        val token = sessions.issueScopedToken(PolicyOrigin.LOCAL_USER, runId = "run", boundary = boundary)
+        val binding = checkNotNull(sessions.authenticate("Bearer $token"))
+        val command = CliBridgeCommand("bus", "call", "Call")
+        val request = CliBridgeRequest("bus", "call", args = mapOf("tool" to "read_sms_code"))
+        val policy = sessions.buildPolicyRequest(binding, request, command, emptySet())
+        assertEquals(io.github.zhh_lgtm.nexo.kernel.api.HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS, policy.explicitRedLine)
+        sessions.recordSuccess(binding, request, command)
+        assertTrue(runSensitive)
+        assertTrue(sessions.sensitive(binding))
+        assertEquals("get_clipboard", CliCommandBoundary.tool(CliBridgeRequest("clipboard", "get")))
+    }
+
+    @Test fun runSensitiveStateIsVisibleToNewToken() {
+        var runSensitive = false
+        val boundary = CliRunBoundary(
+            active = { true }, allows = { true }, mode = { null },
+            sensitive = { runSensitive }, recordPrivateRead = { runSensitive = true }, onFinish = {},
+        )
+        val sessions = CliTokenSessions { _, _ -> null }
+        val token = sessions.issueScopedToken(PolicyOrigin.LOCAL_USER, runId = "run", boundary = boundary)
+        val binding = checkNotNull(sessions.authenticate("Bearer $token"))
+        assertFalse(sessions.sensitive(binding))
+        runSensitive = true
+        assertTrue(sessions.sensitive(binding))
+    }
+
     @Test fun liveGrantIsRecheckedAndHighRiskIsRejectedBeforeLookup() = runBlocking {
         var grant: Boolean? = null
         val checks = mutableListOf<String>()
@@ -67,4 +100,35 @@ class CliTokenSessionsTest {
         }
         assertSame(cancel, caught)
     }
+    @Test fun workflowStatusRequiresBothToolsAndLiveGrants() = runBlocking {
+        val grants = mutableMapOf("plan_manage" to true, "goal_manage" to true)
+        val sessions = CliTokenSessions { _, tool -> grants[tool] }
+        val request = CliBridgeRequest("workflow", "status", origin = PolicyOrigin.A2A_REMOTE)
+        val command = CliBridgeCommand("workflow", "status", "Status")
+        val peer = CliTokenBinding("opaque", PolicyOrigin.A2A_REMOTE, "run",
+            a2aPeerAllowedTools = setOf("plan_manage", "goal_manage"))
+        assertEquals(setOf("plan_manage", "goal_manage"), CliCommandBoundary.tools(request))
+        assertTrue(sessions.isA2aPeerAllowed(peer, request, command))
+        grants["goal_manage"] = false
+        assertFalse(sessions.isA2aPeerAllowed(peer, request, command))
+        assertFalse(sessions.isA2aPeerAllowed(peer.copy(a2aPeerAllowedTools = setOf("plan_manage")), request, command))
+    }
+
+    @Test fun deviceActionsMapToActualTools() {
+        val mappings = mapOf(
+            "env" to "get_device_environment", "memory-apps" to "top_memory_apps",
+            "storage-apps" to "top_storage_apps", "alarms" to "list_alarms",
+            "display" to "get_display_state", "sound" to "get_sound_state",
+            "flashlight" to "get_flashlight", "inspect-app" to "inspect_app", "logcat" to "get_logcat",
+            "set-flashlight" to "set_flashlight", "set-volume" to "set_volume",
+            "set-brightness" to "set_brightness", "set-dnd" to "set_do_not_disturb",
+            "set-alarm" to "set_alarm", "set-timer" to "set_timer",
+        )
+        mappings.forEach { (action, expected) ->
+            assertEquals(expected, CliCommandBoundary.tool(CliBridgeRequest("device", action)))
+        }
+        assertEquals("search_call_history", CliCommandBoundary.tool(CliBridgeRequest("personal", "calls")))
+        assertEquals("search_calendar_events", CliCommandBoundary.tool(CliBridgeRequest("calendar", "events")))
+    }
+
 }

@@ -40,6 +40,7 @@ import org.json.JSONObject
  */
 internal class SubagentExecutor(
     private val conversationKey: String,
+    private val sessionPersistence: SubagentSessionStore.Persistence? = null,
     private val parentController: AgentRunController,
     private val promptScope: PromptRunScope = PromptRunScope(),
     private val configProvider: suspend (
@@ -82,6 +83,7 @@ internal class SubagentExecutor(
         toolCall: AgentToolProtocol.ToolCall,
     ): AgentToolProtocol.ToolResult {
         parentController.throwIfCancelled()
+        sessionPersistence?.let(SubagentSessionStore::configurePersistence)
         var controllerBinding: AutoCloseable? = null
         return try {
             SubagentSessionStore.withInvocation(
@@ -91,7 +93,11 @@ internal class SubagentExecutor(
             ) { invocation ->
                 val childController = AgentRunController(instructionParent = parentController)
                 controllerBinding = parentController.bindChild(childController)
-                executeRegistered(invocation, childController, parentRound, toolCall)
+                try {
+                    executeRegistered(invocation, childController, parentRound, toolCall)
+                } finally {
+                    childController.closeCredentials()
+                }
             }
         } finally {
             controllerBinding?.close()
@@ -150,6 +156,9 @@ internal class SubagentExecutor(
                 descriptor = capabilityDirectory?.describe(tool),
                 allowFixedTerminalRead = false,
             )
+        }
+        childController.delegatedToolAllowed = {
+            childPolicy().isAllowed(it) && profile.isToolAllowed(it) && workflowAllows(it)
         }
         val gate = SubagentToolGate(
             profile, resolved.maxToolCalls,

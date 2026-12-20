@@ -56,45 +56,66 @@ object AnthropicMessagesClient {
         ProviderBudgetOutputLimit.apply(
             payload, config.requestOptions.model, budgetCeiling, contextCeiling, capabilities.endpoint,
         )
-        val httpRequest = Request.Builder()
+        var httpRequest = Request.Builder()
             .url(ProviderUrls.anthropicMessagesUrl(config.baseUrl))
             .headers(headers)
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
-        val call = clientForEndpoint(httpRequest.url.toString()).newCall(httpRequest)
-        val binding = registerCancellation(call::cancel)
-        try {
-            checkActive()
-            onEvent(ProviderEvent.RequestStarted)
-            call.execute().use { response ->
-                onEvent(ProviderEvent.ResponseHeaders(response.code))
+        var retried = false
+        while (true) {
+            val call = clientForEndpoint(httpRequest.url.toString()).newCall(httpRequest)
+            val binding = registerCancellation(call::cancel)
+            try {
                 checkActive()
-                if (!response.isSuccessful) {
-                    val errorBody = response.peekBody(16_384).string()
-                    if (response.code == 400 && AnthropicAdaptiveRetry.matches(payload, errorBody)) {
-                        throw AgentModelFailure(
-                            AnthropicAdaptiveRetry.FAILURE_CODE,
-                            true,
-                            "模型接口要求使用自适应思考参数（HTTP 400）。",
+                onEvent(ProviderEvent.RequestStarted)
+                val response = call.execute()
+                try {
+                    onEvent(ProviderEvent.ResponseHeaders(response.code))
+                    checkActive()
+                    if (!response.isSuccessful) {
+                        val errorBody = response.peekBody(16_384).string()
+                        if (response.code == 400 && AnthropicAdaptiveRetry.matches(payload, errorBody)) {
+                            throw AgentModelFailure(
+                                AnthropicAdaptiveRetry.FAILURE_CODE,
+                                true,
+                                "模型接口要求使用自适应思考参数（HTTP 400）。",
+                            )
+                        }
+                        val fields = buildList {
+                            if (payload.has("thinking")) add("thinking")
+                            if (payload.optJSONObject("thinking")?.has("budget_tokens") == true) add("budget_tokens")
+                            if (payload.optJSONObject("output_config")?.has("effort") == true) add("output_config.effort")
+                        }
+                        if (!retried && ProviderThinkingRejection.matches(response.code, errorBody, fields)) {
+                            payload.remove("thinking")
+                            payload.optJSONObject("output_config")?.let { output ->
+                                output.remove("effort")
+                                if (output.length() == 0) payload.remove("output_config")
+                            }
+                            httpRequest = httpRequest.newBuilder().post(payload.toString().toRequestBody(jsonMediaType)).build()
+                            retried = true
+                            continue
+                        }
+                        throw AgentModelFailure.http(
+                            status = response.code,
+                            body = errorBody,
+                            includeParameterDetails = response.code == 400,
+                            retryAfter = response.header("Retry-After"),
                         )
                     }
-                    throw AgentModelFailure.http(
-                        status = response.code,
-                        body = errorBody,
-                        includeParameterDetails = response.code == 400,
-                        retryAfter = response.header("Retry-After"),
-                    )
+                    val assistant = AnthropicMessagesStream.read(response.body.byteStream(), checkActive, onEvent)
+                    onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
+                    return ProviderResponse(assistant)
+                } finally {
+                    response.close()
                 }
-                val assistant = AnthropicMessagesStream.read(response.body.byteStream(), checkActive, onEvent)
-                onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
-                return ProviderResponse(assistant)
+            } catch (failure: Throwable) {
+                checkActive()
+                throw failure
+            } finally {
+                binding.close()
             }
-        } catch (failure: Throwable) {
-            checkActive()
-            throw failure
-        } finally {
-            binding.close()
         }
     }
 }

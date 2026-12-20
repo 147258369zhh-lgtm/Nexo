@@ -577,6 +577,7 @@ class RootShellTerminalController(
 
     fun fileTool(name: String, args: JSONObject): String {
         RunExecutionScope.current()?.throwIfCancelled()
+        var reader: WarmReadShell? = null
         return try {
             val environment = normalizeEnvironment(args.optString("environment", "android"))
             val rootfsPath = rootfsPathFor(environment)
@@ -621,7 +622,8 @@ class RootShellTerminalController(
                     isCancelled = { checkActive(); false },
                 )
             } else {
-                val mounts = sharedMountsFor(environment)
+                val mounts = sharedMountsFor(environment).toList()
+                val readOnly = name in OnDeviceWorkspaceRead.fileReads
                 ShellFileToolBackend(
                     environment = if (environment.isLinux) "linux" else "android",
                     identity = identity,
@@ -631,6 +633,14 @@ class RootShellTerminalController(
                     mountedInput = mountedInput,
                 ) { command, input, outputLimit ->
                     checkActive()
+                    if (readOnly && input == null && rootLifetime != null && environment.isLinux &&
+                        executionContext.linuxBackend == LinuxExecutionBackend.CHROOT
+                    ) {
+                        val shell = reader ?: WarmReadShell(
+                            processSupervisor, rootLifetime, environment, requireNotNull(rootfsPath), mounts, deadline,
+                        ).also { reader = it }
+                        return@ShellFileToolBackend shell.query(command, outputLimit)
+                    }
                     runOneShotShell(
                         processSupervisor = processSupervisor,
                         identity = identity,
@@ -641,7 +651,7 @@ class RootShellTerminalController(
                         linuxRootfsPath = rootfsPath,
                         linuxSharedMounts = mounts,
                         maxOutputBytes = outputLimit,
-                        readOnlyFileQuery = name in OnDeviceWorkspaceRead.fileReads,
+                        readOnlyFileQuery = readOnly,
                         rootLifetime = rootLifetime,
                         linuxBackend = if (environment.isLinux) executionContext.linuxBackend else null,
                     )
@@ -663,6 +673,8 @@ class RootShellTerminalController(
             errorJson("CANCELLED", "文件操作已取消")
         } catch (_: java.io.IOException) {
             errorJson("FILE_IO_ERROR", "文件环境不可访问")
+        } finally {
+            reader?.close()
         }
     }
 

@@ -48,6 +48,24 @@ class ModelTurnTest {
         assertEquals("lookup", selected.getJSONObject(0).getJSONObject("function").getString("name"))
     }
 
+    @Test fun signedActivationAppendsAfterStablePrefixAndRetiresReplacedTools() {
+        val call = JSONObject().put("id", "call-1").put("type", "function").put("function",
+            JSONObject().put("name", "tool_activate").put("arguments", "{}"))
+        val message = JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(call))
+        AnthropicEphemeralState.attachContentBlocks(message, JSONArray().put(
+            JSONObject().put("type", "tool_use").put("id", "call-1").put("name", "tool_activate").put("input", JSONObject()),
+        ))
+        val history = JSONArray().put(message)
+        val original = JSONArray().put(tool("lookup")).put(tool("tool_activate")).put(tool("retired"))
+        val fresh = JSONArray().put(tool("extra")).put(tool("tool_activate")).put(tool("lookup"))
+        assertTrue(SignedToolContext.hasPendingResponse(history))
+        assertTrue(needsToolRefresh(history, ProviderRequestPurpose.CHAT, original))
+        val selected = turnTools(history, ProviderRequestPurpose.CHAT, JSONArray(), original, { fresh }, { it }, null)
+        assertEquals(listOf("lookup", "tool_activate", "extra"), selected.toolNames().toList())
+        assertEquals(original.getJSONObject(0).toString(), selected.getJSONObject(0).toString())
+        assertEquals(original.getJSONObject(1).toString(), selected.getJSONObject(1).toString())
+    }
+
     @Test
     fun nonToolPurposeNeverPublishesAnySuppliedSchema() {
         val selected = turnTools(

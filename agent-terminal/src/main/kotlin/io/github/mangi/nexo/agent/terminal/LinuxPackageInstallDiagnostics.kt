@@ -61,6 +61,9 @@ fun linuxPackageDiagnosticText(value: String, limit: Int = 1200): String = value
     .trim().takeLast(limit)
 
 internal fun linuxPackageFailureReason(result: InstallerCommandResult): String {
+    if (result.output.lineSequence().any { it.trim() == "NEXO_LINUX_MOUNT_FAILED" }) {
+        return "Linux 环境挂载失败，请检查 Root 权限与挂载支持。"
+    }
     if (result.output.lineSequence().any(::isLegacyLinuxPackageLine)) {
         return UNSUPPORTED_INSTALL_PROTOCOL
     }

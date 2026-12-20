@@ -43,9 +43,48 @@ internal fun turnTools(
     selectLocal: ((JSONArray, String) -> JSONArray)?,
 ): JSONArray {
     val candidates = when {
-        SignedToolContext.hasPendingResponse(messages) -> preceding ?: initial
+        SignedToolContext.hasPendingResponse(messages) -> {
+            val original = preceding ?: initial
+            // Only extend a signed prefix after an explicit activation. Never rewrite an existing schema.
+            if (needsToolRefresh(messages, purpose, original)) {
+                val fresh = refresh()
+                // A replacement must retire the old activation even in signed continuations.
+                val current = fresh.toolNames()
+                val known = original.toolNames()
+                JSONArray().also { extended ->
+                    for (i in 0 until original.length()) {
+                        val schema = original.getJSONObject(i)
+                        if (schema.getJSONObject("function").getString("name") in current) extended.put(schema)
+                    }
+                    for (i in 0 until fresh.length()) {
+                        val schema = fresh.getJSONObject(i)
+                        if (schema.getJSONObject("function").getString("name") !in known) extended.put(schema)
+                    }
+                }
+            } else original
+        }
         purpose.allowsTools -> refresh()
         else -> JSONArray()
     }
-    return selectLocalChatTools(filterPublished(candidates), messages, selectLocal, purpose.allowsTools)
+    val selected = selectLocalChatTools(filterPublished(candidates), messages, selectLocal, purpose.allowsTools)
+    if (preceding == null || selectLocal == null) return selected
+    val byName = (0 until selected.length()).map(selected::getJSONObject)
+        .associateBy { it.getJSONObject("function").getString("name") }
+    return JSONArray((preceding.toolNames() + byName.keys).mapNotNull(byName::get))
+}
+
+fun needsToolRefresh(messages: JSONArray, purpose: ProviderRequestPurpose, previous: JSONArray): Boolean =
+    purpose.allowsTools && (!SignedToolContext.hasPendingResponse(messages) ||
+        ("tool_activate" in previous.toolNames() && activatedInLastBatch(messages)))
+
+private fun activatedInLastBatch(messages: JSONArray): Boolean {
+    for (index in messages.length() - 1 downTo 0) {
+        val message = messages.optJSONObject(index) ?: continue
+        if (message.optString("role") != "assistant") continue
+        val calls = message.optJSONArray("tool_calls") ?: return false
+        return (0 until calls.length()).any {
+            calls.optJSONObject(it)?.optJSONObject("function")?.optString("name") == "tool_activate"
+        }
+    }
+    return false
 }

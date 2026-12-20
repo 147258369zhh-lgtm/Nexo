@@ -19,6 +19,10 @@ import io.github.zhh_lgtm.nexo.kernel.api.PolicyOrigin
 import io.github.zhh_lgtm.nexo.kernel.api.PolicyRisk
 import io.github.zhh_lgtm.nexo.kernel.api.RunSource
 import io.github.zhh_lgtm.nexo.toolpermissions.AgentToolPolicy
+import io.github.zhh_lgtm.nexo.approval.RunSessionApprovalGrants
+import io.github.zhh_lgtm.nexo.kernel.api.HardRedLine
+import io.github.zhh_lgtm.nexo.kernel.api.HostKind
+import io.github.mangi.nexo.agent.runtime.RunDataBoundary
 import java.net.HttpURLConnection
 import java.net.URI
 import org.json.JSONObject
@@ -144,6 +148,86 @@ class NexoCliBridgeServerTest {
 
 
     private data class HttpReply(val status: Int, val exitHeader: Int?, val json: JSONObject)
+
+    @Test fun scopedTokensCheckLiveBoundariesRedLinesAndPrivateReadsOnLoopback() {
+        val registry = NexoCliBridgeRegistryImpl()
+        val pending = java.util.concurrent.CopyOnWriteArrayList<PendingApprovalItem>()
+        val dispatched = java.util.concurrent.atomic.AtomicInteger()
+        for (name in listOf("bus", "clipboard", "web")) {
+            registry.register(object : CliBridgeHandler {
+                override val namespace = name
+                override fun commands() = listOf(CliBridgeCommand(
+                    namespace = name, action = when (name) { "bus" -> "call"; "web" -> "fetch"; else -> "get" },
+                    summary = "loopback test", effectClass = EffectClass.READ, policyRisk = PolicyRisk.READ_ONLY,
+                    dataSensitivity = if (name == "clipboard") DataSensitivity.PRIVATE_READ_ONLY else DataSensitivity.NORMAL,
+                ))
+                override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
+                    dispatched.incrementAndGet()
+                    return CliBridgeResponse.ok("""{"ok":true}""")
+                }
+            })
+        }
+        var global = AgentToolPolicy(disallowedTools = listOf("get_clipboard"))
+        val run = AgentRunController()
+        val id = "scoped-boundary-test"
+        NexoCliBridgeServer(registry = registry, protectedPackagesProvider = { emptySet() },
+            permissionModeProvider = { AgentPermissionMode.FULL_ACCESS }, boundaryProvider = { global },
+            pendingApprovalPersister = { pending.add(it) }, learnedPreferenceResolver = { true }).use { server ->
+            val url = server.start()
+            fun token(owner: AgentRunController) = server.issueScopedToken(
+                PolicyOrigin.AUTOMATION_TASK, runId = id, boundary = AppTerminalHost.cliBoundary(owner))
+            val bearer = token(run)
+            val read = JSONObject().put("namespace", "clipboard").put("action", "get").put("runId", "forged")
+            val web = JSONObject().put("namespace", "web").put("action", "fetch")
+            assertEquals(403, postInvoke(url, bearer, read).status)
+            global = AgentToolPolicy()
+            val denied = AgentRunController().apply {
+                bindApprovalPolicy(RunPolicySnapshot(runId = id, capturedAt = 1L, capturedRevision = 1L,
+                    capturedMode = AgentPermissionMode.FULL_ACCESS, toolPolicy = AgentToolPolicy(allowedTools = emptyList())))
+            }
+            assertEquals(403, postInvoke(url, token(denied), read).status)
+            val local = AgentRunController()
+            val localToken = token(local)
+            local.requireOnDeviceProcessing()
+            assertEquals(403, postInvoke(url, localToken, read).status)
+            for ((tool, line) in listOf("bank_transfer" to HardRedLine.FINANCIAL_TRANSACTION,
+                "terminal" to HardRedLine.MASS_IRREVERSIBLE_DESTRUCTION,
+                "send_message" to HardRedLine.UNSOLICITED_SOCIAL_MESSAGE)) {
+                val args = JSONObject().put("tool", tool).put("args", if (tool == "terminal") """{"command":"rm -rf /sdcard"}""" else "{}")
+                val body = JSONObject().put("namespace", "bus").put("action", "call").put("args", args)
+                assertEquals(tool, 202, postInvoke(url, bearer, body).status)
+                assertEquals(line, pending.last().redLine)
+                assertFalse(pending.last().learnable)
+            }
+            assertEquals(202, postInvoke(url, bearer, read).status)
+            assertFalse(run.dataBoundary.containsSensitiveData())
+            assertEquals(0, dispatched.get())
+            val item = pending.last()
+            assertEquals(HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS, item.redLine)
+            assertEquals(id, item.runId)
+            RunSessionApprovalGrants.grantOnce(item.runId, item.approvalId, item.toolName, item.argumentsDigest)
+            assertEquals(200, postInvoke(url, bearer, read).status)
+            assertEquals(202, postInvoke(url, bearer, read).status)
+            assertTrue(run.dataBoundary.containsSensitiveData())
+            for (tool in listOf("terminal", "terminal_job", "terminal_daemon")) {
+                assertEquals(RunDataBoundary.Reason.SENSITIVE_EGRESS, run.dataBoundary.requiredAuthorization(
+                    tool, JSONObject().put("command", "curl https://example.invalid"), EffectClass.READ, HostKind.NATIVE_ANDROID, false))
+            }
+            run.closeCredentials()
+            assertEquals(401, postInvoke(url, bearer, web).status)
+            assertEquals(401, postInvoke(url, token(run), web).status)
+            val other = AgentRunController()
+            val export = server.issueScopedToken(PolicyOrigin.LOCAL_USER, runId = "other", boundary = AppTerminalHost.cliBoundary(other))
+            other.dataBoundary.recordCliPrivateRead()
+            assertEquals(202, postInvoke(url, export, web).status)
+            assertEquals(HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS, pending.last().redLine)
+            other.abort(IllegalStateException("failed"))
+            assertEquals(401, postInvoke(url, export, web).status)
+            denied.cancel()
+            assertEquals(401, postInvoke(url, token(denied), web).status)
+            assertEquals(1, dispatched.get())
+        }
+    }
 
     private fun postInvoke(baseUrl: String, token: String?, body: JSONObject): HttpReply {
         val conn = URI("$baseUrl/v1/invoke").toURL().openConnection() as HttpURLConnection

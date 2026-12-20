@@ -66,21 +66,25 @@ object FileToolDispatcher {
                 startLine = if (args.has("start_line")) args.getInt("start_line") else null,
                 maxLines = args.optInt("max_lines", 200),
                 expectedRevision = revision,
+                includeLineHashes = args.optBoolean("include_line_hashes", false),
             )
             "write_file" -> operations.writeFile(args.requiredText("path"), args.requiredText("content"), args.optBoolean("append", false), revision)
-            "edit_file" -> if (args.has("edits")) {
-                val array = args.getJSONArray("edits")
-                val edits = (0 until array.length()).map { idx ->
-                    val item = array.getJSONObject(idx)
-                    TextEditSpec(
-                        oldText = item.requiredText("old_text"),
-                        newText = item.requiredText("new_text"),
-                        replaceAll = item.optBoolean("replace_all", false),
-                    )
-                }
+            "edit_file" -> {
+                fun edit(item: JSONObject) = TextEditSpec(
+                    oldText = item.requiredText("old_text"),
+                    newText = item.requiredText("new_text"),
+                    replaceAll = item.optBoolean("replace_all", false),
+                    lineHash = if (item.has("line_hash")) item.getString("line_hash") else null,
+                    lineNumber = if (item.has("line_number")) item.getInt("line_number") else null,
+                )
+                val edits = if (args.has("edits")) {
+                    if (listOf("old_text", "new_text", "replace_all", "line_hash", "line_number").any(args::has)) {
+                        throw FileToolException("INVALID_ARGUMENT", "edits 不能与单项编辑参数同时使用")
+                    }
+                    val array = args.getJSONArray("edits")
+                    (0 until array.length()).map { edit(array.getJSONObject(it)) }
+                } else listOf(edit(args))
                 operations.editFileMulti(args.requiredText("path"), edits, revision)
-            } else {
-                operations.editFile(args.requiredText("path"), args.requiredText("old_text"), args.requiredText("new_text"), args.optBoolean("replace_all", false), revision)
             }
             "list_directory" -> operations.listDirectory(path, args.optBoolean("show_hidden", false), args.optInt("limit", 80), args.optInt("offset", 0), revision)
             "glob_files" -> operations.globFiles(path, args.requiredText("pattern"), args.optInt("limit", 80), args.optString("cursor").takeIf(String::isNotEmpty), args.optBoolean("include_hidden", false))

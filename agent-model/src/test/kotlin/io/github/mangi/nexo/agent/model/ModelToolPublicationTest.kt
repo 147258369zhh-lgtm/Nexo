@@ -14,6 +14,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ModelToolPublicationTest {
+    @Test fun toolLimitCountsUniquePublishableSchemasAcrossCatalogs() {
+        val built = JSONArray().also { array -> (0 until 64).forEach { array.put(tool("tool_$it")) } }
+        val duplicate = JSONArray().put(tool("tool_0")).put(tool("invalid name"))
+        assertEquals(false, ModelToolPublication.exceedsToolLimit(built, duplicate))
+        duplicate.put(tool("extra"))
+        assertEquals(true, ModelToolPublication.exceedsToolLimit(built, duplicate))
+    }
+
+    @Test fun discoveryAddsNewToolsAfterExistingDeclarations() = runBlocking {
+        var fresh = JSONArray().put(tool("first")).put(tool("discovery"))
+        val publication = ModelToolPublication(
+            messages = JSONArray(), initialSystemCount = 0, initialRootAvailable = false,
+            initialTools = JSONArray(fresh.toString()), hasDiscoveryCatalog = true,
+            rootAvailable = Snapshot::root,
+            buildSystemMessages = { JSONArray() },
+            candidateTools = { fresh },
+            prepare = { _, _, tools -> tools },
+            extensionTools = { it },
+            revalidatePublished = { it },
+        )
+        fresh = JSONArray().put(tool("first")).put(tool("new")).put(tool("discovery"))
+        assertEquals(listOf("first", "discovery", "new"), publication.forRound(Snapshot(false)).names())
+        fresh = JSONArray().put(tool("new")).put(tool("first")).put(tool("discovery"))
+        assertEquals(listOf("first", "discovery", "new"), publication.forRound(Snapshot(false)).names())
+    }
+
     @Test fun discoveryPublicationFiltersBeforeAppendingAndRechecksTheWholeResult() {
         val trace = mutableListOf<String>()
         val local = tool("local")

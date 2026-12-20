@@ -54,35 +54,50 @@ object VertexGenerateContentClient {
         }
         val body = VertexGenerateContentRequest.build(config, messages, tools, purpose)
         ProviderBudgetOutputLimit.apply(body, config.model, budgetCeiling, contextCeiling, capabilities.endpoint)
-        val httpRequest = Request.Builder().url(url)
+        var httpRequest = Request.Builder().url(url)
             .header("x-goog-api-key", config.apiKey)
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody(jsonMediaType)).build()
         val client = baseClient.newBuilder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-        val call = client.newCall(httpRequest)
-        val binding = registerCancellation(call::cancel)
-        try {
-            checkActive()
-            onEvent(ProviderEvent.RequestStarted)
-            call.execute().use { response ->
+        var retried = false
+        while (true) {
+            val call = client.newCall(httpRequest)
+            val binding = registerCancellation(call::cancel)
+            try {
                 checkActive()
-                onEvent(ProviderEvent.ResponseHeaders(response.code))
-                if (!response.isSuccessful) {
-                    throw AgentModelFailure.http(response.code, response.peekBody(16_384).string())
+                onEvent(ProviderEvent.RequestStarted)
+                val response = call.execute()
+                try {
+                    checkActive()
+                    onEvent(ProviderEvent.ResponseHeaders(response.code))
+                    if (!response.isSuccessful) {
+                        val errorBody = response.peekBody(16_384).string()
+                        val generation = body.optJSONObject("generationConfig")
+                        if (!retried && generation != null && generation.has("thinkingConfig") &&
+                            ProviderThinkingRejection.matches(response.code, errorBody, listOf("thinkingconfig", "thinking_config"))) {
+                            generation.remove("thinkingConfig")
+                            httpRequest = httpRequest.newBuilder().post(body.toString().toRequestBody(jsonMediaType)).build()
+                            retried = true
+                            continue
+                        }
+                        throw AgentModelFailure.http(response.code, errorBody)
+                    }
+                    val assistant = VertexGenerateContentStream(
+                        onEvent,
+                        requireToolSignature = !config.model.removePrefix("models/").startsWith("gemini-2."),
+                    ).read(response.body.byteStream(), checkActive)
+                    onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
+                    return ProviderResponse(assistant)
+                } finally {
+                    response.close()
                 }
-                val assistant = VertexGenerateContentStream(
-                    onEvent,
-                    requireToolSignature = !config.model.removePrefix("models/").startsWith("gemini-2."),
-                ).read(response.body.byteStream(), checkActive)
-                onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
-                return ProviderResponse(assistant)
+            } catch (failure: Exception) {
+                checkActive()
+                throw failure
+            } finally {
+                binding.close()
             }
-        } catch (failure: Exception) {
-            checkActive()
-            throw failure
-        } finally {
-            binding.close()
         }
     }
 }

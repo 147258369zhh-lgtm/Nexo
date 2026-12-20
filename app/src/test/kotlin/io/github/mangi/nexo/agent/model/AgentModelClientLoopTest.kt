@@ -362,7 +362,9 @@ class AgentModelClientLoopTest {
             var captured = ""
             val image = AgentToolProtocol.ModelImage(reference = "data:image/png;base64,dGVzdA==", mimeType = "image/png", bytes = 4)
             var originalUsers = emptyList<String>()
-            fun userMessages(request: ProviderRequest) = (0 until request.messages.length()).map(request.messages::getJSONObject)
+            fun userMessages(request: ProviderRequest) = request.messages.beforeMeter().let { messages ->
+                (0 until messages.length()).map(messages::getJSONObject)
+            }
                 .filter { it.optString("role") == "user" }.map { it.toString() }
             val provider = ScriptedProvider(listOf(
                 { request, _ ->
@@ -873,10 +875,10 @@ class AgentModelClientLoopTest {
         )
         assertEquals(
             listOf("assistant", "tool", "tool"),
-            provider.requests[1].roleSuffix(3),
+            provider.requests[1].beforeMeter().roleSuffix(3),
         )
-        assertEquals("call-1", provider.requests[1].getJSONObjectFromEnd(2).getString("tool_call_id"))
-        assertEquals("call-2", provider.requests[1].getJSONObjectFromEnd(1).getString("tool_call_id"))
+        assertEquals("call-1", provider.requests[1].beforeMeter().getJSONObjectFromEnd(2).getString("tool_call_id"))
+        assertEquals("call-2", provider.requests[1].beforeMeter().getJSONObjectFromEnd(1).getString("tool_call_id"))
     }
 
     @Test
@@ -917,14 +919,14 @@ class AgentModelClientLoopTest {
         assertEquals("已按补充完成", result.content)
         assertEquals(
             listOf("assistant", "tool", "tool", "user", "user"),
-            provider.requests[1].roleSuffix(5),
+            provider.requests[1].beforeMeter().roleSuffix(5),
         )
-        val deferred = provider.requests[1].getJSONObjectFromEnd(3)
+        val deferred = provider.requests[1].beforeMeter().getJSONObjectFromEnd(3)
         assertEquals("call-2", deferred.getString("tool_call_id"))
         assertEquals("not_executed", JSONObject(deferred.getString("content")).getString("status"))
-        assertTrue(provider.requests[1].getJSONObjectFromEnd(1).getString("content").contains("先让我看整理结果"))
+        assertTrue(provider.requests[1].beforeMeter().getJSONObjectFromEnd(1).getString("content").contains("先让我看整理结果"))
         assertTrue(
-            provider.requests[1]
+            provider.requests[1].beforeMeter()
                 .getJSONObjectFromEnd(2)
                 .getString("content")
                 .contains("改用第二种方案")
@@ -1027,7 +1029,7 @@ class AgentModelClientLoopTest {
             ),
             executed,
         )
-        val secondRequest = provider.requests[1]
+        val secondRequest = provider.requests[1].beforeMeter()
         assertEquals(
             listOf("duplicate", "tool_call_2"),
             secondRequest
@@ -1219,7 +1221,7 @@ class AgentModelClientLoopTest {
 
             assertFalse(executed)
             assertTrue(
-                provider.requests[1]
+                provider.requests[1].beforeMeter()
                     .getJSONObjectFromEnd(1)
                     .getString("content")
                     .contains("UNEXPECTED_TOOL_CALL")
@@ -1613,6 +1615,14 @@ class AgentModelClientLoopTest {
                     .put("name", name)
                     .put("arguments", arguments),
             )
+
+    private fun JSONArray.beforeMeter(): JSONArray {
+        val last = getJSONObject(length() - 1)
+        assertEquals("user", last.getString("role"))
+        assertTrue(last.getBoolean(io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER))
+        assertTrue(last.getString("content").contains("Meter ctx="))
+        return JSONArray(toString()).apply { remove(length() - 1) }
+    }
 
     private fun JSONArray.roleSuffix(count: Int): List<String> =
         ((length() - count) until length()).map { index ->

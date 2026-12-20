@@ -533,7 +533,9 @@ class NexoCliSuperpowersAndProxyTest {
 
         // Script deployer v4 documents all 29 namespaces, dev port convention, and --timeout
         val script = NexoCliScriptDeployer.renderPosixScript()
-        assertTrue(script.contains("# nexo-cli-version=4"))
+        assertTrue(script.contains("# nexo-cli-version=5"))
+        assertTrue(script.contains("-H @-"))
+        assertFalse(script.contains("-H \"Authorization: Bearer"))
         assertTrue(script.contains("--timeout"))
         assertTrue(script.contains("X-Nexo-Timeout-Sec"))
         assertTrue(script.contains("nexo llm complete"))
@@ -671,6 +673,22 @@ class NexoCliSuperpowersAndProxyTest {
                 .put("tools", toolsDef)
                 .put("tool_choice", "auto")
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Shanghai weather?")))
+            val restrictedToken = server.issueScopedToken(
+                PolicyOrigin.LOCAL_USER, runId = "proxy-exact-approval",
+                boundary = CliRunBoundary(
+                    active = { true }, allows = { true }, mode = { null }, sensitive = { true },
+                    recordPrivateRead = {}, onFinish = {},
+                ),
+            )
+            val approvedBody = openAiReq.toString()
+            assertEquals(202, httpRequest("POST", "$base/v1/chat/completions", restrictedToken, approvedBody).status)
+            val proxyApproval = persisted.last()
+            RunSessionApprovalGrants.grantOnce(proxyApproval.runId, proxyApproval.approvalId,
+                proxyApproval.toolName, proxyApproval.argumentsDigest)
+            val alteredBody = JSONObject(approvedBody).put("temperature", 0.7).toString()
+            assertEquals(202, httpRequest("POST", "$base/v1/chat/completions", restrictedToken, alteredBody).status)
+            assertEquals(200, httpRequest("POST", "$base/v1/chat/completions", restrictedToken, approvedBody).status)
+            assertEquals(202, httpRequest("POST", "$base/v1/chat/completions", restrictedToken, approvedBody).status)
             val openAiReply = httpRequest("POST", "$base/v1/chat/completions", tok, openAiReq.toString())
             assertEquals(200, openAiReply.status)
             assertNotNull(capturedProxyReq)
