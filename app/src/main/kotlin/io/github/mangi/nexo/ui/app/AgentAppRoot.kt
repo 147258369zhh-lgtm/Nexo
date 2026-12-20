@@ -20,7 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mangi.nexo.fork.meeting.MeetingRepository
 import io.github.mangi.nexo.fork.meeting.MeetingRoomEntity
 import io.github.mangi.nexo.ui.IncomingShareRequest
-import io.github.mangi.nexo.ui.components.NexoMotionHost
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoMotionHost
 import io.github.mangi.nexo.ui.components.NexoGlassWindowHost
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.model.roleplayChatUi

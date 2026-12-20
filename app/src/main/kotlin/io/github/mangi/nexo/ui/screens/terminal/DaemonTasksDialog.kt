@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.app.DaemonTaskUi
@@ -94,12 +94,10 @@ private fun DaemonTaskRow(
                     .weight(1f)
                     .padding(start = 12.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = task.description.ifBlank { task.command },
                     style = MiuixTheme.textStyles.body2.copy(fontFamily = NexoMonospace),
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = daemonMeta(task),

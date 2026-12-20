@@ -1,6 +1,13 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNumberColumn
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.os.SystemClock
+import io.github.mangi.nexo.fork.projects.ProjectRepository
+import io.github.mangi.nexo.fork.projects.gitForConversation
+import io.github.zhh_lgtm.nexo.ui.chat.ProjectEditUi
+import io.github.zhh_lgtm.nexo.ui.chat.ProjectEditCounts
+import io.github.zhh_lgtm.nexo.ui.chat.ProjectEditPanel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -141,6 +148,22 @@ internal fun ToolActivityRow(
         null
     }
     val failed = message.status == ToolActivityStatusUi.Failed
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val conversation = LocalConversationQuestionNavigation.current?.key
+    val execution = message.executionItemId
+    var edit by remember(conversation, execution) { mutableStateOf<ProjectEditUi?>(null) }
+    if (!running && execution != null && conversation != null && message.toolName in setOf("edit_file", "write_file")) {
+        LaunchedEffect(conversation, execution) {
+            try {
+                val diff = ProjectRepository.gitForConversation(context, conversation)?.editDiff(conversation, execution)
+                edit = diff?.takeIf { it.patch.isNotBlank() }?.let { ProjectEditUi(it.added, it.removed, it.patch, it.undone) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("ProjectEdit", "Project diff unavailable: " + failure.javaClass.simpleName)
+            }
+        }
+    }
     val fullTitle = message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) }
     val title = if (!expanded && message.isFileOrTerminal()) mobileActivityTitle(fullTitle) else fullTitle
     val outcome = remember(message.status, message.resultSummary) { message.outcomeLine() }
@@ -185,8 +208,9 @@ internal fun ToolActivityRow(
                     )
                 }
                 if (subtitle != null) {
-                    Text(
+                    NexoSingleLineText(
                         text = subtitle,
+                        active = running,
                         style = if (message.isTerminalTool() && browserLine == null) {
                             MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace)
                         } else {
@@ -197,20 +221,20 @@ internal fun ToolActivityRow(
                         } else {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = if (showTitle) 1.dp else 0.dp),
                     )
                 }
             }
             if (elapsedSeconds != null && elapsedSeconds >= RUNNING_TIMER_THRESHOLD_SECONDS) {
-                Text(
+                NexoNumberColumn(
+                    width = 62.dp,
                     text = stringResource(R.string.tool_elapsed_seconds, elapsedSeconds),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
+            edit?.let { ProjectEditCounts(it) }
             if (hasDetail) {
                 ExpandChevron(
                     expanded = expanded,
@@ -222,6 +246,12 @@ internal fun ToolActivityRow(
             }
         }
 
+        if (expanded && conversation != null && execution != null) edit?.let { item ->
+            ProjectEditPanel(item) {
+                checkNotNull(ProjectRepository.gitForConversation(context, conversation)).undoEdit(conversation, execution)
+                edit = item.copy(undone = true)
+            }
+        }
         AnimatedVisibility(visible = expanded) {
             ToolActivityDetail(
                 message = message,
@@ -279,16 +309,15 @@ internal fun ToolGroupRow(
                     },
                 )
                 if (subtitle != null) {
-                    Text(
+                    NexoSingleLineText(
                         text = subtitle,
+                        active = running,
                         style = MiuixTheme.textStyles.footnote2,
                         color = if (!running && group.failedCount > 0) {
                             StatusError
                         } else {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp),
                     )
                 }
@@ -477,12 +506,10 @@ private fun BrowserPagePreview(
                     .background(if (snapshot.isLoading) StatusRunning else StatusSuccess),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
+            NexoSingleLineText(
                 text = snapshot.host.ifBlank { snapshot.displayUrl },
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         val image = preview
@@ -519,12 +546,10 @@ private fun BrowserPagePreview(
                 )
             }
             if (snapshot.displayUrl.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = snapshot.displayUrl,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -558,12 +583,10 @@ private fun ToolCommandBlock(
                 .padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            NexoSingleLineText(
                 text = context.ifBlank { stringResource(R.string.shell_command) },
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             IconButton(

@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.application.model.FallbackModelSelection
 import io.github.mangi.nexo.application.model.ModelRolePickerTarget
 import io.github.mangi.nexo.application.model.candidateModelRows
@@ -10,7 +12,6 @@ import io.github.mangi.nexo.application.model.selectedRole
 import io.github.mangi.nexo.application.model.textRoleChoices
 import io.github.mangi.nexo.application.model.collectUnavailableModels
 import android.content.SharedPreferences
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.NexoApp
@@ -161,7 +161,7 @@ internal fun ModelProviderListScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, "模型顺序未保存，请重试", Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, "模型顺序未保存，请重试", NexoNotice.LONG)
             } finally {
                 savingOrder = false
             }
@@ -174,7 +174,7 @@ internal fun ModelProviderListScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            Toast.makeText(context, failure.message ?: "处理模型未保存，请重新选择", Toast.LENGTH_LONG).show()
+            NexoNotice.show(context, failure.message ?: "处理模型未保存，请重新选择", NexoNotice.LONG)
         }
     }
     val providerListState = rememberLazyListState()
@@ -183,7 +183,7 @@ internal fun ModelProviderListScreen(
     fun runModelProbeBatch() {
         if (batchProbeJob?.isActive == true) {
             batchProbeJob?.cancel()
-            Toast.makeText(context, "正在停止模型检测", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "正在停止模型检测", NexoNotice.SHORT)
             return
         }
         batchProbeProgress = 0
@@ -194,19 +194,19 @@ internal fun ModelProviderListScreen(
                     batchProbeProgress = progress
                 }
                 if (result == null) {
-                    Toast.makeText(context, "没有待检测的云端文本模型", Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, "没有待检测的云端文本模型", NexoNotice.SHORT)
                     return@launch
                 }
                 val (succeeded, failed, skipped) = result
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     "检测完成：通过 $succeeded，失败 $failed，跳过 $skipped",
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, "模型检测中断；已完成结果已同步", Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, "模型检测中断；已完成结果已同步", NexoNotice.LONG)
             } finally {
                 batchProbeJob = null
                 batchProbeProgress = 0
@@ -352,7 +352,7 @@ internal fun ModelProviderListScreen(
             onSelect = { provider, model ->
                 candidatePickerOpen = false
                 saveOrder(candidateSettings.candidates + ModelCandidateBinding(providerId = provider.id, modelId = model.id))
-                Toast.makeText(context, "已加入备用池：${model.displayName.ifBlank { model.modelId }}", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "已加入备用池：${model.displayName.ifBlank { model.modelId }}", NexoNotice.SHORT)
             },
             onClear = { candidatePickerOpen = false },
         )
@@ -377,25 +377,25 @@ internal fun ModelProviderListScreen(
             onAddClick = {
                 when {
                     candidateRows.size >= ModelCandidateSettings.MAX_CANDIDATES -> {
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "模型备用池最多支持 ${ModelCandidateSettings.MAX_CANDIDATES} 个模型，请先移除不需要的模型",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                            NexoNotice.SHORT,
+                        )
                     }
                     textRoleProviders.isEmpty() -> {
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "暂无可用聊天模型，请先在服务商中配置连接并启用模型",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                            NexoNotice.SHORT,
+                        )
                     }
                     candidatePickerProviders.isEmpty() -> {
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "所有可用聊天模型均已在备用池中",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                            NexoNotice.SHORT,
+                        )
                     }
                     else -> candidatePickerOpen = true
                 }
@@ -613,12 +613,12 @@ internal fun ModelProviderListScreen(
                                     scope.launch {
                                         try {
                                             if (!NexoModelCatalog.selectProvider(provider.id)) {
-                                                Toast.makeText(context, "没有切换模型，请检查提供商连接或模型顺序容量", Toast.LENGTH_LONG).show()
+                                                NexoNotice.show(context, "没有切换模型，请检查提供商连接或模型顺序容量", NexoNotice.LONG)
                                             }
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (_: Exception) {
-                                            Toast.makeText(context, "没有切换模型，请检查提供商连接或模型顺序容量", Toast.LENGTH_LONG).show()
+                                            NexoNotice.show(context, "没有切换模型，请检查提供商连接或模型顺序容量", NexoNotice.LONG)
                                         }
                                     }
                                 },
@@ -689,11 +689,11 @@ internal fun ModelProviderListScreen(
                     try {
                         val deleted = NexoModelCatalog.deleteUnavailableModels(context, unavailableModels)
                         showDeleteUnavailableDialog = false
-                        Toast.makeText(context, "已删除 $deleted 个不可用模型", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已删除 $deleted 个不可用模型", NexoNotice.SHORT)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        Toast.makeText(context, "删除失败，请稍后重试", Toast.LENGTH_LONG).show()
+                        NexoNotice.show(context, "删除失败，请稍后重试", NexoNotice.LONG)
                     } finally {
                         deletingUnavailable = false
                     }
@@ -717,7 +717,7 @@ internal fun ModelProviderListScreen(
                             .clickable {
                                 scope.launch {
                                     NexoModelCatalog.resetBuiltIn(preset.id)
-                                    Toast.makeText(context, "已恢复 ${preset.name}", Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, "已恢复 ${preset.name}", NexoNotice.SHORT)
                                     if (restorableBuiltIns.size <= 1) showRestoreBuiltInsDialog = false
                                 }
                             }
@@ -726,12 +726,10 @@ internal fun ModelProviderListScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         ProviderIcon(preset)
-                        Text(
+                        NexoSingleLineText(
                             text = preset.name,
                             style = MiuixTheme.textStyles.body2,
                             modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         TagChip("恢复", tone = TagChipTone.Emphasized)
                     }
@@ -745,7 +743,7 @@ internal fun ModelProviderListScreen(
                             val count = io.github.mangi.nexo.data.repository.ProviderRepository.restoreAllDeletedBuiltIns()
                             RuntimeConfigRepository.syncToRemotePreferences(NexoApp.serviceInstance)
                             showRestoreBuiltInsDialog = false
-                            Toast.makeText(context, "已恢复 $count 个内置服务商", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "已恢复 $count 个内置服务商", NexoNotice.SHORT)
                         }
                     },
                 )
@@ -865,7 +863,7 @@ private fun ProviderRuntimeSwitch(title: String, prefKey: String, summary: Strin
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    Toast.makeText(context, R.string.settings_write_failed, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, R.string.settings_write_failed, NexoNotice.SHORT)
                 } finally {
                     saving = false
                 }

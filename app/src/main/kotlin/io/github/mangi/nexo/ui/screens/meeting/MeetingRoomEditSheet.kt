@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -186,7 +186,7 @@ internal fun MeetingRoomEditSheet(
                     )
                 }
             }.onSuccess {
-                Toast.makeText(context, "会议室配置已更新", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "会议室配置已更新", NexoNotice.SHORT)
                 onDismiss()
             }.onFailure { failure ->
                 error = failure.message ?: "保存失败"

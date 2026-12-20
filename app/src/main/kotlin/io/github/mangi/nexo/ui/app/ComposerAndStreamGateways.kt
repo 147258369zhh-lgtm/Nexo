@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
-import android.widget.Toast
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.accessibility.AccessibilityWaitPhase
 import io.github.mangi.nexo.agent.accessibility.textResource
@@ -171,7 +171,7 @@ internal class AndroidComposerDraftGateway(
     ensureAttachmentDraftLoaded: suspend (ConversationSubject) -> Unit,
 ) : ComposerDraftGateway {
     private val attachmentDraftCoordinator = ChatAttachmentDraftCoordinator(appContext, scope) { resource ->
-        Toast.makeText(appContext, resource, Toast.LENGTH_LONG).show()
+        NexoNotice.show(appContext, resource, NexoNotice.LONG)
     }
 
     private val attachmentActions = ChatAttachmentActions(
@@ -258,11 +258,11 @@ internal class AndroidComposerDraftGateway(
     }
 
     override fun showToastRes(resId: Int, long: Boolean) {
-        Toast.makeText(appContext, resId, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        NexoNotice.show(appContext, resId, if (long) NexoNotice.LONG else NexoNotice.SHORT)
     }
 
     override fun showToastText(text: String, long: Boolean) {
-        Toast.makeText(appContext, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        NexoNotice.show(appContext, text, if (long) NexoNotice.LONG else NexoNotice.SHORT)
     }
 
     override fun resetLoadedAttachmentDrafts() = attachmentDraftCoordinator.resetLoaded()
@@ -350,7 +350,7 @@ internal class AndroidStreamRuntimeGateway(
     override fun isBackupOperationActive(): Boolean = NexoBackupOperations.dataOperationActive
 
     override fun showToastRes(resId: Int, long: Boolean) {
-        Toast.makeText(appContext, resId, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        NexoNotice.show(appContext, resId, if (long) NexoNotice.LONG else NexoNotice.SHORT)
     }
 }
 

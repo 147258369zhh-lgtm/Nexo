@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
@@ -28,7 +29,6 @@ import io.github.mangi.nexo.ui.voice.SpeechDictationOverlay
 import io.github.mangi.nexo.ui.voice.SpeechDraftInsertion
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -389,7 +389,7 @@ internal fun AgentChatInputBar(
     }
     SpeechLifecycle(::cancelHeldVoice)
     DisposableEffect(holdVoice) { onDispose { cancelHeldVoice() } }
-    fun voiceMessage(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun voiceMessage(text: String) = NexoNotice.show(context, text, NexoNotice.SHORT)
     fun startHeldVoice(): Boolean {
         if (voiceDelivery?.isActive == true || voicePanelOpen || dictation.state.value.active) return false
         if (!recognitionReadiness.ready && recognitionReadiness.label != "正在检查配置") voiceMessage("识别不可用 · 上滑可保存录音")
@@ -1044,7 +1044,7 @@ private fun Plugin2SlashCommandBarHost(
                             if (!isEditingMessage) draftEditor.onUserEdit()
                         }
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "命令执行失败", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, err.message ?: "命令执行失败", NexoNotice.SHORT)
                     }
                 }
             }
@@ -1132,8 +1132,7 @@ private fun AgentNewConversationFloatingButton(
         ) {
             NexoSculptedIcon(ConversationActionIcons.NewChat, null, size = 16.dp, tint = colors.primary)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface)
         }
         ComposerVoiceDropOverlay(gestureState, target)
     }

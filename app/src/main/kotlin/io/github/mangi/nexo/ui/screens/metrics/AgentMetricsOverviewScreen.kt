@@ -67,7 +67,7 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
     }.collectAsStateWithLifecycle(initialValue = MetricAccounts.Empty)
     val providerNames = accounts.names
     fun providerName(id: String) = metricProviderDisplayName(id, providerNames)
-    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var source by rememberSaveable { mutableStateOf<String?>(METRIC_CHAT_GROUP) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
     var provider by rememberSaveable { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
@@ -242,9 +242,10 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
         overlay = {
             WindowDialog(show = filtersOpen, title = "筛选", onDismissRequest = { filtersOpen = false }) {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    val sourceLabels = listOf(allLabel) + sources.map { metricSourceLabel(it) }
-                    val sourceIndex = sources.indexOf(source) + 1
-                    DialogChoicePreference("来源", sourceLabels[sourceIndex], sourceLabels, sourceIndex) { source = sources.getOrNull(it - 1) }
+                    val sourceOptions = listOf(METRIC_CHAT_GROUP, METRIC_BACKGROUND_GROUP) + sources
+                    val sourceLabels = listOf(allLabel, "真实对话", "后台杂项") + sources.map { metricSourceLabel(it) }
+                    val sourceIndex = sourceOptions.indexOf(source) + 1
+                    DialogChoicePreference("来源", sourceLabels[sourceIndex], sourceLabels, sourceIndex) { source = sourceOptions.getOrNull(it - 1) }
                     val providerLabels = listOf(allLabel) + providers.map(::providerName)
                     val providerIndex = providers.indexOf(provider) + 1
                     DialogChoicePreference("服务商", providerLabels[providerIndex], providerLabels, providerIndex) {

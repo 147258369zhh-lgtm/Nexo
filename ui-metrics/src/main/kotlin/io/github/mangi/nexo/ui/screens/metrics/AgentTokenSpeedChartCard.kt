@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -36,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.ZoneId
@@ -213,7 +213,7 @@ fun AgentTokenSpeedLineChartCard(
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = buildString {
                             append(displayTimeline.granularity)
                             append(" · ")
@@ -222,8 +222,6 @@ fun AgentTokenSpeedLineChartCard(
                         },
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (avgSpeed != null && peakSpeed != null) {
@@ -232,7 +230,7 @@ fun AgentTokenSpeedLineChartCard(
                             .background(lineColor.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = String.format(Locale.US, "均 %.1f · 峰 %.1f tok/s", avgSpeed, peakSpeed),
                             style = MiuixTheme.textStyles.footnote2.copy(
                                 fontSize = 10.5.sp,
@@ -240,8 +238,6 @@ fun AgentTokenSpeedLineChartCard(
                                 fontFeatureSettings = "tnum",
                             ),
                             color = lineColor,
-                            maxLines = 1,
-                            softWrap = false,
                         )
                     }
                 } else if (onClearFocus != null && !focusLabel.isNullOrBlank()) {
@@ -275,7 +271,7 @@ fun AgentTokenSpeedLineChartCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
+                            NexoSingleLineText(
                                 text = String.format(
                                     Locale.US,
                                     "%s · %.1f tok/s%s",
@@ -288,18 +284,14 @@ fun AgentTokenSpeedLineChartCard(
                                 style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
+                            NexoSingleLineText(
                                 text = buildString {
                                     append("${selectedBucket.runs} 次运行 · 输出 ${compactMetric(selectedBucket.output ?: 0L)} Token")
                                     if (durationLabel.isNotEmpty()) append(" · 耗时 $durationLabel")
                                 },
                                 style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                                 color = colors.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (onSelectWindow != null) {
@@ -326,16 +318,14 @@ fun AgentTokenSpeedLineChartCard(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Box(Modifier.size(7.dp).background(modelTint, CircleShape))
-                                    Text(
+                                    NexoSingleLineText(
                                         text = modelSpeed.displayName,
                                         style = MiuixTheme.textStyles.footnote2,
                                         fontWeight = FontWeight.Medium,
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Text(
+                                    NexoSingleLineText(
                                         text = String.format(
                                             Locale.US,
                                             "%.1f tok/s · %s",
@@ -347,8 +337,6 @@ fun AgentTokenSpeedLineChartCard(
                                             fontFeatureSettings = "tnum",
                                         ),
                                         color = modelTint,
-                                        maxLines = 1,
-                                        softWrap = false,
                                     )
                                 }
                             }
@@ -380,23 +368,20 @@ fun AgentTokenSpeedLineChartCard(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = formatSpeedAxisTick(yCeiling),
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = formatSpeedAxisTick(yCeiling * 0.5),
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = "0",
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -620,7 +605,7 @@ fun AgentTokenSpeedLineChartCard(
                         buckets.forEachIndexed { idx, bucket ->
                             val show = idx == 0 || idx == buckets.lastIndex || idx % labelStep == 0
                             if (show) {
-                                Text(
+                                NexoSingleLineText(
                                     text = bucket.label,
                                     style = MiuixTheme.textStyles.footnote2.copy(
                                         fontSize = 10.sp,
@@ -628,8 +613,6 @@ fun AgentTokenSpeedLineChartCard(
                                     ),
                                     color = colors.onSurfaceVariantSummary,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    softWrap = false,
                                 )
                             }
                         }
@@ -646,11 +629,10 @@ fun AgentTokenSpeedLineChartCard(
                 SpeedLegendChip("均值参考", meanColor)
                 if (activePoints.size > 1) SpeedLegendChip("峰值", peakColor)
                 Spacer(Modifier.weight(1f))
-                Text(
+                NexoSingleLineText(
                     text = if (distinctModelCount > 1) "汇总 $distinctModelCount 模型 · 点/滑节点看模型" else "点/滑节点查看模型",
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
         }
@@ -664,11 +646,10 @@ private fun SpeedLegendChip(label: String, color: Color) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
         )
     }
 }

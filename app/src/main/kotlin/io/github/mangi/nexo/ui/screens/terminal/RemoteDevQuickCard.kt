@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -212,12 +213,10 @@ internal fun RemoteDevQuickCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = stringResource(R.string.remote_dev_title),
                         style = MiuixTheme.textStyles.headline2,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     NexoStatusPill(text = mdnsLabel, tone = mdnsTone)
@@ -243,12 +242,10 @@ internal fun RemoteDevQuickCard(
 
             if (!ubuntuReady) {
                 NexoHairlineDivider()
-                Text(
+                NexoSingleLineText(
                     text = stringResource(R.string.remote_dev_need_ubuntu),
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 // Subsection 1: SSH Terminal Service
@@ -271,12 +268,10 @@ internal fun RemoteDevQuickCard(
                                 else -> NexoStatusTone.Neutral
                             },
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = snapshot.lanAddress.orEmpty().ifBlank { stringResource(R.string.remote_dev_ssh_section) },
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         NexoStatusPill(
@@ -335,12 +330,10 @@ internal fun RemoteDevQuickCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = stringResource(R.string.remote_dev_webdav_section),
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         NexoStatusPill(
@@ -382,12 +375,10 @@ internal fun RemoteDevQuickCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = stringResource(R.string.remote_dev_ports_section),
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         if (visiblePorts.isNotEmpty()) {
@@ -425,12 +416,10 @@ internal fun RemoteDevQuickCard(
             // Bottom single-line feedback / error slot
             val inlineNotice = feedbackNotice ?: ssh.lastError ?: webDav.lastError
             if (!inlineNotice.isNullOrBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = inlineNotice,
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (feedbackNotice != null) colors.primary else colors.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -500,13 +489,11 @@ private fun RemoteDevPortItemRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = ":${portStatus.port} · $serviceName · $reachLabel",
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = FontWeight.Medium,
             color = if (portStatus.alive) colors.onSurface else colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         PortMiniChip(
@@ -549,12 +536,11 @@ private fun PortMiniChip(
             tint = contentColor,
             modifier = Modifier.size(13.dp),
         )
-        Text(
+        NexoSingleLineText(
             text = text,
             style = MiuixTheme.textStyles.footnote2,
             fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
             color = contentColor,
-            maxLines = 1,
         )
     }
 }
@@ -588,12 +574,10 @@ private fun SshAuthorizedKeysDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
             keyError?.let { err ->
-                Text(
+                NexoSingleLineText(
                     text = err,
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (authorizedKeys.isNotEmpty()) {
@@ -605,12 +589,10 @@ private fun SshAuthorizedKeysDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     authorizedKeys.forEachIndexed { idx, key ->
-                        Text(
+                        NexoSingleLineText(
                             text = "${idx + 1}. ${compactKeyLabel(key)}",
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

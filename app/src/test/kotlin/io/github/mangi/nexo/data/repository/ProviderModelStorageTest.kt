@@ -58,6 +58,20 @@ class ProviderModelStorageTest {
         ProviderRepository.init(context, testProviderApiKeyCipher())
     }
 
+    @Test fun explicitAliasSurvivesStorageWhenItMatchesTheWireId() = runBlocking {
+        val preset = requireNotNull(BuiltinProviders.providerById(BuiltinProviders.OPENAI_ID)) as OpenAiCompatibleProviderSetting
+        val remote = Model("alias-row", "wire-id", "Old name", source = io.github.mangi.nexo.data.model.ModelSource.REMOTE)
+        ProviderRepository.addProvider(preset.copy(models = listOf(remote)))
+        val id = preset.id
+        val row = ModelRepository.modelsByProvider(id).first { it.modelId == remote.modelId }
+        ModelRepository.saveModel(id, row.copy(displayName = remote.modelId))
+        val saved = ModelRepository.modelsByProvider(id).first { it.id == row.id }
+        assertEquals(remote.source, saved.source)
+        assertTrue(saved.hasDisplayAlias)
+        val merged = reconcileRemoteModels(listOf(saved), listOf(remote), emptySet(), ProviderAuthModes.API_KEY)
+        assertEquals(remote.modelId, merged.models.single().displayName)
+    }
+
     @After fun close() { NexoDatabase.closeForTests() }
     @Test fun deletedPresetCanBeRestoredOrAddedAgainWithoutOldSecrets() = runBlocking {
         val id = BuiltinProviders.OPENAI_ID

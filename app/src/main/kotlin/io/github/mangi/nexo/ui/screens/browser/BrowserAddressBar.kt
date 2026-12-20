@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -204,12 +204,10 @@ internal fun BrowserAddressBar(
                 Spacer(Modifier.width(7.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (address.text.isEmpty()) {
-                        Text(
+                        NexoSingleLineText(
                             text = addressLabel,
                             style = MiuixTheme.textStyles.body2,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     BasicTextField(
@@ -235,11 +233,10 @@ internal fun BrowserAddressBar(
                             .clickable(onClick = onChooseSearchEngine)
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = searchEngineLabel,
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.primary,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -357,13 +354,11 @@ internal fun BrowserTabStrip(
                             .background(if (showDebugTelemetry && hasErrors) colors.error else colors.primary),
                     )
                 }
-                Text(
+                NexoSingleLineText(
                     text = label,
                     modifier = Modifier.widthIn(max = 128.dp),
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (tab.active) colors.primary else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (tabs.size > 1 || tab.url.isNotBlank()) {
                     Box(
@@ -590,14 +585,13 @@ private fun BrowserOverflowMenu(
                                     tint = tint,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Text(
+                                NexoSingleLineText(
                                     text = tile.label,
                                     style = MiuixTheme.textStyles.footnote2.copy(
                                         fontSize = 11.sp,
                                         fontWeight = if (tile.active) FontWeight.SemiBold else FontWeight.Normal,
                                     ),
                                     color = tint,
-                                    maxLines = 1,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -704,14 +698,12 @@ private fun BrowserMenuActionRow(
             tint = tint,
             modifier = Modifier.size(17.dp),
         )
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.body2.copy(
                 fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
             ),
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

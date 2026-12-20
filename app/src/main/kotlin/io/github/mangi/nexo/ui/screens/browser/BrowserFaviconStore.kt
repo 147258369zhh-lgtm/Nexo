@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.runtime.getValue
 import io.github.mangi.nexo.agent.browser.BrowserFaviconStore
 import androidx.compose.foundation.Image
@@ -27,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.ui.components.smoothShape
 import kotlin.math.absoluteValue
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class BrowserSiteBrandSpec(
@@ -167,7 +167,7 @@ internal fun BrowserSiteFavicon(
                 .border(0.5.dp, brand.accent.copy(alpha = if (dark) 0.34f else 0.20f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
+            NexoSingleLineText(
                 text = brand.label,
                 style = MiuixTheme.textStyles.body2.copy(
                     fontSize = fontSize,
@@ -175,7 +175,6 @@ internal fun BrowserSiteFavicon(
                     lineHeight = fontSize,
                 ),
                 color = if (dark) brand.accent.copy(alpha = 0.95f) else brand.accent,
-                maxLines = 1,
             )
         }
     }

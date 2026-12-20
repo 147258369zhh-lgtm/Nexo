@@ -54,6 +54,17 @@ class PendingApprovalInboxTest {
     }
 
 
+    @Test fun inboxOpeningKeepsConversationScopeAndGlobalEntryClearsIt() {
+        PendingApprovalInboxService.openSheet("conversation-a")
+        assertTrue(PendingApprovalInboxService.sheetOpen.value)
+        assertEquals("conversation-a", PendingApprovalInboxService.sheetConversationId.value)
+        PendingApprovalInboxService.closeSheet()
+        assertFalse(PendingApprovalInboxService.sheetOpen.value)
+        PendingApprovalInboxService.openSheet()
+        assertTrue(PendingApprovalInboxService.sheetOpen.value)
+        assertEquals(null, PendingApprovalInboxService.sheetConversationId.value)
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
     private val dispatchedCommands = mutableListOf<Pair<RunId, RunCommand>>()
 

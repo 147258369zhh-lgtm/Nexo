@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -231,13 +232,11 @@ internal fun ComposerPopupHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = title,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (!badgeText.isNullOrBlank()) {
             Box(
@@ -246,11 +245,10 @@ internal fun ComposerPopupHeader(
                     .background(badgeAccent.copy(alpha = 0.14f))
                     .padding(horizontal = 6.5.dp, vertical = 2.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = badgeText,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
                     color = badgeAccent,
-                    maxLines = 1,
                 )
             }
         }
@@ -328,15 +326,13 @@ internal fun ComposerPopupOptionRow(
     ) {
         leading()
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 12.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
                 color = colors.onSurface.copy(alpha = if (enabled) 1f else 0.45f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!summary.isNullOrBlank()) {
                 Text(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -15,11 +16,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -68,7 +67,7 @@ internal fun NexoChoiceChip(
     )
     val pressed by interactionSource.collectIsPressedAsState()
     val chipRadius = themeTokens.radius.md
-    Text(
+    NexoSingleLineText(
         text = text,
         style = MiuixTheme.textStyles.footnote1.copy(
             fontSize = 13.sp,
@@ -77,8 +76,6 @@ internal fun NexoChoiceChip(
         ),
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         color = content,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .nexoPressScale(
                 interactionSource = interactionSource,

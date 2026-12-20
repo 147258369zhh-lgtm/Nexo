@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.runtime.RuntimeDirectMediaActions
@@ -84,7 +84,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -264,13 +263,13 @@ private fun MeetingRoomContent(
                     output.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
                 }
             }.onSuccess {
-                Toast.makeText(context, "会议室已导出", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "会议室已导出", NexoNotice.SHORT)
             }.onFailure { error ->
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     "导出失败：${error.message ?: error.javaClass.simpleName}",
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             }
         }
     }
@@ -366,7 +365,7 @@ private fun MeetingRoomContent(
         scope.launch {
             val stopped = MeetingRunCoordinator.stopAndCancelTree(context, state.room.id)
             if (showFeedback && stopped) {
-                Toast.makeText(context, "已停止本轮并取消关联子任务", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "已停止本轮并取消关联子任务", NexoNotice.SHORT)
             }
         }
     }
@@ -380,9 +379,9 @@ private fun MeetingRoomContent(
                 if (accepted) {
                     followAfterSortIndex = state.latestSortIndex
                     onWindowChanged(null)
-                    Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, toastText, NexoNotice.SHORT)
                 } else {
-                    Toast.makeText(context, R.string.meeting_send_failed, Toast.LENGTH_LONG).show()
+                    NexoNotice.show(context, R.string.meeting_send_failed, NexoNotice.LONG)
                 }
             } finally {
                 submitting = false
@@ -410,7 +409,7 @@ private fun MeetingRoomContent(
     val appearance = LocalAppearanceSettings.current
     val hasWallpaper = hasActiveChatWallpaper(appearance)
     val wallpaperInShell = LocalHomeWallpaperHostedInShell.current
-    io.github.mangi.nexo.ui.components.ReportNexoMotionBlock(listState.isScrollInProgress || showParticipantDetails || managementOpen)
+    io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock(listState.isScrollInProgress || showParticipantDetails || managementOpen)
     val isGlassSkin = LocalNexoDesignTokens.current.skin.isGlass
     val meetingGlassBackdrop = isGlassSkin && !hasWallpaper && !wallpaperInShell
     val sampleMessages = isGlassSkin && rememberGlassRenderPolicy().sampleBackdrop
@@ -449,9 +448,9 @@ private fun MeetingRoomContent(
                 }
             }.onSuccess {
                 forceWorkflowRoundArmed = true
-                Toast.makeText(context, "已就绪：下一条消息将开启新一轮「${activeWorkflow.title}」", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "已就绪：下一条消息将开启新一轮「${activeWorkflow.title}」", NexoNotice.SHORT)
             }.onFailure { error ->
-                Toast.makeText(context, error.message ?: "无法开启新一轮工作流", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, error.message ?: "无法开启新一轮工作流", NexoNotice.SHORT)
             }
         }
     }
@@ -583,12 +582,10 @@ private fun MeetingRoomContent(
                             tint = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp),
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = "新一轮工作流已就绪 · ${activeWorkflow.title}",
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         NexoCompactAction(
@@ -623,7 +620,7 @@ private fun MeetingRoomContent(
                             val request = try {
                                 RuntimeDirectMediaActions.request(action, submitted.text.trim(), subject)
                             } catch (_: IllegalArgumentException) {
-                                Toast.makeText(context, "媒体请求超出可提交范围。", Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, "媒体请求超出可提交范围。", NexoNotice.SHORT)
                                 null
                             }
                             val accepted = request != null && MeetingDirectMedia.start(context, subject, request)
@@ -653,9 +650,9 @@ private fun MeetingRoomContent(
                                             attachments.clearSubmitted(submitted)
                                             followAfterSortIndex = state.latestSortIndex
                                             onWindowChanged(null)
-                                            if (isRunning) Toast.makeText(context, R.string.meeting_queue_accepted, Toast.LENGTH_SHORT).show()
+                                            if (isRunning) NexoNotice.show(context, R.string.meeting_queue_accepted, NexoNotice.SHORT)
                                         } else {
-                                            Toast.makeText(context, R.string.meeting_send_failed, Toast.LENGTH_LONG).show()
+                                            NexoNotice.show(context, R.string.meeting_send_failed, NexoNotice.LONG)
                                         }
                                     } finally {
                                         submitting = false

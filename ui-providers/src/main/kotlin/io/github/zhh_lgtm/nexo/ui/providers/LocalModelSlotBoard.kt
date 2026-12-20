@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,13 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import io.github.zhh_lgtm.nexo.ui.foundation.nexoTokenWellSurface
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class LocalModelSlotCategory { TEXT, VISION, ASR, TTS, EMBEDDING }
@@ -117,13 +116,11 @@ fun LocalModelSlotBoard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = slot.title,
                             style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp, lineHeight = 20.sp),
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         if (currentItem != null && (currentItem.running || currentItem.starting || currentItem.failed)) {
                             Row(
@@ -134,7 +131,7 @@ fun LocalModelSlotBoard(
                                     status = status,
                                     contentDescription = null,
                                 )
-                                Text(
+                                NexoSingleLineText(
                                     text = when {
                                         currentItem.starting -> "加载中"
                                         currentItem.running -> "运行中"
@@ -148,7 +145,6 @@ fun LocalModelSlotBoard(
                                         currentItem.running -> SlotRunningGreen
                                         else -> colors.error
                                     },
-                                    maxLines = 1,
                                 )
                             }
                         }
@@ -158,17 +154,15 @@ fun LocalModelSlotBoard(
                                     .nexoTokenWellSurface(cornerRadius = themeTokens.radius.xs)
                                     .padding(horizontal = 6.dp, vertical = 1.dp),
                             ) {
-                                Text(
+                                NexoSingleLineText(
                                     text = "${slot.items.indexOfFirst { it.id == currentItem.id }.coerceAtLeast(0) + 1}/${slot.items.size} 切换",
                                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                                     color = colors.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
-                    Text(
+                    NexoSingleLineText(
                         text = currentItem?.let {
                             if (it.detail.isNotBlank()) "${it.name} · ${it.detail}" else it.name
                         } ?: slot.subtitle,
@@ -178,8 +172,6 @@ fun LocalModelSlotBoard(
                         } else {
                             colors.onSurfaceVariantSummary.copy(alpha = 0.78f)
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 val actionEnabled = !slot.busy && (currentItem == null || !currentItem.starting)
@@ -225,13 +217,12 @@ fun LocalModelSlotBoard(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = actionLabel,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (actionEnabled) textColor else textColor.copy(alpha = 0.45f),
-                        maxLines = 1,
                     )
                 }
             }

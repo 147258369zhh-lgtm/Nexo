@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -195,12 +196,10 @@ internal fun Plugin2AuditLogRowCard(entry: CapabilityAuditRecord) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                NexoSingleLineText(
                     "${entry.appName} · ${entry.method}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${fmt.format(Date(entry.timestamp))} · ${entry.capability} · ${entry.durationMs}ms · ${entry.detail}",

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
@@ -182,7 +183,7 @@ private fun LocalSpeechModelSection(
                                     } catch (failure: Exception) {
                                         val message = (failure as? io.github.mangi.nexo.agent.voice.SpeechFailure)?.userMessage
                                             ?: context.getString(R.string.speech_save_failed, failure.javaClass.simpleName)
-                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                                        NexoNotice.show(context, message, NexoNotice.SHORT)
                                     }
                                 }
                             }

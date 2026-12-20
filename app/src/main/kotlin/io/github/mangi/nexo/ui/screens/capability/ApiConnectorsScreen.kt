@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -373,7 +374,7 @@ private fun ApiConnectorCard(
             ) {
                 PreferenceIcon(NexoIcons.Api)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(connector.name, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NexoSingleLineText(connector.name, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.SemiBold)
                     Text(connector.baseUrl, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text("${connector.activeActions.size}/${connector.actions.size}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

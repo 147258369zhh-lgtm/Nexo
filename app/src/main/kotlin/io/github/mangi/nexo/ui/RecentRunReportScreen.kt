@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,11 +43,11 @@ internal fun RecentRunReportScreen(onBack: () -> Unit) {
             scope.launch {
                 try {
                     RecentRunReport.export(context, uri, report ?: RecentRunReport.collect(context))
-                    Toast.makeText(context, R.string.recent_logs_exported, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, R.string.recent_logs_exported, NexoNotice.SHORT)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    Toast.makeText(context, R.string.recent_logs_failed, Toast.LENGTH_LONG).show()
+                    NexoNotice.show(context, R.string.recent_logs_failed, NexoNotice.LONG)
                 } finally {
                     saving = false
                 }

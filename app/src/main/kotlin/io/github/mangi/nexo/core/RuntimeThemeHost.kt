@@ -8,6 +8,11 @@ internal object RuntimeThemeHost {
     @Volatile
     private var renderer: @Composable (AppearanceSettings, @Composable () -> Unit) -> Unit = { _, content -> content() }
 
+    @Volatile
+    var notifyUser: (String, Boolean) -> Unit = { _, _ ->
+        android.util.Log.w("RuntimeThemeHost", "Notice unavailable before host initialization")
+    }
+
     fun install(theme: @Composable (AppearanceSettings, @Composable () -> Unit) -> Unit) {
         renderer = theme
     }

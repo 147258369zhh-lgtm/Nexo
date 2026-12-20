@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.zhh_lgtm.nexo.ui.chat.searchReferences
 
 import kotlinx.coroutines.launch
@@ -50,6 +54,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -75,7 +85,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -366,6 +375,25 @@ private fun UserMessageBubble(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
+    val menuScope = rememberCoroutineScope()
+    val showMenu: () -> Unit = { menuScope.launch { tooltipState.show() } }
+    val menuGestures = if (actionsEnabled) {
+        Modifier.semantics {
+            onLongClick { showMenu(); true }
+        }.pointerInput(tooltipState) {
+            detectTapGestures(onLongPress = { showMenu() })
+        }.pointerInput(tooltipState) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                        event.changes.forEach { it.consume() }
+                        showMenu()
+                    }
+                }
+            }
+        }
+    } else Modifier
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(actionsEnabled) {
         if (!actionsEnabled) tooltipState.dismiss()
@@ -463,7 +491,7 @@ private fun UserMessageBubble(
             },
             state = tooltipState,
             focusable = true,
-            enableUserInput = actionsEnabled,
+            enableUserInput = false,
         ) {
             val tokens = LocalNexoDesignTokens.current
             val p2Style = io.github.mangi.nexo.ui.screens.plugin2.LocalPlugin2UiStyle.current
@@ -483,6 +511,7 @@ private fun UserMessageBubble(
             Column(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
+                    .then(menuGestures)
                     .chatUserBubbleSurface(
                         metrics = streamMetrics,
                         shape = scaledBubbleShape,
@@ -628,12 +657,15 @@ private fun ContextCompactionMarker(
     val pulseAlphaState = rememberActivePulseState(active = message.running, label = "compaction_pulse")
     var inspect by remember(message.id) { mutableStateOf(false) }
     if (inspect) {
-        NexoWindowBottomSheet(show = true, title = "本轮压缩摘要", onDismissRequest = { inspect = false }) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+        NexoFloatingDialog(onDismissRequest = { inspect = false }) {
+            Text("本轮压缩摘要", style = MiuixTheme.textStyles.title3)
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 message.detail?.let { Text(it, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     style = MiuixTheme.textStyles.footnote1) }
-                SelectionContainer { Text(message.compactionSummary ?: "这次压缩没有可查看的摘要。") }
+                SelectionContainer {
+                    StaticMarkdown(content = message.compactionSummary ?: "这次压缩没有可查看的摘要。", tone = MarkdownTone.Answer)
+                }
             }
         }
     }
@@ -669,14 +701,12 @@ private fun ContextCompactionMarker(
                 },
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
+            NexoSingleLineText(
                 text = message.detail?.takeIf(String::isNotBlank)
                     ?: stringResource(R.string.context_compaction),
                 style = MiuixTheme.textStyles.footnote1,
                 modifier = Modifier.weight(1f, fill = false),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!message.running) Icon(NexoIcons.ChevronRight, null, Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -785,7 +815,7 @@ private fun AgentMessageBlock(
                         resolveArtifact = NexoArtifactUriResolver { null },
                         onOpenFile = { artifact -> artifactActionScope.launch {
                             runCatching { artifactAccess.launch(artifact.value) }.onFailure {
-                                android.widget.Toast.makeText(artifactContext, "文件暂不可打开", android.widget.Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(artifactContext, "文件暂不可打开", NexoNotice.SHORT)
                             }
                         } },
                         onOpenImage = { uri, label, artId -> imagePreview = Triple(uri, label, artId) },
@@ -928,13 +958,11 @@ private fun CharacterReplyHeader(character: RoleplayChatUi, isGreeting: Boolean)
             shape = CircleShape,
         )
         Spacer(Modifier.width(8.dp))
-        Text(
+        NexoSingleLineText(
             text = character.characterName,
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (isGreeting) {

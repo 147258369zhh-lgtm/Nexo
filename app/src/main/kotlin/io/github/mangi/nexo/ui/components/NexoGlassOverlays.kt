@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -52,7 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
@@ -62,7 +62,6 @@ import io.github.mangi.nexo.ui.app.LocalBlurEnabled
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -378,7 +377,7 @@ private fun FluidTabLabel(
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = text,
             style = MiuixTheme.textStyles.body2.copy(
                 fontSize = 13.sp,
@@ -386,8 +385,6 @@ private fun FluidTabLabel(
             ),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
     }

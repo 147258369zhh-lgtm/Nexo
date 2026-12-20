@@ -52,7 +52,7 @@ fun projectMetricScreen(
     val providers = modelRecords.map { it.providerId }.filter { it.isNotBlank() }.distinct().sorted()
     val matchingModels = modelRecords.filter { (provider == null || provider == it.providerId) && (model == null || model == "${it.providerId}:${it.modelId}") }
     val matchingIds = matchingModels.map { it.recordId }.toSet()
-    val matchingRecords = records.filter { (source == null || source == it.source) &&
+    val matchingRecords = records.filter { (source == null || source == it.source || source == metricDefaultSourceGroup(it)) &&
         (model == null && provider == null || it.recordId in matchingIds) &&
         (status == null || status == it.status) }
     val dates = matchingRecords.associate { it.recordId to AgentMetricsActivity.knownDate(it.startedAt) }
@@ -103,8 +103,8 @@ fun projectMetricScreen(
         modelDistribution, sourceDistribution, timeline, modelsByRun, ids, records.any { it.status != AgentMetricStatus.RUNNING })
 }
 
-private const val METRIC_CHAT_GROUP = "\u0000chat"
-private const val METRIC_BACKGROUND_GROUP = "\u0000background"
+const val METRIC_CHAT_GROUP = "\u0000chat"
+const val METRIC_BACKGROUND_GROUP = "\u0000background"
 
 internal fun metricDefaultSourceGroup(run: MetricRun): String = when {
     run.source == "utility" && run.operation in setOf("connection_probe", "archive_classification", "title_generation", "local_benchmark") -> METRIC_BACKGROUND_GROUP

@@ -2,12 +2,13 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.application.model.ProviderConfigDraft
 import io.github.mangi.nexo.application.model.toProvider
 import io.github.mangi.nexo.application.model.collectUnavailableModels
 import io.github.mangi.nexo.data.repository.ProviderLoginPhase
 import io.github.mangi.nexo.data.repository.providerLoginStore
-import android.widget.Toast
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -325,11 +326,11 @@ internal fun ModelProviderDetailScreen(
                     try {
                         val deleted = NexoModelCatalog.deleteUnavailableModels(context, unavailableModels)
                         showDeleteUnavailableDialog = false
-                        Toast.makeText(context, "已删除 $deleted 个不可用模型", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已删除 $deleted 个不可用模型", NexoNotice.SHORT)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        Toast.makeText(context, "删除失败，请稍后重试", Toast.LENGTH_LONG).show()
+                        NexoNotice.show(context, "删除失败，请稍后重试", NexoNotice.LONG)
                     } finally {
                         deletingUnavailable = false
                     }
@@ -384,13 +385,12 @@ private fun ProviderDetailStatusCard(
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = modelProbeSummary
                             ?: currentHealth?.let { "${it.message} · ${healthCheckedAt(it.checkedAt)}" }
                             ?: if (catalogSupported) "支持目录探测与逐模型测通" else "请在模型列表中单独测通",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
                 NexoStatusPill(
@@ -919,7 +919,7 @@ private fun ProviderBalanceConfigSection(provider: ProviderSetting) {
                                 unit = customUnit.trim(),
                             )
                             if (!io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.isAllowedUrl(cfg.url, provider.allowInsecureHttp)) {
-                                Toast.makeText(context, "余额接口需使用 HTTPS（或开启局域网 HTTP）", Toast.LENGTH_LONG).show()
+                                NexoNotice.show(context, "余额接口需使用 HTTPS（或开启局域网 HTTP）", NexoNotice.LONG)
                                 return@NexoCompactAction
                             }
                             io.github.mangi.nexo.agent.runtime.CustomBalanceConfigStore.save(context, provider.id, cfg)
@@ -934,7 +934,7 @@ private fun ProviderBalanceConfigSection(provider: ProviderSetting) {
                                     val msg = result?.primaryLabel?.let { "自定义余额：$it" }
                                         ?: result?.error
                                         ?: "未获取到余额"
-                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    NexoNotice.show(context, msg, NexoNotice.LONG)
                                 } finally {
                                     querying = false
                                 }
@@ -951,7 +951,7 @@ private fun ProviderBalanceConfigSection(provider: ProviderSetting) {
                             customPath = ""
                             customToken = ""
                             customUnit = ""
-                            Toast.makeText(context, "已恢复默认余额适配", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "已恢复默认余额适配", NexoNotice.SHORT)
                         },
                         modifier = Modifier.weight(1f),
                     )

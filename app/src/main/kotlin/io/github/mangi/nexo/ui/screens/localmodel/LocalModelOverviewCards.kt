@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -167,13 +167,11 @@ internal fun LocalModelLaunchCard(
                     size = 38.dp,
                     glyphSize = 20.dp,
                 )
-                Text(
+                NexoSingleLineText(
                     text = "本地模型",
                     style = MiuixTheme.textStyles.headline2,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 LocalRuntimeStatusBadge(
                     state = visibleRuntimeState,
@@ -232,22 +230,18 @@ internal fun LocalModelLaunchCard(
                         cornerRadius = 11.dp,
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             text = record?.displayName ?: stringResource(R.string.local_models_primary_recommendation),
                             style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = record?.let {
                                 formatLocalModelMeta(it.displayName, it.format, it.sizeBytes)
                             } ?: stringResource(R.string.local_models_primary_missing_summary),
                             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     when {
@@ -320,21 +314,17 @@ internal fun LocalModelLaunchCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (deviceFootnote.isNotBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = deviceFootnote,
                         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (metricFootnote != null) {
-                    Text(
+                    NexoSingleLineText(
                         text = metricFootnote,
                         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
                         color = colors.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -364,19 +354,15 @@ private fun LocalLaunchMetric(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(icon, null, modifier = Modifier.size(15.dp), tint = MiuixTheme.colorScheme.primary)
-        Text(
+        NexoSingleLineText(
             value,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp, lineHeight = 19.sp),
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        NexoSingleLineText(
             label,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

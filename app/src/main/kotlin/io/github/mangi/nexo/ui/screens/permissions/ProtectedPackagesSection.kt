@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.permissions
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.permission.AgentPermissionPolicy
@@ -114,11 +114,9 @@ internal fun OptionBHardRedLinesCard() {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NexoIconTile(NexoIcons.Shield, tone = NexoIconTone.RISK)
-            Text(
+            NexoSingleLineText(
                 text = "4 条安全红线始终本地确认",
                 style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Icon(
@@ -146,12 +144,10 @@ internal fun OptionBHardRedLinesCard() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             NexoStatusPill(text = label, tone = NexoStatusTone.Danger)
-                            Text(
+                            NexoSingleLineText(
                                 text = desc,
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -211,11 +207,9 @@ internal fun ProtectedPackagesSection() {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NexoIconTile(NexoIcons.GppGood, tone = NexoIconTone.RISK)
-            Text(
+            NexoSingleLineText(
                 text = "支付/金融应用强制确认",
                 style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             NexoStatusPill(
@@ -235,12 +229,10 @@ internal fun ProtectedPackagesSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = displayName,
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     NexoIconButton(

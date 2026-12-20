@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
@@ -120,7 +121,7 @@ internal fun DetailListRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (!value.isNullOrBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = value,
                         modifier = Modifier.widthIn(max = 148.dp),
                         style = MiuixTheme.textStyles.footnote1.copy(
@@ -129,8 +130,6 @@ internal fun DetailListRow(
                             fontWeight = FontWeight.Normal,
                         ),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (effectiveShowChevron) {

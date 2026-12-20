@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,7 +25,6 @@ import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonCornerRadius
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonMinHeight
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Scoped to statistics, file viewers and the browser; existing composer controls stay intact. */
@@ -85,13 +84,11 @@ internal fun NexoCompactAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) NexoSculptedIcon(icon = icon, contentDescription = null, size = 16.dp, tint = foreground)
-        if (text.isNotEmpty()) Text(
+        if (text.isNotEmpty()) NexoSingleLineText(
             text,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, lineHeight = 18.sp),
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             color = foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

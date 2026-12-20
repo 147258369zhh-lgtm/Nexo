@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.data.repository
 
+import io.github.mangi.nexo.core.RuntimeThemeHost
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,7 +15,7 @@ internal class NexoArtifactAccess(context: Context) : VerifiedArtifactFiles(cont
         withContext(Dispatchers.Main) {
             if (!share && type == "application/vnd.android.package-archive" && !appContext.packageManager.canRequestPackageInstalls()) {
                 appContext.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${appContext.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                android.widget.Toast.makeText(appContext, "允许此来源后，返回并再次打开交给系统安装器", android.widget.Toast.LENGTH_LONG).show()
+                RuntimeThemeHost.notifyUser("允许此来源后，返回并再次打开交给系统安装器", true)
                 return@withContext
             }
             val intent = if (share) Intent(Intent.ACTION_SEND).setType(type)

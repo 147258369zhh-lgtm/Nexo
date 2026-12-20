@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.connector.connectorConfigStore
 import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.zhh_lgtm.nexo.ui.capabilities.SkillMarketChrome
@@ -1206,11 +1207,9 @@ private fun SourceHealthDetails(snapshot: SkillMarketSnapshot) {
                     },
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = status.sourceName,
                         style = MiuixTheme.textStyles.body2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = if (status.succeeded) {

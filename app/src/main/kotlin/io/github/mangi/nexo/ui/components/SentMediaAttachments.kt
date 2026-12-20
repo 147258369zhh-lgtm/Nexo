@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -144,7 +144,7 @@ private fun SentArtworkAttachment(attachment: SentMediaAttachment) {
                     }
                     NexoWebArtworkActivity.openSource(context, text, "html")
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { Toast.makeText(context, "作品暂不可预览，可保存或外部打开", Toast.LENGTH_SHORT).show() }
+                catch (_: Exception) { NexoNotice.show(context, "作品暂不可预览，可保存或外部打开", NexoNotice.SHORT) }
                 finally { opening = false }
             }
         })

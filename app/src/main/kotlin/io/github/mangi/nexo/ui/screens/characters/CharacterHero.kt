@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.characters
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -191,12 +192,10 @@ internal fun CharacterHero(
                 estimatedTokens.takeIf { it > 0 }?.let { "约 $it tokens" },
             ).joinToString(" · ")
             if (byline.isNotEmpty()) {
-                Text(
+                NexoSingleLineText(
                     text = byline,
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (visibleTags.isNotEmpty()) {
@@ -207,11 +206,10 @@ internal fun CharacterHero(
                     maxLines = 2,
                 ) {
                     visibleTags.forEach { tag ->
-                        Text(
+                        NexoSingleLineText(
                             text = tag,
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                             modifier = Modifier
                                 .nexoControlSurface(cornerRadius = 10.dp, elevated = false, shadowElevation = 0.dp)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),

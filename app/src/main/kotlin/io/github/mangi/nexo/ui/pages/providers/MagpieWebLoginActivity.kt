@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
@@ -19,7 +20,6 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -121,7 +121,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
                 val target = webView?.url?.takeIf { it.startsWith("https://") } ?: initialUrl
                 val err = openProviderAccountLink(this@MagpieWebLoginActivity, target)
                 if (err != null) {
-                    Toast.makeText(this@MagpieWebLoginActivity, err, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(this@MagpieWebLoginActivity, err, NexoNotice.SHORT)
                 }
             }
         }
@@ -133,7 +133,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
             setTextColor(0xFF34D399.toInt())
             setOnClickListener {
                 clearSessionAndLoad(webView, initialUrl)
-                Toast.makeText(this@MagpieWebLoginActivity, "已清除登录态，请登录新账号", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(this@MagpieWebLoginActivity, "已清除登录态，请登录新账号", NexoNotice.SHORT)
             }
         }
 
@@ -393,7 +393,7 @@ class MagpieWebLoginActivity : ComponentActivity() {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
             }.onFailure {
-                Toast.makeText(this, "未检测到对应客户端，可切换扫码或手机号登录", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(this, "未检测到对应客户端，可切换扫码或手机号登录", NexoNotice.SHORT)
             }
             return true
         }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
 import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.Context

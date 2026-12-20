@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
@@ -58,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.data.model.AppearanceDividerInset
@@ -335,7 +336,7 @@ internal fun NexoSettingsSmallTitle(
         else -> insideMargin
     }
     if (LocalNexoSettingsVisuals.current) {
-        Text(
+        NexoSingleLineText(
             text = text,
             modifier = modifier.padding(effectiveMargin),
             style = MiuixTheme.textStyles.subtitle.copy(
@@ -344,8 +345,6 @@ internal fun NexoSettingsSmallTitle(
                 fontWeight = FontWeight.Medium,
             ),
             color = resolvedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     } else {
         SmallTitle(text, modifier, resolvedColor, effectiveMargin)
@@ -457,18 +456,16 @@ internal fun NexoSettingsArrowPreference(
                 }
             }
             if (slots.inlineTrailingValue != null) {
-                Text(
+                NexoSingleLineText(
                     text = slots.inlineTrailingValue,
                     modifier = Modifier
                         .padding(start = 8.dp, end = 4.dp)
                         .align(Alignment.CenterVertically)
-                        .widthIn(max = 148.dp),
+                        .width(120.dp),
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     color = trailingColor,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(
@@ -625,7 +622,7 @@ internal fun NexoSettingsDropdownPreference(
             if (showValue && itemsNotEmpty) {
                 val text = items.getOrNull(selectedIndex)
                 if (!text.isNullOrEmpty()) {
-                    Text(
+                    NexoSingleLineText(
                         text = text,
                         modifier = Modifier
                             .padding(end = 8.dp)
@@ -634,8 +631,6 @@ internal fun NexoSettingsDropdownPreference(
                         fontSize = MiuixTheme.textStyles.body2.fontSize,
                         color = actionColor,
                         textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -1,12 +1,13 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -34,7 +35,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
@@ -214,7 +214,7 @@ private fun FullscreenVideo(request: NexoVideoSession.Request, playback: NexoMed
                 Modifier.fillMaxWidth().nexoGlassSurface(cornerRadius = 20.dp, elevated = true).padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NexoSingleLineText(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1)
                 NexoMediaPill("保存视频", { interactionTick++; actions.save() }, icon = NexoIcons.Download, iconOnly = true, enabled = !actions.saving)
                 NexoMediaPill("分享视频", { interactionTick++; actions.share() }, icon = NexoIcons.Share, iconOnly = true)
                 NexoMediaPill("退出全屏", exit, icon = NexoIcons.FullscreenExit, iconOnly = true)
@@ -275,9 +275,9 @@ internal fun rememberNexoMediaFileActions(source: NexoAttachmentSource): NexoMed
             saving = true
             try {
                 source.export(context, target)
-                Toast.makeText(context, "文件已保存", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "文件已保存", NexoNotice.SHORT)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { Toast.makeText(context, "文件保存失败", Toast.LENGTH_SHORT).show() }
+            catch (_: Exception) { NexoNotice.show(context, "文件保存失败", NexoNotice.SHORT) }
             finally { saving = false }
         }
     }
@@ -286,7 +286,7 @@ internal fun rememberNexoMediaFileActions(source: NexoAttachmentSource): NexoMed
             try { source.launch(context, share = share) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                Toast.makeText(context, if (share) "无法分享文件" else "没有可打开此文件的应用，可先保存", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, if (share) "无法分享文件" else "没有可打开此文件的应用，可先保存", NexoNotice.SHORT)
             }
         }
     }

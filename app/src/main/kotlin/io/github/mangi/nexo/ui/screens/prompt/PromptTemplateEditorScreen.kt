@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.prompt.writePromptExportText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.prompt.PromptAnalysisReport
@@ -556,19 +556,15 @@ private fun PromptBlockEditor(
                     tone = if (block.enabled) PromptPillTone.Accent else PromptPillTone.Neutral,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = block.title.ifBlank { positionLabel },
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = "$positionLabel · ${promptCount(block.content.length)} 字",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(
@@ -700,12 +696,10 @@ private fun PromptBlockEditor(
                                         fontWeight = FontWeight.Medium,
                                         color = colors.onSurface,
                                     )
-                                    Text(
+                                    NexoSingleLineText(
                                         text = triggerSummary,
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = colors.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text(

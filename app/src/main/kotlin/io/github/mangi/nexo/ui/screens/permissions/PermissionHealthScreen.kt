@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.permissions
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.permission.NexoAndroidPermissionRegistry
@@ -295,11 +295,9 @@ fun PermissionHealthScreen(
                                     icon = NexoIcons.Tune,
                                     tone = NexoIconTone.SYSTEM,
                                 )
-                                Text(
+                                NexoSingleLineText(
                                     text = "系统运行时权限",
                                     style = MiuixTheme.textStyles.body1,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 NexoStatusPill(
@@ -442,18 +440,14 @@ private fun PermissionModeRow(
             tone = tone,
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            NexoSingleLineText(
                 text = summary,
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Icon(

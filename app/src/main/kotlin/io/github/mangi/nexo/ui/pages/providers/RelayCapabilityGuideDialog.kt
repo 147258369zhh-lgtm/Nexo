@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -143,11 +144,11 @@ internal fun RelayCapabilitiesGuideSection(
                                     } else {
                                         "未从${sourceText}识别到多模态模型，可点击「指定」手动开启"
                                     }
-                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, message, NexoNotice.SHORT)
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    Toast.makeText(context, "侦测失败，请检查网络连接或手动指定", Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, "侦测失败，请检查网络连接或手动指定", NexoNotice.SHORT)
                                 } finally {
                                     detectingId = null
                                 }
@@ -190,23 +191,19 @@ private fun RelayProviderGuideRow(
                 cornerRadius = 9.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = provider.name.ifBlank { "自定义中转站" },
                     fontSize = 14.5.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (capabilities.isEmpty()) {
-                    Text(
+                    NexoSingleLineText(
                         text = "未声明多模态能力",
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -382,7 +379,7 @@ internal fun RelayCapabilityConfigDialog(
                     text = "重置",
                     onClick = {
                         RelayCapabilityOverrideStore.clear(context, provider.id)
-                        Toast.makeText(context, "已重置中转站能力配置", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已重置中转站能力配置", NexoNotice.SHORT)
                         onDismiss()
                     },
                 ),
@@ -404,7 +401,7 @@ internal fun RelayCapabilityConfigDialog(
                                 autoDetectedAt = initial?.autoDetectedAt,
                             ),
                         )
-                        Toast.makeText(context, "已保存中转站能力配置", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已保存中转站能力配置", NexoNotice.SHORT)
                         onDismiss()
                     },
                 ),

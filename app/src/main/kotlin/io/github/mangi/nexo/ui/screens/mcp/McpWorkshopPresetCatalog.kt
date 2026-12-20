@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.mcp.McpServersLoadState
 import io.github.mangi.nexo.agent.mcp.ConnectorAuth
 import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
@@ -269,7 +270,7 @@ private fun ConnectorCatalogGlyph(entry: ConnectorCatalogEntry) {
         modifier = Modifier.size(40.dp).background(tint, RoundedCornerShape(11.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(entry.mark, color = foreground, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        NexoSingleLineText(entry.mark, color = foreground, fontWeight = FontWeight.SemiBold,
             fontSize = if (entry.mark.length > 2) 11.sp else 16.sp)
     }
 }

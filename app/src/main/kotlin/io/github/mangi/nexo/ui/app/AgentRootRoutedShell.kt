@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -139,11 +139,11 @@ internal fun AgentRootRoutedShell(
                             }
                             ConversationPaneOrganizationStore.savePlacement(context, placement)
                         }.onFailure { error ->
-                            Toast.makeText(
+                            NexoNotice.show(
                                 context,
                                 "移动未完成：${error.message ?: "请重试"}",
-                                Toast.LENGTH_LONG,
-                            ).show()
+                                NexoNotice.LONG,
+                            )
                         }
                     }
                 }
@@ -159,11 +159,11 @@ internal fun AgentRootRoutedShell(
                             room.pinnedAt == null,
                         )
                     }.onFailure { error ->
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "置顶操作失败：${error.message ?: error.javaClass.simpleName}",
-                            Toast.LENGTH_LONG,
-                        ).show()
+                            NexoNotice.LONG,
+                        )
                     }
                 }
             },
@@ -186,12 +186,12 @@ internal fun AgentRootRoutedShell(
                             controller.activeMeetingRoomId = null
                         }
                     }.onFailure { error ->
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "${if (archived) "归档" else "恢复"}失败：" +
                                 (error.message ?: error.javaClass.simpleName),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                            NexoNotice.LONG,
+                        )
                     }
                 }
             },

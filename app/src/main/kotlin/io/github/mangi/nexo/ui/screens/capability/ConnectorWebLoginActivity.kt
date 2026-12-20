@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.capability
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -20,7 +21,6 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -275,7 +275,7 @@ class ConnectorWebLoginActivity : ComponentActivity() {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
             }.onFailure {
-                Toast.makeText(this, "未检测到对应客户端，可切换扫码或手机验证码登录", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(this, "未检测到对应客户端，可切换扫码或手机验证码登录", NexoNotice.SHORT)
             }
             return true
         }
@@ -317,7 +317,7 @@ class ConnectorWebLoginActivity : ComponentActivity() {
             saving = false
             saveBtn?.isEnabled = true
             saveBtn?.text = "完成并保存凭证"
-            Toast.makeText(this, "尚未检测到登录 Cookie 或令牌，请先完成登录再保存", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(this, "尚未检测到登录 Cookie 或令牌，请先完成登录再保存", NexoNotice.SHORT)
             return
         }
         val effectiveHost = targetHost.ifBlank {
@@ -359,11 +359,11 @@ class ConnectorWebLoginActivity : ComponentActivity() {
                 saving = false
                 saveBtn?.isEnabled = true
                 saveBtn?.text = "完成并保存凭证"
-                Toast.makeText(
+                NexoNotice.show(
                     this@ConnectorWebLoginActivity,
                     failure.message?.take(120) ?: "保存凭证失败，请重试",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                    NexoNotice.SHORT,
+                )
             }
         }
     }

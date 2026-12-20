@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -144,12 +145,11 @@ private fun SessionRow(
                 )
             }
             if (row.subtitle.isNotEmpty()) {
-                Text(
+                NexoSingleLineText(
                     text = row.subtitle,
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = NexoMonospace),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.StartEllipsis,
+                    staticOverflow = TextOverflow.StartEllipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }

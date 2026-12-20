@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.cloud.OnlineImageGeneration
 import io.github.mangi.nexo.agent.device.RootAccess
@@ -90,7 +90,7 @@ internal class ConversationRunLauncher(
         if (action is RuntimeDirectMediaActions.Action.Image &&
             OnlineImageGeneration.boundCandidate(modelStore.currentProviders(), edit = action.artifactId != null, binding = action.selection) == null
         ) {
-            Toast.makeText(appContext, "所选图片模型已不可用，请重新选择。", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(appContext, "所选图片模型已不可用，请重新选择。", NexoNotice.SHORT)
             return false
         }
         if (originalId == null && (action is RuntimeDirectMediaActions.Action.Image && action.artifactId != null ||
@@ -104,7 +104,7 @@ internal class ConversationRunLauncher(
                     LongMessagePromptOptimization.requiresLocalProcessing(prompt),
             )
         } catch (_: IllegalArgumentException) {
-            Toast.makeText(appContext, "媒体请求超出可提交范围。", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(appContext, "媒体请求超出可提交范围。", NexoNotice.SHORT)
             return false
         }
         var defaultBinding: PromptTemplateStore.SubmissionBinding? = null
@@ -112,7 +112,7 @@ internal class ConversationRunLauncher(
             val target = PromptTarget.conversation(conversationId)
             val previous = PromptInjectionStore.binding(target)
             if (!PromptInjectionStore.bindNewConversationDefault(conversationId)) {
-                Toast.makeText(appContext, "无法保存新会话的默认提示词。", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(appContext, "无法保存新会话的默认提示词。", NexoNotice.SHORT)
                 return false
             }
             val current = PromptInjectionStore.binding(target)

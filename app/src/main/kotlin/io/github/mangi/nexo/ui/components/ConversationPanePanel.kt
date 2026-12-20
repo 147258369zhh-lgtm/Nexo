@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -915,7 +916,7 @@ private fun MeetingRoomPaneRow(
             Spacer(Modifier.width(7.dp))
             Column(modifier = Modifier.weight(1f).paneDragSource(ConversationSubject.meeting(room.id), !archived, onClick)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    NexoSingleLineText(
                         text = room.title,
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = if (selected || running) FontWeight.SemiBold else FontWeight.Normal,
@@ -924,8 +925,6 @@ private fun MeetingRoomPaneRow(
                         } else {
                             MiuixTheme.colorScheme.onSurface
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (room.pinnedAt != null) {
@@ -938,17 +937,15 @@ private fun MeetingRoomPaneRow(
                         )
                     }
                 }
-                Text(
+                NexoSingleLineText(
                     text = "${room.hostProfile} 主持 · ${room.participantCount} 位 Agent",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                NexoSingleLineText(
                     text = when (room.status) {
                         MeetingRoomStatus.RUNNING -> "讨论中"
                         MeetingRoomStatus.WAITING_FOR_USER -> "待你发言"
@@ -956,7 +953,6 @@ private fun MeetingRoomPaneRow(
                         else -> "空闲"
                     },
                     style = MiuixTheme.textStyles.footnote2,
-                    maxLines = 1,
                     modifier = Modifier.widthIn(min = 38.dp, max = 56.dp),
                     color = when (room.status) {
                         MeetingRoomStatus.FAILED -> MiuixTheme.colorScheme.error
@@ -1298,8 +1294,8 @@ private fun PaneMeetingFolderHeader(
         verticalAlignment = Alignment.CenterVertically) {
         Icon(NexoIcons.OutlineFolder, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
         Spacer(Modifier.width(9.dp))
-        Text(folder.name, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        NexoSingleLineText(folder.name, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,)
         IconButton(onClick = onActions, modifier = Modifier.size(34.dp)) {
             Icon(NexoIcons.OutlineMoreHoriz, stringResource(R.string.folder_tree_manage), Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
@@ -1372,14 +1368,12 @@ private fun ConversationFolderGroup(
                 tint = colors.primary,
             )
             Spacer(Modifier.width(9.dp))
-            Text(
+            NexoSingleLineText(
                 text = folder.name,
                 modifier = Modifier.weight(1f),
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             IconButton(
                 onClick = { onFolderActions(folder) },
@@ -1719,8 +1713,9 @@ internal fun ConversationTextRow(
             }
             Row(modifier = Modifier.weight(1f).paneDragSource(ConversationSubject.chat(conversation.id), !archived, onClick), verticalAlignment = Alignment.CenterVertically) {
                 val title = conversation.title.ifBlank { conversation.preview }
-                Text(
+                NexoSingleLineText(
                     text = title,
+                    active = selected,
                     modifier = Modifier.weight(1f),
                     color = if (selected) {
                         MiuixTheme.colorScheme.primary
@@ -1729,16 +1724,12 @@ internal fun ConversationTextRow(
                     },
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 conversation.runStatus?.takeIf(String::isNotBlank)?.let { value ->
-                    Text(
+                    NexoSingleLineText(
                         text = value,
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 60.dp).padding(start = 6.dp),
                     )
                 }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.ClipData
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -249,12 +250,10 @@ private fun CommandBlock(
                 ),
         ) {
             if (block.cwdAtStart.isNotEmpty()) {
-                Text(
+                NexoSingleLineText(
                     text = block.cwdAtStart,
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = NexoMonospace),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -411,12 +410,11 @@ private fun InputPanel(
             .padding(start = tokens.spacing.pageHorizontal, end = tokens.spacing.pageHorizontal, top = 6.dp, bottom = 10.dp),
     ) {
         if (cwd.isNotEmpty()) {
-            Text(
+            NexoSingleLineText(
                 text = cwd,
                 style = MiuixTheme.textStyles.footnote2.copy(fontFamily = NexoMonospace),
                 color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
+                staticOverflow = TextOverflow.StartEllipsis,
                 modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
             )
         }

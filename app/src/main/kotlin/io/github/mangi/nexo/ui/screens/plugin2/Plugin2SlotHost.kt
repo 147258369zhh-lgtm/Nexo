@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -66,8 +66,8 @@ internal fun Plugin2SettingsSlotRows(
                         if (e.confirm) pendingConfirm = item
                         else scope.launch {
                             runCatching { Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(item.plugin.id, entryHandler, JSONObject()) }
-                                .onSuccess { Toast.makeText(context, it.optString("text", "已执行"), Toast.LENGTH_SHORT).show() }
-                                .onFailure { Toast.makeText(context, it.message ?: "执行失败", Toast.LENGTH_SHORT).show() }
+                                .onSuccess { NexoNotice.show(context, it.optString("text", "已执行"), NexoNotice.SHORT) }
+                                .onFailure { NexoNotice.show(context, it.message ?: "执行失败", NexoNotice.SHORT) }
                         }
                     }
                 },
@@ -92,9 +92,9 @@ internal fun Plugin2SettingsSlotRows(
                         runCatching {
                             Plugin2RuntimeManager.get(appContext).invocationBus.invokeUiDirect(target.plugin.id, target.entry.handler!!, JSONObject())
                         }.onSuccess {
-                            Toast.makeText(context, it.optString("text", "已执行"), Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, it.optString("text", "已执行"), NexoNotice.SHORT)
                         }.onFailure {
-                            Toast.makeText(context, it.message ?: "执行失败", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, it.message ?: "执行失败", NexoNotice.SHORT)
                         }
                     }
                 },
@@ -141,9 +141,9 @@ internal fun Plugin2ComposerQuickBar(
                             }.onSuccess { out ->
                                 val prompt = out.optString("prompt").trim()
                                 if (prompt.isNotEmpty()) onFillPrompt(prompt)
-                                else Toast.makeText(context, out.optString("text", "已执行"), Toast.LENGTH_SHORT).show()
+                                else NexoNotice.show(context, out.optString("text", "已执行"), NexoNotice.SHORT)
                             }.onFailure {
-                                Toast.makeText(context, it.message ?: "执行失败", Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, it.message ?: "执行失败", NexoNotice.SHORT)
                             }
                         }
                     }
@@ -249,10 +249,10 @@ internal fun Plugin2MessageFooterActions(
                                 if (prompt.isNotEmpty() && onFillPrompt != null) {
                                     onFillPrompt(prompt)
                                 } else {
-                                    Toast.makeText(context, out.optString("text", "已执行"), Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, out.optString("text", "已执行"), NexoNotice.SHORT)
                                 }
                             }.onFailure {
-                                Toast.makeText(context, it.message ?: "执行失败", Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, it.message ?: "执行失败", NexoNotice.SHORT)
                             }
                         }
                     }

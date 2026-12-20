@@ -37,3 +37,15 @@ internal suspend fun ProjectWorkspaceRepository.forRun(context: Context, project
     if (projectId == null) return null
     return forRun(context, projectId, runId, NexoCoreDatabase.get(context).projectDao())
 }
+
+/** Resolve the live binding and permission again for every UI action, including undo. */
+internal suspend fun ProjectRepository.gitForConversation(context: Context, id: String) =
+    withContext(Dispatchers.IO) {
+        val workspace = ProjectWorkspaceRepository.forConversation(context, id, NexoCoreDatabase.get(context).projectDao())
+            ?: return@withContext null
+        io.github.mangi.nexo.agent.runtime.runProjectGit(context, workspace) {
+            io.github.mangi.nexo.agent.runtime.AgentRuntimePolicy.permissions(
+                io.github.mangi.nexo.config.Prefs.localAgentPreferences(),
+            ).terminalTools
+        }
+    }

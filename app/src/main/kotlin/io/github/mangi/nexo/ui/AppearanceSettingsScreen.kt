@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.ui
 
-import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -134,7 +134,7 @@ internal fun AppearanceSettingsScreen(
                                 setLivePreview?.invoke(null)
                             }
                         },
-                        reportFailure = { Toast.makeText(context, saveFailedMessage, Toast.LENGTH_SHORT).show() },
+                        reportFailure = { NexoNotice.show(context, saveFailedMessage, NexoNotice.SHORT) },
                     )
                 }
             },

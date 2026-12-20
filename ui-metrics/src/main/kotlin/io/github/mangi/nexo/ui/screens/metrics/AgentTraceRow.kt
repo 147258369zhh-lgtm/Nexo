@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,7 +21,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
     val pageH = LocalNexoThemeTokens.current.spacing.pageHorizontal + 8.dp
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = title, role = Role.Button, onClick = onClick).padding(horizontal = pageH, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.width(58.dp), horizontalAlignment = Alignment.End) {
-            Text("%.2fs".format(step.elapsedMs / 1000.0), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+            NexoSingleLineText("%.2fs".format(step.elapsedMs / 1000.0), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         Box(Modifier.padding(top = 5.dp).size(7.dp).background(if (step.success == false || step.kind == "failed") MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary.copy(alpha = .6f), CircleShape))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

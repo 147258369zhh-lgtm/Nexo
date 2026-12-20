@@ -461,25 +461,25 @@ private fun TextStyles.withUnifiedScale(
     val ts = titleScale.coerceIn(0.88f, 1.25f)
     return copy(
         // Level 1: Page Title (20sp / 26sp * titleScale)
-        title1 = title1.copy(fontSize = (20f * ts).sp, lineHeight = (26f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
+        title1 = title1.copy(fontFeatureSettings = "tnum", fontSize = (20f * ts).sp, lineHeight = (26f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
         // Level 2: Section / Dialog Title (17sp / 23sp * titleScale)
-        title2 = title2.copy(fontSize = (17f * ts).sp, lineHeight = (23f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
-        title3 = title3.copy(fontSize = (17f * ts).sp, lineHeight = (23f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
+        title2 = title2.copy(fontFeatureSettings = "tnum", fontSize = (17f * ts).sp, lineHeight = (23f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
+        title3 = title3.copy(fontFeatureSettings = "tnum", fontSize = (17f * ts).sp, lineHeight = (23f * ts * lh).sp, letterSpacing = ls, fontWeight = FontWeight.SemiBold),
         // Level 3: Card / Row Title (15.5sp / 21sp)
-        title4 = title4.copy(fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
-        main = main.copy(fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
-        headline1 = headline1.copy(fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
+        title4 = title4.copy(fontFeatureSettings = "tnum", fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
+        main = main.copy(fontFeatureSettings = "tnum", fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
+        headline1 = headline1.copy(fontFeatureSettings = "tnum", fontSize = 15.5.sp, lineHeight = (21f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
         // Level 4: Primary Body & Button (14.5sp / 20sp)
-        headline2 = headline2.copy(fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
-        body1 = body1.copy(fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls),
-        paragraph = paragraph.copy(fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls),
-        button = button.copy(fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
+        headline2 = headline2.copy(fontFeatureSettings = "tnum", fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
+        body1 = body1.copy(fontFeatureSettings = "tnum", fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls),
+        paragraph = paragraph.copy(fontFeatureSettings = "tnum", fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls),
+        button = button.copy(fontFeatureSettings = "tnum", fontSize = 14.5.sp, lineHeight = (20f * lh).sp, letterSpacing = ls, fontWeight = FontWeight.Medium),
         // Level 5: Supporting Value & Subtitle (13sp / 18sp)
-        body2 = body2.copy(fontSize = 13.sp, lineHeight = (18f * lh).sp, letterSpacing = ls),
-        subtitle = subtitle.copy(fontSize = 13.sp, lineHeight = (18f * lh).sp, letterSpacing = ls),
+        body2 = body2.copy(fontFeatureSettings = "tnum", fontSize = 13.sp, lineHeight = (18f * lh).sp, letterSpacing = ls),
+        subtitle = subtitle.copy(fontFeatureSettings = "tnum", fontSize = 13.sp, lineHeight = (18f * lh).sp, letterSpacing = ls),
         // Level 6: Caption & Footnote (12sp / 17sp)
-        footnote1 = footnote1.copy(fontSize = 12.sp, lineHeight = (17f * lh).sp, letterSpacing = ls),
-        footnote2 = footnote2.copy(fontSize = 11.5.sp, lineHeight = (16f * lh).sp, letterSpacing = ls),
+        footnote1 = footnote1.copy(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = (17f * lh).sp, letterSpacing = ls),
+        footnote2 = footnote2.copy(fontFeatureSettings = "tnum", fontSize = 11.5.sp, lineHeight = (16f * lh).sp, letterSpacing = ls),
     )
 }
 

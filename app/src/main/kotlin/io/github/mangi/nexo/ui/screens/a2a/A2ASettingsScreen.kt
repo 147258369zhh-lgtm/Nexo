@@ -1,11 +1,12 @@
 package io.github.mangi.nexo.ui.screens.a2a
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -711,11 +711,9 @@ internal fun A2ASettingsScreen(
                     } else {
                         currentCredentialTiers.forEach { (peerId, tier) ->
                             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     text = "当前入站凭证 · $peerId",
                                     style = MiuixTheme.textStyles.body2,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = when (tier) {
@@ -866,11 +864,11 @@ internal fun A2ASettingsScreen(
                         scope.launch {
                             runCatching { repository.setAgentEnabled(agent.id, enabled) }
                                 .onFailure { failure ->
-                                    Toast.makeText(
+                                    NexoNotice.show(
                                         context,
                                         failure.message ?: "无法更新 A2A Agent 状态",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
+                                        NexoNotice.LONG,
+                                    )
                                 }
                         }
                     },

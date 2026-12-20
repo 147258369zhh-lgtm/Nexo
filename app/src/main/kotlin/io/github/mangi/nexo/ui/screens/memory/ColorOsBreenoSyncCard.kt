@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -87,13 +88,11 @@ internal fun ColorOsBreenoSyncCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     NexoIconTile(NexoIcons.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = false)
-                    Text(
+                    NexoSingleLineText(
                         text = "ColorOS 小布记忆同步",
                         modifier = Modifier.weight(1f),
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     NexoStatusPill(
                         text = if (currentResult == null) "读取中…" else "读取失败",
@@ -159,13 +158,11 @@ internal fun ColorOsBreenoSyncCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(NexoIcons.Sync, tone = NexoIconTone.MEMORY, size = 34.dp, glyphSize = 18.dp, enabled = state.hookEnabled)
-                Text(
+                NexoSingleLineText(
                     text = "ColorOS 小布记忆同步",
                     modifier = Modifier.weight(1f),
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 NexoStatusPill(statusLabel, tone = statusTone)
             }

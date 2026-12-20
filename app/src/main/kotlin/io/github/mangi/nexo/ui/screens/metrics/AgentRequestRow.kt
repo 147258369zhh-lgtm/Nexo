@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -42,14 +42,12 @@ internal fun AgentRequestRow(request: MetricRequest, onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             request.name.ifBlank { request.modelId },
                             style = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 21.sp),
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             buildString {
                                 request.round?.let { append("第 ").append(it).append(" 轮") }
                                 if (isNotEmpty()) append(" · ")
@@ -58,15 +56,12 @@ internal fun AgentRequestRow(request: MetricRequest, onClick: () -> Unit) {
                             },
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp, lineHeight = 17.sp),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
+                    NexoSingleLineText(
                         metricCostLabel(cost, request.recordId),
                         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 17.sp),
                         color = MiuixTheme.colorScheme.primary,
-                        maxLines = 1,
                     )
                 }
                 FlowRow(
@@ -88,13 +83,11 @@ internal fun AgentRequestRow(request: MetricRequest, onClick: () -> Unit) {
                         color = requestStatusColor(request.status),
                         fontWeight = FontWeight.Medium,
                     )
-                    Text(
+                    NexoSingleLineText(
                         "· ${request.providerId.ifBlank { stringResource(R.string.metrics_request_provider_unknown) }}",
                         modifier = Modifier.weight(1f),
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp, lineHeight = 17.sp),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -104,11 +97,10 @@ internal fun AgentRequestRow(request: MetricRequest, onClick: () -> Unit) {
 
 @Composable
 private fun RequestFact(text: String) {
-    Text(
+    NexoSingleLineText(
         text,
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 17.sp),
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
     )
 }
 

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.characters
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,7 +38,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.roleplay.CharacterWorldbook
@@ -410,21 +410,17 @@ private fun EditorHeaderCard(
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = name.ifBlank { "未命名角色" },
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (nickname.isNotBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = "{{char}} 别名：$nickname",
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(

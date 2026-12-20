@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.appearance
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -36,7 +37,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.AppearanceAccentColor
@@ -105,19 +105,15 @@ internal fun DiyCollapsibleSection(
         ) {
             NexoIconTile(icon = icon, tone = tone)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = title,
                     style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = badge,
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             headerAction?.invoke()

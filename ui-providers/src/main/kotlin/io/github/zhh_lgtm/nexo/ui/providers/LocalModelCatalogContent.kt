@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
@@ -205,13 +205,11 @@ private fun LocalCatalogModelRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = title(),
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -224,46 +222,38 @@ private fun LocalCatalogModelRow(
                                 .size(6.dp)
                                 .background(CatalogInstalledGreen, CircleShape),
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = labels.installed,
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CatalogInstalledGreen,
-                            maxLines = 1,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = "· ${candidate.size} · ${candidate.format}",
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     candidate.recommendedForDevice -> {
-                        Text(
+                        NexoSingleLineText(
                             text = "本机推荐",
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.primary,
-                            maxLines = 1,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = "· ${candidate.size} · ${candidate.format}",
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     else -> {
-                        Text(
+                        NexoSingleLineText(
                             text = "${candidate.size} · ${candidate.format}",
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

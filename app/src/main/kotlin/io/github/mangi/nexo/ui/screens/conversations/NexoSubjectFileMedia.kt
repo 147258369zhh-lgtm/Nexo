@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.conversations
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioFormat
@@ -47,7 +48,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface SubjectFileMedia {
@@ -86,7 +86,7 @@ internal fun NexoSubjectFileMedia(file: SubjectInsightFile, category: NexoSubjec
                             strokeWidth = (spacing * .55f).coerceAtLeast(1f), cap = StrokeCap.Round)
                     }
                 }
-                Text("前${ceil(state.seconds).toInt()}秒", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
+                NexoSingleLineText("前${ceil(state.seconds).toInt()}秒", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
             }
             else -> {
                 val icon = when {

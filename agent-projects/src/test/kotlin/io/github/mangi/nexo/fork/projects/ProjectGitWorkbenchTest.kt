@@ -60,6 +60,48 @@ class ProjectGitWorkbenchTest {
         }
     }
 
+    @Test fun editDiffAndUndoProtectLaterChangesAndIndex() = runBlocking {
+        val root = Files.createTempDirectory("nexo-edit-undo-")
+        try {
+            val directory = Files.createDirectory(root.resolve("repository"))
+            val runner = ProcessGitRunner(directory)
+            val git = ProjectGitWorkbench("/workspace", runner,
+                ProjectGitAuthorization { _, _ -> }, "/tmp/nexo-askpass", { null })
+            assertEquals(0, git.initialize().exitCode)
+            val file = directory.resolve("notes.txt")
+            Files.writeString(file, "before\n")
+            assertEquals(0, git.stage().exitCode)
+            val staged = runner.run(ProjectCommand("git", listOf("diff", "--cached"), "/workspace")).stdout
+            val beforeId = git.snapshot()
+            Files.writeString(file, "after\n")
+            val afterId = git.snapshot()
+            val before = git.snapshotCommit(beforeId)
+            val after = git.snapshotCommit(afterId)
+            val diff = git.editPatch(before, after, "notes.txt")
+            assertEquals(1, diff.added)
+            assertEquals(1, diff.removed)
+            assertTrue(diff.patch.contains("+after"))
+            Files.writeString(file, "later\n")
+            try {
+                git.undoFile(before, after, "notes.txt", true)
+                throw AssertionError("Later edit was overwritten")
+            } catch (_: IllegalStateException) {
+                assertEquals("later\n", Files.readString(file))
+            }
+            Files.writeString(file, "after\n")
+            git.undoFile(before, after, "notes.txt", true)
+            assertEquals("before\n", Files.readString(file))
+            assertEquals(staged, runner.run(ProjectCommand("git", listOf("diff", "--cached"), "/workspace")).stdout)
+            val empty = git.snapshot()
+            Files.writeString(directory.resolve("new.txt"), "new\n")
+            val created = git.snapshot()
+            git.undoFile(git.snapshotCommit(empty), git.snapshotCommit(created), "new.txt", true)
+            assertFalse(Files.exists(directory.resolve("new.txt")))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun pullRequestRequiresExplicitToken() = runBlocking {
         val commands = mutableListOf<ProjectCommand>()
         val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
@@ -115,6 +157,25 @@ class ProjectGitWorkbenchTest {
         assertTrue(checkout.environment.getValue("GIT_INDEX_FILE").startsWith("/tmp/nexo-restore-"))
         assertFalse(commands.any { it.arguments.contains("clean") || it.arguments.contains("--reset") })
         assertEquals(ProjectGitEffect.RESTORE, effects.single())
+    }
+
+    @Test fun undoRequiresRestoreAuthorizationBeforeInspectingOrChangingFiles() = runBlocking {
+        val commands = mutableListOf<ProjectCommand>()
+        val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+            commands.add(command)
+            ProjectCommandResult(0, "", "")
+        }, ProjectGitAuthorization { effect, operation ->
+            assertEquals(ProjectGitEffect.RESTORE, effect)
+            assertEquals("restore_snapshot", operation)
+            error("denied")
+        }, "/tmp/nexo-askpass", { null })
+        try {
+            git.undoFile("a".repeat(40), "b".repeat(40), "notes.txt", true)
+            throw AssertionError("Undo accepted without authorization")
+        } catch (failure: IllegalStateException) {
+            assertEquals("denied", failure.message)
+            assertTrue(commands.isEmpty())
+        }
     }
 
     @Test fun tokenUsesEnvironmentAndOutputIsRedacted() = runBlocking {

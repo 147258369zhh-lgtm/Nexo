@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.device.deviceRuntime
 import android.animation.ValueAnimator
 import android.content.ClipData
@@ -10,7 +12,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -136,7 +137,7 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
         if (failed) {
             context.getSystemService(ClipboardManager::class.java)
                 ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.ui_about_join_qq_group), "1107693849"))
-            Toast.makeText(context, context.getString(R.string.ui_about_qq_group_copied, "1107693849"), Toast.LENGTH_LONG).show()
+            NexoNotice.show(context, context.getString(R.string.ui_about_qq_group_copied, "1107693849"), NexoNotice.LONG)
         }
     }
     val checkForUpdate: () -> Unit = {
@@ -148,17 +149,17 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
                 }.getOrNull()
                 checkingUpdate = false
                 when {
-                    release == null -> Toast.makeText(
+                    release == null -> NexoNotice.show(
                         appContext,
                         context.getString(R.string.ui_update_check_failed),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                        NexoNotice.SHORT,
+                    )
                     AppUpdateChecker.isNewer(release.version, appVersionName) -> availableUpdate = release
-                    else -> Toast.makeText(
+                    else -> NexoNotice.show(
                         appContext,
                         context.getString(R.string.ui_update_already_latest),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                        NexoNotice.SHORT,
+                    )
                 }
             }
         }
@@ -260,24 +261,18 @@ internal fun AboutRewardScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = runtime.androidVersion,
                             style = MiuixTheme.textStyles.headline1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = runtime.device,
                             style = MiuixTheme.textStyles.body2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = runtime.mode,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = runtime.systemBuild,
@@ -344,11 +339,11 @@ private fun RewardCard() {
         scope.launch {
             try {
                 RewardImageSaver.save(context.applicationContext, resource, name, mime)
-                Toast.makeText(context, R.string.about_reward_saved, Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, R.string.about_reward_saved, NexoNotice.SHORT)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                Toast.makeText(context, R.string.about_reward_save_failed, Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, R.string.about_reward_save_failed, NexoNotice.LONG)
             } finally { saving = false }
         }
     }
@@ -361,7 +356,7 @@ private fun RewardCard() {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             NexoIconTile(NexoIcons.Favorite, accentColor = if (back) Color(0xFF1677FF) else Color(0xFF07C160))
-            Text(faceLabel, style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NexoSingleLineText(faceLabel, style = MiuixTheme.textStyles.title3)
         }
         Text(
             stringResource(R.string.about_reward_thanks),

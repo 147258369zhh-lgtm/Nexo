@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -341,21 +342,17 @@ internal fun DebugDiagnosticsCard() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     text = db.fileName,
                                     style = MiuixTheme.textStyles.footnote1,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val sizeText = Formatter.formatShortFileSize(context, db.fileBytes)
                                 val backupTag = if (db.backedUp) "含备份" else "运行时"
-                                Text(
+                                NexoSingleLineText(
                                     text = "${db.ownerLabel} · $backupTag · $sizeText · ${db.tableCount} 表 / ${db.totalRows} 行",
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             NexoStatusPill(
@@ -453,7 +450,7 @@ private fun ToolAccessSwitch(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, R.string.settings_write_failed, Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, R.string.settings_write_failed, NexoNotice.SHORT)
             } finally {
                 saving = false
             }
@@ -530,7 +527,7 @@ internal fun SwitchPref(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        Toast.makeText(context, R.string.settings_write_failed, Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, R.string.settings_write_failed, NexoNotice.SHORT)
                     } finally {
                         saving = false
                     }
@@ -546,7 +543,7 @@ internal fun SwitchPref(
                         checked = value
                         history.recordCommittedBoolean(key, value)
                     } else {
-                        Toast.makeText(context.applicationContext, context.getString(R.string.settings_write_failed), Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context.applicationContext, context.getString(R.string.settings_write_failed), NexoNotice.SHORT)
                     }
                 } finally {
                     saving = false

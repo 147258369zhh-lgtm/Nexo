@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +26,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -49,7 +49,6 @@ import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogLabels
 import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogTier
 import io.github.zhh_lgtm.nexo.ui.providers.LocalModelCatalogContent
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CatalogFilterOrder = listOf(
@@ -160,15 +159,13 @@ internal fun LocalModelTypeFilterBar(
                     .padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = localModelTypeLabel(filter),
                     style = MiuixTheme.textStyles.footnote2.copy(
                         fontSize = 11.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                     color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

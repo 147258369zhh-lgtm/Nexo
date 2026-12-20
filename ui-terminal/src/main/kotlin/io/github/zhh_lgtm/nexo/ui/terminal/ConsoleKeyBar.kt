@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -50,7 +51,6 @@ import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.role
@@ -339,14 +339,13 @@ private fun KeyCap(
                     .size(20.dp)
                     .rotate(iconRotation),
             )
-            label != null -> Text(
+            label != null -> NexoSingleLineText(
                 text = label,
                 style = MiuixTheme.textStyles.footnote1.let {
                     if (fontFamily != null) it.copy(fontFamily = fontFamily) else it
                 },
                 fontWeight = FontWeight.Medium,
                 color = content,
-                maxLines = 1,
             )
         }
     }

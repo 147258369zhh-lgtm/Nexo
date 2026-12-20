@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.control
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
@@ -46,7 +46,8 @@ import io.github.mangi.nexo.ui.components.NexoSettingsCard
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.NexoTextButton
-import io.github.mangi.nexo.ui.components.NexoWindowBottomSheet
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoDialogKind
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.mangi.nexo.ui.components.nexoRippleIndication
 import io.github.mangi.nexo.ui.components.smoothShape
@@ -54,6 +55,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.ApprovalGrantScope
 import io.github.zhh_lgtm.nexo.kernel.api.PendingApprovalItem
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -71,24 +73,27 @@ internal fun PendingApprovalInboxSheet() {
     if (!open) return
 
     val context = LocalContext.current.applicationContext
-    val pendingFlow = remember(context) { PendingApprovalInboxService.observePending(context) }
-    val items by pendingFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val conversationId by PendingApprovalInboxService.sheetConversationId.collectAsStateWithLifecycle()
+    val pendingFlow = remember(context, conversationId) {
+        if (conversationId == null) PendingApprovalInboxService.observePending(context)
+        else io.github.mangi.nexo.application.approval.observeConversationPendingDecisions(context, conversationId!!)
+            .map { it.approvals }
+    }
+    val items = androidx.compose.runtime.key(conversationId) {
+        pendingFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    }
     val a2aApprovalRepository = remember(context) { A2AInboundApprovalRepository(context) }
     val a2aItems by remember(a2aApprovalRepository) {
         a2aApprovalRepository.observe().catch { emit(emptyList()) }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val visibleA2aItems = if (conversationId == null) a2aItems else emptyList()
     val scope = rememberCoroutineScope()
     var busyId by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
-    NexoWindowBottomSheet(
-        show = true,
-        title = "待审批收件箱",
-        onDismissRequest = { PendingApprovalInboxService.closeSheet() },
-        allowDismiss = busyId == null,
-        sheetMaxWidth = 480.dp,
-        opaqueSurface = false,
-        outsideMargin = DpSize(14.dp, 10.dp),
+    NexoFloatingDialog(
+        onDismissRequest = { if (busyId == null) PendingApprovalInboxService.closeSheet() },
+        kind = NexoDialogKind.Approval,
     ) {
         val colors = MiuixTheme.colorScheme
         val tokens = LocalNexoThemeTokens.current
@@ -100,7 +105,12 @@ internal fun PendingApprovalInboxSheet() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "已挂起的本地与 A2A 操作，批准后从检查点恢复。",
+                text = "待审批收件箱",
+                style = MiuixTheme.textStyles.title4,
+                color = colors.onSurface,
+            )
+            Text(
+                text = if (conversationId == null) "已挂起的本地与 A2A 操作，批准后从检查点恢复。" else "本会话挂起的操作，批准后从检查点恢复。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = colors.onSurfaceVariantSummary,
             )
@@ -121,7 +131,7 @@ internal fun PendingApprovalInboxSheet() {
                     )
                 }
             }
-            if (items.isEmpty() && a2aItems.isEmpty()) {
+            if (items.isEmpty() && visibleA2aItems.isEmpty()) {
                 NexoSettingsCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(16.dp),
@@ -167,7 +177,7 @@ internal fun PendingApprovalInboxSheet() {
                         },
                     )
                 }
-                a2aItems.forEach { task ->
+                visibleA2aItems.forEach { task ->
                     val a2aKey = "a2a:${task.taskId}"
                     A2AInboundApprovalInboxCard(
                         task = task,
@@ -232,11 +242,9 @@ private fun A2AInboundApprovalInboxCard(
                     glyphSize = 18.dp,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = "$peerLabel · ${task.taskId.take(10)}",
                         style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     NexoStatusPill(text = "A2A 入站", tone = NexoStatusTone.Warning)
                 }
@@ -323,12 +331,10 @@ private fun PendingApprovalInboxCard(
                     size = 34.dp,
                     glyphSize = 18.dp,
                 )
-                Text(
+                NexoSingleLineText(
                     text = item.title,
                     style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 NexoStatusPill(
                     text = remainingLabel,
@@ -446,12 +452,10 @@ private fun InboxRejectActionButton(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = text,
             style = MiuixTheme.textStyles.button.copy(fontWeight = FontWeight.SemiBold),
             color = colors.error.copy(alpha = if (enabled) 1f else 0.45f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -464,13 +468,11 @@ private fun InboxDetailRow(label: String, value: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
             color = colors.onSurfaceVariantSummary,
             modifier = Modifier.weight(0.26f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value.ifBlank { "-" },

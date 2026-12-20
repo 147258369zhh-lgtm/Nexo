@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.Manifest
 import android.content.pm.PackageManager
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +54,7 @@ internal fun Modifier.composerVoiceGesture(
 ): Modifier {
     val context = LocalContext.current
     val permission = rememberSpeechPermission {
-        Toast.makeText(context, "再按住新建会话开始录音", Toast.LENGTH_SHORT).show()
+        NexoNotice.show(context, "再按住新建会话开始录音", NexoNotice.SHORT)
     }
     val tap by rememberUpdatedState(onTap)
     val pressed by rememberUpdatedState(onPressed)

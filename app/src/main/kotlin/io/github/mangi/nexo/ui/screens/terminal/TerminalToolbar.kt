@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +28,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.terminal.TerminalEnvironment
@@ -39,7 +39,6 @@ import io.github.mangi.nexo.ui.components.nexoControlSurface
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import io.github.mangi.nexo.ui.components.smoothShape
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 终端两种视图互相切换的目标；工具栏只显示目标模式的图标，避免文字按钮挤占空间。 */
@@ -155,13 +154,11 @@ private fun EnvironmentSegments(
                     .padding(horizontal = tokens.spacing.chipHorizontal, vertical = tokens.spacing.chipVertical),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = option.displayName,
                     style = MiuixTheme.textStyles.footnote1,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (isSelected) tokens.onSurface else tokens.onSurfaceMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -195,13 +192,11 @@ private fun ToolbarIcon(
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = badge,
                         style = MiuixTheme.textStyles.footnote2,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.onAccent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
                     )
                 }
                 dot -> Box(

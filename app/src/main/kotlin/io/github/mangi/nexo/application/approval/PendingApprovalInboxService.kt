@@ -20,6 +20,8 @@ internal object PendingApprovalInboxService : PendingApprovalInbox(
 ) {
     private val _sheetOpen = MutableStateFlow(false)
     val sheetOpen: StateFlow<Boolean> = _sheetOpen.asStateFlow()
+    private val _sheetConversationId = MutableStateFlow<String?>(null)
+    val sheetConversationId: StateFlow<String?> = _sheetConversationId.asStateFlow()
 
     @Volatile
     private var automationTaskResumer: (suspend (Context, String, Boolean, String, String?) -> Boolean)? = null
@@ -27,7 +29,8 @@ internal object PendingApprovalInboxService : PendingApprovalInbox(
     @Volatile
     private var proactiveProposalResumer: (suspend (Context, String) -> ProactiveExecutionResult)? = null
 
-    fun openSheet() {
+    fun openSheet(conversationId: String? = null) {
+        _sheetConversationId.value = conversationId
         _sheetOpen.value = true
     }
 
@@ -57,6 +60,7 @@ internal object PendingApprovalInboxService : PendingApprovalInbox(
         automationTaskResumer = null
         proactiveProposalResumer = null
         _sheetOpen.value = false
+        _sheetConversationId.value = null
     }
 
     override suspend fun resumeAutomation(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -56,7 +57,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class WallpaperClockStyle(val id: String) {
@@ -265,7 +265,7 @@ private fun DigitalMinimalClock(
 ) {
     val timeText = remember(hour, minute) { "%02d:%02d".format(Locale.US, hour, minute) }
     Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.CenterHorizontally) {
-        Text(
+        NexoSingleLineText(
             text = timeText,
             style = TextStyle(
                 color = inkColor,
@@ -275,13 +275,11 @@ private fun DigitalMinimalClock(
                 fontFeatureSettings = "tnum",
                 shadow = shadow,
             ),
-            maxLines = 1,
         )
         Spacer(Modifier.height((4f * scale).dp))
-        Text(
+        NexoSingleLineText(
             text = dateLine,
             style = TextStyle(color = subInkColor, fontSize = (13f * scale).sp, letterSpacing = (0.9f * scale).sp, shadow = shadow),
-            maxLines = 1,
         )
     }
 }
@@ -314,10 +312,9 @@ private fun FlipCardClock(
             FlipTile("%02d".format(Locale.US, minute), tileW, tileH, corner, 32f * scale, surface, border, split, inkColor)
         }
         Spacer(Modifier.height((6f * scale).dp))
-        Text(
+        NexoSingleLineText(
             text = dateLine,
             style = TextStyle(color = subInkColor, fontSize = (12f * scale).sp, fontWeight = FontWeight.Medium, letterSpacing = (0.7f * scale).sp),
-            maxLines = 1,
         )
     }
 }
@@ -339,10 +336,9 @@ private fun FlipTile(
         modifier = Modifier.width(width).height(height).clip(shape).background(surface).border(0.75.dp, border, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = digits,
             style = TextStyle(color = inkColor, fontSize = fontSizeSp.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-            maxLines = 1,
         )
         Box(Modifier.fillMaxWidth().height(0.8.dp).background(splitLine))
     }
@@ -396,10 +392,9 @@ private fun AnalogMinimalClock(
             drawCircle(color = accentColor, radius = (3.0f * scale).dp.toPx(), center = c)
         }
         Spacer(Modifier.height((6f * scale).dp))
-        Text(
+        NexoSingleLineText(
             text = dateLine,
             style = TextStyle(color = subInkColor, fontSize = (12f * scale).sp, letterSpacing = (0.7f * scale).sp),
-            maxLines = 1,
         )
     }
 }

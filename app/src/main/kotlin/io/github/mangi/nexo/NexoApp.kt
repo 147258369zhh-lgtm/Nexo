@@ -94,6 +94,12 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge.initHostContext(this)
         VirtualDisplayController.bind(AppVirtualDisplayHost)
         if (AppProcessPolicy.isLightweightIsolatedProcess(Application.getProcessName(), packageName)) return
+        io.github.mangi.nexo.core.RuntimeThemeHost.notifyUser = { message, long ->
+            io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(
+                this, message, if (long) io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.LONG
+                else io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.SHORT,
+            )
+        }
         io.github.mangi.nexo.core.RuntimeThemeHost.install { appearance, content ->
             io.github.mangi.nexo.ui.app.AgentAppTheme(appearance, applyInterfaceScale = false, content = content)
         }

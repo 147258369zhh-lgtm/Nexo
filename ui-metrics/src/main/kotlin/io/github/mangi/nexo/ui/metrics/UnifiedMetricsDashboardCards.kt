@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentRunMetrics
@@ -29,6 +28,8 @@ import io.github.zhh_lgtm.nexo.metrics.ModelRequestStatistics
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.nexoTokenCardSurface
 import io.github.zhh_lgtm.nexo.ui.foundation.nexoTokenWellSurface
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNumberColumn
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import java.text.NumberFormat
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -246,16 +247,14 @@ private fun KpiCell(
                     .clip(CircleShape)
                     .background(accent),
             )
-            Text(
+            NexoSingleLineText(
                 label,
                 style = MiuixTheme.textStyles.footnote2,
                 color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(value, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        NexoSingleLineText(value, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = colors.onSurface)
+        NexoSingleLineText(detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
     }
 }
 
@@ -283,20 +282,16 @@ fun FailureAttributionCard(
             items.forEach { item ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
+                        NexoSingleLineText(
                             item.reason,
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
-                        Text(
+                        NexoNumberColumn(
                             "${item.count} 次 · %.0f%%".format(item.sharePercent),
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Box(
@@ -351,35 +346,27 @@ fun ModelEfficiencyComparisonCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             row.modelName,
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             "${row.requests} 请求 · 失败 ${row.failed} · Token ${row.totalTokens?.let(::formatCompactNumber) ?: "—"}",
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoNumberColumn(
                             "首字 ${formatDurationCompact(row.avgFirstTextMs)}",
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoNumberColumn(
                             "总计 ${formatDurationCompact(row.avgTotalMs)}",
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

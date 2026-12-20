@@ -119,6 +119,8 @@ abstract class ProviderModelStore(
                     isBuiltIn = existing.isBuiltIn,
                     sortOrder = existing.sortOrder,
                     source = existing.source,
+                    hasDisplayAlias = existing.hasDisplayAlias ||
+                        (existing.source == ModelSource.REMOTE && displayName != existing.displayName),
                     createdAt = existing.createdAt,
                 )
             }
@@ -126,7 +128,7 @@ abstract class ProviderModelStore(
                 providerId,
                 models.filterNot { it.id == result.id } + result,
             )
-            if (existing != null && existing.copy(displayName = result.displayName) != result) {
+            if (existing != null && existing.copy(displayName = result.displayName, hasDisplayAlias = result.hasDisplayAlias) != result) {
                 withContext(Dispatchers.IO) {
                     ProviderConnectionHealthStore.clearModel(preferences.applicationContext(), providerId, result.id)
                 }

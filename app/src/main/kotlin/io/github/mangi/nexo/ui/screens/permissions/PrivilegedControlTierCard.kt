@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.permissions
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -183,19 +184,15 @@ internal fun PrivilegedControlTierCard(
                     glyphSize = 19.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = activeLabel,
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = stateLabel,
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(
@@ -479,19 +476,15 @@ private fun PrivilegedChannelRow(
     ) {
         NexoIconTile(icon = icon, tone = tone)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = subtitle,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -485,21 +485,18 @@ internal fun UnifiedSpecialOptionCard(
                 cornerRadius = 8.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = option.title,
+                    active = option.selected,
                     style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp, lineHeight = 19.sp),
                     fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (option.selected) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!option.subtitle.isNullOrBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = option.subtitle,
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                         color = scheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -542,13 +539,12 @@ private fun UnifiedModelProviderHeaderRow(
             size = 28.dp,
             cornerRadius = 8.dp,
         )
-        Text(
+        NexoSingleLineText(
             text = group.providerName,
+            active = containsSelection,
             style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (!group.balanceBadge.isNullOrBlank()) {
@@ -558,13 +554,11 @@ private fun UnifiedModelProviderHeaderRow(
                     .background(scheme.primary.copy(alpha = 0.10f))
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = group.balanceBadge,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
                     fontWeight = FontWeight.Medium,
                     color = scheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -577,12 +571,11 @@ private fun UnifiedModelProviderHeaderRow(
                 .background(if (containsSelection) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceContainerHigh)
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = "${group.models.size} 个模型",
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                 fontWeight = FontWeight.Medium,
                 color = if (containsSelection) scheme.primary else scheme.onSurfaceVariantSummary,
-                maxLines = 1,
             )
         }
         Icon(
@@ -683,12 +676,11 @@ private fun UnifiedUpstreamFilterStrip(
                     .clickable { onSelect(value) }
                     .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = label,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) scheme.primary else scheme.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
         }
@@ -722,13 +714,12 @@ private fun UnifiedSlimModelRow(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = item.displayName,
+                    active = selected,
                     style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp, lineHeight = 19.sp),
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 ModelHealthIndicator(item.modelId, item.health)
@@ -745,21 +736,19 @@ private fun UnifiedSlimModelRow(
                                 .background(scheme.primary.copy(alpha = 0.11f))
                                 .padding(horizontal = 6.dp, vertical = 1.5.dp),
                         ) {
-                            Text(
+                            NexoSingleLineText(
                                 text = upstreamBadge,
                                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
                                 fontWeight = FontWeight.Medium,
                                 color = scheme.primary,
-                                maxLines = 1,
                             )
                         }
                     }
                     if (contextWindowLabel != null) {
-                        Text(
+                        NexoSingleLineText(
                             text = contextWindowLabel,
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                             color = scheme.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
                     }
                     if (item.supportsTools) UnifiedCapabilityMicroBadge(NexoIcons.Build, "工具")
@@ -777,11 +766,10 @@ private fun UnifiedCapabilityMicroBadge(icon: ImageVector, label: String) {
     val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.82f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(12.dp))
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
             color = tint,
-            maxLines = 1,
         )
     }
 }

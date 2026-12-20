@@ -1,11 +1,12 @@
 package io.github.mangi.nexo.ui.voice
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.application.conversation.chatNarration
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -182,7 +183,7 @@ internal fun rememberSpeechPermission(onGranted: () -> Unit): () -> Unit {
     val deniedMessage = stringResource(R.string.speech_mic_permission)
     val action by rememberUpdatedState(onGranted)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) action() else Toast.makeText(context, deniedMessage, Toast.LENGTH_SHORT).show()
+        if (granted) action() else NexoNotice.show(context, deniedMessage, NexoNotice.SHORT)
     }
     return {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -269,7 +270,7 @@ internal fun LocalAsrRuntimeButton(settings: SpeechSettings?) {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    Toast.makeText(context, failure.message ?: "本地识别模型操作失败", Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, failure.message ?: "本地识别模型操作失败", NexoNotice.SHORT)
                 }
             }
         },
@@ -340,17 +341,16 @@ internal fun SpeechInputFeedback(controller: SpeechInputController, showActiveOv
                         .background(StatusError),
                 )
             }
-            Text(
+            NexoSingleLineText(
                 text = state.error ?: state.preview.ifBlank { state.progress },
+                active = true,
+                style = androidx.compose.ui.text.TextStyle(lineHeight = 18.sp),
                 fontSize = 13.sp,
-                lineHeight = 18.sp,
                 color = if (state.error != null) {
                     MiuixTheme.colorScheme.onSurface
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (state.configureAvailable) {
@@ -633,13 +633,12 @@ private fun SpeechFeedbackAction(text: String, primary: Boolean = false, onClick
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = text,
             color = tint,
             fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
         )
     }
 }
@@ -742,7 +741,7 @@ internal fun SpeechPlaybackErrors(controller: SpeechPlaybackController) {
     val context = LocalContext.current
     val state by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.error) {
-        state.error?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        state.error?.let { NexoNotice.show(context, it, NexoNotice.LONG) }
     }
 }
 

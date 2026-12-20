@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +43,7 @@ internal data class NexoDialogActionSpec(
 internal fun NexoUniformDialogButton(
     action: NexoDialogActionSpec,
     modifier: Modifier = Modifier,
-    height: Dp = 44.dp,
+    height: Dp = 40.dp,
     cornerRadius: Dp = 14.dp,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -68,9 +68,9 @@ internal fun NexoUniformDialogButton(
         minHeight = height,
         colors = colors,
         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-        modifier = modifier.height(height),
+        modifier = modifier,
     ) {
-        Text(
+        NexoSingleLineText(
             text = action.text,
             style = MiuixTheme.textStyles.body2.copy(
                 fontSize = 14.sp,
@@ -78,8 +78,6 @@ internal fun NexoUniformDialogButton(
                 fontWeight = if (action.primary || action.destructive) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = if (action.enabled) contentColor else contentColor.copy(alpha = 0.45f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -94,7 +92,7 @@ internal fun NexoUniformDialogButton(
 internal fun NexoEqualButtonRow(
     actions: List<NexoDialogActionSpec>,
     modifier: Modifier = Modifier,
-    buttonHeight: Dp = 44.dp,
+    buttonHeight: Dp = 40.dp,
     spacing: Dp = 10.dp,
 ) {
     if (actions.isEmpty()) return
@@ -120,7 +118,7 @@ internal fun NexoEqualButtonRow(
     val lead = actions[primaryIndex]
     val rest = actions.filterIndexed { index, _ -> index != primaryIndex }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NexoUniformDialogButton(lead, Modifier.fillMaxWidth(), height = (buttonHeight + 2.dp))
+        NexoUniformDialogButton(lead, Modifier.fillMaxWidth(), height = buttonHeight)
         rest.chunked(2).forEach { pair ->
             if (pair.size == 1) {
                 NexoUniformDialogButton(pair.first(), Modifier.fillMaxWidth(), height = buttonHeight)
@@ -145,9 +143,9 @@ internal fun NexoDialogActionStack(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NexoUniformDialogButton(primary, Modifier.fillMaxWidth(), height = 46.dp, cornerRadius = 15.dp)
+        NexoUniformDialogButton(primary, Modifier.fillMaxWidth(), height = 40.dp, cornerRadius = 15.dp)
         if (secondaryPair.isNotEmpty()) {
-            NexoEqualButtonRow(secondaryPair, buttonHeight = 42.dp, spacing = 10.dp)
+            NexoEqualButtonRow(secondaryPair, buttonHeight = 40.dp, spacing = 10.dp)
         }
         if (dismissText != null && onDismiss != null) {
             Spacer(Modifier.height(2.dp))
@@ -156,7 +154,7 @@ internal fun NexoDialogActionStack(
             NexoUniformDialogButton(
                 action = NexoDialogActionSpec(text = dismissText, onClick = onDismiss),
                 modifier = Modifier.fillMaxWidth(),
-                height = 44.dp,
+                height = 40.dp,
                 cornerRadius = 14.dp,
             )
         }
@@ -221,13 +219,13 @@ fun MiuixDialogActions(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.3f) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NexoUniformDialogButton(confirmAction, Modifier.fillMaxWidth(), height = 46.dp, cornerRadius = 15.dp)
-                    NexoUniformDialogButton(cancelAction, Modifier.fillMaxWidth(), height = 46.dp, cornerRadius = 15.dp)
+                    NexoUniformDialogButton(confirmAction, Modifier.fillMaxWidth(), height = 40.dp, cornerRadius = 15.dp)
+                    NexoUniformDialogButton(cancelAction, Modifier.fillMaxWidth(), height = 40.dp, cornerRadius = 15.dp)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokens.dialogActionSpacing)) {
-                    NexoUniformDialogButton(cancelAction, Modifier.weight(1f), height = 46.dp, cornerRadius = 15.dp)
-                    NexoUniformDialogButton(confirmAction, Modifier.weight(1f), height = 46.dp, cornerRadius = 15.dp)
+                    NexoUniformDialogButton(cancelAction, Modifier.weight(1f), height = 40.dp, cornerRadius = 15.dp)
+                    NexoUniformDialogButton(confirmAction, Modifier.weight(1f), height = 40.dp, cornerRadius = 15.dp)
                 }
             }
         }

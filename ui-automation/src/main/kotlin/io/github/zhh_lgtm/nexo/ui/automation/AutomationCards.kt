@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.automation
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
@@ -124,12 +124,10 @@ fun AutomationOverviewCard(
                     ) {
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("实时监听", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                            Text(
+                            NexoSingleLineText(
                                 if (state.monitorRunning) "设备事件与应用目录正常监听" else "连接、文件与系统事件",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         chrome.MonitorSwitch(
@@ -189,13 +187,11 @@ fun AutomationTaskCard(
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             state.title,
                             modifier = Modifier.weight(1f),
                             style = MiuixTheme.textStyles.main,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         chrome.StatusPill(
                             text = if (state.enabled) "已启用" else "已暂停",
@@ -203,12 +199,10 @@ fun AutomationTaskCard(
                         )
                     }
                     if (state.prompt.isNotBlank()) {
-                        Text(
+                        NexoSingleLineText(
                             state.prompt,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     val metaSummary = buildList {
@@ -217,12 +211,10 @@ fun AutomationTaskCard(
                         state.detail?.takeIf(String::isNotBlank)?.let(::add)
                         state.nextRunTime?.let { add("下次 $it") }
                     }.joinToString(" · ")
-                    Text(
+                    NexoSingleLineText(
                         text = metaSummary,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (state.needsAttention) {
                         Text(
@@ -244,7 +236,7 @@ fun AutomationTaskCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (state.latestRunSummary != null) {
-                    Text(
+                    NexoSingleLineText(
                         text = "最近运行 · ${state.latestRunSummary}",
                         modifier = Modifier
                             .fillMaxWidth()
@@ -252,17 +244,13 @@ fun AutomationTaskCard(
                             .padding(horizontal = 2.dp),
                         style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
                         color = MiuixTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    Text(
+                    NexoSingleLineText(
                         text = "尚未产生运行记录",
                         modifier = Modifier.padding(horizontal = 2.dp),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(

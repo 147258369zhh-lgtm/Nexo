@@ -41,6 +41,9 @@ class MetricScreenProjectionTest {
         val utility = projectMetricScreen(rows, filters.copy(source = "utility"), sourceLabels = labels)
         assertEquals(12L, utility.sourceDistribution.single().value)
         assertEquals(setOf("probe", "archive", "title", "cli"), utility.ids)
+        assertEquals(setOf("chat", "voice"), projectMetricScreen(rows, filters.copy(source = METRIC_CHAT_GROUP)).ids)
+        assertEquals(setOf("probe", "archive", "title", "memory", "skill"),
+            projectMetricScreen(rows, filters.copy(source = METRIC_BACKGROUND_GROUP)).ids)
         assertTrue(projectMetricScreen(rows, filters.copy(provider = "configured")).filtered.isEmpty())
         assertEquals(rows.size, projectMetricScreen(rows, filters.copy(provider = "actual")).filtered.size)
     }

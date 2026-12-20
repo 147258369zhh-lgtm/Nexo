@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -151,8 +152,8 @@ internal fun MemoryGraphTopHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("记忆关系图谱", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("${state.visibleNodeCount}·${state.visibleEdgeCount}", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary, maxLines = 1)
+                    NexoSingleLineText("记忆关系图谱", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
+                    NexoSingleLineText("${state.visibleNodeCount}·${state.visibleEdgeCount}", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
                 }
                 GraphHudIconButton(NexoIcons.Search, "搜索图谱", glass, onClick = onOpenSearch)
                 GraphHudIconButton(NexoIcons.Tune, "显示与物理设置", glass, selected = state.showSettingsBar, onClick = onToggleSettingsBar)
@@ -180,13 +181,12 @@ internal fun MemoryGraphTopHud(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (entry.dotColor != null) Box(Modifier.size(6.dp).clip(CircleShape).background(entry.dotColor))
-                    Text(
+                    NexoSingleLineText(
                         text = entry.label,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (active) scheme.primary else scheme.onSurface,
-                        maxLines = 1,
                     )
                 }
             }
@@ -244,7 +244,7 @@ private fun GraphSettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = if (enabled) scheme.onSurface else scheme.disabledOnSecondaryVariant, maxLines = 1)
+        NexoSingleLineText(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = if (enabled) scheme.onSurface else scheme.disabledOnSecondaryVariant)
         NexoTokenSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, colors = nexoGlassSwitchColors())
     }
 }
@@ -351,7 +351,7 @@ internal fun MemoryGraphInspectorSheet(
                 modifier = Modifier.weight(1f),
             ) {
                 NexoIconTile(icon = nodeIcon(node), accentColor = accent, size = 36.dp, glyphSize = 19.dp)
-                Text(node.label, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NexoSingleLineText(node.label, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
             }
             GraphHudIconButton(NexoIcons.Close, "取消选中", glass, onClick = onDismiss)
         }
@@ -396,7 +396,7 @@ internal fun MemoryGraphInspectorSheet(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(chipAccent))
-                        Text("${neighbor.relation} · ${neighbor.node.label}", style = MiuixTheme.textStyles.footnote1, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NexoSingleLineText("${neighbor.relation} · ${neighbor.node.label}", style = MiuixTheme.textStyles.footnote1, color = scheme.onSurface)
                     }
                 }
             }
@@ -459,7 +459,7 @@ internal fun MemoryGraphEmptyState(
 @Composable
 internal fun GraphPill(text: String, color: Color) {
     Box(Modifier.clip(smoothShape(10.dp)).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-        Text(text = text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+        NexoSingleLineText(text = text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = color)
     }
 }
 

@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -105,19 +105,19 @@ internal fun rememberAgentRootExportLaunchers(
                 withContext(Dispatchers.IO) {
                     output.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
                 }
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     resources.getString(R.string.conversation_exported),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                    NexoNotice.SHORT,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     resources.getString(R.string.conversation_export_failed),
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             }
         }
     }
@@ -143,15 +143,15 @@ internal fun rememberAgentRootExportLaunchers(
                 withContext(Dispatchers.IO) {
                     output.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
                 }
-                Toast.makeText(context, "会议室已导出", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "会议室已导出", NexoNotice.SHORT)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     "导出失败：${error.message ?: error.javaClass.simpleName}",
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             }
         }
     }
@@ -303,7 +303,7 @@ internal fun AgentRootLifecycleEffects(
                 },
                 onConfirm = {
                     pendingSharedUrlChoice = null
-                    Toast.makeText(context, "正在本地剪藏网页到知识库…", Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, "正在本地剪藏网页到知识库…", NexoNotice.SHORT)
                     shareClipScope.launch {
                         val res = io.github.mangi.nexo.agent.memory.kb.KnowledgeBaseRepository.clipWebPage(context, url)
                         withContext(Dispatchers.Main) {
@@ -311,7 +311,7 @@ internal fun AgentRootLifecycleEffects(
                                 onSuccess = { "已剪藏到知识库：${it.title}" },
                                 onFailure = { "剪藏失败：${it.message ?: "请检查网络"}" },
                             )
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            NexoNotice.show(context, msg, NexoNotice.LONG)
                         }
                     }
                 },

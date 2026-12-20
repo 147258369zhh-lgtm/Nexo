@@ -1,4 +1,4 @@
-package io.github.mangi.nexo.ui.components
+package io.github.zhh_lgtm.nexo.ui.foundation
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,12 +1,13 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -105,9 +106,9 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(source.mime)) { destination ->
         if (destination != null) scope.launch {
             busy = true
-            try { source.export(context, destination); Toast.makeText(context, "文件已保存", Toast.LENGTH_SHORT).show() }
+            try { source.export(context, destination); NexoNotice.show(context, "文件已保存", NexoNotice.SHORT) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { Toast.makeText(context, "保存失败，原文件未删除", Toast.LENGTH_SHORT).show() }
+            catch (_: Exception) { NexoNotice.show(context, "保存失败，原文件未删除", NexoNotice.SHORT) }
             finally { busy = false }
         }
     }
@@ -117,11 +118,11 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
             try { source.launch(context, share = share) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     if (share) "无法分享文件" else "没有可打开此文件的应用，请选择保存",
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             }
             finally { busy = false }
         }
@@ -155,11 +156,10 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
                     if (docKind == DocumentCardKind.GENERIC) {
                         Icon(NexoIcons.InsertDriveFile, null, Modifier.size(20.dp), tint = colors.primary)
                     } else {
-                        Text(
+                        NexoSingleLineText(
                             text = badgeText,
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                             color = accent,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -175,7 +175,7 @@ internal fun NexoFileCard(source: NexoAttachmentSource, modifier: Modifier = Mod
                         append(if (docKind == DocumentCardKind.GENERIC) source.mime else docKind.typeLabel)
                         source.byteCount?.let { append(" · ").append(fileSize(it)) }
                     }
-                    Text(detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NexoSingleLineText(detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                 }
             }
         }
@@ -491,7 +491,7 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NexoSingleLineText(source.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1)
                 session?.let {
                     Text(
                         text = "${page + 1} / ${it.pageCount}",
@@ -502,7 +502,7 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                 IconButton(onClick = {
                     scope.launch {
                         runCatching { source.launch(context) }.onFailure {
-                            Toast.makeText(context, "没有可打开 PDF 的外部应用", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "没有可打开 PDF 的外部应用", NexoNotice.SHORT)
                         }
                     }
                 }, minWidth = 36.dp, minHeight = 36.dp) {
@@ -527,7 +527,7 @@ private fun NexoPdfNativePreview(source: NexoAttachmentSource, onDismiss: () -> 
                         NexoMediaPill("外部打开", {
                             scope.launch {
                                 runCatching { source.launch(context) }.onFailure {
-                                    Toast.makeText(context, "没有可打开 PDF 的外部应用", Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, "没有可打开 PDF 的外部应用", NexoNotice.SHORT)
                                 }
                             }
                         }, icon = NexoIcons.OpenInNew, selected = true)

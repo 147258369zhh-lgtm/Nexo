@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.agent.runtime.HardwareHistory
@@ -81,7 +81,7 @@ internal fun LocalModelHardwareMetricsCard(
                         glyphSize = 18.dp,
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             text = when {
                                 activeLive?.state == LocalModelRuntimeState.GENERATING ->
                                     activeLive.message.ifBlank { "本地推理生成中…" }
@@ -91,8 +91,6 @@ internal fun LocalModelHardwareMetricsCard(
                             },
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = if (activeLive != null) {
@@ -230,7 +228,7 @@ private fun LocalKpiCell(label: String, value: String, accent: Color, modifier: 
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
-        Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
+        NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
+        NexoSingleLineText(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = accent)
     }
 }

@@ -2,6 +2,7 @@
 
 package io.github.mangi.nexo.ui.voice
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -123,15 +124,13 @@ internal fun rememberLocalSpeechVoiceContent(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
+                            NexoSingleLineText(
                                 text = selectedVoice?.let { stringResource(it.nameRes) }
                                     ?: settings.localTtsVoiceId.ifBlank {
                                         stringResource(R.string.speech_local_voice_default)
                                     },
                                 style = MiuixTheme.textStyles.body1,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),

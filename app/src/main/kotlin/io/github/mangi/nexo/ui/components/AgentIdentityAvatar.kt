@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import android.icu.text.BreakIterator
 import java.util.Locale
@@ -108,13 +108,11 @@ internal fun AgentIdentityAvatar(
                     fontSize = with(density) { (size * 0.48f).toSp() },
                     lineHeight = with(density) { (size * 0.65f).toSp() },
                 ) else MiuixTheme.textStyles.footnote1
-                Text(
+                NexoSingleLineText(
                     text = remember(displayName, singleInitial) { avatarInitials(displayName, singleInitial) },
                     style = style,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    maxLines = 1,
-                    softWrap = false,
                     modifier = Modifier.semantics { contentDescription = displayName },
                 )
             }

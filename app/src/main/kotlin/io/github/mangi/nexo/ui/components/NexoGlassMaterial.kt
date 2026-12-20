@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
 import android.app.ActivityManager
 import android.view.WindowManager
 import androidx.compose.foundation.background

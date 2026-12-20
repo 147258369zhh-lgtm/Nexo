@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -83,7 +84,7 @@ import io.github.mangi.nexo.agent.voice.NexoVoicePhase
 import io.github.mangi.nexo.agent.voice.NexoVoiceUiState
 import io.github.mangi.nexo.ui.components.NexoMotion
 import io.github.mangi.nexo.ui.components.NexoShapes
-import io.github.mangi.nexo.ui.components.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -340,7 +341,7 @@ private fun AssistantInputBar(
             decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (input.isEmpty()) {
-                        Text(
+                        NexoSingleLineText(
                             text = stringResource(
                                 when {
                                     speech.holdToTalk -> R.string.voice_release_to_send
@@ -352,8 +353,6 @@ private fun AssistantInputBar(
                             color = hintColor,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     innerTextField()
@@ -625,13 +624,11 @@ private fun AssistantDuplexStatusRow(
                     .clip(CircleShape)
                     .background(if (muted) colors.inputSecondary else primary),
             )
-            Text(
+            NexoSingleLineText(
                 text = if (muted) "双工已静音" else "双工监听中",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (muted) colors.inputSecondary else colors.inputPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.weight(1f))
@@ -651,13 +648,11 @@ private fun AssistantDuplexStatusRow(
                 tint = colors.inputPrimary,
                 modifier = Modifier.size(14.dp),
             )
-            Text(
+            NexoSingleLineText(
                 text = if (muted) "恢复监听" else "双工静音",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.inputPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

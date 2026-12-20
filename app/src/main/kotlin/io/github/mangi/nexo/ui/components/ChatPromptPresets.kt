@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +44,7 @@ internal fun SelectedPromptPreset(editor: ConversationEditorState) {
             .clip(RoundedCornerShape(12.dp)).background(colors.primary.copy(alpha = .08f)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(selected.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        NexoSingleLineText(selected.name, modifier = Modifier.weight(1f),
             color = colors.primary, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
         NexoGlassIconButton(onClick = { editor.selectPreset(null) }, size = ComposerActionButtonSize, elevated = false) {
             NexoSculptedIcon(NexoIcons.Close, "移除模板", size = ComposerActionGlyphSize, tint = colors.primary)

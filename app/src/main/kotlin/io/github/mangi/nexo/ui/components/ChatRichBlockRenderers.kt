@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -10,7 +11,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextGeometricTransform
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import io.github.mangi.nexo.ui.markdown.MarkdownImage
 import io.github.mangi.nexo.ui.markdown.MarkdownImageBlock
@@ -88,7 +88,7 @@ internal fun AssistantReplyMetricsBadge(message: AgentMessageUi, modifier: Modif
         val metrics = formatReplyMetrics(message.durationMs, message.tokensPerSec)
         listOfNotNull(route, metrics).joinToString(" · ").takeIf { it.isNotBlank() }
     } ?: return
-    Text(
+    NexoSingleLineText(
         text = label,
         style = MiuixTheme.textStyles.footnote2.copy(
             fontSize = 10.5.sp,
@@ -98,9 +98,6 @@ internal fun AssistantReplyMetricsBadge(message: AgentMessageUi, modifier: Modif
             textGeometricTransform = TextGeometricTransform(scaleX = 0.85f),
         ),
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.68f),
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(start = 6.dp),
     )
 }

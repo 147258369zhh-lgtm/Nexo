@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -432,12 +434,11 @@ internal fun ShimmerText(
     } else {
         Modifier
     }
-    Text(
+    NexoSingleLineText(
         text = text,
         style = style,
         color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        active = active,
         modifier = modifier.then(shimmerModifier),
     )
 }

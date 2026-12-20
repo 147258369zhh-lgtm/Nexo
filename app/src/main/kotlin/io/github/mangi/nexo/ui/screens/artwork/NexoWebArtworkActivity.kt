@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.artwork
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -17,7 +19,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -82,7 +82,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
             .getOrDefault(AppearanceSettings())
         lifecycleScope.launch {
             val bundle = withContext(Dispatchers.IO) { NexoWebArtworkStore.load(this@NexoWebArtworkActivity, intent.getStringExtra("bundle").orEmpty()) }
-            if (bundle == null) { Toast.makeText(this@NexoWebArtworkActivity, "作品不可读取，请从消息重新打开", Toast.LENGTH_SHORT).show(); finish(); return@launch }
+            if (bundle == null) { NexoNotice.show(this@NexoWebArtworkActivity, "作品不可读取，请从消息重新打开", NexoNotice.SHORT); finish(); return@launch }
             setContent { AgentAppTheme(appearance, applyInterfaceScale = true) { Artwork(bundle) } }
         }
     }
@@ -162,7 +162,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MiuixBackButton(onClick = { if (showSource) showSource = false else finish() })
-                Text(bundle.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                NexoSingleLineText(bundle.title, Modifier.weight(1f),
                     style = if (bundle.entry.endsWith(".html", true)) MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Normal) else MiuixTheme.textStyles.headline2)
                 NexoCompactAction(text = if (showSource) "预览" else "源码", onClick = { showSource = !showSource })
                 NexoCompactAction(text = "", icon = NexoIcons.PhotoCamera, modifier = Modifier.semantics { contentDescription = "保存PNG截图" }, enabled = !busy && !showSource, onClick = { savePng.launch("Nexo-截图-${bundle.id.take(10)}.png") })
@@ -292,7 +292,7 @@ open class NexoWebArtworkActivity : ComponentActivity() {
     }
 
     private fun denied() = WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    private fun toast(text: String) = NexoNotice.show(this, text, NexoNotice.SHORT)
     override fun onResume() { super.onResume(); webView?.onResume(); webView?.resumeTimers() }
     override fun onPause() { webView?.onPause(); webView?.pauseTimers(); super.onPause() }
     override fun onDestroy() { webView?.stopLoading(); webView?.destroy(); webView = null; super.onDestroy() }

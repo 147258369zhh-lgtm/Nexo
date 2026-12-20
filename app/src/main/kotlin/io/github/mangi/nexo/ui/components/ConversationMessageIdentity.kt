@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -122,10 +123,9 @@ private fun ConversationIdentityMetadata(identity: ConversationMessageIdentity) 
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
-    Text(
+    NexoSingleLineText(
         text = DateFormat.getTimeFormat(LocalContext.current).format(identity.createdAt),
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
     )
 }

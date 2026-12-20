@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -52,7 +52,7 @@ open class AgentBrowserActivity : ComponentActivity() {
                 } else {
                     "下载失败：${record.fileName}"
                 }
-                Toast.makeText(this@AgentBrowserActivity, text, Toast.LENGTH_SHORT).show()
+                NexoNotice.show(this@AgentBrowserActivity, text, NexoNotice.SHORT)
             }
         }
         interactionController = BrowserInteractionController(this, session).also(session::bindInteractionHost)
@@ -78,6 +78,11 @@ open class AgentBrowserActivity : ComponentActivity() {
                         onBack = ::finish,
                         onScanQr = { interactionController?.showQrOptions() },
                     )
+                    interactionController?.let { controller ->
+                        controller.dialog?.let { prompt ->
+                            io.github.zhh_lgtm.nexo.ui.foundation.NexoPromptDialog(prompt) { controller.resolve(prompt, it) }
+                        }
+                    }
                     val requestedNavigation by initialNavigation.collectAsStateWithLifecycle()
                     LaunchedEffect(requestedNavigation) {
                         requestedNavigation?.let { request ->
@@ -88,13 +93,13 @@ open class AgentBrowserActivity : ComponentActivity() {
                                 // AndroidView has attached the existing page synchronously before this effect runs.
                                 val result = session.loadUrlFromUser(applicationContext, url)
                                 if (!JSONObject(result.content).optBoolean("ok", false)) {
-                                    Toast.makeText(this@AgentBrowserActivity, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(this@AgentBrowserActivity, R.string.browser_user_action_failed, NexoNotice.SHORT)
                                 }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
                                 AndroidAgentLogger.warn("Browser initial navigation failed: type=${failure.safeLogType()}")
-                                Toast.makeText(this@AgentBrowserActivity, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(this@AgentBrowserActivity, R.string.browser_user_action_failed, NexoNotice.SHORT)
                             } finally {
                                 initialNavigation.compareAndSet(request, null)
                             }

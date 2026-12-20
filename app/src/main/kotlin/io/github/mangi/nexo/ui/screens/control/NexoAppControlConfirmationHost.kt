@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.control
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,12 +36,12 @@ import io.github.mangi.nexo.ui.components.NexoPetMood
 import io.github.mangi.nexo.ui.components.NexoPetPreferencesBridge
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
-import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoDialogKind
 import io.github.mangi.nexo.ui.components.smoothShape
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val INTERNAL_DEBUG_PARAM_KEYS: Set<String> = setOf(
@@ -94,11 +95,9 @@ internal fun NexoAppControlConfirmationHost() {
         it.first == "effect" && it.second in setOf("HIGH_RISK", "DESTRUCTIVE")
     }
 
-    WindowDialog(
-        show = true,
-        title = if (isRedLine) "安全红线确认" else "审批确认",
-        cornerRadius = DialogDefaults.CornerRadius,
+    NexoFloatingDialog(
         onDismissRequest = { NexoAppControlConfirmation.dismiss(request.id) },
+        kind = NexoDialogKind.Approval,
     ) {
         val scheme = MiuixTheme.colorScheme
         val dark = scheme.surface.luminance() < 0.42f
@@ -344,13 +343,11 @@ private fun ConfirmationDetailRow(label: String, value: String) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurfaceVariantSummary,
             modifier = Modifier.weight(0.30f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,

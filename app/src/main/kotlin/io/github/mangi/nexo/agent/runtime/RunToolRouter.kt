@@ -171,6 +171,12 @@ internal class RunToolRouter(
         val edits = call.name in io.github.mangi.nexo.agent.model.AgentFileToolNames.writeNames ||
             call.name in setOf("terminal", "terminal_job", "terminal_daemon") &&
             JSONObject(call.argumentsJson).optString("action", "exec") in setOf("exec", "start", "open", "write")
+        val conversation = env.conversationId
+        if (conversation != null && call.name in setOf("edit_file", "write_file")) {
+            val path = JSONObject(call.argumentsJson).optString("path")
+            val execution = NexoExecutionIds.tool(request.runId, call.round, call.id)
+            return git.beforeEdit(conversation, execution, path, dispatch)
+        }
         return if (edits) git.beforeEdit(dispatch) else dispatch()
     }
 

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.application.capability.MediaSettingsOptions
 import io.github.mangi.nexo.application.capability.ProviderGuideState
 import io.github.mangi.nexo.application.capability.providerGuide
@@ -467,14 +468,12 @@ private fun ProviderGuideRow(
             cornerRadius = 9.dp,
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 fontSize = 14.5.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,

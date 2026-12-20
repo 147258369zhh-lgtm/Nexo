@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.overlay
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -327,13 +328,11 @@ internal fun AgentOverlayCapsule(
                             },
                             label = "capsule_status",
                         ) { text ->
-                            Text(
+                            NexoSingleLineText(
                                 text = text,
                                 color = MiuixTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         ThoughtLine(thought = if (virtualDisplay.visible && !expanded && virtualDisplay.appName.isNotBlank())
@@ -488,14 +487,13 @@ private fun ThoughtLine(thought: String) {
     val alphaState = animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "thought_alpha")
     var lastThought by remember { mutableStateOf("") }
     if (shown) lastThought = thought
-    Text(
+    NexoSingleLineText(
         text = lastThought,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        maxLines = 1,
         // 起始端省略：保留尾部最新的推理，像滚动字幕一样向前推进。
-        overflow = TextOverflow.StartEllipsis,
+        staticOverflow = TextOverflow.StartEllipsis,
         modifier = Modifier
             .padding(top = 1.dp)
             .graphicsLayer { alpha = alphaState.value },
@@ -539,13 +537,11 @@ private fun CapsuleAction(
             size = 15.dp,
             tint = tint,
         )
-        Text(
+        NexoSingleLineText(
             text = label,
             color = tint,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

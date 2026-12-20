@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

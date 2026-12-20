@@ -1,10 +1,10 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.device.AgentFileReferenceGateway
 import io.github.mangi.nexo.agent.media.AgentImageCodec
@@ -50,11 +50,11 @@ internal class ChatAttachmentActions(
                 )
                 if (image == null) {
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(
+                        NexoNotice.show(
                             appContext,
                             appContext.getString(R.string.state_ui_unable_to_read_this_image_please_try_again_or_us_d94978),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                            NexoNotice.SHORT,
+                        )
                     }
                     return@launch
                 }
@@ -68,7 +68,7 @@ internal class ChatAttachmentActions(
                 )
                 withContext(Dispatchers.Main) {
                     if (!attachmentIntake.isCurrent(owner)) {
-                        Toast.makeText(appContext, R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e, Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(appContext, R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e, NexoNotice.SHORT)
                         return@withContext
                     }
                     updateCurrentConversation(homeState.copy(pendingImages = homeState.pendingImages + pending))
@@ -175,11 +175,11 @@ internal class ChatAttachmentActions(
             }
             withContext(Dispatchers.Main) {
                 if (!attachmentIntake.isCurrent(owner)) {
-                    Toast.makeText(
+                    NexoNotice.show(
                         appContext,
                         appContext.getString(R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                        NexoNotice.SHORT,
+                    )
                     return@withContext
                 }
                 val batch = attachmentIntake.additions(ChatAttachmentIntake.Source.SHARE,
@@ -203,7 +203,7 @@ internal class ChatAttachmentActions(
                 }
                 val message = attachmentNotice(batch, failures)
                 if (message != null) {
-                    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(appContext, message, NexoNotice.SHORT)
                 }
             }
         }
@@ -261,7 +261,7 @@ internal class ChatAttachmentActions(
             }
             withContext(Dispatchers.Main) {
                 if (!attachmentIntake.isCurrent(owner)) {
-                    Toast.makeText(appContext, appContext.getString(R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e), Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(appContext, appContext.getString(R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e), NexoNotice.SHORT)
                     return@withContext
                 }
                 val batch = attachmentIntake.additions(ChatAttachmentIntake.Source.PICKER,
@@ -283,7 +283,7 @@ internal class ChatAttachmentActions(
                 }
                 val message = attachmentNotice(batch, failures)
                 if (message != null) {
-                    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(appContext, message, NexoNotice.SHORT)
                 }
             }
         }

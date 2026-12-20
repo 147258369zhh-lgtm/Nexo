@@ -47,7 +47,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
-import org.robolectric.shadows.ShadowToast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class, qualifiers = "en-rUS")
@@ -586,7 +586,7 @@ class AgentAppStateConversationLoadingTest {
             awaitLoaded(state, "first")
             release.countDown()
             awaitCondition {
-                ShadowToast.getTextOfLatestToast() == context.getString(io.github.mangi.nexo.R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e)
+                NexoNotice.latestText == context.getString(io.github.mangi.nexo.R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e)
             }
             assertTrue(state.homeState.pendingImages.isEmpty())
             state.selectConversation("second")

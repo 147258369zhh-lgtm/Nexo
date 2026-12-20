@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
@@ -68,8 +68,8 @@ internal fun NexoMediaPill(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) Icon(icon, null, Modifier.size(17.dp), tint = tint)
-            if (!iconOnly) Text(label, style = MiuixTheme.textStyles.footnote1, color = tint,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!iconOnly) NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote1, color = tint,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,)
         }
     }
 }
@@ -120,7 +120,7 @@ internal fun NexoPlaybackControls(
             onSeek = playback::seek,
             modifier = Modifier.weight(1f),
         )
-        Text(
+        NexoSingleLineText(
             text = if (playback.loading || checking) "…" else timeText,
             style = MiuixTheme.textStyles.footnote2.copy(
                 fontSize = 11.sp,
@@ -128,7 +128,6 @@ internal fun NexoPlaybackControls(
                 fontFeatureSettings = "tnum",
             ),
             color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         CompactMediaIconButton(
@@ -215,12 +214,11 @@ internal fun NexoAudioPlayerBar(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
+                NexoSingleLineText(label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, active = true)
+                NexoSingleLineText(
                     text = if (playback.duration > 0) "${mediaTime(previewPosition ?: playback.position)} / ${mediaTime(playback.duration)}" else mediaTime(previewPosition ?: playback.position),
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
             NexoMediaSeekbar(

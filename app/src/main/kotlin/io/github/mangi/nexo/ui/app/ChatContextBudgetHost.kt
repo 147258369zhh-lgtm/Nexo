@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -64,7 +64,7 @@ internal fun ConversationContextBudgetDialog(
                 binding?.let { ModelRoleBinding(it.modelId, it.providerId) })
         },
         showNotice = { message, long ->
-            Toast.makeText(context, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, message, if (long) NexoNotice.LONG else NexoNotice.SHORT)
         },
         onCompactSelection = onCompactSelection,
         onCompactSelections = onCompactSelections,

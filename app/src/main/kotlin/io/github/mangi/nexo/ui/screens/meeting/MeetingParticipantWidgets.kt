@@ -62,7 +62,7 @@ internal fun MeetingAgentAvatar(
 
 @Composable
 internal fun MeetingStatusDot(status: String) {
-    val running = status == MeetingRoomStatus.RUNNING && io.github.mangi.nexo.ui.components.rememberIsForegroundAnimationActive()
+    val running = status == MeetingRoomStatus.RUNNING && io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive()
     val alpha = if (running) rememberInfiniteTransition(label = "meeting_status").animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,

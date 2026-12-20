@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -160,21 +160,17 @@ internal fun ProviderActionRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!summary.isNullOrBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = summary,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp, lineHeight = 16.sp),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -198,13 +194,11 @@ internal fun TagChip(
     val emphasized = tone == TagChipTone.Emphasized
     val foreground = if (emphasized) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
     val weight = if (emphasized) FontWeight.Medium else FontWeight.Normal
-    Text(
+    NexoSingleLineText(
         text = text,
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
         fontWeight = weight,
         color = foreground,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .nexoControlSurface(
                 cornerRadius = 8.dp,

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.characters
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.roleplay.CharacterProfile
 import io.github.mangi.nexo.agent.roleplay.CharacterWorldbookSupport
@@ -108,13 +108,11 @@ internal fun CharacterPortraitCard(
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = card.name,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val visibleTags = card.tags.map(String::trim).filter(String::isNotBlank)
             val bookCount = CharacterWorldbookSupport.rawEntries(card.characterBook).size
@@ -134,12 +132,10 @@ internal fun CharacterPortraitCard(
                     .ifBlank { card.description.lineSequence().map(String::trim).firstOrNull(String::isNotBlank).orEmpty() }
                     .ifBlank { card.personality.lineSequence().map(String::trim).firstOrNull(String::isNotBlank).orEmpty() }
                 if (subtitle.isNotBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = subtitle,
                         style = MiuixTheme.textStyles.footnote2,
                         color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -149,12 +145,10 @@ internal fun CharacterPortraitCard(
 
 @Composable
 private fun PortraitTag(text: String) {
-    Text(
+    NexoSingleLineText(
         text = text,
         style = MiuixTheme.textStyles.footnote2,
         color = Color.White.copy(alpha = 0.92f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.18f))

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +31,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.data.model.AppearanceSettings
@@ -43,7 +43,6 @@ import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import io.github.zhh_lgtm.nexo.ui.foundation.canonicalAppearanceSkin
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -115,17 +114,15 @@ fun ThemeSkinSelectorCard(
                 size = 24.dp,
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                NexoSingleLineText(
                     text = "外观与材质",
                     style = MiuixTheme.textStyles.title4.copy(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = themeTokens.typography.titleLetterSpacing,
                     ),
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = if (activeSkin == AppearanceSkin.LIQUID_GLASS) {
                         "液态玻璃 · 通透高光质感"
                     } else {
@@ -133,8 +130,6 @@ fun ThemeSkinSelectorCard(
                     },
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
@@ -152,13 +147,11 @@ fun ThemeSkinSelectorCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = "高级定制",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                     imageVector = NexoIcons.MirroredKeyboardArrowRight,
@@ -300,20 +293,16 @@ private fun SkinPreviewTile(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                NexoSingleLineText(
                     text = title,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = subtitle,
                     fontSize = 11.5.sp,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (selected) {
@@ -392,13 +381,11 @@ private fun ThemeModeSegmentStrip(
                     .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = label,
                     fontSize = 12.5.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

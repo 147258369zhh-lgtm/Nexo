@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -33,7 +34,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -236,12 +236,10 @@ internal fun ProactiveInboxSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     NexoIconTile(NexoIcons.AutoAwesome, tone = NexoIconTone.AUTOMATION, size = 32.dp, glyphSize = 18.dp)
-                    Text(
+                    NexoSingleLineText(
                         text = stringResource(R.string.proactive_empty_hint),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -385,22 +383,18 @@ private fun ProactiveProposalCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 NexoStatusPill(text = category.label, tone = tone)
-                Text(
+                NexoSingleLineText(
                     text = proposal.title,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
             if (proposal.shortSummary.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = proposal.shortSummary,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             val copy = remember(proposal.id, proposal.actionType, proposal.actionPayloadJson, proposal.sourcePackage) {

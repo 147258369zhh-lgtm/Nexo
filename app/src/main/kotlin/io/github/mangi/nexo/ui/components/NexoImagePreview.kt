@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -14,7 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -263,9 +263,8 @@ internal fun NexoImagePreview(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(label, Modifier.weight(1f).padding(start = 8.dp),
-                        style = MiuixTheme.textStyles.footnote1, color = colors.onSurface,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NexoSingleLineText(label, Modifier.weight(1f).padding(start = 8.dp),
+                        style = MiuixTheme.textStyles.footnote1, color = colors.onSurface,)
                     Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                         if (artifactId != null) {
                             ImageFileAction(NexoIcons.ContentCopy, "复制图片") {
@@ -319,7 +318,7 @@ private fun PreviewAction(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 private fun toast(context: Context, message: String) {
-    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    NexoNotice.show(context, message, NexoNotice.SHORT)
 }
 
 private fun safeMediaName(label: String, fallbackExtension: String): String {

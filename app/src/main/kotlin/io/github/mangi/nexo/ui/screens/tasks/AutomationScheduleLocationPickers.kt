@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.annotation.SuppressLint
 import android.location.Geocoder
 import android.webkit.JavascriptInterface
@@ -228,13 +229,12 @@ internal fun AutomationTimeWheelPicker(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = preset.label,
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = if (selected) accent else colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
             }
@@ -469,13 +469,12 @@ internal fun AutomationCycleSelector(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = scheduleLabel(kind),
                         style = MiuixTheme.textStyles.footnote1.copy(
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = if (isSelected) colors.primary else colors.onSurface,
-                        maxLines = 1,
                     )
                 }
             }
@@ -578,13 +577,12 @@ internal fun AutomationWeekdaySelector(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = "周$day",
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = if (isSelected) colors.primary else colors.onSurface,
-                        maxLines = 1,
                     )
                 }
             }
@@ -906,7 +904,7 @@ internal fun AutomationLocationSelectorCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = when {
                         placeSummary.isNotBlank() -> placeSummary
                         hasValidCoords -> String.format(Locale.US, "%.4f°N, %.4f°E", parsedLat, parsedLon)
@@ -914,8 +912,6 @@ internal fun AutomationLocationSelectorCard(
                     },
                     style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold),
                     color = if (hasValidCoords) colors.onSurface else accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = if (hasValidCoords) {
@@ -1310,12 +1306,10 @@ private fun AutomationInteractiveMapSheet(
             }
 
             if (searchFeedback.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = searchFeedback,
                     style = MiuixTheme.textStyles.footnote2,
                     color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 

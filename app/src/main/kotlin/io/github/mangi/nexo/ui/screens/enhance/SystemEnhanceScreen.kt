@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.screens.enhance
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -155,12 +156,10 @@ fun SystemEnhanceScreen(
                 ) {
                     NexoIconTile(NexoIcons.AdminPanelSettings, tone = NexoIconTone.RISK, size = 40.dp, glyphSize = 21.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             "系统接管",
                             style = MiuixTheme.textStyles.title3,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             when {
@@ -346,7 +345,7 @@ fun SystemEnhanceScreen(
                             NexoSoftRebootResult.BUSY -> R.string.nexo_soft_reboot_busy
                             NexoSoftRebootResult.UNCONFIRMED -> R.string.nexo_soft_reboot_unconfirmed
                         }
-                        Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+                        NexoNotice.show(context.applicationContext, message, NexoNotice.LONG)
                     } finally {
                         requestingSoftReboot = false
                     }
@@ -402,12 +401,10 @@ private fun RootAndLsposedHealthCard(
                     glyphSize = 20.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = "Root 与 LSPosed 环境说明",
                         style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Nexo APK 已内置全部 6 项 Xposed Hook 模块，无需另装模块包",
@@ -537,12 +534,10 @@ private fun EnhanceFeatureRow(
     ) {
         NexoIconTile(icon, tone = tone, size = 34.dp, glyphSize = 18.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
+            NexoSingleLineText(
                 title,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 summary,

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.enhance
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -181,24 +182,20 @@ private fun AuxiliaryHookBreakersCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = "11 项隔离熔断守卫",
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     NexoStatusPill(
                         text = if (trippedCount > 0) "$trippedCount 项已熔断" else "全部正常",
                         tone = if (trippedCount > 0) NexoStatusTone.Danger else NexoStatusTone.Positive,
                     )
                 }
-                    Text(
+                    NexoSingleLineText(
                         text = if (trippedCount > 0) "展开可一键重置恢复" else "点击查看各子系统状态",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
             }
             Icon(
@@ -240,12 +237,10 @@ private fun AuxiliaryHookBreakersCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
+                                NexoSingleLineText(
                                     text = item.subsystem.titleZh,
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 NexoStatusPill(
@@ -316,22 +311,18 @@ private fun HookModuleRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = descriptor.titleZh,
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     NexoStatusPill(text = status.badgeLabelZh, tone = tone)
                 }
-                Text(
+                NexoSingleLineText(
                     text = descriptor.summaryZh,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Switch(
@@ -351,7 +342,7 @@ private fun HookModuleRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val detail = item.health.detail.ifBlank { descriptor.scopeHintZh }
-                Text(
+                NexoSingleLineText(
                     text = detail,
                     modifier = Modifier.weight(1f),
                     style = MiuixTheme.textStyles.footnote2,
@@ -360,8 +351,6 @@ private fun HookModuleRow(
                     } else {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (status == HookModuleHealthStatus.CIRCUIT_OPEN) {
                     TextButton(

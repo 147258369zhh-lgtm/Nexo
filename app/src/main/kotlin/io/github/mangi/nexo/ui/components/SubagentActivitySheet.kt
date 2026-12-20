@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -104,7 +105,7 @@ internal fun SubagentActivityRow(
                     )
                 }
                 if (subtitle.isNotBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         text = subtitle,
                         style = MiuixTheme.textStyles.footnote2,
                         color = if (failed && !running) {
@@ -112,8 +113,6 @@ internal fun SubagentActivityRow(
                         } else {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -172,14 +171,13 @@ private fun SubagentTypeBadge(
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = type,
             style = MiuixTheme.textStyles.footnote2.copy(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
             ),
             color = contentColor,
-            maxLines = 1,
         )
     }
 }
@@ -232,12 +230,10 @@ private fun SubagentInspectorContent(
                 )
             }
             if (snapshot.model.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = "· ${snapshot.model}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }

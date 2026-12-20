@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -10,7 +11,6 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.view.inputmethod.InputContentInfo
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.TransferableContent
@@ -357,12 +357,12 @@ internal fun pasteFromSystemClipboard(
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val clip = runCatching { manager?.primaryClip }.getOrNull()
     if (clip == null || clip.itemCount == 0) {
-        Toast.makeText(context, "剪贴板暂无可粘贴内容", Toast.LENGTH_SHORT).show()
+        NexoNotice.show(context, "剪贴板暂无可粘贴内容", NexoNotice.SHORT)
         return
     }
     val payload = extractClipboardPastePayload(context, clip)
     if (payload.isEmpty) {
-        Toast.makeText(context, "剪贴板暂无可粘贴内容", Toast.LENGTH_SHORT).show()
+        NexoNotice.show(context, "剪贴板暂无可粘贴内容", NexoNotice.SHORT)
         return
     }
     if (payload.hasText) {

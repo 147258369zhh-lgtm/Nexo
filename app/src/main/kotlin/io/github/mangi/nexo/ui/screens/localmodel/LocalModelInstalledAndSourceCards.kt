@@ -2,6 +2,7 @@
 
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
@@ -211,12 +211,10 @@ internal fun LocalModelRecordCard(
                     cornerRadius = 10.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         record.displayName,
                         style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -229,7 +227,7 @@ internal fun LocalModelRecordCard(
                                 else -> LocalModelRuntimeState.STOPPED
                             },
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = when {
                                 isFailed -> "运行失败"
                                 active -> "运行中"
@@ -243,14 +241,11 @@ internal fun LocalModelRecordCard(
                                 active -> StatusSuccess
                                 else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                             },
-                            maxLines = 1,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = "· ${formatLocalModelMeta(record.displayName, record.format, record.sizeBytes)}",
                             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

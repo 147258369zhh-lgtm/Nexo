@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.localmodel
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,12 +115,11 @@ internal fun LocalRuntimeStatusBadge(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
-        Text(
+        NexoSingleLineText(
             label,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 1,
         )
     }
 }
@@ -195,13 +194,11 @@ internal fun LocalCompactAction(
             modifier = Modifier.size(iconSize),
         )
         if (!iconOnly) {
-            Text(
+            NexoSingleLineText(
                 text = description,
                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = accent.copy(alpha = contentAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

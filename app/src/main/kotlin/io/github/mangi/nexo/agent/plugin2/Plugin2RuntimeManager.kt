@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.agent.plugin2
 
+import io.github.mangi.nexo.core.RuntimeThemeHost
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import io.github.mangi.nexo.agent.cli.NexoCliBridgeServer
 import io.github.mangi.nexo.agent.runtime.RunInvocationContext
 import io.github.mangi.nexo.agent.runtime.RuntimeInvocationScope
@@ -54,7 +54,7 @@ internal class Plugin2RuntimeManager private constructor(context: Context) : Plu
         val custom = onToast
         if (custom != null) custom(message)
         else Handler(Looper.getMainLooper()).post {
-            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+            RuntimeThemeHost.notifyUser(message, false)
         }
     }
 

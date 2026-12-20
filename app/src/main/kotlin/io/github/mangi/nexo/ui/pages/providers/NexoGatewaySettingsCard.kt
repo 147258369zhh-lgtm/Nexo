@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -85,7 +85,7 @@ internal fun NexoGatewaySettingsCard(modifier: Modifier = Modifier) {
                     scope.launch {
                         val saved = withContext(Dispatchers.IO) { NexoGatewayHost.setLanEnabled(context, enabled) }
                         if (saved) allowLan = enabled
-                        else Toast.makeText(context, context.getString(R.string.model_gateway_lan_save_failed), Toast.LENGTH_SHORT).show()
+                        else NexoNotice.show(context, context.getString(R.string.model_gateway_lan_save_failed), NexoNotice.SHORT)
                         savingLan = false
                     }
                 },
@@ -143,7 +143,7 @@ internal fun NexoGatewaySettingsCard(modifier: Modifier = Modifier) {
                                 ?: state.address
                                 ?: "http://127.0.0.1:${NexoGatewayHost.PORT}/v1"
                             context.copyGatewayValue("Nexo model gateway URL", endpoint)
-                            Toast.makeText(context, context.getString(R.string.model_gateway_endpoint_copied), Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, context.getString(R.string.model_gateway_endpoint_copied), NexoNotice.SHORT)
                         },
                     )
                 }
@@ -179,7 +179,7 @@ internal fun NexoGatewaySettingsCard(modifier: Modifier = Modifier) {
                         enabled = token != null,
                         onClick = {
                             context.copyGatewayValue("Nexo model gateway key", token.orEmpty())
-                            Toast.makeText(context, context.getString(R.string.model_gateway_key_copied), Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, context.getString(R.string.model_gateway_key_copied), NexoNotice.SHORT)
                         },
                     )
                 }

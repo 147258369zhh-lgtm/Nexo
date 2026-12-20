@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.overlay
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -104,7 +105,7 @@ internal fun VirtualDisplayBadge(snapshot: VirtualDisplaySnapshot, accent: Color
         modifier = Modifier.clip(smoothShape(12.dp)).background(accent.copy(alpha = 0.12f))
             .padding(horizontal = 7.dp, vertical = 4.dp)) {
         Icon(NexoIcons.Layers, contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
-        Text(stageStatus(snapshot), modifier = Modifier.widthIn(max = 92.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        NexoSingleLineText(stageStatus(snapshot), modifier = Modifier.widthIn(max = 92.dp),
             fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurface)
     }
 }
@@ -275,13 +276,11 @@ internal fun VirtualDisplayStageSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             snapshot.appName.ifBlank { stringResource(R.string.overlay_virtual_canvas_auto) },
                             modifier = Modifier.weight(1f, fill = false),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             color = colors.onSurface,
                         )
                         Box(
@@ -290,24 +289,20 @@ internal fun VirtualDisplayStageSection(
                                 .background(statusTone.copy(alpha = if (dark) 0.22f else 0.12f))
                                 .padding(horizontal = 5.dp, vertical = 1.5.dp),
                         ) {
-                            Text(
+                            NexoSingleLineText(
                                 text = statusHeadline,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = statusTone,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                     if (!subLineText.isNullOrBlank()) {
-                        Text(
+                        NexoSingleLineText(
                             text = subLineText,
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -563,9 +558,8 @@ private fun StageIconButton(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = if (showLabel) null else label, modifier = Modifier.size(16.dp), tint = tint)
-        if (showLabel) Text(label, Modifier.padding(horizontal = 2.dp), color = tint, fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showLabel) NexoSingleLineText(label, Modifier.padding(horizontal = 2.dp), color = tint, fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,)
     }
 }
 
@@ -665,12 +659,11 @@ private fun VirtualDisplayPicture(
                         .background(accent.copy(alpha = 0.86f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = stringResource(R.string.overlay_virtual_canvas_takeover),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        maxLines = 1,
                     )
                 }
             }
@@ -714,12 +707,11 @@ private fun StagePillButton(
             .padding(horizontal = 12.dp),
         contentAlignment = if (fullWidth) Alignment.CenterStart else Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = label,
             color = if (enabled) textColor else textColor.copy(alpha = 0.48f),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
         )
     }
 }

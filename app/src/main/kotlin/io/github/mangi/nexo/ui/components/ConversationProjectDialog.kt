@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,7 +98,7 @@ internal fun ConversationProjectDialog(conversationId: String, onDismiss: () -> 
                         scope.launch {
                             try {
                                 ProjectRepository.bindSubjectIfUnchanged(context, target.id, option)
-                                Toast.makeText(context, bindingSaved, Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, bindingSaved, NexoNotice.SHORT)
                                 onDismiss()
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) {

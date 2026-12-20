@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.Crossfade
@@ -54,7 +55,6 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -71,7 +71,6 @@ import io.github.zhh_lgtm.nexo.ui.foundation.rememberNexoPressIndication
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class NexoHapticEvent {
@@ -383,15 +382,13 @@ internal fun NexoStatusPill(
                 animationSpec = NexoMotion.standard(),
                 label = "nexo-status-content",
             ) { current ->
-                Text(
+                NexoSingleLineText(
                     text = current,
                     fontSize = NexoTypography.statusSize,
                     lineHeight = NexoTypography.statusLineHeight,
                     letterSpacing = themeTokens.typography.labelLetterSpacing,
                     fontWeight = FontWeight.Medium,
                     color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

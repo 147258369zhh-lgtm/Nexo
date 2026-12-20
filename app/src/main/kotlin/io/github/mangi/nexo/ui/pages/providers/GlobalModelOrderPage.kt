@@ -1,9 +1,10 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.application.model.CandidateModelRowUi
 import io.github.mangi.nexo.application.model.reliabilitySummary
 import io.github.mangi.nexo.application.model.pruneUnavailableAndStaleCandidates
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.data.model.ModelCandidateBinding
@@ -102,7 +102,7 @@ internal fun GlobalModelOrderPage(
                                     providers = providers,
                                 )
                                 onSaveOrder(cleaned)
-                                Toast.makeText(context, "已清理 $staleCount 个失效项", Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, "已清理 $staleCount 个失效项", NexoNotice.SHORT)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -198,13 +198,11 @@ private fun CandidateModelRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = "$position. ${row.model?.displayName ?: row.binding.modelId}",
                 style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = if (row.isStale) StatusError else MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val secondaryLine = if (row.isStale) {
                 "模型已移除 · 可清理"
@@ -221,22 +219,18 @@ private fun CandidateModelRow(
                 ).joinToString(" · ")
             }
             if (secondaryLine.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = secondaryLine,
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (row.isStale) StatusError.copy(alpha = 0.85f)
                     else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!reliability.isNullOrBlank()) {
-                Text(
+                NexoSingleLineText(
                     text = reliability,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -34,6 +34,8 @@ data class Model(
     val upstreamProviderName: String? = null,
     val upstreamAccountCount: Int? = null,
     val upstreamAccountPins: List<String> = emptyList(),
+    /** Distinguishes explicit renames (including a reset to the wire ID) from catalog labels. */
+    val hasDisplayAlias: Boolean = false,
 ) {
     /** Normalized upstream vendor identifier for multi-provider gateways (e.g. workbuddy, trae-cn, qoder, codex). */
     val effectiveUpstreamProviderId: String?

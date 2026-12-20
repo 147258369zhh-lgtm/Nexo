@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -282,11 +283,10 @@ internal fun Plugin2BlockedDomainPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = message,
             color = colorScheme.onSurface,
             fontSize = 11.sp,
-            maxLines = 1,
             modifier = Modifier.weight(1f, fill = false),
         )
         Text(

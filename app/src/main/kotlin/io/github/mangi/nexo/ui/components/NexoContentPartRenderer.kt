@@ -1,8 +1,8 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -216,7 +216,7 @@ private fun NexoWebArtifactBlock(artifactId: String, label: String, modifier: Mo
         if (!opening) scope.launch {
             opening = true
             try { NexoWebArtworkActivity.openArtifact(context, artifactId) }
-            catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; Toast.makeText(context, "作品暂不可预览：${failure.message.orEmpty()}", Toast.LENGTH_SHORT).show() }
+            catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; NexoNotice.show(context, "作品暂不可预览：${failure.message.orEmpty()}", NexoNotice.SHORT) }
             finally { opening = false }
         }
         Unit

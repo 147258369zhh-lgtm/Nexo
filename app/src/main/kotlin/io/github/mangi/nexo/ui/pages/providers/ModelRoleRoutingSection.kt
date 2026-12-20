@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.application.model.FallbackProviderChoice
 import io.github.mangi.nexo.application.model.FallbackModelSelection
 import io.github.mangi.nexo.application.model.ModelRolePickerTarget
@@ -23,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.application.model.ModelCatalogSnapshot
@@ -35,7 +35,6 @@ import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -272,38 +271,32 @@ private fun CoreRoleRow(
                 )
             }
         }
-        Text(
+        NexoSingleLineText(
             text = title,
             style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Column(
             modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = value,
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 19.sp),
                 fontWeight = if (mutedValue) FontWeight.Normal else FontWeight.Medium,
                 color = if (mutedValue) MiuixTheme.colorScheme.onSurfaceVariantSummary
                 else MiuixTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val cleanProvider = providerTag?.takeIf { it.isNotBlank() && it != value }
             if (cleanProvider != null) {
-                Text(
+                NexoSingleLineText(
                     text = cleanProvider,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -340,16 +333,14 @@ private fun CompactOverrideRow(
             size = 30.dp,
             glyphSize = 16.dp,
         )
-        Text(
+        NexoSingleLineText(
             text = title,
             modifier = Modifier.weight(1f),
             style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        NexoSingleLineText(
             text = value,
             modifier = Modifier.widthIn(max = 180.dp),
             style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
@@ -357,8 +348,6 @@ private fun CompactOverrideRow(
             color = if (muted) MiuixTheme.colorScheme.onSurfaceVariantSummary
             else MiuixTheme.colorScheme.primary,
             textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Icon(
             imageVector = NexoIcons.ChevronRight,

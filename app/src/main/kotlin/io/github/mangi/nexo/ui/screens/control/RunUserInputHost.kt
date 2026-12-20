@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,7 +54,11 @@ import io.github.mangi.nexo.ui.components.NexoPetPreferencesBridge
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.NexoTextField
-import io.github.mangi.nexo.ui.components.NexoWindowBottomSheet
+import io.github.mangi.nexo.ui.components.NexoTextButton
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoDialogKind
 import io.github.mangi.nexo.ui.components.StructuredUserInputBody
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.mangi.nexo.ui.components.rememberStructuredUserInputDraft
@@ -167,11 +171,11 @@ internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = if (questionCount > 1) "智能体提问 · 共 $questionCount 题" else "智能体正在等你回答",
-                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                    NexoSingleLineText(
+                        modifier = Modifier.weight(1f, fill = false),
+                        text = if (questionCount > 1) "待你回答 · 共 $questionCount 题" else "待你回答",
                         color = accent,
-                        maxLines = 1,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                     )
                     if (remaining != null) {
                         Text(
@@ -181,37 +185,38 @@ internal fun PendingRunDecisionChip(subjectId: String?, meeting: Boolean = false
                         )
                     }
                 }
-                Text(
+                NexoSingleLineText(
                     text = question.ifBlank { "点击展开提问卡片并继续执行" },
-                    style = MiuixTheme.textStyles.body2,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MiuixTheme.textStyles.body2,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f))
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = "展开回答",
-                        style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                    )
-                    Icon(
-                        imageVector = NexoIcons.KeyboardArrowUp,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(14.dp),
-                    )
+            val context = LocalContext.current.applicationContext
+            val scope = rememberCoroutineScope()
+            val id = request.part.requestId
+            var busy by remember(id) { mutableStateOf(false) }
+            fun finish(skip: Boolean) {
+                if (busy) return
+                busy = true
+                scope.launch {
+                    try {
+                        val accepted = withContext(Dispatchers.IO) {
+                            if (request.recovered) RunUserInput.finishRecovered(
+                                context, id, if (skip) RunInputPhase.DECLINED else RunInputPhase.CANCELLED,
+                            ) else if (skip) RunUserInput.decline(id) else RunUserInput.cancel(id)
+                        }
+                        if (!accepted) NexoNotice.show(context, "请求已结束或已处理")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        NexoNotice.show(context, "处理失败，请重新打开提问")
+                    } finally {
+                        busy = false
+                    }
                 }
             }
+            NexoTextButton("跳过", { finish(true) }, enabled = !busy, minWidth = 48.dp, minHeight = 28.dp)
+            NexoTextButton("取消", { finish(false) }, enabled = !busy, minWidth = 48.dp, minHeight = 28.dp)
         }
     }
 }
@@ -237,11 +242,7 @@ internal fun RunUserInputHost(
     }
     val matchingRequests = pending.filter { it.matches(meetingRoomId ?: conversationId, meetingRoomId != null) }
     val activeRequest = matchingRequests.firstOrNull()
-    var lastRequest by remember(conversationId, meetingRoomId) { mutableStateOf<RunInputRequest?>(null) }
-    if (activeRequest != null) {
-        lastRequest = activeRequest
-    }
-    val request = activeRequest ?: lastRequest ?: return
+    val request = activeRequest ?: return
     val scope = rememberCoroutineScope()
     var busy by remember(request.part.requestId) { mutableStateOf(false) }
     var error by remember(request.part.requestId) { mutableStateOf<String?>(null) }
@@ -292,17 +293,9 @@ internal fun RunUserInputHost(
     val totalQuestions = request.part.questions.size.coerceAtLeast(1)
     val shouldShowSheet = activeRequest != null && approval == null && !minimized
 
-    NexoWindowBottomSheet(
-        show = shouldShowSheet,
-        title = null,
+    if (shouldShowSheet) NexoFloatingDialog(
         onDismissRequest = later,
-        onDismissFinished = {
-            if (activeRequest == null) lastRequest = null
-        },
-        allowDismiss = !busy,
-        sheetMaxWidth = 500.dp,
-        opaqueSurface = false,
-        outsideMargin = DpSize(14.dp, 10.dp),
+        kind = NexoDialogKind.Question,
     ) {
         val dark = colors.surface.luminance() < 0.42f
         val questionBlockShape = remember { smoothShape(16.dp) }
@@ -323,7 +316,7 @@ internal fun RunUserInputHost(
             val fallbackAnswer = if (fallbackCustom) freeText.trim() else options.getOrNull(picked).orEmpty()
 
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Sticky header: stays pinned while scrolling multi-question forms
@@ -364,15 +357,13 @@ internal fun RunUserInputHost(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
+                                NexoSingleLineText(
                                     text = "智能体向你提问",
                                     style = MiuixTheme.textStyles.title4.copy(
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                     color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 if (matchingRequests.size > 1) {
                                     NexoStatusPill(
@@ -570,6 +561,7 @@ internal fun RunUserInputHost(
                             }
                         },
                     )
+
                 }
             }
         }

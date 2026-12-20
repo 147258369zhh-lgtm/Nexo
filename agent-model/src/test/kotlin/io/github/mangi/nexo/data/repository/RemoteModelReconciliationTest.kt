@@ -13,6 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteModelReconciliationTest {
+    @Test fun refreshPreservesDisplayNameEvenWhenItEqualsTheModelId() {
+        val stored = model("local", "wire-id", ModelSource.REMOTE).copy(displayName = "wire-id", hasDisplayAlias = true)
+        val remote = model("remote", "wire-id", ModelSource.REMOTE).copy(displayName = "Remote name")
+        val result = reconcileRemoteModels(listOf(stored), listOf(remote), emptySet(), ProviderAuthModes.API_KEY)
+        assertEquals("wire-id", result.models.single().displayName)
+    }
+
     @Test fun refreshKeepsManuallyConfiguredImageOutputWhenRemoteCatalogHasNoModalities() {
         val manual = model("configured", "custom-image", ModelSource.MANUAL)
             .copy(inputModalities = listOf("text", "image"), outputModalities = listOf("image"))

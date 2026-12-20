@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.browser.BrowserBookmarksStore
 import io.github.mangi.nexo.agent.browser.BrowserSearchEnginePrefs
 import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
@@ -9,7 +11,6 @@ import io.github.mangi.nexo.agent.browser.resolveBrowserAddress
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,7 +127,7 @@ internal fun AgentBrowserScreen(
             throw cancelled
         } catch (failure: Exception) {
             AndroidAgentLogger.warn("Browser library operation failed: type=${failure.safeLogType()}")
-            if (notify) Toast.makeText(context, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
+            if (notify) NexoNotice.show(context, R.string.browser_user_action_failed, NexoNotice.SHORT)
         }
     }
 
@@ -144,7 +145,7 @@ internal fun AgentBrowserScreen(
         if (!addressFocused) address = TextFieldValue(snapshot.host.ifBlank { snapshot.displayUrl })
     }
     LaunchedEffect(snapshot.error) {
-        snapshot.error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        snapshot.error?.let { NexoNotice.show(context, it, NexoNotice.SHORT) }
     }
 
     val isHttpPage = snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")
@@ -178,7 +179,7 @@ internal fun AgentBrowserScreen(
                 throw cancelled
             } catch (failure: Exception) {
                 AndroidAgentLogger.warn("Browser user action failed: type=${failure.safeLogType()}")
-                Toast.makeText(context, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, R.string.browser_user_action_failed, NexoNotice.SHORT)
             } finally {
                 actionPending = false
             }
@@ -198,7 +199,7 @@ internal fun AgentBrowserScreen(
         val parsed = runCatching { JSONObject(result.content) }.getOrNull()
         if (parsed != null && !parsed.optBoolean("ok", false)) {
             val message = parsed.optString("message").ifBlank { context.getString(R.string.browser_user_action_failed) }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, message, NexoNotice.SHORT)
         }
     }
 
@@ -219,11 +220,11 @@ internal fun AgentBrowserScreen(
     fun clipCurrentPage(providedTitle: String? = null, providedMarkdown: String? = null) {
         val currentUrl = snapshot.url
         if (!currentUrl.startsWith("http://") && !currentUrl.startsWith("https://")) {
-            Toast.makeText(context, "当前无可剪藏网页", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "当前无可剪藏网页", NexoNotice.SHORT)
             return
         }
         val doClip: (String, String) -> Unit = { title, md ->
-            Toast.makeText(context, "正在剪藏到本地知识库…", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "正在剪藏到本地知识库…", NexoNotice.SHORT)
             scope.launch {
                 val res = KnowledgeBaseRepository.clipWebPage(
                     context = context,
@@ -235,7 +236,7 @@ internal fun AgentBrowserScreen(
                     onSuccess = { "已剪藏到知识库：${it.title}" },
                     onFailure = { "剪藏失败：${it.message ?: "请稍后重试"}" },
                 )
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, msg, NexoNotice.LONG)
             }
         }
         if (!providedMarkdown.isNullOrBlank()) {
@@ -337,7 +338,7 @@ internal fun AgentBrowserScreen(
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, snapshot.url.toUri()))
                     } catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(context, noExternalAppMessage, Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, noExternalAppMessage, NexoNotice.SHORT)
                     }
                 }
             },
@@ -368,7 +369,7 @@ internal fun AgentBrowserScreen(
                 adBlockEnabled = next
                 BrowserAdBlockPolicy.enabled = next
                 BrowserFeaturePrefs.setAdBlockEnabled(context, next)
-                Toast.makeText(context, if (next) "已开启广告与追踪器拦截" else "已关闭广告拦截", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, if (next) "已开启广告与追踪器拦截" else "已关闭广告拦截", NexoNotice.SHORT)
             },
             darkWebEnabled = darkWebEnabled,
             onToggleDarkWeb = {
@@ -376,7 +377,7 @@ internal fun AgentBrowserScreen(
                 darkWebEnabled = next
                 BrowserFeaturePrefs.setDarkWebEnabled(context, next)
                 BrowserUserEnhancements.applyDarkWebMode(session, next)
-                Toast.makeText(context, if (next) "已开启网页深色适配" else "已关闭网页深色适配", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, if (next) "已开启网页深色适配" else "已关闭网页深色适配", NexoNotice.SHORT)
             },
             onOpenBookmarksHistory = { showBookmarksDialog = true },
             onStartFindInPage = { showFindBar = !showFindBar },
@@ -442,13 +443,11 @@ internal fun AgentBrowserScreen(
         if (!showStartPage) {
             // Keep a fixed progress slot so loading does not repeatedly resize the WebView.
             Row(Modifier.fillMaxWidth().heightIn(min = 26.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                NexoSingleLineText(
                     text = snapshot.title.ifBlank { stringResource(R.string.page_agent_browser_a66bd5) },
                     modifier = Modifier.weight(1f),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (showDebugTelemetry && (snapshot.consoleErrorCount > 0 || snapshot.networkErrorCount > 0)) {
                     Text(
@@ -547,7 +546,7 @@ internal fun AgentBrowserScreen(
                     val page = snapshot
                     editLibrary {
                         val (_, added) = BrowserBookmarksStore.toggleBookmark(context, page.url, page.title)
-                        Toast.makeText(context, if (added) "已加入书签" else "已取消收藏", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, if (added) "已加入书签" else "已取消收藏", NexoNotice.SHORT)
                     }
                 },
                 onReaderMode = ::openReaderMode,
@@ -596,7 +595,7 @@ internal fun AgentBrowserScreen(
             onAddBookmark = { url, title ->
                 editLibrary {
                     BrowserBookmarksStore.addBookmark(context, url, title)
-                    Toast.makeText(context, "已保存书签", Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, "已保存书签", NexoNotice.SHORT)
                 }
             },
             onRemoveBookmark = { bm ->
@@ -607,7 +606,7 @@ internal fun AgentBrowserScreen(
             onClearHistory = {
                 editLibrary {
                     BrowserBookmarksStore.clearHistory(context)
-                    Toast.makeText(context, "已清空浏览历史", Toast.LENGTH_SHORT).show()
+                    NexoNotice.show(context, "已清空浏览历史", NexoNotice.SHORT)
                 }
             },
             onDismiss = { showBookmarksDialog = false },
@@ -634,7 +633,7 @@ internal fun AgentBrowserScreen(
                         showAddBookmarkDialog = false
                         editLibrary {
                             BrowserBookmarksStore.addBookmark(context, u, t)
-                            Toast.makeText(context, "已添加快速访问", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "已添加快速访问", NexoNotice.SHORT)
                         }
                     },
                 )
@@ -662,7 +661,7 @@ internal fun AgentBrowserScreen(
                         editingBookmark = null
                         editLibrary {
                             BrowserBookmarksStore.updateBookmark(context, bm.url, nextUrl, nextTitle)
-                            Toast.makeText(context, "已更新快捷方式", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "已更新快捷方式", NexoNotice.SHORT)
                         }
                     },
                 )
@@ -673,7 +672,7 @@ internal fun AgentBrowserScreen(
                         editingBookmark = null
                         editLibrary {
                             BrowserBookmarksStore.removeBookmark(context, bm.url)
-                            Toast.makeText(context, "已移除快捷方式", Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, "已移除快捷方式", NexoNotice.SHORT)
                         }
                     },
                 )
@@ -706,7 +705,7 @@ internal fun AgentBrowserScreen(
                         val cm = context.getSystemService(ClipboardManager::class.java)
                         cm?.setPrimaryClip(ClipData.newPlainText("url", target.url))
                         longPressTarget = null
-                        Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已复制链接", NexoNotice.SHORT)
                     },
                 )
                 NexoCompactAction(
@@ -715,14 +714,14 @@ internal fun AgentBrowserScreen(
                     onClick = {
                         val url = target.url
                         longPressTarget = null
-                        Toast.makeText(context, "正在后台剪藏链接…", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "正在后台剪藏链接…", NexoNotice.SHORT)
                         scope.launch {
                             val res = KnowledgeBaseRepository.clipWebPage(context, url)
                             val msg = res.fold(
                                 onSuccess = { "已剪藏：${it.title}" },
                                 onFailure = { "剪藏失败：${it.message ?: "请检查网络"}" },
                             )
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            NexoNotice.show(context, msg, NexoNotice.LONG)
                         }
                     },
                 )
@@ -733,7 +732,7 @@ internal fun AgentBrowserScreen(
                         val url = target.url
                         longPressTarget = null
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-                            .onFailure { Toast.makeText(context, noExternalAppMessage, Toast.LENGTH_SHORT).show() }
+                            .onFailure { NexoNotice.show(context, noExternalAppMessage, NexoNotice.SHORT) }
                     },
                 )
                 MiuixDialogActions(confirmText = "取消", cancelText = null, onCancel = { longPressTarget = null }, onConfirm = { longPressTarget = null })
@@ -759,7 +758,7 @@ internal fun AgentBrowserScreen(
                                 searchEngine = engine
                                 BrowserSearchEnginePrefs.save(context, engine)
                                 showSearchEngineDialog = false
-                                Toast.makeText(context, "已切换搜索引擎：${engine.label}", Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, "已切换搜索引擎：${engine.label}", NexoNotice.SHORT)
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,

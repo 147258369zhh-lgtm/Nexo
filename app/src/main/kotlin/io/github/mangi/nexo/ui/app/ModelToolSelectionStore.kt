@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -328,7 +328,7 @@ internal class ModelToolSelectionStore(
                     .clearContextWindowOverrideIfPresent(appContext, conversationId)
             },
             onSwitchNotice = { notice ->
-                Toast.makeText(appContext, notice, Toast.LENGTH_LONG).show()
+                NexoNotice.show(appContext, notice, NexoNotice.LONG)
             },
         )
     }

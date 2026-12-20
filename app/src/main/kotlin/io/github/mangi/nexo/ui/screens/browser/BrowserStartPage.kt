@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.browser.BrowserLibraryState
 import io.github.mangi.nexo.agent.browser.BrowserSearchEngine
 import io.github.mangi.nexo.agent.browser.BrowserSuggestion
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.components.NexoChoiceChip
@@ -164,12 +164,11 @@ internal fun BrowserStartPage(
                             size = 16.dp,
                             cornerRadius = 4.dp,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = searchEngine.label,
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.primary,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
                         )
                         Icon(
                             imageVector = NexoIcons.KeyboardArrowDown,
@@ -182,12 +181,10 @@ internal fun BrowserStartPage(
                     // Direct Interactive Search/URL Input
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (address.text.isEmpty()) {
-                            Text(
+                            NexoSingleLineText(
                                 text = "搜索内容或输入网址…",
                                 style = MiuixTheme.textStyles.body2,
                                 color = colors.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         BasicTextField(
@@ -359,11 +356,10 @@ internal fun BrowserStartPage(
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
-                                    Text(
+                                    NexoSingleLineText(
                                         text = "添加",
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = colors.onSurfaceVariantSummary,
-                                        maxLines = 1,
                                     )
                                 }
                             } else {
@@ -386,12 +382,10 @@ internal fun BrowserStartPage(
                                         cornerRadius = 15.dp,
                                         tileStyle = true,
                                     )
-                                    Text(
+                                    NexoSingleLineText(
                                         text = item.title,
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
                                     )
                                 }
@@ -459,19 +453,15 @@ internal fun BrowserStartPage(
                                 cornerRadius = 8.dp,
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     text = entry.title,
                                     style = MiuixTheme.textStyles.body2,
                                     color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
+                                NexoSingleLineText(
                                     text = host,
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = colors.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

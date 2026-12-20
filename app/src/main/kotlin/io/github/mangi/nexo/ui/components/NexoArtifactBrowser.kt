@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -157,8 +158,7 @@ internal fun NexoArtifactBrowser(subjectType: String? = null, subjectId: String?
                             val details = if (file.status == ArtifactStatus.VERIFIED) file.sizeBytes?.let {
                                 android.text.format.Formatter.formatShortFileSize(context, it)
                             } ?: file.path else stringResource(if (file.status == ArtifactStatus.PENDING) R.string.artifact_browser_pending else R.string.artifact_browser_unavailable)
-                            Text(details, style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            NexoSingleLineText(details, style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
                             val source = when (file.subjectType) {
                                 "conversation" -> "会话"
                                 "meeting" -> "会议室"

@@ -22,10 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.setValue
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.mangi.nexo.ui.components.NexoTextButton
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.ui.components.NexoGlassPopupSurface
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,7 +66,7 @@ internal fun PendingApprovalInboxBanner(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .clickable(onClick = { PendingApprovalInboxService.openSheet() }),
+            .clickable(onClick = { PendingApprovalInboxService.openSheet(subjectId) }),
         cornerRadius = 18.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -81,19 +85,40 @@ internal fun PendingApprovalInboxBanner(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = if (pendingItems.size == 1) "有 1 项挂起操作待你确认" else "有 ${pendingItems.size} 项挂起操作待你确认",
-                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
+                NexoSingleLineText(
+                    text = if (pendingItems.size == 1) "待你审批 · 1 项" else "待你审批 · ${pendingItems.size} 项",
                     color = accent,
-                    maxLines = 1,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                 )
-                Text(
+                NexoSingleLineText(
                     text = "${first.who} · ${first.what}",
-                    style = MiuixTheme.textStyles.body2,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MiuixTheme.textStyles.body2,
                 )
+            }
+            if (pendingItems.size == 1) {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var busy by remember(first.approvalId) { androidx.compose.runtime.mutableStateOf(false) }
+                NexoTextButton("拒绝", enabled = !busy, minWidth = 48.dp, minHeight = 28.dp, onClick = {
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            try {
+                                val result = PendingApprovalInboxService.reject(
+                                    context, first.approvalId, reason = "用户在当前对话拒绝",
+                                    learningScope = PendingApprovalInboxService.learningScopeFor(first),
+                                )
+                                NexoNotice.show(context, result.message)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                NexoNotice.show(context, "拒绝失败，请重新打开审批")
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                })
             }
             Box(
                 modifier = Modifier

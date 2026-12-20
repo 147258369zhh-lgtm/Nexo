@@ -27,7 +27,10 @@ fun AgentAppTheme(
         resolveFontFamily = ::fontFamilyForAppearance,
         onResolvedDarkModeChange = onResolvedDarkModeChange,
     ) {
-        ProvidePlugin2UiStyle(content)
+        androidx.compose.foundation.layout.Box {
+            ProvidePlugin2UiStyle(content)
+            io.github.zhh_lgtm.nexo.ui.foundation.NexoNoticeHost()
+        }
     }
 }
 

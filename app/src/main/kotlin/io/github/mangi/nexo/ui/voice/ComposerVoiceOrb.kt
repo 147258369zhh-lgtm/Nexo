@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
-import io.github.mangi.nexo.ui.components.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin

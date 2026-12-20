@@ -184,7 +184,8 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         supportsTemperature = supportsTemperature,
         customHeadersJson = ProviderJson.encodeHeaders(customHeaders),
         customBodyJson = ProviderJson.encodeBody(customBody),
-        source = source.name.lowercase(),
+        // Extend only the remote source tag, retaining the legacy value for untouched rows.
+        source = if (source == ModelSource.REMOTE && hasDisplayAlias) "remote:alias" else source.name.lowercase(),
         createdAt = createdAt,
         supportsImageEditing = supportsImageEditing,
         upstreamProviderName = upstreamProviderName,
@@ -222,7 +223,8 @@ private fun ProviderModelEntity.toDomain(): Model =
         supportsTemperature = supportsTemperature,
         customHeaders = ProviderJson.decodeHeaders(customHeadersJson),
         customBody = ProviderJson.decodeBody(customBodyJson),
-        source = runCatching { ModelSource.valueOf(source.uppercase()) }.getOrDefault(
+        hasDisplayAlias = source == "remote:alias",
+        source = runCatching { ModelSource.valueOf(source.removeSuffix(":alias").uppercase()) }.getOrDefault(
             if (isBuiltIn) ModelSource.CATALOG else ModelSource.MANUAL
         ),
         createdAt = createdAt,

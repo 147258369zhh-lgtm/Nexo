@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.appearance
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.data.model.AppearanceSettings
 import io.github.mangi.nexo.data.repository.ChatWallpaperStorage
@@ -118,7 +118,7 @@ private fun WallpaperStudioSection(
                     current.copy(wallpaperKind = imported.kind, wallpaperUri = imported.uri)
                 }
             }.onFailure { err ->
-                Toast.makeText(context, err.message ?: "壁纸导入失败", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, err.message ?: "壁纸导入失败", NexoNotice.SHORT)
             }
         }
     }
@@ -207,19 +207,15 @@ private fun WallpaperStudioSection(
                                     contentAlignment = Alignment.BottomStart,
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                        Text(
+                                        NexoSingleLineText(
                                             text = preset.title,
                                             style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                                             color = if (darkStage) Color(0xFFF1F5F9) else Color(0xFF1E293B),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                        Text(
+                                        NexoSingleLineText(
                                             text = preset.subtitle,
                                             style = MiuixTheme.textStyles.footnote2,
                                             color = if (darkStage) Color(0xFFCBD5E1).copy(alpha = 0.78f) else Color(0xFF475569),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -249,12 +245,10 @@ private fun WallpaperStudioSection(
                             style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = fileLabel,
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     NexoCompactAction(
@@ -318,12 +312,10 @@ private fun WallpaperStudioSection(
                                             .background(Color.Black.copy(alpha = 0.42f))
                                             .padding(horizontal = 7.dp, vertical = 3.dp),
                                     ) {
-                                        Text(
+                                        NexoSingleLineText(
                                             text = "${preset.title} · ${preset.subtitle}",
                                             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
                                             color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }

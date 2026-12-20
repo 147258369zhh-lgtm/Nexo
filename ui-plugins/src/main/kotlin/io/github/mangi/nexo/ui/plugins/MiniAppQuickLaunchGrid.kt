@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.plugins
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
@@ -181,12 +181,11 @@ private fun LauncherTileCell(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = tile.badge.take(2),
                     color = badgeFg,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
                 )
             }
             if (tile.pinned) {
@@ -199,12 +198,10 @@ private fun LauncherTileCell(
                 )
             }
         }
-        Text(
+        NexoSingleLineText(
             text = tile.name,
             style = MiuixTheme.textStyles.footnote2,
             color = if (tile.operational) colors.onSurface else colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -242,12 +239,10 @@ private fun CenterActionTile(
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Text(
+        NexoSingleLineText(
             text = "插件中心",
             style = MiuixTheme.textStyles.footnote2,
             color = colors.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )

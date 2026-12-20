@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.subagent
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
@@ -226,12 +226,10 @@ internal fun SubagentIconPickerSection(
                 glyphSize = 21.dp,
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                NexoSingleLineText(
                     text = draft.name.ifBlank { "图标与主题色" },
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "点选下方图标与色系自定义外观",

@@ -151,6 +151,54 @@ class ProjectGitWorkbench(
         }
     }
 
+    internal suspend fun snapshotCommit(id: String): String {
+        require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false))
+        return checked(git(listOf("rev-parse", "--verify", "refs/nexo/snapshots/$id^{commit}")))
+            .stdout.trim().also(::requireObjectId)
+    }
+
+    internal suspend fun editPatch(before: String, after: String, path: String): ProjectEditDiff {
+        requireObjectId(before)
+        requireObjectId(after)
+        val args = listOf("--no-ext-diff", "--no-textconv", "--no-renames")
+        val literalPath = ":(literal)$path"
+        val patch = checked(git(listOf("diff") + args + listOf(before, after, "--", literalPath))).stdout
+        val stats = checked(git(listOf("diff", "--numstat") + args + listOf(before, after, "--", literalPath))).stdout
+        val counts = stats.lineSequence().firstOrNull()?.split('\t')
+        return ProjectEditDiff(counts?.getOrNull(0)?.toIntOrNull() ?: 0,
+            counts?.getOrNull(1)?.toIntOrNull() ?: 0, patch, false)
+    }
+
+    internal suspend fun undoFile(before: String, after: String, path: String, exists: Boolean) {
+        authorization.authorize(ProjectGitEffect.RESTORE, "restore_snapshot")
+        requireObjectId(before)
+        requireObjectId(after)
+        val literalPath = ":(literal)$path"
+        var beforeExists = false
+        var afterExists = false
+        for (commit in listOf(before, after)) {
+            val entry = checked(git(listOf("ls-tree", "-z", commit, "--", literalPath))).stdout
+            check(entry.isEmpty() || entry.startsWith("100644 blob ") || entry.startsWith("100755 blob ") ||
+                entry.startsWith("120000 blob ")) { "Edit path is not a file" }
+            if (commit == before) beforeExists = entry.isNotEmpty()
+            if (commit == after) afterExists = entry.isNotEmpty()
+        }
+        check(afterExists || !exists) { "File has changed since the edit" }
+        if (!beforeExists && !afterExists) return
+        val index = "/tmp/nexo-undo-${UUID.randomUUID()}"
+        val env = mapOf("GIT_INDEX_FILE" to index)
+        try {
+            checked(git(listOf("read-tree", after), env))
+            val refreshed = git(listOf("--literal-pathspecs", "update-index", "--really-refresh", "--", path), env)
+            check(refreshed.exitCode == 0) { "File has changed since the edit" }
+            val unchanged = git(listOf("diff-files", "--quiet", "--no-ext-diff", "--no-textconv", "--", literalPath), env)
+            check(unchanged.exitCode == 0) { "File has changed since the edit" }
+            checked(git(listOf("restore", "--source=$before", "--worktree", "--", literalPath), env))
+        } finally {
+            withContext(NonCancellable) { checked(command("rm", listOf("-f", "--", index, "$index.lock"))) }
+        }
+    }
+
     private suspend fun write(name: String, action: suspend () -> ProjectCommandResult): ProjectCommandResult = mutex.withLock {
         authorization.authorize(ProjectGitEffect.LOCAL_WRITE, name)
         action()

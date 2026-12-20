@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.skills
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.agent.skill.SkillEvolution
@@ -48,7 +48,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
 internal fun SkillWorkshopPendingDiffBadge(pendingCount: Int) {
@@ -67,13 +66,11 @@ internal fun SkillWorkshopPendingDiffBadge(pendingCount: Int) {
             modifier = Modifier.size(11.dp),
             tint = StatusRunning,
         )
-        Text(
+        NexoSingleLineText(
             text = if (pendingCount > 1) "$pendingCount 项提案" else "待审提案",
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             color = StatusRunning,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

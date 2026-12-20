@@ -1,11 +1,11 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.ui.app.LocalNexoThemeTokens
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -37,11 +37,9 @@ internal fun LinuxToolboxCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(icon, contentDescription = null, tint = tone.accent, modifier = Modifier.size(22.dp))
-                Text(
+                NexoSingleLineText(
                     title,
                     style = MiuixTheme.textStyles.headline2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (busy) InfiniteProgressIndicator(size = 18.dp)
@@ -80,11 +78,9 @@ internal fun LinuxToolboxCapabilityCard(
                 Icon(icon, contentDescription = null, tint = tone.accent, modifier = Modifier.size(22.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             title,
                             style = MiuixTheme.textStyles.headline2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         if (busy) InfiniteProgressIndicator(size = 18.dp)

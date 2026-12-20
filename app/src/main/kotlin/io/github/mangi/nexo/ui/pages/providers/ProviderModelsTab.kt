@@ -2,6 +2,7 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.application.model.RemoteModelImport
 import io.github.mangi.nexo.application.model.RemoteCatalogUpdate
 import io.github.mangi.nexo.application.model.modelChannelPrefix
@@ -54,7 +55,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -772,8 +772,9 @@ private fun ModelListItem(
                     probing = probing,
                     showUnchecked = true,
                 )
-                Text(
+                NexoSingleLineText(
                     text = model.displayName,
+                    active = isSelected && !selectionMode,
                     modifier = Modifier.weight(1f),
                     fontSize = MiuixTheme.textStyles.headline1.fontSize,
                     fontWeight = FontWeight.Medium,
@@ -782,26 +783,20 @@ private fun ModelListItem(
                     } else {
                         MiuixTheme.colorScheme.onSurface
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             subtitleId?.let { idText ->
-                Text(
+                NexoSingleLineText(
                     text = idText,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             errorSummary?.let { err ->
-                Text(
+                NexoSingleLineText(
                     text = err,
                     style = MiuixTheme.textStyles.footnote2,
                     color = StatusError,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             FlowRow(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -675,12 +676,10 @@ private fun MemoryVectorIndexCard(
                     enabled = status?.active == true,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = "本地向量语义索引",
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     val modelText = when {
                         loadFailed -> "读取失败"

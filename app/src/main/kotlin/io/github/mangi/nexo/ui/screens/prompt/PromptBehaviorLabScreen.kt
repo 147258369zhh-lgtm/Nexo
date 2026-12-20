@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.prompt.writePromptExportText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -319,12 +320,10 @@ internal fun PromptBehaviorLabScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
+                                NexoSingleLineText(
                                     text = suite.title,
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 TagChip(
                                     text = suite.priority,

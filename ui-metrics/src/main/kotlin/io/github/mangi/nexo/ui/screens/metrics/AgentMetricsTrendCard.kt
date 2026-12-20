@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricDay
@@ -109,12 +109,10 @@ fun AgentAdaptiveTrendCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     if (rangeCaption.isNotBlank()) {
-                        Text(
+                        NexoSingleLineText(
                             text = rangeCaption,
                             style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -123,12 +121,11 @@ fun AgentAdaptiveTrendCard(
                         .background(colors.primary.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = "${displayTimeline.granularity} · $spanBadge",
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                         color = colors.primary,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
                     )
                 }
             }
@@ -143,13 +140,11 @@ fun AgentAdaptiveTrendCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = "已聚焦：$focusLabel",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.primary,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     components.Action("返回全周期", onClick = onClearFocus)
@@ -184,7 +179,7 @@ fun AgentAdaptiveTrendCard(
                             }
                         }
                     }
-                    Text(
+                    NexoSingleLineText(
                         text = if (yScale.nonLinearSqrt) {
                             "自适应刻度 · 顶 ${compactMetric(yScale.ceiling)}"
                         } else {
@@ -192,7 +187,6 @@ fun AgentAdaptiveTrendCard(
                         },
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
             }
@@ -221,23 +215,20 @@ fun AgentAdaptiveTrendCard(
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End,
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = compactMetric(yScale.ceiling),
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = compactMetric(yScale.midValue),
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = "0",
                             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
                     }
 
@@ -307,7 +298,7 @@ fun AgentAdaptiveTrendCard(
                                 ) {
                                     Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) {
                                         if (topValue.isNotEmpty()) {
-                                            Text(
+                                            NexoSingleLineText(
                                                 text = topValue,
                                                 style = MiuixTheme.textStyles.footnote2.copy(
                                                     fontSize = 10.sp,
@@ -315,8 +306,6 @@ fun AgentAdaptiveTrendCard(
                                                     fontFeatureSettings = "tnum",
                                                 ),
                                                 color = colors.onSurface,
-                                                maxLines = 1,
-                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -364,7 +353,7 @@ fun AgentAdaptiveTrendCard(
                                     }
                                     Box(Modifier.height(15.dp), contentAlignment = Alignment.Center) {
                                         if (showTickLabel) {
-                                            Text(
+                                            NexoSingleLineText(
                                                 text = bucket.label,
                                                 style = MiuixTheme.textStyles.footnote2.copy(
                                                     fontSize = 10.sp,
@@ -372,8 +361,6 @@ fun AgentAdaptiveTrendCard(
                                                 ),
                                                 color = colors.onSurfaceVariantSummary,
                                                 textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                softWrap = false,
                                             )
                                         }
                                     }

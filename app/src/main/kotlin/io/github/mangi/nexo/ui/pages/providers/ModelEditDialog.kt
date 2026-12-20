@@ -2,6 +2,7 @@
 
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -258,15 +258,13 @@ internal fun ModelEditDialog(
                     .padding(bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = if (isNew) context.getString(R.string.page_add_model_532a64)
                     else context.getString(R.string.page_edit_model_29e31e),
                     style = MiuixTheme.textStyles.title4,
                     fontWeight = FontWeight.SemiBold,
                     color = MiuixTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 onDelete?.let { delete ->
                     Row(
@@ -356,13 +354,11 @@ internal fun ModelEditDialog(
                             )
                         }
                     }
-                    Text(
+                    NexoSingleLineText(
                         text = if (contextError != null) stringResource(R.string.provider_context_window_invalid)
                         else modelContextWindowSummary(draft),
                         style = MiuixTheme.textStyles.footnote2,
                         color = if (contextError != null) StatusError else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                     )
                 } else {
@@ -515,13 +511,11 @@ private fun CapabilitySwitchRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = title,
                 style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!badge.isNullOrBlank()) {
                 Text(
@@ -566,12 +560,11 @@ private fun CompactEffortChip(
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (enabled) fg else fg.copy(alpha = 0.5f),
-            maxLines = 1,
         )
     }
 }

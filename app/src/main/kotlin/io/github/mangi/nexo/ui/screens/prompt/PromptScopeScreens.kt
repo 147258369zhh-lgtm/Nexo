@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -301,19 +302,15 @@ private fun PromptModelScopeTargetsScreen(
                                     cornerRadius = 9.dp,
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
+                                    NexoSingleLineText(
                                         text = target.title.ifBlank { target.target.secondaryId },
                                         style = MiuixTheme.textStyles.body1,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
+                                    NexoSingleLineText(
                                         text = target.detail.ifBlank { provider?.name ?: target.target.primaryId },
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Icon(

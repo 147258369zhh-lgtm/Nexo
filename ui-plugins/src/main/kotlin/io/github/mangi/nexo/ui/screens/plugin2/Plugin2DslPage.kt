@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -146,13 +147,11 @@ fun Plugin2DslPage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
+            NexoSingleLineText(
                 text = "「$pluginName」接管中",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
@@ -310,7 +309,7 @@ private fun RenderDslNode(
                 cornerRadius = btnRadius,
                 minHeight = btnMinHeight,
             ) {
-                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NexoSingleLineText(label)
             }
         }
         "textField" -> {

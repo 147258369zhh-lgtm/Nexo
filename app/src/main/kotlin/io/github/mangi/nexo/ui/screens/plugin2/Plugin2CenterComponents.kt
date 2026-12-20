@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.plugin2
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -175,12 +176,10 @@ internal fun Plugin2DetailDialog(
                     }
                 }
                 if (liveSpace != null && liveSpace.latestWatcherSummary.isNotBlank()) {
-                    Text(
+                    NexoSingleLineText(
                         liveSpace.latestWatcherSummary,
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -300,13 +299,11 @@ private fun Plugin2InfoPill(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = text,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -426,21 +423,17 @@ internal fun MiniAppLauncherTile(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
+                NexoSingleLineText(
                     m.name.resolve(),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val cat = m.miniApp?.category?.takeIf { it.isNotBlank() } ?: "独立应用"
-                Text(
+                NexoSingleLineText(
                     "$cat · v${record.version}",
                     fontSize = 11.sp,
                     color = accent,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -542,19 +535,15 @@ internal fun ToolPluginRecordCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         "${m.name.resolve()} v${record.version}",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    NexoSingleLineText(
                         "${record.id} · ${plugin2TrustTierLabel(record.trustTier)}" + (if (safeMode) " · 安全模式挂起" else ""),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(checked = record.enabled, onCheckedChange = onToggle)

@@ -57,15 +57,14 @@ fun reconcileRemoteModels(
                     val configuredWindow = stored.contextWindowOverride
                     val remoteDisplayName = remote.displayName.trim().ifBlank { remote.modelId.trim() }
                     val storedDisplayName = stored.displayName.trim()
-                    val preserveStoredDisplayName = storedDisplayName.isNotBlank() && (
-                        stored.source == ModelSource.MANUAL ||
-                            (!storedDisplayName.equals(stored.modelId.trim(), ignoreCase = true) &&
-                                !storedDisplayName.equals(remoteDisplayName, ignoreCase = true))
-                    )
                     add(remote.copy(
                         id = stored.id,
                         modelId = remote.modelId.trim(),
-                        displayName = if (preserveStoredDisplayName) storedDisplayName else remoteDisplayName,
+                        displayName = storedDisplayName.takeIf {
+                            it.isNotBlank() && (stored.hasDisplayAlias || stored.source == ModelSource.MANUAL ||
+                                it != stored.modelId.trim())
+                        } ?: remoteDisplayName,
+                        hasDisplayAlias = stored.hasDisplayAlias,
                         isEnabled = stored.isEnabled,
                         isBuiltIn = stored.isBuiltIn || remote.isBuiltIn,
                         customHeaders = stored.customHeaders,

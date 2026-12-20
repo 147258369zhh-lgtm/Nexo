@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.device.settingsRuntime
 import android.app.role.RoleManager
 import android.content.Context
@@ -7,7 +9,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.NexoApp
@@ -196,7 +196,7 @@ internal fun AssistantAndGestureEmbeddedContent(
             Settings.ACTION_SETTINGS,
         ).any { action -> runCatching { context.startActivity(Intent(action)); true }.getOrDefault(false) }
         if (!opened) {
-            Toast.makeText(context, context.getString(R.string.settings_open_assistant_failed), Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, context.getString(R.string.settings_open_assistant_failed), NexoNotice.SHORT)
         }
     }
 
@@ -303,7 +303,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                                 powerAssistantTarget = target
                                 enhancementHistory.recordCommittedTarget(target)
                             } else {
-                                Toast.makeText(appContext, context.getString(R.string.settings_write_failed), Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(appContext, context.getString(R.string.settings_write_failed), NexoNotice.SHORT)
                             }
                         } finally {
                             savingPowerTarget = false
@@ -386,7 +386,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                     holdDownState = showSystemizerDialog,
                     onClick = {
                         if (systemizerStatus == GoogleSystemizerStatus.SYSTEMIZED) {
-                            Toast.makeText(appContext, R.string.systemizer_already_system, Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(appContext, R.string.systemizer_already_system, NexoNotice.SHORT)
                         } else if (!rootGranted) {
                             onOpenAccessTab()
                         } else if (!installingSystemizer) {
@@ -455,9 +455,9 @@ internal fun AssistantAndGestureEmbeddedContent(
                     }
                     SystemizerInstallResult.AlreadySystemized -> {
                         systemizerStatus = GoogleSystemizerStatus.SYSTEMIZED
-                        Toast.makeText(appContext, result.toToastMessage(context), Toast.LENGTH_LONG).show()
+                        NexoNotice.show(appContext, result.toToastMessage(context), NexoNotice.LONG)
                     }
-                    else -> Toast.makeText(appContext, result.toToastMessage(context), Toast.LENGTH_LONG).show()
+                    else -> NexoNotice.show(appContext, result.toToastMessage(context), NexoNotice.LONG)
                 }
             }
         },
@@ -499,7 +499,7 @@ internal fun AssistantAndGestureEmbeddedContent(
                             NexoSoftRebootResult.UNCONFIRMED -> R.string.nexo_soft_reboot_unconfirmed
                         }
                         showSystemizerRebootDialog = false
-                        Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+                        NexoNotice.show(appContext, message, NexoNotice.LONG)
                     } finally {
                         requestingSoftReboot = false
                     }
@@ -533,13 +533,11 @@ private fun AssistantHookBreakerAlertCard(
                 ) {
                     NexoIconTile(NexoIcons.WarningAmber, tone = NexoIconTone.RISK, size = 34.dp, glyphSize = 18.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             text = "${trippedSubsystems.size} 项 Hook 已熔断",
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "已自动直通 · 点右侧重置",
@@ -559,19 +557,15 @@ private fun AssistantHookBreakerAlertCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
+                            NexoSingleLineText(
                                 text = subsystem.titleZh,
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
+                            NexoSingleLineText(
                                 text = "${subsystem.scopeLabel} · 最近异常：$err",
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = colors.error,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (remoteWritable) {

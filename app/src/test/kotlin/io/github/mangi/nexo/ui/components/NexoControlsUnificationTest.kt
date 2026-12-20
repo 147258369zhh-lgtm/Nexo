@@ -1,11 +1,16 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNumberColumn
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.app.Application
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.BroadcastFrameClock
@@ -174,8 +179,43 @@ class NexoControlsUnificationTest {
         }
     }
 
+    @Test
+    fun narrowRowsKeepTheNumberColumnAndButtonsReachableInBothSkins() {
+        val label = "WorkBuddy 国内 · 主号 · 超长模型名称".repeat(4)
+        for (skin in listOf(AppearanceSkin.CLASSIC, AppearanceSkin.LIQUID_GLASS)) {
+            renderInTheme(
+                AppearanceSettings(skin = skin, blurEnabled = false),
+                capture = "compact-$skin",
+                inspect = { nodes ->
+                    fun bounds(value: String) = nodes.first { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == value }
+                    }.boundsInRoot
+                    val right = bounds("77 个模型")
+                    assertEquals(right.right, bounds("3 个模型").right, 1f)
+                    assertTrue(bounds(label).right <= right.left + 1f)
+                    assertTrue("long = " + bounds(label) + ", short = " + bounds("短标题"), bounds(label).height <= bounds("短标题").height + 1f)
+                    assertTrue(findClickableButtonBounds(nodes, "删除").height >= 48 * 3f)
+                },
+            ) {
+                NexoSettingsTheme {
+                    Column(Modifier.width(288.dp).background(MiuixTheme.colorScheme.background)) {
+                        for ((name, count) in listOf(label to "77 个模型", "短标题" to "3 个模型")) {
+                            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+                                NexoSingleLineText(name, Modifier.weight(1f))
+                                NexoNumberColumn(count)
+                            }
+                        }
+                        NexoButton(onClick = {}, minHeight = 28.dp) { NexoSingleLineText("删除") }
+                        MiuixDialogActions(confirmText = "确认", cancelText = "取消", onCancel = {}, onConfirm = {})
+                    }
+                }
+            }
+        }
+    }
+
     private fun renderInTheme(
         appearance: AppearanceSettings,
+        capture: String? = null,
         inspect: (List<SemanticsNode>) -> Unit = {},
         content: @androidx.compose.runtime.Composable () -> Unit,
     ) {
@@ -206,6 +246,14 @@ class NexoControlsUnificationTest {
             }
             val collected = mutableListOf<SemanticsNode>()
             root?.semanticsOwner?.unmergedRootSemanticsNode?.let { collectNodes(it, collected) }
+            capture?.let { name ->
+                val image = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                view.draw(android.graphics.Canvas(image))
+                val file = java.io.File("build/reports/nexo-controls/$name.png")
+                requireNotNull(file.parentFile).mkdirs()
+                file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                image.recycle()
+            }
             inspect(collected)
         } finally {
             view.disposeComposition()

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -456,13 +457,11 @@ private fun PromptMultiSelectProviderCard(
                     size = 26.dp,
                     cornerRadius = 8.dp,
                 )
-                Text(
+                NexoSingleLineText(
                     text = group.providerName,
                     style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
@@ -471,12 +470,11 @@ private fun PromptMultiSelectProviderCard(
                         .background(if (selectedInGroup > 0) scheme.primary.copy(alpha = 0.13f) else scheme.surfaceContainerHigh)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = if (selectedInGroup > 0) "已选 $selectedInGroup/${group.models.size}" else "${group.models.size} 个",
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                         fontWeight = FontWeight.Medium,
                         color = if (selectedInGroup > 0) scheme.primary else scheme.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
                 Icon(
@@ -509,12 +507,11 @@ private fun PromptMultiSelectProviderCard(
                                         .clickable { onSelectUpstream(value) }
                                         .padding(horizontal = 9.dp, vertical = 4.dp),
                                 ) {
-                                    Text(
+                                    NexoSingleLineText(
                                         text = label,
                                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (active) scheme.primary else scheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -539,25 +536,21 @@ private fun PromptMultiSelectProviderCard(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     text = item.displayName,
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (checked) scheme.primary else scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val meta = listOfNotNull(
                                     item.upstreamProviderName?.takeIf(String::isNotBlank),
                                     item.modelId.takeUnless { it.equals(item.displayName, ignoreCase = true) },
                                 ).joinToString(" · ")
                                 if (meta.isNotBlank()) {
-                                    Text(
+                                    NexoSingleLineText(
                                         text = meta,
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = scheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.conversations
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.data.repository.NexoArtifactMedia
 import io.github.mangi.nexo.data.repository.SubjectInsightFile
@@ -379,12 +379,10 @@ private fun SubjectFileFlatRow(
     ) {
         NexoSubjectFileMedia(file, category, Modifier.size(44.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = file.artifact.label,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val meta = if (file.directory) {
                 "${file.source} · 目录"
@@ -393,12 +391,10 @@ private fun SubjectFileFlatRow(
                 val avail = if (file.readable) tag else "$tag · ${file.availability}"
                 "${subjectFileSize(file.artifact.sizeBytes)} · $avail"
             }
-            Text(
+            NexoSingleLineText(
                 text = meta,
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (!file.readable && !file.directory) colors.error else colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         if (multiSelect && !file.directory && file.readable) {

@@ -1,7 +1,8 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.text.format.DateUtils
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -248,12 +249,10 @@ internal fun archiveRecordsContent(
                                     tone = NexoStatusTone.Neutral,
                                 )
                             }
-                            Text(
+                            NexoSingleLineText(
                                 "${timeFormat.format(java.util.Date(entry.archivedAt))} 归档 · ${entry.detail}",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 entry.preview.ifBlank { "暂无文本消息" },
@@ -281,11 +280,11 @@ internal fun archiveRecordsContent(
                                                 UnifiedConversationArchiveRepository.restore(applicationContext, entry)
                                                 resetResults()
                                                 refresh++
-                                                Toast.makeText(context, "已恢复到原会话列表", Toast.LENGTH_SHORT).show()
+                                                NexoNotice.show(context, "已恢复到原会话列表", NexoNotice.SHORT)
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
-                                                Toast.makeText(context, "恢复失败，请重试", Toast.LENGTH_SHORT).show()
+                                                NexoNotice.show(context, "恢复失败，请重试", NexoNotice.SHORT)
                                             } finally {
                                                 restoringKey = null
                                             }
@@ -348,7 +347,7 @@ internal fun archiveSettingsContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, "归档设置更新失败，请重试", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "归档设置更新失败，请重试", NexoNotice.SHORT)
             }
         }
     }
@@ -379,7 +378,7 @@ internal fun archiveSettingsContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, "智能扫描未完成，请重试", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "智能扫描未完成，请重试", NexoNotice.SHORT)
             } finally {
                 semanticScanning = false
             }
@@ -405,12 +404,10 @@ internal fun archiveSettingsContent(
                     ) {
                         NexoIconTile(NexoIcons.Archive, tone = NexoIconTone.DATA, size = 42.dp, glyphSize = 22.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
+                            NexoSingleLineText(
                                 "自动归档",
                                 style = MiuixTheme.textStyles.title3,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 buildString {
@@ -584,11 +581,9 @@ internal fun archiveSettingsContent(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
+                                NexoSingleLineText(
                                     entry.title.ifBlank { "未命名对话" },
                                     style = MiuixTheme.textStyles.body1,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 NexoStatusPill(entry.category.displayLabel, tone = NexoStatusTone.Neutral)
@@ -692,7 +687,7 @@ internal fun archiveSettingsContent(
                     enabled = anyArchiveEnabled,
                     onClick = {
                         ConversationArchiveScheduler.checkNow(applicationContext)
-                        Toast.makeText(context, checkStartedMessage, Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, checkStartedMessage, NexoNotice.SHORT)
                     },
                 )
             }

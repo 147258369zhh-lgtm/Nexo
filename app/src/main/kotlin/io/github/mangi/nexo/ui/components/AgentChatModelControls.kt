@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -225,7 +227,7 @@ internal fun AgentContextUsageButton(
                                 strokeWidth = 3.4.dp,
                                 showCenterDot = false,
                             )
-                            Text(
+                            NexoSingleLineText(
                                 text = if (usage.progress != null) {
                                     "${(rawProgress * 100f).roundToInt()}%"
                                 } else {
@@ -236,7 +238,6 @@ internal fun AgentContextUsageButton(
                                     fontWeight = FontWeight.Bold,
                                 ),
                                 color = ringColor,
-                                maxLines = 1,
                             )
                         }
 
@@ -244,7 +245,7 @@ internal fun AgentContextUsageButton(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(
+                            NexoSingleLineText(
                                 text = if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0) {
                                     "${formatCompactTokenCount(usage.contextTokens, locale)} / ${formatCompactTokenCount(usage.contextWindow, locale)}"
                                 } else if (usage.contextWindow != null && usage.contextWindow > 0) {
@@ -254,8 +255,6 @@ internal fun AgentContextUsageButton(
                                 },
                                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                                 color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = when {

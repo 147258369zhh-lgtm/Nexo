@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -28,12 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.voice.NexoSpeechState
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -97,13 +96,11 @@ internal fun NexoSpeechFeedback(
                         .clip(CircleShape)
                         .background(dotColor),
                 )
-                Text(
+                NexoSingleLineText(
                     text = message.orEmpty(),
                     color = colors.inputPrimary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (speech.configureAvailable) {
@@ -116,13 +113,12 @@ internal fun NexoSpeechFeedback(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = stringResource(R.string.speech_open_settings),
                             color = actionTint,
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
                         )
                     }
                 }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
@@ -34,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.agent.accessibility.AgentAccessibilityBridge
@@ -47,7 +47,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
 
 internal data class AssistantSuggestionContext(
     val packageName: String? = null,
@@ -325,13 +324,11 @@ internal fun NexoAssistantSuggestions(
                         .padding(horizontal = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = chip.label,
                         color = colors.inputSecondary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

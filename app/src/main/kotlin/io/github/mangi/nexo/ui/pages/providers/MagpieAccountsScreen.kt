@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.data.repository.MagpieLoginLifecyclePolicy
 import io.github.mangi.nexo.data.repository.MagpieLoginModelSyncResult
 import io.github.mangi.nexo.data.repository.magpieGatewayCatalog
@@ -1428,12 +1429,12 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                     )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(sanitizeGatewayLabel(item.name), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            NexoSingleLineText(sanitizeGatewayLabel(item.name), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
                                             if (item.region.isNotBlank()) {
                                                 StatusBadge(item.region, MiuixTheme.colorScheme.primary)
                                             }
                                         }
-                                        Text(
+                                        NexoSingleLineText(
                                             text = buildString {
                                                 append("${item.keyCount} 个 Key")
                                                 if (item.keyPreview.isNotBlank()) append(" (${item.keyPreview})")
@@ -1442,8 +1443,6 @@ internal fun MagpieAccountsScreen(onBack: () -> Unit, onOpenProvider: (String) -
                                             },
                                             style = MiuixTheme.textStyles.footnote2,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     Switch(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tools
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -38,7 +39,6 @@ import io.github.mangi.nexo.ui.model.toolCardAction
 import io.github.mangi.nexo.ui.model.toolCardRequirement
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -84,11 +84,9 @@ internal fun ToolCard(
             NexoIconTile(iconForTool(tool.id), tone = NexoIconTone.TOOL,
                 accentColor = MiuixTheme.colorScheme.primary, size = 28.dp, glyphSize = 16.dp)
             Spacer(Modifier.width(8.dp))
-            Text(tool.title, Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(requirementText ?: actionText, Modifier.width(88.dp), style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantActions, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            NexoSingleLineText(tool.title, Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+            NexoSingleLineText(requirementText ?: actionText, Modifier.width(88.dp), style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantActions,)
             if (action != null) IconButton(onClick = { showDescription = true }) {
                 Icon(NexoIcons.Info, stringResource(R.string.ui_description_named, tool.title), Modifier.size(17.dp))
             }

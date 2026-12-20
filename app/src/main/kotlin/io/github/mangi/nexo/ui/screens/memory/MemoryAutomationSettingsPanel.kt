@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +19,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.components.NexoSettingsTabs
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.memory.*
 import io.github.mangi.nexo.agent.skill.SkillEvolution
@@ -254,12 +254,10 @@ internal fun MemoryAutomationSettingsPanel(
                         style = MiuixTheme.textStyles.body1,
                         color = if (masterOn) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = "$conditionSummary · 每 ${settings.intervalMinutes} 分钟",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(

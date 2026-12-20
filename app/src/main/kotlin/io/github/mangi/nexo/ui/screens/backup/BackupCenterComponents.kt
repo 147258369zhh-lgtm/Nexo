@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.backup
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import android.net.Uri
 import android.text.format.Formatter
@@ -123,19 +124,15 @@ internal fun EtaMigrationGuideCard(
         ) {
             NexoIconTile(NexoIcons.DriveFileMove, tone = NexoIconTone.SYSTEM, size = 34.dp, glyphSize = 18.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = "从 Eta 迁移",
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = "支持导入旧版 Eta 加密迁移包",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             NexoCompactAction(
@@ -167,12 +164,10 @@ internal fun BackupProgressBanner(context: Context, progress: NexoBackupProgress
         ) {
             InfiniteProgressIndicator(size = 22.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
+                NexoSingleLineText(
                     backupPhaseLabel(progress.phase),
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     summary,
@@ -207,12 +202,10 @@ internal fun BackupActionTile(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             ) {
                 if (busy) InfiniteProgressIndicator(size = 14.dp)
-                Text(
+                NexoSingleLineText(
                     caption,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -240,13 +233,11 @@ internal fun BackupGroup(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NexoIconTile(icon, tone = tone, size = 34.dp, glyphSize = 18.dp)
-                Text(
+                NexoSingleLineText(
                     title,
                     Modifier.weight(1f),
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 NexoStatusPill(status)
             }

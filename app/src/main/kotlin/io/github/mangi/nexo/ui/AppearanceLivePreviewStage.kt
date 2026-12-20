@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,7 +40,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextGeometricTransform
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.data.model.AppearanceDividerInset
@@ -317,21 +317,17 @@ private fun PreviewStageHeader(
                 .background(badgeBg)
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = "实时预览 · ${activeTab.label}",
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
+        NexoSingleLineText(
             text = lastAdjustedHint,
             modifier = Modifier.weight(1f),
             style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp),
             color = if (hasWallpaper) colors.onSurface.copy(alpha = 0.86f) else colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         NexoCompactAction(text = "重置", onClick = onResetAll)
         NexoCompactAction(
@@ -425,12 +421,10 @@ private fun MiniChatLivePreviewBody(
                     )
                     .padding(horizontal = bubblePadH, vertical = bubblePadV),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = "实时调整视觉质感 ✨",
                     style = MiuixTheme.textStyles.body2.copy(fontSize = bodySp, lineHeight = lineSp),
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -458,12 +452,10 @@ private fun MiniChatLivePreviewBody(
                 ),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = "色差 ${(appearance.surfaceContrastDelta * 100).roundToInt()}% · 气泡与字体实时同步生效",
                 style = MiuixTheme.textStyles.body2.copy(fontSize = bodySp, lineHeight = lineSp),
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -476,18 +468,17 @@ private fun MiniChatLivePreviewBody(
                         .background(colors.onSurface.copy(alpha = if (dark) 0.11f else 0.06f))
                         .padding(horizontal = 5.dp, vertical = 1.5.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = "style=\"${appearance.chatBubbleStyle}\"",
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontFamily = FontFamily.Monospace,
                             fontSize = codeSp,
                         ),
                         color = colors.primary,
-                        maxLines = 1,
                     )
                 }
                 if (appearance.chatShowReplyMetrics) {
-                    Text(
+                    NexoSingleLineText(
                         text = "1.2s · 48 tok/s",
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontSize = 9.5.sp,
@@ -497,7 +488,6 @@ private fun MiniChatLivePreviewBody(
                             textGeometricTransform = TextGeometricTransform(scaleX = 0.85f),
                         ),
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
             }
@@ -554,19 +544,15 @@ private fun MiniUiCraftAndControlsCard(
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = "$skinLabel · 外观与排版",
                     style = MiuixTheme.textStyles.title4.copy(fontSize = (11.5f * appearance.titleScaleMultiplier).coerceIn(10f, 14f).sp),
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = "圆角 ${(appearance.cornerRadiusScale * 100).roundToInt()}% · 透度 ${(appearance.glassOpacityMultiplier * 100).roundToInt()}%",
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.5.sp),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             // Live secondary accent dot + primary pill button
@@ -585,11 +571,10 @@ private fun MiniUiCraftAndControlsCard(
                         .clip(CircleShape)
                         .background(colors.secondary),
                 )
-                Text(
+                NexoSingleLineText(
                     text = "应用",
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
                     color = themeTokens.onAccent,
-                    maxLines = 1,
                 )
             }
             MiniLiveSwitch(
@@ -632,12 +617,10 @@ private fun MiniUiCraftAndControlsCard(
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = "输入框圆角与描边",
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.sp),
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             // Live mini slider track & thumb preview
@@ -684,11 +667,10 @@ private fun MiniUiCraftAndControlsCard(
                     .border(0.7.dp, colors.onSurface.copy(alpha = dialogBorderAlpha), RoundedCornerShape(dialogRadius))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = "缩放 ${(appearance.interfaceScale * 100).roundToInt()}%",
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
                     color = colors.onSurface,
-                    maxLines = 1,
                 )
             }
         }
@@ -755,14 +737,12 @@ private fun MiniPetAndWallpaperStrip(
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
+            NexoSingleLineText(
                 text = if (appearance.petMascotEnabled) "Nexo 伙伴已启用" else "Nexo 伙伴已关闭",
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            NexoSingleLineText(
                 text = if (!appearance.petMascotEnabled) {
                     "开启后在执行胶囊与弹窗中陪伴"
                 } else if (activePlaces.isEmpty()) {
@@ -772,8 +752,6 @@ private fun MiniPetAndWallpaperStrip(
                 },
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.5.sp),
                 color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Box(
@@ -782,11 +760,10 @@ private fun MiniPetAndWallpaperStrip(
                 .background(colors.primary.copy(alpha = if (dark) 0.22f else 0.12f))
                 .padding(horizontal = 7.dp, vertical = 3.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = wallpaperBadge,
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
                 color = colors.primary,
-                maxLines = 1,
             )
         }
     }

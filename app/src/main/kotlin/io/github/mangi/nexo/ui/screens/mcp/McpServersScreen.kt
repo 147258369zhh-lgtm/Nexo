@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.mcp.McpServersLoadState
 import io.github.mangi.nexo.agent.mcp.ConnectorCatalog
 import io.github.mangi.nexo.agent.mcp.ConnectorCatalogEntry
@@ -8,7 +9,6 @@ import io.github.mangi.nexo.agent.mcp.McpPresetServerIds
 import io.github.mangi.nexo.agent.mcp.McpWorkshopPreset
 import io.github.mangi.nexo.agent.mcp.McpWorkshopPresets
 import io.github.mangi.nexo.agent.mcp.StdioPresets
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -210,13 +210,13 @@ private fun McpServersContent(
                 val duplicateHint = if (imported.skippedDuplicates > 0) {
                     "；跳过 ${imported.skippedDuplicates} 个重复地址"
                 } else ""
-                Toast.makeText(
+                NexoNotice.show(
                     context,
                     "已导入 ${imported.imported} 个 MCP 连接$credentialHint$duplicateHint",
-                    Toast.LENGTH_LONG,
-                ).show()
+                    NexoNotice.LONG,
+                )
             }.onFailure {
-                Toast.makeText(context, it.message ?: "MCP 连接导入失败", Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, it.message ?: "MCP 连接导入失败", NexoNotice.LONG)
             }
         }
     }
@@ -232,14 +232,14 @@ private fun McpServersContent(
                 }
             }
             batchWorking = false
-            Toast.makeText(
+            NexoNotice.show(
                 context,
                 result.fold(
                     onSuccess = { "已导出 $it 个 MCP 连接，未包含任何令牌" },
                     onFailure = { it.message ?: "MCP 连接导出失败" },
                 ),
-                Toast.LENGTH_LONG,
-            ).show()
+                NexoNotice.LONG,
+            )
         }
     }
 
@@ -271,7 +271,7 @@ private fun McpServersContent(
                 if (mcpWorkshop.needsAuthorization(preset, saved)) onAuthorizePreset(saved.id)
                 else onOpenServer(saved.id)
             }.onFailure {
-                Toast.makeText(context, "未能添加预设，请重试", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "未能添加预设，请重试", NexoNotice.SHORT)
             }
         }
     }
@@ -522,11 +522,11 @@ private fun McpServersContent(
                             executionTarget = "android"
                             linuxBackend = McpExecutionProcess.activeLinuxBackendWireName(context)
                             error = null
-                            Toast.makeText(
+                            NexoNotice.show(
                                 context,
                                 resources.getString(R.string.mcp_server_added, it.tools.size),
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                                NexoNotice.SHORT,
+                            )
                             if (workshop) {
                                 showPresets = false
                                 onOpenServer(it.id)
@@ -612,7 +612,7 @@ internal fun McpServerDetailScreen(
                         id, parameters, io.github.zhh_lgtm.nexo.application.api.SettingsActorKind.LOCAL_USER, "mcp_settings")
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
-            } catch (_: Exception) { Toast.makeText(context, "设置未保存，请重试", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) { NexoNotice.show(context, "设置未保存，请重试", NexoNotice.SHORT)
             } finally { working = false }
         }
     }
@@ -679,14 +679,14 @@ internal fun McpServerDetailScreen(
                             val result = withContext(Dispatchers.IO) {
                                 runCatchingPreservingCancellation { McpServerManager.refresh(serverId) }
                             }
-                            Toast.makeText(
+                            NexoNotice.show(
                                 context,
                                 result.fold(
                                     onSuccess = { resources.getString(R.string.mcp_refreshed, it.tools.size) },
                                     onFailure = { it.message ?: resources.getString(R.string.mcp_refresh_failed) },
                                 ),
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                                NexoNotice.SHORT,
+                            )
                         } finally { working = false }
                     }
                 },
@@ -838,11 +838,11 @@ internal fun McpServerDetailScreen(
                                 try {
                                     val checked = McpServerManager.restartLocal(serverId)
                                     refreshServersKey++
-                                    Toast.makeText(context, "会话已重启，发现 ${checked.tools.size} 个工具", Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, "会话已重启，发现 ${checked.tools.size} 个工具", NexoNotice.SHORT)
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (failure: Exception) {
-                                    Toast.makeText(context, failure.message ?: "会话重启失败", Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, failure.message ?: "会话重启失败", NexoNotice.SHORT)
                                 } finally { working = false }
                             }
                         },
@@ -875,12 +875,12 @@ internal fun McpServerDetailScreen(
                             working = true
                             try {
                                 val checked = withContext(Dispatchers.IO) { McpServerManager.refresh(serverId) }
-                                if (workshop) Toast.makeText(context,
-                                    resources.getString(R.string.mcp_refreshed, checked.tools.size), Toast.LENGTH_SHORT).show()
+                                if (workshop) NexoNotice.show(context,
+                                    resources.getString(R.string.mcp_refreshed, checked.tools.size), NexoNotice.SHORT)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                Toast.makeText(context, failure.message ?: resources.getString(R.string.mcp_refresh_failed), Toast.LENGTH_SHORT).show()
+                                NexoNotice.show(context, failure.message ?: resources.getString(R.string.mcp_refresh_failed), NexoNotice.SHORT)
                             } finally { working = false }
                         }
                     },
@@ -920,7 +920,7 @@ internal fun McpServerDetailScreen(
                             checked = row.checked,
                             onCheckedChange = { enabled ->
                                 when (row.toggle(enabled)) {
-                                    McpToolToggle.RejectDuplicate -> Toast.makeText(context, "服务返回同名工具，请修正服务后刷新", Toast.LENGTH_LONG).show()
+                                    McpToolToggle.RejectDuplicate -> NexoNotice.show(context, "服务返回同名工具，请修正服务后刷新", NexoNotice.LONG)
                                     McpToolToggle.ConfirmEnable -> pendingRiskyTool = tool
                                     McpToolToggle.Apply -> changeSetting("settings.mcp_tool", org.json.JSONObject().put("serverId", serverId)
                                         .put("toolName", tool.name).put("enabled", enabled))
@@ -1130,7 +1130,7 @@ internal fun McpServerDetailScreen(
                         throw cancelled
                     } catch (failure: Exception) {
                         showDelete = false
-                        Toast.makeText(context, failure.message ?: "MCP 服务删除失败", Toast.LENGTH_LONG).show()
+                        NexoNotice.show(context, failure.message ?: "MCP 服务删除失败", NexoNotice.LONG)
                     }
                 }
             },

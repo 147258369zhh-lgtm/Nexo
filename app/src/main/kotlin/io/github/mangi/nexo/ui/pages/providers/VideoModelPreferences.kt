@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.application.capability.ModelSettingsOption
-import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +51,7 @@ internal fun VideoModelPreferences(text: List<ModelSettingsOption>, image: List<
                             scope.launch {
                                 try { CloudToolsSettingsRepository.setDefaultVideoModel(fromImage, bindings.getOrNull(index - 1)) }
                                 catch (cancelled: CancellationException) { throw cancelled }
-                                catch (_: Exception) { Toast.makeText(context, "未能保存视频模型，请重试", Toast.LENGTH_SHORT).show() }
+                                catch (_: Exception) { NexoNotice.show(context, "未能保存视频模型，请重试", NexoNotice.SHORT) }
                                 finally { saving = false }
                             }
                         }

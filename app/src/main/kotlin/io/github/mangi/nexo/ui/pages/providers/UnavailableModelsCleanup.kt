@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.application.model.UnavailableModelRef
 import io.github.mangi.nexo.application.model.unavailableProvidersSummary
 import androidx.compose.foundation.background
@@ -25,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +37,6 @@ import io.github.mangi.nexo.ui.components.NexoSculptedIcon
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonCornerRadius
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonMinHeight
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoOverlayDialog as OverlayDialog
 
@@ -90,13 +89,11 @@ internal fun DestructiveCompactAction(
         if (icon != null) {
             NexoSculptedIcon(icon = icon, contentDescription = null, size = 16.dp, tint = errorColor)
         }
-        Text(
+        NexoSingleLineText(
             text = text,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, lineHeight = 18.sp),
             fontWeight = FontWeight.Medium,
             color = errorColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -130,14 +127,12 @@ internal fun UnavailableModelsBanner(
                 .clip(CircleShape)
                 .background(errorColor),
         )
-        Text(
+        NexoSingleLineText(
             text = "检测到 $count 个不可用模型",
             modifier = Modifier.weight(1f),
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         DestructiveCompactAction(
             text = if (busy) "删除中…" else "一键删除",

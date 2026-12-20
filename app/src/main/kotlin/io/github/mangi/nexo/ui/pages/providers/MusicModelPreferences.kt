@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.application.capability.ModelSettingsOption
-import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,7 +54,7 @@ internal fun MusicModelPreferences(entries: List<ModelSettingsOption>) {
                         scope.launch {
                             try { CloudToolsSettingsRepository.setDefaultMusicModel(bindings.getOrNull(index - 1)) }
                             catch (error: CancellationException) { throw error }
-                            catch (_: Exception) { Toast.makeText(context, R.string.provider_music_save_failed, Toast.LENGTH_SHORT).show() }
+                            catch (_: Exception) { NexoNotice.show(context, R.string.provider_music_save_failed, NexoNotice.SHORT) }
                             finally { saving = false }
                         }
                     }

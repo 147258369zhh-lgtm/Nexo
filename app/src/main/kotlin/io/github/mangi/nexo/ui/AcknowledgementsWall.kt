@@ -1,9 +1,9 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -89,7 +89,7 @@ internal fun AcknowledgementsWall(onBack: () -> Unit) {
     EntryBackHandler(onBack = back)
     fun open(p: WallProject) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${p.repo}"))) }
-            .onFailure { Toast.makeText(context, R.string.about_wall_unavailable, Toast.LENGTH_SHORT).show() }
+            .onFailure { NexoNotice.show(context, R.string.about_wall_unavailable, NexoNotice.SHORT) }
     }
     if (project != null) {
         val fallback = stringResource(R.string.about_wall_unavailable)

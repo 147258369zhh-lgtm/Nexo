@@ -173,7 +173,7 @@ private fun ImageSkeletonPlaceholder(
     borderColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
 ) {
-    val alphaState = if (io.github.mangi.nexo.ui.components.rememberIsForegroundAnimationActive()) {
+    val alphaState = if (io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive()) {
         val transition = rememberInfiniteTransition(label = "img_skeleton")
         transition.animateFloat(
             initialValue = 0.42f,

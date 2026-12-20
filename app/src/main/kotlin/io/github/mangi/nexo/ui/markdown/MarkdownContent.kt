@@ -2,6 +2,8 @@
 
 package io.github.mangi.nexo.ui.markdown
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.graphics.Paint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,7 +72,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextMotion
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -358,7 +359,7 @@ internal fun MarkdownText(
                 contents[id] = InlineTextContent(
                     Placeholder(with(density) { fbWidth.toSp() }, with(density) { (basePixels * 1.32f).toSp() }, PlaceholderVerticalAlign.TextCenter),
                 ) {
-                    Text(text = fallbackUnicode, style = resolvedStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    NexoSingleLineText(text = fallbackUnicode, style = resolvedStyle)
                 }
             }
             return@forEach
@@ -495,12 +496,10 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .padding(start = 14.dp * style.codePaddingScale, end = 4.dp * style.codePaddingScale, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            NexoSingleLineText(
                 text = block.language ?: stringResource(R.string.markdown_code_block),
                 style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
                 color = style.secondaryColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (acceptsArtworkPreview) {
@@ -508,7 +507,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                     actions.launch {
                         previewOpening = true
                         try { NexoWebArtworkActivity.openSource(context, block.text.text, block.language) }
-                        catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; android.widget.Toast.makeText(context, "作品暂不可预览", android.widget.Toast.LENGTH_SHORT).show() }
+                        catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; NexoNotice.show(context, "作品暂不可预览", NexoNotice.SHORT) }
                         finally { previewOpening = false }
                     }
                 })

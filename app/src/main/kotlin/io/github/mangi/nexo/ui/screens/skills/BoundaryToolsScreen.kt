@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.skills
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.overlay.toolDisplayName
@@ -459,11 +459,9 @@ internal fun LazyListScope.customizableToolPermissionsContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     NexoIconTile(icon = category.icon, tone = category.tone)
-                    Text(
+                    NexoSingleLineText(
                         text = category.title,
                         style = MiuixTheme.textStyles.body1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     NexoStatusPill(

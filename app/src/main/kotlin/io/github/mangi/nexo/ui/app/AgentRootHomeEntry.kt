@@ -1,10 +1,10 @@
 package io.github.mangi.nexo.ui.app
 
-import io.github.mangi.nexo.ui.components.ReportNexoMotionBlock
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -288,7 +288,7 @@ private fun dispatchAgentHomeAction(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            Toast.makeText(context, R.string.chat_create_automation_failed, Toast.LENGTH_SHORT).show()
+                            NexoNotice.show(context, R.string.chat_create_automation_failed, NexoNotice.SHORT)
                         } finally {
                             controller.preparingConversationTask = false
                         }

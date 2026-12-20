@@ -1,6 +1,6 @@
 package io.github.mangi.nexo.ui
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,7 +42,7 @@ internal fun LanguageAndGesturesScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, saveFailedMessage, Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, saveFailedMessage, NexoNotice.SHORT)
             }
         }
     }

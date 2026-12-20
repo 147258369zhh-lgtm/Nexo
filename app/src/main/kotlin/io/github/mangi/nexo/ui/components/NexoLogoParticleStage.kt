@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
 import android.graphics.Path as AndroidPath
 import android.graphics.PathMeasure
 import android.graphics.RectF

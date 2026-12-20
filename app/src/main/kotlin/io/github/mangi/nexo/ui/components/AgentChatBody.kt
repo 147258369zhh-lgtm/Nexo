@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +44,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.mangi.nexo.R
 import kotlinx.coroutines.flow.map
@@ -1009,12 +1010,10 @@ private fun AgentNewConversationPill(
                     tint = colors.primary,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
+                NexoSingleLineText(
                     text = stringResource(R.string.action_new_conversation_pill),
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -859,12 +860,10 @@ private fun ModelOverrideRow(
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
             )
-            Text(
+            NexoSingleLineText(
                 text = selected?.let { (if (automatic) "自动 · " else "指定 · ") + it.label } ?: "暂未分配可用模型",
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (automatic) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(

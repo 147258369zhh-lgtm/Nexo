@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.chat
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -388,11 +389,10 @@ fun ChatContextBudgetDialog(
                                             style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                                             color = colors.onSurface,
                                         )
-                                        Text(
+                                        NexoSingleLineText(
                                             text = compactionLabel,
                                             style = MiuixTheme.textStyles.footnote2,
                                             color = if (compactionBinding != null) accent else colors.onSurfaceVariantSummary,
-                                            maxLines = 1,
                                         )
                                     }
                                     Text(
@@ -435,7 +435,7 @@ fun ChatContextBudgetDialog(
                                                         .padding(horizontal = 9.dp, vertical = 6.dp),
                                                 ) {
                                                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(provider.name, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
+                                                        NexoSingleLineText(provider.name, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface, modifier = Modifier.weight(1f))
                                                         Text("${provider.models.size}", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                                                     }
                                                 }
@@ -467,11 +467,10 @@ fun ChatContextBudgetDialog(
                                                         }
                                                         .padding(horizontal = 9.dp, vertical = 6.dp),
                                                 ) {
-                                                    Text(
+                                                    NexoSingleLineText(
                                                         text = model.displayName,
                                                         style = MiuixTheme.textStyles.footnote1,
                                                         color = if (isCurrentModel) accent else colors.onSurface,
-                                                        maxLines = 1,
                                                     )
                                                 }
                                             }
@@ -606,7 +605,7 @@ private fun CompactionMultiSegmentTimelineCard(
                     style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
                 )
-                Text(
+                NexoSingleLineText(
                     text = when {
                         historySize < 2 -> "当前历史消息不足，将自动处理"
                         segments.isEmpty() -> "自动模式 · 点右侧 + 添加精确压缩段"
@@ -614,7 +613,6 @@ private fun CompactionMultiSegmentTimelineCard(
                     },
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (segments.isNotEmpty()) accent else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
             // 最右侧小 + 号按钮：每次点击新增一段压缩范围

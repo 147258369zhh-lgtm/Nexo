@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -101,12 +103,10 @@ internal fun NexoPausedRunBanner(onResume: () -> Unit, modifier: Modifier = Modi
                     style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
                 )
-                Text(
+                NexoSingleLineText(
                     text = "已保留当前进度，点击继续恢复执行",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Box(
@@ -278,11 +278,10 @@ internal fun NexoWorkflowStatusCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = cardTitle,
                         style = type.footnote1.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
-                        maxLines = 1,
                     )
                     if (!checklist && steps.isNotEmpty()) {
                         Text(
@@ -292,12 +291,10 @@ internal fun NexoWorkflowStatusCard(
                         )
                     }
                 }
-                Text(
+                NexoSingleLineText(
                     text = subtitle,
                     style = type.footnote2,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             NexoStatusPill(text = statusLabel, tone = statusTone)

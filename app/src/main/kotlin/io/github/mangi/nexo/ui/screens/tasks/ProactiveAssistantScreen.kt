@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -685,12 +686,10 @@ private fun MuseProposalCard(
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NexoStatusPill(text = category.label, tone = tone)
-                Text(
+                NexoSingleLineText(
                     text = copy.sourceLabel,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(

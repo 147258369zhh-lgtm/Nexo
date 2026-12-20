@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.skills
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -197,13 +198,11 @@ internal fun SkillSwitchRow(
                     tint = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
                 )
             }
-            Text(
+            NexoSingleLineText(
                 text = skill.name,
                 fontSize = MiuixTheme.textStyles.headline1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Text(
@@ -214,7 +213,7 @@ internal fun SkillSwitchRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
-        Text(
+        NexoSingleLineText(
             text = metadata,
             style = MiuixTheme.textStyles.footnote2,
             color = if (enabled) {
@@ -222,11 +221,9 @@ internal fun SkillSwitchRow(
             } else {
                 MiuixTheme.colorScheme.disabledOnSecondaryVariant
             },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 5.dp),
         )
-        Text(
+        NexoSingleLineText(
             text = usageLabel,
             style = MiuixTheme.textStyles.footnote2,
             color = if (enabled) {
@@ -234,8 +231,6 @@ internal fun SkillSwitchRow(
             } else {
                 MiuixTheme.colorScheme.disabledOnSecondaryVariant
             },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
         reviewLabel?.let { label ->
@@ -247,12 +242,10 @@ internal fun SkillSwitchRow(
                     tint = if (enabled) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
                 )
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(
+                NexoSingleLineText(
                     text = label,
                     style = MiuixTheme.textStyles.footnote1,
                     color = if (enabled) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

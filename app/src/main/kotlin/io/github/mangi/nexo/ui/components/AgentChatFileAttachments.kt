@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -457,15 +458,13 @@ private fun AttachmentQuickTile(
                 tint = accent,
             )
         }
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             ),
             color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
     }
@@ -491,13 +490,11 @@ private fun AttachmentPopupSubHeader(title: String, onBack: () -> Unit) {
             modifier = Modifier.size(18.dp),
             tint = colors.onSurfaceVariantSummary,
         )
-        Text(
+        NexoSingleLineText(
             text = title,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -649,13 +646,11 @@ internal fun PendingFileReferenceStrip(
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.primary,
                 )
-                Text(
+                NexoSingleLineText(
                     text = reference.displayName +
                         if (reference.kind == AgentFileReferenceKind.Directory) "/" else "",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Box(
@@ -762,13 +757,11 @@ internal fun SentFileReferenceFlow(
                     modifier = Modifier.size(17.dp),
                     tint = MiuixTheme.colorScheme.primary,
                 )
-                Text(
+                NexoSingleLineText(
                     text = reference.displayName +
                         if (reference.kind == AgentFileReferenceKind.Directory) "/" else "",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

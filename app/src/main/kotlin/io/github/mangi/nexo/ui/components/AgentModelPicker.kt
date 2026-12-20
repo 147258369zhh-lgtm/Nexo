@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoDialogKind
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,13 +44,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
-import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.model.AgentModelOptionUi
 import io.github.mangi.nexo.ui.model.AgentModelPickerUiState
 import kotlinx.coroutines.delay
@@ -56,7 +56,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import io.github.mangi.nexo.ui.components.NexoOverlayBottomSheet as OverlayBottomSheet
 
 internal fun AgentModelOptionUi.compactWorkBuddyLogo(): Int? {
     val route = modelId.substringBefore('/', "").substringBefore('@')
@@ -90,11 +89,11 @@ internal fun AgentModelPickerButton(
         if (!enabled) showSheet = false
     }
     val currentModel = selected?.let { opt ->
-        listOfNotNull(opt.upstreamProviderName, opt.displayName).joinToString(" · ")
+        listOfNotNull(opt.providerName, opt.upstreamProviderName, opt.displayName).filter { it.isNotBlank() }.distinct().joinToString(" · ")
     } ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
     val compactLogo = remember(selected) { selected?.compactWorkBuddyLogo() }
-    val upstreamTag = selected?.upstreamProviderName?.takeIf { compactLogo == null && it.isNotBlank() }
+    val upstreamTag = selected?.let { currentModel }
     Box(modifier = modifier) {
         if (upstreamTag != null) {
             val pillInteraction = rememberNexoInteractionSource()
@@ -122,18 +121,18 @@ internal fun AgentModelPickerButton(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 ModelBrandMark(
-                    modelId = selected.modelId,
-                    sourceType = selected.providerSourceType,
+                    modelId = selected?.modelId,
+                    sourceType = selected?.providerSourceType,
                     size = ComposerActionGlyphSize - 2.dp,
+                    logoOverride = compactLogo,
                 )
-                Text(
+                NexoSingleLineText(
                     text = upstreamTag,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 84.dp),
+                    active = true,
+                    modifier = Modifier.widthIn(max = 160.dp),
                 )
             }
         } else {
@@ -158,17 +157,9 @@ internal fun AgentModelPickerButton(
             }
         }
 
-        val tokens = LocalNexoDesignTokens.current
-        val glass = tokens.skin.isGlass
-        val sheetBg = if (glass) null else MiuixTheme.colorScheme.surface.copy(alpha = 0.96f)
-        OverlayBottomSheet(
-            show = showSheet,
-            title = null,
+        if (showSheet) NexoFloatingDialog(
             onDismissRequest = { showSheet = false },
-            insideMargin = DpSize(16.dp, 0.dp),
-            cornerRadius = 28.dp,
-            backgroundColor = sheetBg,
-            dragHandleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.24f),
+            kind = NexoDialogKind.ModelPicker,
         ) {
             key(sheetSession) {
                 ModelSheetContent(
@@ -246,14 +237,13 @@ private fun ModelSheetContent(
                     text = stringResource(R.string.model_picker_title),
                     style = MiuixTheme.textStyles.title3,
                 )
-                Text(
+                NexoSingleLineText(
                     text = state.selectedModel?.let {
-                        listOfNotNull(it.providerName, it.upstreamProviderName, it.displayName).joinToString(" · ")
+                        listOfNotNull(it.providerName, it.upstreamProviderName, it.displayName).filter { name -> name.isNotBlank() }.distinct().joinToString(" · ")
                     } ?: stringResource(R.string.model_not_selected),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    active = true,
                 )
             }
             IconButton(

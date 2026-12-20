@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.zhh_lgtm.nexo.metrics.AgentActivityDay
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricStatus
 import io.github.zhh_lgtm.nexo.metrics.AgentMetricsActivity
@@ -141,9 +142,9 @@ private fun HeroSubMetricCell(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(6.dp).background(accent, CircleShape))
-            Text(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
+            NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
         }
-        Text(
+        NexoSingleLineText(
             value,
             style = MiuixTheme.textStyles.body1.copy(
                 fontSize = if (value.length > 12) 15.sp else 18.sp,
@@ -152,15 +153,11 @@ private fun HeroSubMetricCell(
             ),
             fontWeight = FontWeight.Bold,
             color = colors.onSurface,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
-        Text(
+        NexoSingleLineText(
             detail,
             style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -412,10 +409,9 @@ private fun MetricTile(stat: MetricStat, accent: Color, modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NexoIconTile(stat.icon, tone = io.github.mangi.nexo.ui.components.NexoIconTone.MODEL,
                         accentColor = accent, size = 26.dp, glyphSize = 15.dp)
-                    Text(stat.label, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    NexoSingleLineText(stat.label, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
                 }
-                Text(
+                NexoSingleLineText(
                     stat.value,
                     style = MiuixTheme.textStyles.body1.copy(
                         fontSize = if (stat.value.length > 10) 17.sp else 20.sp,
@@ -423,16 +419,12 @@ private fun MetricTile(stat: MetricStat, accent: Color, modifier: Modifier) {
                         fontFeatureSettings = "tnum",
                     ),
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            NexoSingleLineText(
                 stat.detail,
                 style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                 color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -499,8 +491,7 @@ internal fun AgentMetricDistributionCard(
                         visible.take(3).forEachIndexed { index, row ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(7.dp).background(palette[index % palette.size], CircleShape))
-                                Text(row.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                NexoSingleLineText(row.label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1)
                                 Text("${((row.value ?: 0L).toDouble() / total.coerceAtLeast(1) * 100).toInt()}%", style = MiuixTheme.textStyles.footnote2)
                             }
                         }
@@ -516,8 +507,8 @@ internal fun AgentMetricDistributionCard(
                         ) {
                             Box(Modifier.size(8.dp).background(palette[index % palette.size], CircleShape))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(item.label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, maxLines = 1)
-                                if (item.detail.isNotBlank()) Text(item.detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
+                                NexoSingleLineText(item.label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                if (item.detail.isNotBlank()) NexoSingleLineText(item.detail, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("${(item.value ?: 0L) * 100 / total.coerceAtLeast(1)}%", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.SemiBold)
@@ -575,14 +566,13 @@ internal fun AgentRunMetricsCard(
                     )
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(record.modelName.ifBlank { providerName.ifBlank { record.modelId } }, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(
+                    NexoSingleLineText(record.modelName.ifBlank { providerName.ifBlank { record.modelId } }, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    NexoSingleLineText(
                         "${metricSourceLabel(record.source)} · ${providerName.ifBlank { record.providerId }} · " +
                             (startedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }
                                 ?: stringResource(R.string.metrics_time_unknown)),
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -615,19 +605,15 @@ private fun RunMetricCell(label: String, value: String, modifier: Modifier = Mod
         modifier.background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = .48f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             value,
             style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
-        Text(
+        NexoSingleLineText(
             label,
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -679,13 +665,12 @@ internal fun AgentActivityCalendar(days: List<AgentActivityDay>, selected: Local
             NexoSegmentedTabs(tabs = listOf("运行", "Token"), selectedTabIndex = mode, onTabSelected = { mode = it })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 weekdayLabels.forEach { label ->
-                    Text(
+                    NexoSingleLineText(
                         label,
                         Modifier.weight(1f),
                         style = MiuixTheme.textStyles.footnote2,
                         textAlign = TextAlign.Center,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
                     )
                 }
             }
@@ -718,12 +703,11 @@ internal fun AgentActivityCalendar(days: List<AgentActivityDay>, selected: Local
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 if (day != null) {
-                                    Text(day.date.dayOfMonth.toString(), style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, maxLines = 1)
-                                    Text(
+                                    NexoSingleLineText(day.date.dayOfMonth.toString(), style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                    NexoSingleLineText(
                                         if (mode == 0) "${day.runs}次" else day.tokens?.let(::compactMetric) ?: "—",
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = if (day.runs == 0) colors.onSurfaceVariantSummary else colors.onSurface,
-                                        maxLines = 1,
                                     )
                                 }
                             }

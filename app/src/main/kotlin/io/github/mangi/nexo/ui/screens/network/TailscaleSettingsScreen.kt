@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.network
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.app.Activity
 import android.content.ClipData
 import android.content.Context
@@ -8,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -103,11 +104,11 @@ internal fun TailscaleSettingsScreen(
             pendingBrowserLogin = false
         } else if (snapshot.state == TailscaleConnectionState.ERROR) {
             pendingBrowserLogin = false
-            Toast.makeText(
+            NexoNotice.show(
                 context,
                 snapshot.lastError?.takeIf(String::isNotBlank) ?: "Tailscale 启动失败，请重试",
-                Toast.LENGTH_LONG,
-            ).show()
+                NexoNotice.LONG,
+            )
         }
     }
     LaunchedEffect(pendingBrowserLogin) {
@@ -117,7 +118,7 @@ internal fun TailscaleSettingsScreen(
             pendingBrowserLogin = false
             val reason = snapshot.lastError?.takeIf(String::isNotBlank)
                 ?: "获取浏览器授权链接超时，请检查网络后重试"
-            Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+            NexoNotice.show(context, reason, NexoNotice.LONG)
         }
     }
 
@@ -125,7 +126,7 @@ internal fun TailscaleSettingsScreen(
         if (text.isBlank()) return
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
-            Toast.makeText(context, "已复制 $label", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "已复制 $label", NexoNotice.SHORT)
         }
     }
 
@@ -262,7 +263,7 @@ internal fun TailscaleSettingsScreen(
         errorMessage = configError,
         onClearAuthKey = {
             manager.clearAuthKey()
-            Toast.makeText(context, "已清除加密保存的 AuthKey", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "已清除加密保存的 AuthKey", NexoNotice.SHORT)
         },
         onDismiss = { showConfigDialog = false },
         onSave = {
@@ -281,7 +282,7 @@ internal fun TailscaleSettingsScreen(
                 manager.updateSettings { it.copy(hostname = hostnameDraft, controlUrl = trimmedUrl) }
             }.onSuccess {
                 showConfigDialog = false
-                Toast.makeText(context, "Tailscale 配置已保存", Toast.LENGTH_SHORT).show()
+                NexoNotice.show(context, "Tailscale 配置已保存", NexoNotice.SHORT)
             }.onFailure { err -> configError = err.message ?: "保存配置失败" }
         },
     )
@@ -315,12 +316,10 @@ private fun TailscaleHeroStatusCard(
                     glyphSize = 22.dp,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = settings.hostname,
                         style = MiuixTheme.textStyles.headline1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     val lastError = snapshot.lastError
                     if (snapshot.state != TailscaleConnectionState.CONNECTED && !lastError.isNullOrBlank()) {
@@ -332,12 +331,10 @@ private fun TailscaleHeroStatusCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } else if (snapshot.state == TailscaleConnectionState.CONNECTED && snapshot.socksPort > 0) {
-                        Text(
+                        NexoSingleLineText(
                             text = "SOCKS5:${snapshot.socksPort} · HTTP:${snapshot.httpPort}",
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -373,13 +370,11 @@ private fun CopyableInfoRow(label: String, value: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(
+        NexoSingleLineText(
             text = value,
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Icon(NexoIcons.ContentCopy, contentDescription = "复制", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
     }
@@ -450,11 +445,9 @@ private fun TailscalePeersCard(peers: List<TailscalePeer>, onCopyIp: (String) ->
                 ) {
                     NexoIconTile(NexoIcons.Devices, tone = if (peer.online) NexoIconTone.SYSTEM else NexoIconTone.MODEL)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             text = peer.name.ifBlank { peer.ip },
                             style = MiuixTheme.textStyles.main,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         if (peer.ip.isNotBlank()) {
                             Text(peer.ip, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -540,7 +533,7 @@ private fun statusLabelAndTone(state: TailscaleConnectionState): Pair<String, Ne
 private fun openTailscaleLoginUrl(context: Context, rawUrl: String) {
     val trimmed = rawUrl.trim()
     if (!trimmed.startsWith("https://", true) && !trimmed.startsWith("http://", true)) {
-        Toast.makeText(context, "登录链接格式无效", Toast.LENGTH_SHORT).show()
+        NexoNotice.show(context, "登录链接格式无效", NexoNotice.SHORT)
         return
     }
     val view = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -564,6 +557,6 @@ private fun openTailscaleLoginUrl(context: Context, rawUrl: String) {
         if (runCatching { context.startActivity(customTab) }.isSuccess) return
     }
     runCatching { context.startActivity(view) }.onFailure {
-        Toast.makeText(context, "未找到可用的浏览器应用", Toast.LENGTH_SHORT).show()
+        NexoNotice.show(context, "未找到可用的浏览器应用", NexoNotice.SHORT)
     }
 }

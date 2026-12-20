@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
-import android.widget.Toast
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -156,11 +157,11 @@ internal fun MeetingRoomRenameDialog(
                         }.onSuccess {
                             onDismiss()
                         }.onFailure { error ->
-                            Toast.makeText(
+                            NexoNotice.show(
                                 context,
                                 "重命名失败：${error.message ?: "未知错误"}",
-                                Toast.LENGTH_LONG,
-                            ).show()
+                                NexoNotice.LONG,
+                            )
                         }
                     }
                 },
@@ -197,11 +198,11 @@ internal fun MeetingRoomDeleteDialog(
                     }.onSuccess {
                         onDeleted()
                     }.onFailure { error ->
-                        Toast.makeText(
+                        NexoNotice.show(
                             context,
                             "删除失败：${error.message ?: "未知错误"}",
-                            Toast.LENGTH_LONG,
-                        ).show()
+                            NexoNotice.LONG,
+                        )
                     }
                 }
             },
@@ -489,12 +490,10 @@ internal fun EditorModelRow(
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
             )
-            Text(
+            NexoSingleLineText(
                 text = selected?.let { "指定 · ${it.label}" } ?: "自动选择 · Profile / 全局默认",
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (selected == null) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -149,11 +150,10 @@ internal fun CompactDigestTimeWheelDialog(
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = label,
                             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
                             color = if (selected) accent else colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -362,7 +362,7 @@ internal fun DigestCustomTopicsDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(topic, style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            NexoSingleLineText(topic, style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium), color = accent)
                             Icon(NexoIcons.Close, contentDescription = "移除主题", tint = accent, modifier = Modifier.size(14.dp))
                         }
                     }

@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.chat
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -27,14 +28,13 @@ fun ChatReferences(references: List<ChatReference>, onOpen: (String) -> Unit, mo
         .clickable { expanded = true }.background(colors.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 8.dp),
         style = MiuixTheme.textStyles.footnote1, color = colors.primary)
     if (expanded) {
-        Dialog(onDismissRequest = { expanded = false }) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
-                .heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(14.dp)) {
+        NexoFloatingDialog(onDismissRequest = { expanded = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text("参考来源", style = MiuixTheme.textStyles.body2, color = colors.onSurface)
                 references.forEach { reference ->
                     Column(Modifier.fillMaxWidth().clickable { onOpen(reference.url) }.padding(vertical = 10.dp)) {
                         Text(reference.title, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(reference.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NexoSingleLineText(reference.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -49,7 +49,7 @@ fun ChatArtworkCard(type: String, title: String, version: String, onOpen: () -> 
         .clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NexoSingleLineText(title, style = MiuixTheme.textStyles.footnote1, color = colors.onSurface)
             Text("$type · $version", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
         }
         Text("打开", style = MiuixTheme.textStyles.footnote1, color = colors.primary)

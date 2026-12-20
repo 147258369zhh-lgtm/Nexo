@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.pages.providers
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +75,7 @@ internal fun MagpieHeroGatewayCard(
     onOpenGatewayDetail: (() -> Unit)?,
 ) {
     val colors = MiuixTheme.colorScheme
-    val dotAlphaState = if (online && io.github.mangi.nexo.ui.components.rememberIsForegroundAnimationActive()) {
+    val dotAlphaState = if (online && io.github.zhh_lgtm.nexo.ui.foundation.rememberIsForegroundAnimationActive()) {
         val pulseTransition = rememberInfiniteTransition(label = "magpie-dot")
         pulseTransition.animateFloat(
             initialValue = 0.45f,
@@ -201,7 +201,7 @@ private fun HeroKpiPill(label: String, value: String, modifier: Modifier = Modif
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = colors.onSurface)
-        Text(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
+        NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
     }
 }
 
@@ -244,19 +244,15 @@ internal fun MagpieBrandRow(
                 cornerRadius = 10.dp,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                NexoSingleLineText(
                     text = title,
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                NexoSingleLineText(
                     text = subtitle,
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
@@ -287,13 +283,12 @@ internal fun StatusBadge(text: String, accent: Color) {
             .background(accent.copy(alpha = 0.12f))
             .padding(horizontal = 7.dp, vertical = 2.5.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = text,
             fontSize = 11.sp,
             lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = accent,
-            maxLines = 1,
         )
     }
 }
@@ -382,21 +377,17 @@ internal fun MagpieRoutingAndCheckinCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = "多号并行路由与签到",
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = lastCheckinSummary
                             ?: checkinDay?.takeIf { it.isNotBlank() }?.let { "北京时间 $it · 同平台多号并行调度" }
                             ?: "支持同平台多号并发与每日签到",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 NexoCompactAction(
@@ -459,12 +450,10 @@ internal fun MagpieRoutingAndCheckinCard(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("会话粘性路由", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(
+                    NexoSingleLineText(
                         "同对话优先复号 · 限流自动切换",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(
@@ -482,12 +471,10 @@ internal fun MagpieRoutingAndCheckinCard(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("每日 09:05 自动签到", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(
+                    NexoSingleLineText(
                         "北京时间每日一次，自动防重",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(
@@ -503,12 +490,10 @@ internal fun MagpieRoutingAndCheckinCard(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("WorkBuddy 成长任务", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(
+                    NexoSingleLineText(
                         "签到时顺带领取每日任务积分（默认关）",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Switch(
@@ -621,12 +606,10 @@ internal fun MagpiePoolAccountRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = platformTitle,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
@@ -649,12 +632,11 @@ internal fun MagpiePoolAccountRow(
                         .clickable(enabled = account.enabled && !checkinBusy, onClick = onCheckin)
                         .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         text = checkinButtonLabel,
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                         fontWeight = FontWeight.SemiBold,
                         color = checkinTint.copy(alpha = if (account.enabled) 1f else 0.58f),
-                        maxLines = 1,
                     )
                 }
             }
@@ -670,13 +652,14 @@ internal fun MagpiePoolAccountRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
+                io.github.zhh_lgtm.nexo.ui.foundation.NexoNumberColumn(
                     text = quotaText,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = if (quotaCard?.primaryLabel?.isNotBlank() == true) FontWeight.Medium else FontWeight.Normal,
+                    modifier = Modifier.align(Alignment.End),
+                    width = 156.dp,
+                    style = MiuixTheme.textStyles.footnote2.copy(
+                        fontWeight = if (quotaCard?.primaryLabel?.isNotBlank() == true) FontWeight.Medium else FontWeight.Normal,
+                    ),
                     color = quotaColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (usedRatio != null) {
                     val barColor = when {

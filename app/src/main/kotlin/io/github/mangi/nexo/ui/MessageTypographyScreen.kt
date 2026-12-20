@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -39,7 +40,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.data.model.MessageFont
@@ -200,19 +200,15 @@ internal fun MessageTypographyScreen(onBack: () -> Unit) {
                 ) {
                     NexoIconTile(icon = NexoIcons.Tune, tone = NexoIconTone.TOOL)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             text = "Markdown 细节微调",
                             style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = if (expandMarkdownDetails) "收起" else "20 项排版微调",
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Box(
@@ -348,12 +344,10 @@ private fun TypographyLivePreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = if (saveFailure) "实时预览 · 尚未保存" else "实时预览",
                     modifier = Modifier.weight(1f),
                     style = MiuixTheme.textStyles.footnote1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (saveFailure) NexoCompactAction("重试", onClick = onRetry)
                 NexoCompactAction(stringResource(R.string.message_typography_reset), onClick = onReset)

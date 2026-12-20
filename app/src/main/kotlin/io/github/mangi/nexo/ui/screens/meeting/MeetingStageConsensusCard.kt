@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -125,23 +126,20 @@ internal fun MeetingStageConsensusCard(
                     )
                     .padding(horizontal = 9.dp, vertical = 3.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = consensus.phasePill,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = toneColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            NexoSingleLineText(
                 text = consensus.progressCounter,
                 style = MiuixTheme.textStyles.footnote2.copy(
                     fontFeatureSettings = "tnum",
                     fontWeight = FontWeight.Medium,
                 ),
                 color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
             if (state.isRunning) {
@@ -281,12 +279,10 @@ internal fun MeetingStageConsensusCard(
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = consensus.consensusHeadline.orEmpty(),
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
@@ -368,12 +364,10 @@ internal fun MeetingStageConsensusCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = speakerHint,
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -430,12 +424,11 @@ private fun ParticipantChip(
             size = 20.dp,
         )
         Spacer(Modifier.width(6.dp))
-        Text(
+        NexoSingleLineText(
             text = participant.displayName,
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = if (selected || isHost) FontWeight.SemiBold else FontWeight.Normal,
             color = foreground,
-            maxLines = 1,
         )
         if (isHost) {
             Text(

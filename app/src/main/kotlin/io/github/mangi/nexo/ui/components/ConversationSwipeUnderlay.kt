@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,7 +33,6 @@ import io.github.mangi.nexo.ui.model.ConversationFolderUi
 import io.github.mangi.nexo.ui.model.ConversationSummaryUi
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -165,12 +165,10 @@ internal fun BoxScope.ConversationSwipeUnderlay(
                     modifier = Modifier.size(iconSize),
                     tint = contentColor,
                 )
-                Text(
+                NexoSingleLineText(
                     text = label,
                     style = MiuixTheme.textStyles.footnote1,
                     color = contentColor,
-                    maxLines = 1,
-                    softWrap = false,
                 )
             }
         }

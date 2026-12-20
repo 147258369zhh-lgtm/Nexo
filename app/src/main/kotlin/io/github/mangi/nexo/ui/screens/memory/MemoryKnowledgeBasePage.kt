@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.net.Uri
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -529,7 +530,7 @@ internal fun MemoryKnowledgeBaseScreen(
                     NexoSettingsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(primary, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                NexoSingleLineText(primary, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                                 if (summary.isNotBlank()) {
                                     Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
@@ -735,20 +736,16 @@ private fun KnowledgeSearchResultCard(hit: KnowledgeSearchHit, onClick: () -> Un
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 hit.documentTitle,
                 style = MiuixTheme.textStyles.body1,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (hit.heading.isNotBlank()) {
-                Text(
+                NexoSingleLineText(
                     hit.heading,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -758,12 +755,10 @@ private fun KnowledgeSearchResultCard(hit: KnowledgeSearchHit, onClick: () -> Un
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            NexoSingleLineText(
                 "相关片段 · 第 ${hit.chunkIndex + 1} 段",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -776,8 +771,8 @@ private fun KnowledgeOverviewMetric(value: String, label: String, modifier: Modi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        Text(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+        NexoSingleLineText(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+        NexoSingleLineText(label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 

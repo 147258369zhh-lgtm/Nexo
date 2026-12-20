@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.prompt
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.mangi.nexo.agent.prompt.inspectPromptImportUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -695,12 +696,11 @@ private fun PromptFamilyFilterStrip(
                     .clickable { onSelect(id) }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = label,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) scheme.primary else scheme.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
         }
@@ -863,12 +863,10 @@ private fun PromptTemplateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     "$stages · ${template.blocks.size} 条指令 · $boundCount 处应用",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onExport, minWidth = 34.dp, minHeight = 34.dp) {

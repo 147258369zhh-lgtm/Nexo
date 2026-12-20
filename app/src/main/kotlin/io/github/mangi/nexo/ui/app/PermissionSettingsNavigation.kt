@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -7,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -280,7 +280,7 @@ internal suspend fun openBackgroundPermissionSettings(context: Context) {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
             ),
         )
-        if (!fallbackOpened) Toast.makeText(context, R.string.compat_settings_unavailable, Toast.LENGTH_LONG).show()
+        if (!fallbackOpened) NexoNotice.show(context, R.string.compat_settings_unavailable, NexoNotice.LONG)
     }
 }
 

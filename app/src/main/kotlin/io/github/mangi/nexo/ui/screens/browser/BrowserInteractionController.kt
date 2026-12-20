@@ -1,7 +1,11 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.Manifest
-import android.app.AlertDialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPrompt
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,7 +19,6 @@ import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +46,14 @@ internal class BrowserInteractionController(
     private val session: AgentBrowserSession,
 ) : BrowserUserInteractionHost {
     private var foreground = false
-    private var dialog: AlertDialog? = null
+    var dialog by mutableStateOf<NexoPrompt?>(null)
+        private set
+
+    fun resolve(prompt: NexoPrompt, choice: Int?) {
+        if (dialog !== prompt) return
+        dialog = null
+        if (choice == null || !windowAvailable()) prompt.cancel() else prompt.select(choice)
+    }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var filePickerInFlight = false
     private var captureUri: Uri? = null
@@ -154,15 +164,10 @@ internal class BrowserInteractionController(
             }
         }
         if (options.size == 1) launchFileIntent(fileIntent) else {
-            dialog = AlertDialog.Builder(activity)
-                .setTitle(R.string.browser_upload_title)
-                .setItems(options.map { it.first }.toTypedArray()) { _, which ->
-                    dialog = null
-                    options[which].second()
-                }
-                .setNegativeButton(R.string.action_cancel) { _, _ -> finishFile(null) }
-                .setOnCancelListener { finishFile(null) }
-                .show()
+            dialog = NexoPrompt(
+                activity.getString(R.string.browser_upload_title), options.map { it.first },
+                activity.getString(R.string.action_cancel), cancel = { finishFile(null) },
+            ) { options[it].second() }
         }
     }
 
@@ -229,22 +234,21 @@ internal class BrowserInteractionController(
         val labels = wanted.joinToString("、") { permission ->
             activity.getString(if (permission == Manifest.permission.CAMERA) R.string.browser_camera else R.string.browser_microphone)
         }
-        dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.browser_website_permission_title)
-            .setMessage(activity.getString(R.string.browser_website_permission_message, request.origin.toString(), labels))
-            .setNegativeButton(R.string.action_cancel) { _, _ -> cancelMediaPermission() }
-            .setOnCancelListener { cancelMediaPermission() }
-            .setPositiveButton(R.string.browser_allow_once) { _, _ ->
-                dialog = null
-                requestAndroidPermissions(wanted, onDenied = { cancelMediaPermission(request) }) {
-                    if (pendingMedia === request && foreground &&
-                        BrowserInteractionPolicy.sameSecureOrigin(session.snapshots.value.url, request.origin.toString())
-                    ) {
-                        pendingMedia = null
-                        request.grant(request.resources)
-                    } else cancelMediaPermission(request)
-                }
-            }.show()
+        dialog = NexoPrompt(
+            activity.getString(R.string.browser_website_permission_title),
+            listOf(activity.getString(R.string.browser_allow_once)), activity.getString(R.string.action_cancel),
+            activity.getString(R.string.browser_website_permission_message, request.origin.toString(), labels),
+            cancel = { cancelMediaPermission(request) },
+        ) {
+            requestAndroidPermissions(wanted, onDenied = { cancelMediaPermission(request) }) {
+                if (pendingMedia === request && foreground &&
+                    BrowserInteractionPolicy.sameSecureOrigin(session.snapshots.value.url, request.origin.toString())
+                ) {
+                    pendingMedia = null
+                    request.grant(request.resources)
+                } else cancelMediaPermission(request)
+            }
+        }
     }
 
     override fun cancelMediaPermission(request: PermissionRequest?) {
@@ -346,39 +350,37 @@ internal class BrowserInteractionController(
     fun showQrOptions() {
         if (!windowAvailable() || qrInFlight) return
         cancelPageRequests()
-        dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.browser_scan_qr)
-            .setItems(arrayOf(activity.getString(R.string.browser_qr_camera), activity.getString(R.string.browser_qr_album))) { _, which ->
-                dialog = null
-                if (which == 0) requestAndroidPermissions(arrayOf(Manifest.permission.CAMERA), onDenied = { toast(R.string.browser_camera_denied) }) {
-                    runCatching {
-                        qrInFlight = true
-                        cameraQr.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setCaptureActivity(io.github.mangi.nexo.ui.screens.browser.BrowserQrCaptureActivity::class.java)
-                            .setPrompt(activity.getString(R.string.browser_qr_camera_prompt))
-                            .setBeepEnabled(false).setOrientationLocked(false))
-                    }.onFailure { qrInFlight = false; toast(R.string.browser_upload_unavailable) }
-                } else {
-                    runCatching {
-                        qrInFlight = true
-                        photoQr.launch("image/*")
-                    }.onFailure { qrInFlight = false; toast(R.string.browser_upload_unavailable) }
-                }
-            }.setNegativeButton(R.string.action_cancel, null).show()
+        dialog = NexoPrompt(
+            activity.getString(R.string.browser_scan_qr),
+            listOf(activity.getString(R.string.browser_qr_camera), activity.getString(R.string.browser_qr_album)),
+            activity.getString(R.string.action_cancel),
+        ) { which ->
+            if (which == 0) requestAndroidPermissions(arrayOf(Manifest.permission.CAMERA), onDenied = { toast(R.string.browser_camera_denied) }) {
+                runCatching {
+                    qrInFlight = true
+                    cameraQr.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setCaptureActivity(io.github.mangi.nexo.ui.screens.browser.BrowserQrCaptureActivity::class.java)
+                        .setPrompt(activity.getString(R.string.browser_qr_camera_prompt))
+                        .setBeepEnabled(false).setOrientationLocked(false))
+                }.onFailure { qrInFlight = false; toast(R.string.browser_upload_unavailable) }
+            } else {
+                runCatching {
+                    qrInFlight = true
+                    photoQr.launch("image/*")
+                }.onFailure { qrInFlight = false; toast(R.string.browser_upload_unavailable) }
+            }
+        }
     }
 
     private fun confirmQr(value: String) {
         if (activity.isFinishing || activity.isDestroyed) return
         val address = BrowserInteractionPolicy.confirmedQrWebAddress(value)
         dismissDialog()
-        val builder = AlertDialog.Builder(activity)
-            .setTitle(R.string.browser_qr_result)
-            .setMessage(value.take(8192))
-            .setNegativeButton(R.string.action_cancel, null)
-        if (address != null) builder.setPositiveButton(R.string.browser_qr_open) { _, _ ->
-            session.loadUrlFromUser(activity.applicationContext, address)
-        }
-        dialog = builder.show()
+        dialog = NexoPrompt(
+            activity.getString(R.string.browser_qr_result),
+            listOfNotNull(address?.let { activity.getString(R.string.browser_qr_open) }),
+            activity.getString(R.string.action_cancel), value.take(8192),
+        ) { address?.let { session.loadUrlFromUser(activity.applicationContext, it) } }
     }
 
     private fun requestAndroidPermissions(required: Array<String>, onDenied: () -> Unit, action: () -> Unit) {
@@ -397,12 +399,10 @@ internal class BrowserInteractionController(
     }
 
     private fun dismissDialog() {
-        dialog?.setOnCancelListener(null)
-        dialog?.dismiss()
         dialog = null
     }
 
-    private fun toast(message: Int) = Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+    private fun toast(message: Int) = NexoNotice.show(activity, message, NexoNotice.SHORT)
 
     private fun windowAvailable(): Boolean = foreground && !activity.isFinishing && !activity.isDestroyed
 }

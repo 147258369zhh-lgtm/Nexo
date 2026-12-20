@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoActionButton
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -97,11 +99,9 @@ import io.github.mangi.nexo.data.model.AppearanceGlassStyle
 import io.github.mangi.nexo.ui.app.LocalAppearanceSettings
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonCornerRadius
-import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoButtonMinHeight
 import io.github.zhh_lgtm.nexo.ui.foundation.resolveNexoFieldCornerRadius
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownColors
@@ -111,7 +111,6 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextButtonColors
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -155,7 +154,6 @@ internal fun NexoTextButton(
     val tokens = LocalNexoDesignTokens.current
     val appearance = LocalAppearanceSettings.current
     val effectiveRadius = resolveNexoButtonCornerRadius(cornerRadius, tokens.cornerRadiusScale, appearance.buttonCornerScale)
-    val effectiveMinHeight = resolveNexoButtonMinHeight(minHeight, appearance.buttonHeightScale)
     val glass = tokens.skin.isGlass
     val clear = glass && tokens.glassStyle == AppearanceGlassStyle.CLEAR
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
@@ -172,26 +170,13 @@ internal fun NexoTextButton(
             scaleCorner = false,
         )
     }
-    val innerColors = colors.copy(
-        color = Color.Transparent,
-        disabledColor = Color.Transparent,
-    )
-    TextButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier
-            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.95f, label = "btn:$text")
-            .then(surfaceMod),
-        enabled = enabled,
-        cornerRadius = effectiveRadius,
-        minWidth = minWidth,
-        minHeight = effectiveMinHeight,
-        colors = innerColors,
-        insideMargin = insideMargin,
-        textStyle = textStyle,
-        interactionSource = interaction,
-        indication = indication,
-    )
+    NexoActionButton(
+        onClick, modifier.nexoPressScale(interaction, enabled = enabled, pressedScale = 0.95f, label = "btn:$text"),
+        surfaceMod, enabled, minWidth, minHeight, insideMargin, interaction, indication,
+    ) {
+        NexoSingleLineText(text, color = if (enabled) colors.textColor else colors.disabledTextColor,
+            style = textStyle ?: MiuixTheme.textStyles.button, textAlign = TextAlign.Center)
+    }
 }
 
 /**
@@ -215,7 +200,6 @@ internal fun NexoButton(
     val tokens = LocalNexoDesignTokens.current
     val appearance = LocalAppearanceSettings.current
     val effectiveRadius = resolveNexoButtonCornerRadius(cornerRadius, tokens.cornerRadiusScale, appearance.buttonCornerScale)
-    val effectiveMinHeight = resolveNexoButtonMinHeight(minHeight, appearance.buttonHeightScale)
     val glass = tokens.skin.isGlass
     val clear = glass && tokens.glassStyle == AppearanceGlassStyle.CLEAR
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
@@ -232,20 +216,9 @@ internal fun NexoButton(
             scaleCorner = false,
         )
     }
-    Button(
-        onClick = onClick,
-        modifier = modifier
-            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.95f, label = "nexo-btn")
-            .then(surfaceMod),
-        enabled = enabled,
-        cornerRadius = effectiveRadius,
-        minWidth = minWidth,
-        minHeight = effectiveMinHeight,
-        colors = colors.copy(color = Color.Transparent, disabledColor = Color.Transparent),
-        insideMargin = insideMargin,
-        interactionSource = interaction,
-        indication = indication,
-        content = content,
+    NexoActionButton(
+        onClick, modifier.nexoPressScale(interaction, enabled = enabled, pressedScale = 0.95f, label = "nexo-btn"),
+        surfaceMod, enabled, minWidth, minHeight, insideMargin, interaction, indication, content,
     )
 }
 
@@ -554,8 +527,8 @@ internal fun NexoWindowDialog(
     enableWindowDim: Boolean = true,
     onDismissRequest: (() -> Unit)? = null,
     onDismissFinished: (() -> Unit)? = null,
-    outsideMargin: DpSize = DialogDefaults.outsideMargin,
-    insideMargin: DpSize = DialogDefaults.insideMargin,
+    outsideMargin: DpSize = DpSize(10.dp, 10.dp),
+    insideMargin: DpSize = DpSize(14.dp, 12.dp),
     defaultWindowInsetsPadding: Boolean = true,
     maxWidth: Dp = DialogDefaults.MaxWidth,
     largeScreen: Boolean? = null,
@@ -600,8 +573,8 @@ internal fun NexoOverlayDialog(
     enableWindowDim: Boolean = true,
     onDismissRequest: (() -> Unit)? = null,
     onDismissFinished: (() -> Unit)? = null,
-    outsideMargin: DpSize = DialogDefaults.outsideMargin,
-    insideMargin: DpSize = DialogDefaults.insideMargin,
+    outsideMargin: DpSize = DpSize(10.dp, 10.dp),
+    insideMargin: DpSize = DpSize(14.dp, 12.dp),
     defaultWindowInsetsPadding: Boolean = true,
     renderInRootScaffold: Boolean = true,
     maxWidth: Dp = DialogDefaults.MaxWidth,
@@ -844,9 +817,9 @@ private fun NexoGlassDialogCard(
                     ),
             )
         }
-        val padH = maxOf(insideMargin.width, 20.dp)
-        val padTop = maxOf(insideMargin.height, 20.dp)
-        val padBot = maxOf(insideMargin.height, 22.dp)
+        val padH = insideMargin.width.coerceIn(12.dp, 14.dp)
+        val padTop = insideMargin.height.coerceIn(12.dp, 14.dp)
+        val padBot = insideMargin.height.coerceIn(12.dp, 14.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1386,7 +1359,7 @@ private fun NexoGlassOverlayBottomSheetContent(
                             }
                         }
 
-                        val resolvedContentBottomPad = maxOf(insideMargin.height, 22.dp)
+                        val resolvedContentBottomPad = insideMargin.height.coerceIn(12.dp, 14.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.a2a
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -8,7 +10,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -262,13 +263,11 @@ internal fun A2AAgentCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    NexoSingleLineText(
                         text = agent.displayName,
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${agent.endpointUrl}\nA2A ${agent.protocolVersion} · ${agent.trustState}",
@@ -319,12 +318,10 @@ internal fun A2ATaskCard(task: A2ATaskEntity, repository: A2AAgentRepository) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = task.remoteTaskId ?: task.localId,
                 style = MiuixTheme.textStyles.body1,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = task.state +
@@ -361,11 +358,9 @@ private fun A2AArtifactRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            NexoSingleLineText(
                 text = artifact.name ?: artifact.artifactId,
                 style = MiuixTheme.textStyles.footnote1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${artifact.mediaTypeSummary ?: "未知类型"} · ${artifact.quarantineState}",
@@ -440,7 +435,7 @@ internal fun copyText(
         }
     }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-    Toast.makeText(context, "已复制$label", Toast.LENGTH_SHORT).show()
+    NexoNotice.show(context, "已复制$label", NexoNotice.SHORT)
 }
 
 internal fun openAppBatterySettings(context: Context) {
@@ -506,12 +501,10 @@ internal fun A2APeerTokenSection(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
+        NexoSingleLineText(
             text = "${record.label} · ${record.peerId}",
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = when (tier) {

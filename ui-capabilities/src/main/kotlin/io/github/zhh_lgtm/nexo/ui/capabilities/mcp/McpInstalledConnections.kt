@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.capabilities.mcp
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -145,17 +146,15 @@ private fun McpServerListCard(server: McpInstalledConnection, chrome: McpConnect
             chrome.HubTile(risk = failed)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = server.name,
                         modifier = Modifier.weight(1f),
                         style = MiuixTheme.textStyles.body1,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     chrome.StatusPill(text = status.first, tone = status.second)
                 }
-                Text(
+                NexoSingleLineText(
                     text = when {
                         !server.enabled -> "启用连接后可使用已开放的工具"
                         failed -> server.lastError.orEmpty().take(90)
@@ -165,8 +164,6 @@ private fun McpServerListCard(server: McpInstalledConnection, chrome: McpConnect
                     },
                     style = MiuixTheme.textStyles.footnote1,
                     color = if (failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     chrome.TagChip(server.stdioExecutionLabel?.let { "STDIO · $it" } ?: "HTTP")

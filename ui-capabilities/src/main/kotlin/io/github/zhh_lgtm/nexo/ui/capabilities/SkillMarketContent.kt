@@ -1,5 +1,6 @@
 package io.github.zhh_lgtm.nexo.ui.capabilities
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -274,12 +275,10 @@ private fun CapabilityBadge(
 ) {
     val themeTokens = LocalNexoThemeTokens.current
     val shape = RoundedCornerShape(themeTokens.radius.xs)
-    Text(
+    NexoSingleLineText(
         text = text,
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
         color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(shape)
             .background(color.copy(alpha = if (themeTokens.isDark) 0.16f else 0.10f), shape)

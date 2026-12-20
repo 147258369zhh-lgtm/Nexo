@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.skills
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +41,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.capability.SkillSourceStore
@@ -580,7 +580,7 @@ private fun InstalledSkillRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    NexoSingleLineText(
                         skill.name,
                         Modifier.weight(1f),
                         style = MiuixTheme.textStyles.body2.copy(
@@ -588,8 +588,6 @@ private fun InstalledSkillRow(
                             lineHeight = NexoTypography.rowTitleLineHeight,
                         ),
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -601,18 +599,17 @@ private fun InstalledSkillRow(
                             modifier = Modifier.size(13.dp),
                             tint = skill.origin.tone.accent,
                         )
-                        Text(
+                        NexoSingleLineText(
                             text = skill.origin.label,
                             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
                             color = skill.origin.tone.accent,
-                            maxLines = 1,
                         )
                     }
                     SkillWorkshopPendingDiffBadge(pendingDraftCount)
                 }
                 if (description.isNotBlank()) {
-                    Text(description, style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NexoSingleLineText(description, style = MiuixTheme.textStyles.footnote1,
+                        color = colors.onSurfaceVariantSummary,)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.memory.MemoryEntry
 import io.github.mangi.nexo.agent.memory.MemoryNotebookDocument
@@ -110,20 +110,17 @@ internal fun MemoryNotebookPage(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (draft != null) {
-                        Text(
+                        NexoSingleLineText(
                             text = "Markdown 正文",
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
-                            maxLines = 1,
                         )
                     }
-                    Text(
+                    NexoSingleLineText(
                         text = listOfNotNull("${notes.size} 条记忆", sizeText, lastUpdated).joinToString("  ·  "),
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (draft != null) {
@@ -207,12 +204,11 @@ private fun MemoryNotebookModeSwitch(editing: Boolean, enabled: Boolean, onPrevi
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                NexoSingleLineText(
                     text = label,
                     style = MiuixTheme.textStyles.footnote1,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) colors.onSurface else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
                 )
             }
         }

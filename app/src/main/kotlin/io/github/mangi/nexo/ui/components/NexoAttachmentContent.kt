@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.network.NexoHttpClient
 import android.content.ClipData
 import android.content.Context
@@ -14,7 +15,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalView
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -121,7 +121,7 @@ internal data class NexoAttachmentSource(
             if (!share && mime == "application/vnd.android.package-archive" && !context.packageManager.canRequestPackageInstalls()) {
                 // The system owns this permission. The card remains available for the next explicit click.
                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                Toast.makeText(context, "允许此来源后，返回并再次点打开交给系统安装器", Toast.LENGTH_LONG).show()
+                NexoNotice.show(context, "允许此来源后，返回并再次点打开交给系统安装器", NexoNotice.LONG)
                 return@withContext
             }
             val intent = if (share) Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
@@ -244,7 +244,7 @@ private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean,
         catch (_: Exception) {
             NexoVideoSession.clear(intent.getStringExtra(NexoVideoSession.KEY))
             playback.restore(snapshot)
-            Toast.makeText(context, "无法打开全屏播放器", Toast.LENGTH_SHORT).show()
+            NexoNotice.show(context, "无法打开全屏播放器", NexoNotice.SHORT)
         }
     }
     val cardShape = RoundedCornerShape(14.dp)

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.subagent
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -163,12 +164,10 @@ internal fun SubagentProfileDetailContent(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Text(
+                        NexoSingleLineText(
                             text = profile.displayName,
                             style = MiuixTheme.textStyles.title3,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = profile.summary,

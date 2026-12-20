@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.screens.tasks
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -310,12 +312,10 @@ internal fun AgentTaskCenterScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     taskTitle ?: "自动任务",
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     pending.title,
@@ -538,7 +538,7 @@ internal fun AgentTaskCenterScreen(
                             onConfirm = {
                                 if (AutomationTaskActions.resumeWaiting(context, pending.runId, attentionInput)) {
                                     selectedAttention = null
-                                    android.widget.Toast.makeText(context, "已提交继续执行，请在运行详情查看状态。", android.widget.Toast.LENGTH_SHORT).show()
+                                    NexoNotice.show(context, "已提交继续执行，请在运行详情查看状态。", NexoNotice.SHORT)
                                 } else {
                                     attentionError = "任务正在处理或输入为空，请稍后重试。"
                                 }

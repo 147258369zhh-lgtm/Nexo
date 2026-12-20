@@ -1,11 +1,12 @@
 package io.github.mangi.nexo.ui.screens.browser
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import io.github.mangi.nexo.agent.browser.BrowserLibraryState
 import io.github.mangi.nexo.agent.browser.BrowserSuggestion
 import io.github.mangi.nexo.agent.browser.BrowserBookmark
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
@@ -92,19 +92,15 @@ internal fun BrowserOmniboxSuggestions(
                     cornerRadius = 6.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
+                    NexoSingleLineText(
                         text = item.title,
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = item.url,
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -254,12 +250,10 @@ internal fun BrowserReaderDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
+            NexoSingleLineText(
                 text = url,
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Column(
                 modifier = Modifier
@@ -283,7 +277,7 @@ internal fun BrowserReaderDialog(
                     onClick = {
                         val cm = context.getSystemService(ClipboardManager::class.java)
                         cm?.setPrimaryClip(ClipData.newPlainText(title, markdown))
-                        Toast.makeText(context, "已复制正文", Toast.LENGTH_SHORT).show()
+                        NexoNotice.show(context, "已复制正文", NexoNotice.SHORT)
                     },
                 )
             }
@@ -383,8 +377,8 @@ internal fun BrowserBookmarksHistoryDialog(
                                         cornerRadius = 8.dp,
                                     )
                                     Column(Modifier.weight(1f)) {
-                                        Text(bm.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(bm.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        NexoSingleLineText(bm.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                                        NexoSingleLineText(bm.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                                     }
                                     Box(
                                         modifier = Modifier
@@ -425,8 +419,8 @@ internal fun BrowserBookmarksHistoryDialog(
                                         cornerRadius = 7.dp,
                                     )
                                     Column(Modifier.weight(1f)) {
-                                        Text(entry.title, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(entry.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        NexoSingleLineText(entry.title, style = MiuixTheme.textStyles.body2)
+                                        NexoSingleLineText(entry.url, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                                     }
                                 }
                             }

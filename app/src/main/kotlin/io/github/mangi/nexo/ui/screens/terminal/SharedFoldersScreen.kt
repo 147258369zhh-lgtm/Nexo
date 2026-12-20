@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.terminal
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -35,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.terminal.LinuxDistribution
@@ -507,11 +507,9 @@ private fun PickerRow(label: String, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.primary,
         )
-        Text(
+        NexoSingleLineText(
             text = label,
             style = MiuixTheme.textStyles.body2.copy(fontFamily = NexoMonospace),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

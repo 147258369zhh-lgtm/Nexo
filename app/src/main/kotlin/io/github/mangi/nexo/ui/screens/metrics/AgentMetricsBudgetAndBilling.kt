@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.screens.metrics
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.zhh_lgtm.nexo.metrics.MetricsBudgetSettings
 import io.github.zhh_lgtm.nexo.metrics.MetricBudgetSpend
 import androidx.compose.runtime.getValue
@@ -112,7 +113,7 @@ internal fun AgentMetricsBudgetCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                NexoSingleLineText(
                     if (cacheSavingsCny > 0.0) {
                         "当前筛选缓存已省 ${cnyAmountText(BigDecimal.valueOf(cacheSavingsCny))}"
                     } else {
@@ -121,8 +122,6 @@ internal fun AgentMetricsBudgetCard(
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (cacheSavingsCny > 0.0) Color(0xFF2AA978) else colors.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 NexoCompactAction("模型计价", onClick = onOpenPrices)
             }
@@ -275,12 +274,10 @@ internal fun UpstreamBalancesDeck(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
+                        NexoSingleLineText(
                             provider.name.ifBlank { provider.id },
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         val detail = when {
                             snap == null -> null
@@ -344,12 +341,10 @@ internal fun UpstreamBalancesDeck(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
+                                NexoSingleLineText(
                                     title,
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val sub = listOfNotNull(
                                     snap.secondaryLabel,
@@ -430,12 +425,10 @@ internal fun ModelCostBreakdownCard(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).background(accent, CircleShape))
-                        Text(
+                        NexoSingleLineText(
                             row.displayName,
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Text(

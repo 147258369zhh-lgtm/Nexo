@@ -1,11 +1,11 @@
 package io.github.mangi.nexo.ui.screens.mcp
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
 import android.security.KeyChain
-import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -75,7 +75,7 @@ internal fun McpServerHostScreen(onBack: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
     val running = state.address != null || state.starting
     val lan = settings.tlsAlias != null
-    fun notice(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+    fun notice(text: String) = NexoNotice.show(app, text, NexoNotice.SHORT)
     fun copy(value: String, sensitive: Boolean) {
         val data = ClipData.newPlainText("Nexo MCP", value)
         if (sensitive) data.description.extras = PersistableBundle().apply {

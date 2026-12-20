@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -150,14 +151,12 @@ internal fun MeetingCompactSpeechCard(
                         tint = badgeAccent,
                         modifier = Modifier.size(11.5.dp),
                     )
-                    Text(
+                    NexoSingleLineText(
                         text = badgeLabel,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = themeTokens.typography.labelLetterSpacing,
                         color = badgeAccent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -190,11 +189,10 @@ internal fun MeetingCompactSpeechCard(
                                 modifier = Modifier.size(11.dp),
                             )
                         }
-                        Text(
+                        NexoSingleLineText(
                             text = charCountLabel,
                             fontSize = 11.sp,
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -216,7 +214,7 @@ internal fun MeetingCompactSpeechCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
+                NexoSingleLineText(
                     text = if (digest == null) {
                         stringResource(
                             if (expanded) R.string.conversation_message_collapse
@@ -230,8 +228,6 @@ internal fun MeetingCompactSpeechCard(
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                     imageVector = NexoIcons.ExpandMore,
@@ -248,12 +244,10 @@ internal fun MeetingCompactSpeechCard(
             when {
                 previewLines == 0 -> {
                     digest?.thesis?.takeIf { it.isNotBlank() }?.let { headline ->
-                        Text(
+                        NexoSingleLineText(
                             text = headline,
                             style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("meeting_compact_thesis"),
                         )
                     }
@@ -407,12 +401,11 @@ private fun MeetingSummaryDockButton(
             tint = if (primary) accent else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(15.dp),
         )
-        Text(
+        NexoSingleLineText(
             text = label,
             fontSize = 12.5.sp,
             fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
             color = if (primary) accent else MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
         )
     }
 }
