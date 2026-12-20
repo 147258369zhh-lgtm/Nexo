@@ -29,20 +29,20 @@ class SpeechPcmOutputTest {
         BufferedAudioTrack.zeroWrite = CountDownLatch(1)
     }
 
-    @Test fun waitsForBufferAcrossChunksBeforeStarting() {
+    @Test fun startsOnFirstChunk() {
         SpeechPcmOutput().use { output ->
             assertTrue(BufferedAudioTrack.starts.isEmpty())
             output.write(ByteArray(8_000))
             output.write(ByteArray(8_000))
-            assertTrue(BufferedAudioTrack.starts.isEmpty())
+            assertEquals(listOf(8_000), BufferedAudioTrack.starts)
             assertFalse(output.drained())
             output.write(ByteArray(8_000))
-            assertEquals(listOf(24_000), BufferedAudioTrack.starts)
+            assertEquals(listOf(8_000), BufferedAudioTrack.starts)
             output.write(ByteArray(4_000))
             output.finish()
             output.finish()
-            assertEquals(listOf(24_000), BufferedAudioTrack.starts)
-            assertTrue(BufferedAudioTrack.thresholds.isEmpty())
+            assertEquals(listOf(8_000), BufferedAudioTrack.starts)
+            assertEquals(listOf(1), BufferedAudioTrack.thresholds)
             assertTrue(output.drained())
         }
     }
@@ -57,14 +57,14 @@ class SpeechPcmOutputTest {
         }
     }
 
-    @Test fun shortAudioStartsOnlyWhenInputFinishes() {
+    @Test fun shortAudioStartsBeforeInputFinishes() {
         SpeechPcmOutput().use { output ->
             output.write(byteArrayOf(1, 2, 3, 4))
-            assertTrue(BufferedAudioTrack.starts.isEmpty())
+            assertEquals(listOf(4), BufferedAudioTrack.starts)
             assertFalse(output.drained())
             output.finish()
             output.finish()
-            assertEquals(listOf(2), BufferedAudioTrack.thresholds)
+            assertEquals(listOf(1), BufferedAudioTrack.thresholds)
             assertEquals(listOf(4), BufferedAudioTrack.starts)
             assertTrue(output.drained())
             assertThrows(IllegalStateException::class.java) { output.write(byteArrayOf(5, 6)) }
@@ -91,12 +91,12 @@ class SpeechPcmOutputTest {
         }
     }
 
-    @Test fun cancellationDuringPrimingDoesNotStartAudio() {
+    @Test fun cancellationClosesStartedAudio() {
         val output = SpeechPcmOutput()
         output.write(byteArrayOf(1, 2))
         output.close()
         output.close()
-        assertTrue(BufferedAudioTrack.starts.isEmpty())
+        assertEquals(listOf(2), BufferedAudioTrack.starts)
         assertTrue(output.drained())
         assertThrows(CancellationException::class.java) { output.write(byteArrayOf(3, 4)) }
         assertThrows(CancellationException::class.java) { output.finish() }

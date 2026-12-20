@@ -37,7 +37,7 @@ function Get-NexoApkNativeLayout {
             $nativeReport.Add([pscustomobject]@{Path=$library.FullName;Bytes=$library.Length;LoadSegments=$segments})
         }
         $names = @($archive.Entries | ForEach-Object FullName)
-        foreach ($required in @('libquickjsjni.so','libsherpa-onnx-jni.so','libiris_llama.so','libiris_mnn.so','liblitertlm_jni.so','libnexo_pty.so')) {
+        foreach ($required in @('libquickjsjni.so','libsherpa-onnx-jni.so','libonnxruntime.so','libnexo_smart_turn.so','libiris_llama.so','libiris_mnn.so','liblitertlm_jni.so','libnexo_pty.so')) {
             if ('lib/arm64-v8a/' + $required -notin $names) { throw "Required runtime is missing: $required" }
         }
     } finally { $archive.Dispose() }

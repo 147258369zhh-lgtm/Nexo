@@ -96,7 +96,6 @@ internal object SherpaSpeechRuntime {
                 require(pcm.size() + frame.size <= SpeechRecorder.MAX_BYTES) { "录音超过长度限制" }
                 pcm.write(frame); endpoint.consume(frame)
                 if (endpoint.voicedFrameCount > 0) endpoint.markTranscript()
-                if (silenceMs > 0 && endpoint.reachedEndpoint()) break
             }
             currentCoroutineContext().ensureActive()
             // Avoid SenseVoice/Whisper hallucinations when no voiced energy was captured.
@@ -133,7 +132,6 @@ internal object SherpaSpeechRuntime {
                         progress(text)
                     }
                 }
-                if (silenceMs > 0 && endpoint.reachedEndpoint()) break
                 if (online.isEndpoint(stream)) {
                     clean(online.getResult(stream).text).takeIf(String::isNotBlank)?.let(completed::add)
                     online.reset(stream)

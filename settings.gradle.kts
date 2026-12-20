@@ -28,7 +28,7 @@ dependencyResolutionManagement {
                     metadataSources { artifact() }
                 }
             }
-            filter { includeModule("com.k2fsa.sherpa", "sherpa-onnx-static-link-onnxruntime") }
+            filter { includeModule("com.k2fsa.sherpa", "sherpa-onnx") }
         }
     }
 }

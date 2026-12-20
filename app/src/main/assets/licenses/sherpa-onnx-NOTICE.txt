@@ -1,11 +1,11 @@
-Nexo uses the unmodified official sherpa-onnx Android runtime 2.0.1.
+Nexo uses the unmodified official sherpa-onnx Android runtime 2.0.4.
 Project: https://github.com/k2-fsa/sherpa-onnx
-Source revision: af2d8d81dbfa61c4cea4c568da78f3982edca005
-Artifact: sherpa-onnx-static-link-onnxruntime-2.0.1.aar
-SHA-256: 07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575
+Source revision: 4d40f91e0ddedf4bc7937aee5a2ca5862785a745
+Artifact: sherpa-onnx-2.0.4.aar
+SHA-256: 1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc
 The build verifies this digest before packaging.
 
 sherpa-onnx is distributed under Apache License 2.0; see sherpa-onnx-Apache-2.0.txt.
-The statically linked ONNX Runtime uses the MIT license; see onnxruntime-MIT.txt.
+The shared ONNX Runtime uses the MIT license; see onnxruntime-MIT.txt.
 Model weights are downloaded or imported separately and retain their own licenses.
 Nexo adapters, package validation and lifecycle coordination are maintained separately.

@@ -252,6 +252,23 @@ class SpeechLifecycleTest {
         assertTrue(results.isEmpty())
     }
 
+    @Test fun overlayEndsFromCapturedPcmWithoutServerEndpoint() {
+        val overlay = createController(automaticEndpoint = true)
+        try {
+            val session = start(overlay)
+            val voice = ByteArray(640) { if (it % 2 == 0) 0 else 16 }
+            repeat(15) { assertTrue(session.frames.trySend(voice).isSuccess) }
+            assertFalse(session.finished)
+            repeat(50) { session.frames.trySend(ByteArray(640)) }
+            awaitMainCondition { session.finished }
+            session.complete("语音结束")
+            awaitMainCondition { !overlay.state.value.active }
+            assertEquals(listOf("语音结束"), results)
+        } finally {
+            overlay.cancel()
+        }
+    }
+
     @Test fun overlaySubmitsAfterPauseByDefault() {
         val overlay = createController(automaticEndpoint = true)
         try {
@@ -332,7 +349,7 @@ class SpeechLifecycleTest {
         private var endpointCallback: () -> Unit = {}
         var endpointSilenceMs = -1
             private set
-        var finished = false
+        @Volatile var finished = false
             private set
         var canceled = false
             private set

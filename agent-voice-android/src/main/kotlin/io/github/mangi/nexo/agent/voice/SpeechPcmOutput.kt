@@ -49,8 +49,8 @@ class SpeechPcmOutput(
                 val count = audio.write(bytes, offset, remaining, AudioTrack.WRITE_NON_BLOCKING)
                 if (count < 0) throw SpeechFailure(SpeechErrorCode.AUDIO, "音频播放失败")
                 frames += count / BYTES_PER_FRAME
-                // 空音轨提前启动会在等待云端首包时超时停用；写满后再启动，短写也表示已达到可写上限。
-                if (!started && frames > 0 && (frames >= audio.bufferSizeInFrames || count < remaining)) {
+                if (!started && frames > 0) {
+                    audio.setStartThresholdInFrames(1)
                     audio.play()
                     started = true
                 }
@@ -69,14 +69,8 @@ class SpeechPcmOutput(
     }
 
     @Synchronized override fun finish() {
-        val audio = track ?: throw CancellationException("Speech playback stopped")
+        if (track == null) throw CancellationException("Speech playback stopped")
         if (finished) return
-        // 短音频可能永远填不满启动阈值，结束输入时按实际帧数启动，不补静音或截掉正文。
-        if (!started && frames > 0) {
-            audio.setStartThresholdInFrames(frames.toInt())
-            audio.play()
-            started = true
-        }
         finished = true
     }
 

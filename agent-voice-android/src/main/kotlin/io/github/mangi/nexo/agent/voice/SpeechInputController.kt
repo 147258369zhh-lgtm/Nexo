@@ -128,9 +128,20 @@ class SpeechInputController(
                 val text = measurePhase(RuntimePhase.VOICE_CAPTURE_AND_ASR) { coroutineScope {
                     val frameTap = launch(Dispatchers.IO) {
                         try {
-                            for (frame in audio.frames) {
-                                if (generation != session) return@launch
-                                recognitionFrames.send(frame)
+                            val detector = when {
+                                endpointSilenceMs <= 0 -> null
+                                recognizeStream != null -> SpeechEndpointDetector(limitMs = endpointSilenceMs)
+                                else -> SpeechEndpointModels.open(context, scope, endpointSilenceMs)
+                            }
+                            detector.use {
+                                for (frame in audio.frames) {
+                                    if (generation != session) return@launch
+                                    recognitionFrames.send(frame)
+                                    if (detector?.accept(pcm16ToFloat(frame)) == true) {
+                                        audio.finish()
+                                        break
+                                    }
+                                }
                             }
                             recognitionFrames.close()
                         } catch (error: Throwable) {
@@ -167,7 +178,9 @@ class SpeechInputController(
                         val sttProvider = vendorRegistry.createSttProvider(context, config, secrets, localSlotMode)
                         val sttRequest = SttRequest(
                             language = config.language,
-                            endpointSilenceMs = endpointSilenceMs,
+                            // Only the PCM detector owns automatic stop. Remote sentence
+                            // boundaries still drive previews, never the end of the capture.
+                            endpointSilenceMs = 0,
                             liveStreaming = config.asr.supportsLiveRecognition(),
                         )
                         if (config.asr == AsrProvider.QWEN_REALTIME || config.asr == AsrProvider.DOUBAO || config.asr == AsrProvider.IFLYTEK) {

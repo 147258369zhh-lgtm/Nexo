@@ -379,6 +379,91 @@ class SpeechPlaybackTest {
         }
     }
 
+    @Test fun incrementalReplyPlaysEachClauseOnceAndUsesOneOutput() {
+        val output = FakeOutput()
+        val segments = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val controller = SpeechPlaybackController(context, scope,
+            streamSynthesize = null,
+            synthesize = { _, _, text, audio -> segments += text; audio(byteArrayOf(1, 2)) },
+            createOutput = { output },
+        )
+        try {
+            controller.beginReply("run", SpeechSettings(tts = TtsProvider.QWEN), SpeechCredentials(qwenTts = "test-key"))
+            controller.appendReply("other", "忽略。")
+            controller.appendReply("run", "第一句。第二")
+            val deadline = System.nanoTime() + 3_000_000_000
+            while (segments.isEmpty() && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1)
+            }
+            assertEquals(listOf("第一句。"), segments)
+            controller.finishReply("run", "第一句。第二句。")
+            while (!output.closed && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1)
+            }
+            assertEquals(listOf("第一句。", "第二句。"), segments)
+            assertTrue(output.finished)
+        } finally { controller.stop() }
+    }
+
+    @Test fun cancelledReplyRejectsSubsequentDeltas() {
+        val segments = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val controller = SpeechPlaybackController(context, scope,
+            streamSynthesize = null,
+            synthesize = { _, _, text, _ -> segments += text },
+            createOutput = { FakeOutput() },
+        )
+        try {
+            controller.beginReply("run", SpeechSettings(tts = TtsProvider.QWEN), SpeechCredentials(qwenTts = "test-key"))
+            controller.cancelReply()
+            controller.appendReply("run", "不应朗读。")
+            controller.finishReply("run", "不应朗读。")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(segments.isEmpty())
+            assertNull(controller.state.value.messageId)
+        } finally { controller.stop() }
+    }
+
+    @Test fun emptyReplyDoesNotStartPlayback() {
+        var started = 0
+        val controller = SpeechPlaybackController(context, scope,
+            synthesize = { _, _, _, _ -> started++ },
+            createOutput = { started++; FakeOutput() },
+        )
+        try {
+            controller.beginReply("empty", SpeechSettings(tts = TtsProvider.QWEN), SpeechCredentials(qwenTts = "test-key"))
+            assertNull(controller.state.value.messageId)
+            controller.appendReply("empty", "```kotlin\ncode\n```")
+            controller.finishReply("empty", "```kotlin\ncode\n```")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, started)
+            assertNull(controller.state.value.messageId)
+        } finally { controller.stop() }
+    }
+
+    @Test fun finalReplacementDiscardsUnspokenTail() {
+        val output = FakeOutput()
+        val segments = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val controller = SpeechPlaybackController(context, scope,
+            streamSynthesize = null,
+            synthesize = { _, _, text, audio -> segments += text; audio(byteArrayOf(1, 2)) },
+            createOutput = { output },
+        )
+        try {
+            controller.beginReply("run", SpeechSettings(tts = TtsProvider.QWEN), SpeechCredentials(qwenTts = "test-key"))
+            controller.appendReply("run", "中间内容。旧尾巴")
+            controller.finishReply("run", "最终回答。")
+            val deadline = System.nanoTime() + 3_000_000_000
+            while (!output.closed && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1)
+            }
+            assertEquals(listOf("中间内容。", "最终回答。"), segments)
+            assertTrue(output.finished)
+        } finally { controller.stop() }
+    }
+
     private class FakeOutput : SpeechAudioOutput {
         var closed = false
         var finished = false

@@ -497,11 +497,11 @@ tasks.matching { it.name.startsWith("package") && it.name.endsWith("UnitTestForU
 }
 
 val sherpaVerifiedArtifact = configurations.detachedConfiguration(
-    dependencies.create("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:2.0.1@aar"),
+    dependencies.create("com.k2fsa.sherpa:sherpa-onnx:2.0.4@aar"),
 )
 val verifySherpaRuntime = registerAarSha256Check(
     "verifySherpaRuntime", sherpaVerifiedArtifact,
-    "07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575",
+    "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc",
 )
 tasks.named("preBuild") { dependsOn(verifySherpaRuntime) }
 

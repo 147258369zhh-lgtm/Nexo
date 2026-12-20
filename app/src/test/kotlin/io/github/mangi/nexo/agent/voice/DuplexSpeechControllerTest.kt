@@ -82,6 +82,31 @@ class DuplexSpeechControllerTest {
         assertFalse(SpeechAudioLease.occupied.value)
     }
 
+    @Test fun recognitionCompletionRearmsAfterCaptureFinishesAndRejectsOverlappingTriggers() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val monitor = Monitor()
+        val captures = mutableListOf<io.github.zhh_lgtm.nexo.voice.SpeechAudioCapture>()
+        val duplex = DuplexSpeechController(app, scope, Any(), {}, captures::add, {}, { fail(it) }, { false },
+            monitorFactory = { frames, ended, _ -> monitor.apply { this.frames = frames; this.ended = ended } })
+        try {
+            duplex.start()
+            monitor.frames(byteArrayOf(1, 2))
+            monitor.trigger()
+            assertEquals(1, captures.size)
+            captures.single().finish()
+            monitor.trigger()
+            assertEquals(1, captures.size)
+            duplex.recognitionFinished()
+            monitor.frames(byteArrayOf(3, 4))
+            monitor.trigger()
+            assertEquals(2, captures.size)
+        } finally {
+            duplex.stop()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+            scope.cancel()
+        }
+    }
+
     @Test fun unrelatedAudioOwnerStopsTheDuplexCaptureAndUnavailableAecCannotPretendToListen() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val monitor = Monitor(); val errors = mutableListOf<String>()

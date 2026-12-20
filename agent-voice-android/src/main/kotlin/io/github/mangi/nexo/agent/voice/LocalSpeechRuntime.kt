@@ -210,6 +210,7 @@ object LocalSpeechRuntime {
         recordId: String,
         slotMode: LocalVoiceSlotMode = defaultSlotMode,
         close: (LocalSpeechKind, String) -> Unit = ::closeCached,
+        cachedId: (LocalSpeechKind) -> String? = ::cachedRecordId,
         block: suspend () -> T,
     ): T = operations.run(recordId, kind) {
         val mutex = if (kind == LocalSpeechKind.TTS) ttsMutex else asrMutex
@@ -217,7 +218,7 @@ object LocalSpeechRuntime {
             currentCoroutineContext().ensureActive()
             // A rejected or cancelled reservation must never enter native code or orphan
             // the idle timer for the model that is still loaded.
-            val previous = cachedRecordId(kind)
+            val previous = cachedId(kind)
             reserveSlot(kind, recordId, slotMode)
             try {
                 cancelIdleRelease(kind)
@@ -228,10 +229,18 @@ object LocalSpeechRuntime {
                 }
             } catch (failure: Throwable) {
                 val current = mutableStates.value[kind]?.takeIf { it.recordId == recordId }
-                try {
-                    releaseOwned(kind, recordId, close, stopped = failure is CancellationException)
-                } catch (cleanup: Throwable) {
-                    failure.addSuppressed(cleanup)
+                val keepWarm = failure is CancellationException && kind == LocalSpeechKind.ASR &&
+                    previous == recordId && cachedId(kind) == recordId && !operations.isStopping(recordId)
+                if (keepWarm) {
+                    updateState(kind, recordId, LocalSpeechRuntimePhase.READY,
+                        current?.requestedBackend.orEmpty(), current?.activeBackend.orEmpty())
+                    scheduleIdleRelease(kind, recordId)
+                } else {
+                    try {
+                        releaseOwned(kind, recordId, close, stopped = failure is CancellationException)
+                    } catch (cleanup: Throwable) {
+                        failure.addSuppressed(cleanup)
+                    }
                 }
                 if (failure !is CancellationException) {
                     val record = host.record(recordId)
@@ -244,7 +253,7 @@ object LocalSpeechRuntime {
                 if (previous != null && previous != recordId) {
                     // Native adapters replace the previous model in place. Its owner key
                     // differs, so the arbiter cannot retire that reservation automatically.
-                    if (cachedRecordId(kind) == previous) scheduleIdleRelease(kind, previous)
+                    if (cachedId(kind) == previous) scheduleIdleRelease(kind, previous)
                     else releaseSlot(kind, previous)
                 }
             }
@@ -504,7 +513,7 @@ object LocalSpeechRuntime {
         }
     }
 
-    /** Streams captured PCM through the transcriber and can end on local voice activity. */
+    /** Streams captured PCM through the transcriber until the input channel closes. */
     suspend fun transcribeStream(
         settings: SpeechSettings,
         frames: ReceiveChannel<ByteArray>,
@@ -537,7 +546,6 @@ object LocalSpeechRuntime {
             var latest = ""
             var acceptedResults = 0L
             var firstResultAtMs: Long? = null
-            var endpointReached = false
             val attempt = crashGuard.beginAttempt(
                 record, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.valueOf(engine.activeBackend), "asr-stream-start",
             )
@@ -567,10 +575,6 @@ object LocalSpeechRuntime {
                         endpoint.markTranscript()
                         onProgress(latest)
                     }
-                    if (endpointSilenceMs > 0 && endpoint.reachedEndpoint()) {
-                        endpointReached = true
-                        break
-                    }
                 }
                 currentCoroutineContext().ensureActive()
                 val finalResult = engine.engine.finishStream()
@@ -593,7 +597,7 @@ object LocalSpeechRuntime {
                         "audioMs=${endpoint.durationMs} voicedFrames=${endpoint.voicedFrameCount} " +
                         "peakRms=${endpoint.peakRms} accepted=${acceptedResults} " +
                         "firstResultMs=${firstResultAtMs ?: -1} finalChars=${final.length} " +
-                        "endpoint=$endpointReached elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
+                        "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
                 )
                 final.trim()
             } catch (failure: Throwable) {
@@ -746,7 +750,7 @@ object LocalSpeechRuntime {
         val spec = SpeechModelPackage.inspect(host.artifactFile(context, record))
             ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "ONNX 语音模型包不完整")
         require(spec.kind == kind) { "语音模型用途不匹配" }
-        val engineId = "sherpa-onnx@2.0.1"
+        val engineId = "sherpa-onnx@2.0.4"
         if (manualStart) crashGuard.confirmRetry(record, kind, engineId)
         else if (crashGuard.hasNativeFailure(record, kind, engineId)) {
             throw SpeechFailure(SpeechErrorCode.AUDIO, "此模型上次发生原生崩溃，已暂停自动运行；可在本地模型中点击启动重试")
@@ -793,7 +797,7 @@ object LocalSpeechRuntime {
                     val backend = current?.activeBackend?.takeIf(String::isNotBlank)
                         ?: if (record?.format == LocalModelFormat.ONNX) "CPU" else "UNKNOWN"
                     val metrics = meter.finish(modelId, kind, backend,
-                        if (record?.format == LocalModelFormat.ONNX) "sherpa-onnx@2.0.1" else "mediapipe-tasks-audio@1.2.2", cached, success, code)
+                        if (record?.format == LocalModelFormat.ONNX) "sherpa-onnx@2.0.4" else "mediapipe-tasks-audio@1.2.2", cached, success, code)
                     val state = current ?: LocalSpeechRuntimeSnapshot(kind, modelId, LocalSpeechRuntimePhase.FAILED, "", backend, null, System.currentTimeMillis())
                     mutableStates.value = mutableStates.value + (kind to state.copy(metrics = metrics))
                 }

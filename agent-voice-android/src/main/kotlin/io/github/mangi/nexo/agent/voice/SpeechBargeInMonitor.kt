@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import kotlin.math.sqrt
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runInterruptible
@@ -29,16 +30,14 @@ import kotlinx.coroutines.runInterruptible
 class SpeechBargeInMonitor(private val context: Context,
     private val requireEchoCancellation: Boolean = true,
     private val continuousEdges: Boolean = false,
-    private val onSpeechEnded: () -> Unit = {},
     private val onFailure: (String) -> Unit = {},
     private val conservativeWithoutEcho: Boolean = false,
     private val playbackActive: () -> Boolean = { true },
     private val onPcm: ((ByteArray) -> Unit)? = null,
-    private val continuousSilenceMs: () -> Int = { 700 },
+    private val onPcmSuppressed: () -> Unit = {},
 ) : BargeInMonitor {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val detector = VoiceBargeInDetector(warmupMs = if (continuousEdges) 400 else 320)
-    private val conservativeDetector = VoiceBargeInDetector(absoluteThreshold = .035f, floorRatio = 3.4f, holdMs = 260, warmupMs = 400)
     @Volatile private var record: AudioRecord? = null
     @Volatile private var stopping = false
     private var worker: Thread? = null
@@ -46,6 +45,9 @@ class SpeechBargeInMonitor(private val context: Context,
     private var preroll = SpeechPrerollBuffer()
     @Volatile private var handoff: SpeechCaptureHandoff? = null
     @Volatile private var triggered = false
+    private val rearmGeneration = AtomicLong()
+
+    fun rearm() { rearmGeneration.incrementAndGet() }
 
     override fun start(
         onArmed: (BargeInMonitorStatus) -> Unit,
@@ -121,9 +123,9 @@ class SpeechBargeInMonitor(private val context: Context,
                 }
                 val session = runCatching { audio.audioSessionId }.getOrDefault(0)
                 if (session != 0) {
-                    attach(AcousticEchoCanceler.create(session), "AEC", attached, names)
-                    attach(NoiseSuppressor.create(session), "NS", attached, names)
-                    attach(AutomaticGainControl.create(session), "AGC", attached, names)
+                    attach(runCatching { AcousticEchoCanceler.create(session) }.getOrNull(), "AEC", attached, names)
+                    attach(runCatching { NoiseSuppressor.create(session) }.getOrNull(), "NS", attached, names)
+                    attach(runCatching { AutomaticGainControl.create(session) }.getOrNull(), "AGC", attached, names)
                 }
                 // AEC 是自动打断的前提；缺了它宁可只保留手动打断。
                 if (requireEchoCancellation && names.none { it == "AEC" } && !conservativeWithoutEcho) {
@@ -143,15 +145,13 @@ class SpeechBargeInMonitor(private val context: Context,
                     return
                 }
                 detector.reset(SystemClock.elapsedRealtime())
-                conservativeDetector.reset(SystemClock.elapsedRealtime())
                 postArmed(
                     onArmed,
                     BargeInMonitorStatus(canHearUser = true, effects = names.joinToString("+"),
-                        reason = if (requireEchoCancellation && names.none { it == "AEC" }) "使用增强门槛，设备未提供回声消除" else null),
+                        reason = if (requireEchoCancellation && names.none { it == "AEC" }) "设备未提供回声消除，播放时暂停自动打断" else null),
                 )
                 val frame = ByteArray(FRAME_BYTES)
-                var speech = false
-                var silentAt = -1L
+                var appliedRearm = rearmGeneration.get()
                 var playing = playbackActive()
                 var triggerDeadline = Long.MAX_VALUE
                 while (!stopping) {
@@ -161,8 +161,22 @@ class SpeechBargeInMonitor(private val context: Context,
                         throw IllegalStateException("Microphone capture stopped")
                     }
                     if (count % 2 != 0) throw IllegalStateException("Unaligned microphone PCM")
-                    onPcm?.invoke(frame.copyOf(count))
-                    synchronized(handoffLock) {
+                    val now = SystemClock.elapsedRealtime()
+                    val requestedRearm = rearmGeneration.get()
+                    if (continuousEdges && requestedRearm != appliedRearm) {
+                        appliedRearm = requestedRearm
+                        triggered = false
+                        detector.reset(now)
+                    }
+                    val currentPlayback = playbackActive()
+                    val suppressed = conservativeWithoutEcho && currentPlayback && names.none { it == "AEC" }
+                    if (suppressed) {
+                        onPcmSuppressed()
+                        onPcm?.invoke(ByteArray(count))
+                    } else {
+                        onPcm?.invoke(frame.copyOf(count))
+                    }
+                    if (!continuousEdges) synchronized(handoffLock) {
                         val bytes = frame.copyOf(count)
                         val capture = handoff
                         if (capture == null) preroll.add(bytes) else capture.offer(bytes)
@@ -170,27 +184,24 @@ class SpeechBargeInMonitor(private val context: Context,
                     val rms = rms(frame, count)
                     // 50 帧/秒的电平不必逐帧推给界面，三帧一次足够顺滑。
                     if (frameIndex++ % LEVEL_STRIDE == 0) postLevel(onLevel, rms)
-                    val now = SystemClock.elapsedRealtime()
                     if (triggered && !continuousEdges) {
                         if (handoff == null && now >= triggerDeadline) break
                         continue
                     }
-                    val currentPlayback = playbackActive()
-                    if (continuousEdges && currentPlayback != playing && !speech) { detector.reset(now); conservativeDetector.reset(now) }
+                    if (continuousEdges && currentPlayback != playing && !triggered) detector.reset(now)
                     playing = currentPlayback
-                    if (continuousEdges && speech) {
-                        if (rms >= .006f) silentAt = -1 else if (silentAt < 0) silentAt = now
-                        val silenceMs = continuousSilenceMs()
-                        if (silenceMs > 0 && silentAt >= 0 && now - silentAt >= silenceMs.coerceAtLeast(600)) {
-                            speech = false; silentAt = -1; detector.reset(now); conservativeDetector.reset(now)
-                            mainHandler.post { if (!stopping) onSpeechEnded() }
-                        }
-                    } else if ((if (conservativeWithoutEcho && playing && names.none { it == "AEC" }) conservativeDetector else detector).observe(rms, now)) {
+                    if (suppressed) {
+                        triggered = false
+                        detector.reset(now)
+                    } else if (!triggered && detector.observe(rms, now)) {
                         AndroidAgentLogger.info("Nexo speech barge-in detected: rms=$rms")
                         triggered = true
                         triggerDeadline = now + 1_000
-                        mainHandler.post { if (!stopping) onTriggered() }
-                        if (continuousEdges) { speech = true; silentAt = -1 }
+                        val triggerGeneration = appliedRearm
+                        mainHandler.post {
+                            if (!stopping && (!continuousEdges || triggerGeneration == rearmGeneration.get()) &&
+                                !(conservativeWithoutEcho && playbackActive() && names.none { it == "AEC" })) onTriggered()
+                        }
                     }
                 }
             } catch (failure: Throwable) {

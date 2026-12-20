@@ -125,6 +125,7 @@
 
 # Sherpa JNI reads Kotlin configuration fields and constructors by their original names.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class io.github.mangi.nexo.agent.voice.SmartTurnRuntime { native <methods>; }
 
 # app_process 通过固定类名启动受控的一方应用与虚拟屏操作入口。
 -keep class io.github.mangi.nexo.agent.phone.PhoneCommandMain {

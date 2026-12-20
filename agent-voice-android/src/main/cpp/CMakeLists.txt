@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(nexo_smart_turn LANGUAGES CXX)
+add_library(nexo_smart_turn SHARED smart_turn.cpp)
+target_compile_features(nexo_smart_turn PRIVATE cxx_std_17)
+target_compile_options(nexo_smart_turn PRIVATE -O2 -Wall -Wextra)
+target_link_options(nexo_smart_turn PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(nexo_smart_turn PRIVATE dl)

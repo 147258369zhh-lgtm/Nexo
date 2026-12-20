@@ -38,7 +38,6 @@ class DuplexSpeechController(
     private val playbackActive: () -> Boolean,
     private val monitorFactory: (((ByteArray) -> Unit, () -> Unit, (String) -> Unit) -> BargeInMonitor)? = null,
     private val onCaptureStatus: (Boolean) -> Unit = {},
-    private val endpointSilenceMs: () -> Int = { 2_000 },
 ) {
     private val preroll = SpeechPrerollBuffer()
     private val lock = Any()
@@ -67,6 +66,7 @@ class DuplexSpeechController(
                 interrupted = false
                 preroll.drain()
             }
+            (monitor as? SpeechBargeInMonitor)?.rearm()
         }
         if (active) {
             onCaptureStatus(!muted)
@@ -96,8 +96,9 @@ class DuplexSpeechController(
                 if (token == generation) { stop(); onUnavailable(message) }
             }; Unit }
             val created = monitorFactory?.invoke(frames, ended, failure) ?: SpeechBargeInMonitor(context,
-                continuousEdges = true, requireEchoCancellation = true, onSpeechEnded = ended,
-                onFailure = failure, playbackActive = playbackActive, onPcm = frames, continuousSilenceMs = endpointSilenceMs)
+                continuousEdges = true, requireEchoCancellation = true, conservativeWithoutEcho = true,
+                onFailure = failure, playbackActive = playbackActive, onPcm = frames,
+                onPcmSuppressed = { synchronized(lock) { preroll.drain() } })
             monitor = created
             created.start({ status ->
                 if (token == generation) onCaptureStatus(status.canHearUser && !muted)
@@ -129,6 +130,7 @@ class DuplexSpeechController(
 
     fun recognitionFinished() = synchronized(lock) {
         capture?.finish(); capture = null; recognizing = false; interrupted = false; preroll.drain()
+        (monitor as? SpeechBargeInMonitor)?.rearm()
     }
 
     fun stop() {

@@ -8,7 +8,17 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 android {
     namespace = "io.github.zhh_lgtm.nexo.agent.voice.android"
     compileSdk = 37
-    defaultConfig { minSdk = 33 }
+    ndkVersion = "27.0.12077973"
+    defaultConfig {
+        minSdk = 33
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_25
         targetCompatibility = JavaVersion.VERSION_25
@@ -44,7 +54,7 @@ dependencies {
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation("com.google.mediapipe:tasks-audio:1.2.2")
-    implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:2.0.1@aar")
+    implementation("com.k2fsa.sherpa:sherpa-onnx:2.0.4@aar")
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.robolectric)

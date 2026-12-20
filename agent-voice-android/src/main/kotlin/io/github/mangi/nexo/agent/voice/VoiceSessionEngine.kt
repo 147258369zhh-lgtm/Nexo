@@ -151,6 +151,7 @@ class VoiceSessionEngine(
         resetIfRejected: Boolean = false,
         releaseSlotOnTerminal: Boolean = true,
         expected: KernelVoiceSessionSnapshot? = null,
+        expectedRealtime: RealtimeVoiceSession? = null,
         cleanup: (Detached) -> Unit = ::cleanupDetachedAsync,
     ): VoiceSessionTransitionResult {
         if (overlaySurface != null && !overlayHost.hasVoiceControls(overlaySurface)) {
@@ -161,7 +162,9 @@ class VoiceSessionEngine(
         var preempt: (() -> Unit)? = null
         var detached = Detached()
         val result = lock.withLock {
-            if (expected != null && !ownsStartLocked(ownerId, expected)) {
+            if ((expected != null && !ownsStartLocked(ownerId, expected)) ||
+                (expectedRealtime != null && activeRealtimeSession !== expectedRealtime)
+            ) {
                 return@withLock VoiceSessionTransitionResult(false, mutableState.value.session, "Voice start was superseded")
             }
             val currentOwner = mutableState.value.activeOwnerId
@@ -401,8 +404,28 @@ class VoiceSessionEngine(
         surface: VoiceSessionSurface, ownerId: String, config: RealtimeVoiceSessionConfig, overlaySurface: OverlaySurface? = null,
         providerId: String? = null, reserveExclusiveLocalSlot: Boolean = false, estimatedRamBytes: Long = 0L,
     ): RealtimeVoiceSession {
+        return openRealtimeSessionWithProvider(
+            surface, ownerId, config, overlaySurface, vendorRegistry.resolveRealtimeProvider(providerId),
+            reserveExclusiveLocalSlot, estimatedRamBytes,
+        )
+    }
+
+    suspend fun openNativeRealtimeSession(
+        surface: VoiceSessionSurface, ownerId: String, config: RealtimeVoiceSessionConfig,
+        service: NativeRealtimeVoiceProvider.Service, model: String, apiKey: suspend () -> String,
+        overlaySurface: OverlaySurface? = null, reserveExclusiveLocalSlot: Boolean = false,
+        estimatedRamBytes: Long = 0L,
+    ): RealtimeVoiceSession = openRealtimeSessionWithProvider(
+        surface, ownerId, config, overlaySurface, NativeRealtimeVoiceProvider(service, model, scope, apiKey),
+        reserveExclusiveLocalSlot, estimatedRamBytes,
+    )
+
+    private suspend fun openRealtimeSessionWithProvider(
+        surface: VoiceSessionSurface, ownerId: String, config: RealtimeVoiceSessionConfig,
+        overlaySurface: OverlaySurface?, provider: RealtimeVoiceProvider,
+        reserveExclusiveLocalSlot: Boolean, estimatedRamBytes: Long,
+    ): RealtimeVoiceSession {
         if (overlaySurface != null) requireVoiceOverlay(overlaySurface)
-        val provider = vendorRegistry.resolveRealtimeProvider(providerId)
         if (!provider.isAvailable()) throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "端到端实时语音服务不可用：${provider.displayName}")
         val start = dispatch(
             ownerId, surface,
@@ -421,6 +444,13 @@ class VoiceSessionEngine(
             lock.withLock {
                 if (!ownsStartLocked(ownerId, start.snapshot)) throw CancellationException("Voice start was superseded")
                 activeRealtimeSession = session
+            }
+            if (session is ManagedRealtimeSession) {
+                session.termination.invokeOnCompletion { cause ->
+                    val action = if (cause == null) VoiceSessionAction.Completed
+                        else VoiceSessionAction.Failed("REALTIME_CONNECTION", "Realtime connection closed")
+                    transition(ownerId, surface, action, expectedRealtime = session)
+                }
             }
             session
         } catch (failure: Throwable) {

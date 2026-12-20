@@ -84,6 +84,48 @@ class LocalSpeechReservationTest {
         }
     }
 
+    @Test fun cancelledAsrOperationKeepsWarmModelAndReservation() = runBlocking {
+        val arbiter = installArbiter()
+        val kind = LocalSpeechKind.ASR
+        val recordId = "warm-asr"
+        var closed = false
+        try {
+            val failure = runCatching {
+                LocalSpeechRuntime.operate(
+                    kind, recordId, LocalVoiceSlotMode.EXCLUSIVE,
+                    close = { _, _ -> closed = true },
+                    cachedId = { recordId },
+                ) {
+                    throw CancellationException("utterance cancelled")
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertFalse(closed)
+            assertTrue(arbiter.state.value.hasExclusiveVoiceReservation)
+            assertEquals(recordId, LocalSpeechRuntime.states.value[kind]?.recordId)
+            assertEquals(LocalSpeechRuntimePhase.READY, LocalSpeechRuntime.states.value[kind]?.phase)
+        } finally {
+            LocalSpeechRuntime.releaseSlot(kind, recordId)
+        }
+    }
+
+    @Test fun cancelledColdAsrOperationReleasesReservation() = runBlocking {
+        val arbiter = installArbiter()
+        var closed = false
+        val failure = runCatching {
+            LocalSpeechRuntime.operate(
+                LocalSpeechKind.ASR, "cold-asr", LocalVoiceSlotMode.EXCLUSIVE,
+                close = { _, _ -> closed = true },
+                cachedId = { null },
+            ) {
+                throw CancellationException("loading cancelled")
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertTrue(closed)
+        assertTrue(arbiter.state.value.voiceReservations.isEmpty())
+    }
+
     @Test
     fun localSpeechRuntimeReleasesVoiceReservationOnNonCancellationException() = runBlocking {
         val arbiter = installArbiter()

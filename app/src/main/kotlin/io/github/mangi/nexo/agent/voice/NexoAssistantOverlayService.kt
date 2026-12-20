@@ -1,7 +1,5 @@
 package io.github.mangi.nexo.agent.voice
 
-import io.github.zhh_lgtm.nexo.metrics.RuntimePhaseOutcome
-import io.github.zhh_lgtm.nexo.metrics.RuntimePhase
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -34,12 +32,10 @@ import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.model.AgentConversationCodec
-import io.github.mangi.nexo.agent.model.RuntimeModelPreferences
 import io.github.mangi.nexo.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.nexo.agent.overlay.OverlayHost
 import io.github.mangi.nexo.agent.overlay.OverlaySurface
 import io.github.mangi.nexo.agent.runtime.*
-import io.github.mangi.nexo.application.conversation.AgentMessageUi
 import io.github.mangi.nexo.application.conversation.UserMessageUi
 import io.github.mangi.nexo.core.AndroidAgentLogger
 import io.github.mangi.nexo.core.NexoUiContract
@@ -84,6 +80,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
     private var speechSettings by mutableStateOf<SpeechSettings?>(null)
     private var speechHeld = false
     private var pendingHoldToTalk = false
+    private var pendingInterruptionRunId: String? = null
     private var holdToTalkGeneration = 0L
     private var continuousVoiceConversation = false
     private var awaitingVoiceFollowUp = false
@@ -97,7 +94,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             afterPlayback = speechForeground::playbackStopped,
             createOutput = {
                 SpeechPcmOutput(
-                    voiceCommunication = duplex.active || SpeechBargeInMonitor.isCommunicationCaptureActive,
+                    voiceCommunication = true,
                 )
             },
             duplexAudioGroup = duplexAudioGroup,
@@ -118,7 +115,6 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             },
             onUtterance = { capture -> speechInput.start(capturedAudio = capture) },
             onCaptureStatus = { available -> bargeInArmed = available; publishSpeechState() },
-            endpointSilenceMs = { speechSettings?.autoSendSilenceMs ?: 2_000 },
         )
     }
     private val voiceSession: LocalVoiceSessionCoordinator by lazy {
@@ -158,10 +154,13 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             },
             onResult = speechResult@{ text ->
                 val wasDuplex = duplex.active
-                if (wasDuplex) duplex.transcript(text)
+                if (wasDuplex) {
+                    duplex.transcript(text)
+                    if (text.isNotBlank() && !playbackSpeaking) playback.cancelReply()
+                }
                 duplex.recognitionFinished()
                 updateSpeechState(NexoSpeechState())
-                val duplexTarget = activeRunId?.takeIf { wasDuplex }
+                val duplexTarget = activeRunId
                 if (duplexTarget != null) {
                     scope.launch {
                         val accepted = runtimeClient.supplement(duplexTarget, text)
@@ -243,6 +242,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
                 if (state.preview.isNotBlank()) inputText = state.preview
                 if (duplex.active) {
                     duplex.transcript(state.preview)
+                    if (state.preview.isNotBlank() && !playbackSpeaking) playback.cancelReply()
                     if (previousInputActive && !state.active) duplex.recognitionFinished()
                 }
                 previousInputActive = state.active
@@ -439,8 +439,9 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
     }
 
     private fun startSpeech(holdToTalk: Boolean = false) {
-        if (speechSettings?.recognitionEnabled != true || activeRunId != null) return
+        if (speechSettings?.recognitionEnabled != true || (activeRunId != null && !playbackSpeaking)) return
         pendingHoldToTalk = holdToTalk
+        pendingInterruptionRunId = activeRunId.takeIf { playbackSpeaking }
         if (holdToTalk) holdToTalkGeneration++
         when (voiceSession.state.value.phase) {
             VoiceSessionPhase.SPEAKING -> { voiceSession.requestListening(); return }
@@ -468,7 +469,10 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             return
         }
         pendingHoldToTalk = false
-        if (activeRunId != null || speechSettings?.recognitionEnabled != true || speechInput.state.value.active) {
+        val interruptedRunId = pendingInterruptionRunId
+        pendingInterruptionRunId = null
+        if ((activeRunId != null && capturedAudio == null && interruptedRunId != activeRunId) ||
+            speechSettings?.recognitionEnabled != true || speechInput.state.value.active) {
             speechHeld = false
             capturedAudio?.cancel(); return
         }
@@ -522,6 +526,8 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
         pendingHoldToTalk = false
         speechHeld = false
         duplexMuted = false
+        pendingInterruptionRunId = null
+        playback.cancelReply()
         duplex.stop(); voiceSession.stopSpeakingNow(); speechInput.cancel()
         continuousVoiceConversation = false; awaitingVoiceFollowUp = false
         updateSpeechState(NexoSpeechState()); voiceSession.onListeningEnded()
@@ -666,34 +672,16 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
         updateSoftInput(visible = false)
         runJob = scope.launch {
             val speechConfig = if (fromSpeech) SpeechSettingsRepository.settings() else null
-            val screen = NexoAssistantScreenContexts.snapshot(applicationContext, screenContextId, screenContextMessenger)
-            val runImages = listOfNotNull(screen.image)
-            val config = RuntimeModelPreferences.loadConfig()
-            val payload = AgentExternalArchivePayload(userText = normalized, conversationKey = conversationKey, title = normalized.take(40))
-            fun runVoiceRequest() = runtimeClient.run(
-                request = AgentRuntimeWire.RunRequest(
-                    runId = runId, prompt = normalized,
-                    onDeviceOnly = RunProcessingConstraint.fromUserText(normalized),
-                    assistantScreenContext = screen.text,
-                    config = config.copy(supportsSearchSuggestions = true),
-                    images = runImages, history = conversationHistory,
-                    handoff = AgentRuntimeWire.EntryHandoff(
-                        id = "$conversationKey:$runId",
-                        source = AgentRuntimeWire.NEXO_VOICE_HANDOFF_SOURCE,
-                        payload = payload.toJson(),
-                        dismissEntrySurfaceOnForegroundOperation = true,
-                    ),
-                ),
-                onEvent = { event -> handleRuntimeEvent(runId, event) },
-            )
-            val result = if (!fromSpeech) runVoiceRequest() else {
-                val timing = RuntimePhaseMetrics.Timer(applicationContext, RuntimePhase.VOICE_AGENT, runId)
-                try {
-                    runVoiceRequest().also { timing.finish(if (it.ok) RuntimePhaseOutcome.SUCCESS else RuntimePhaseOutcome.FAILURE) }
-                } catch (error: Exception) {
-                    timing.finish(RuntimePhaseMetrics.outcome(error)); throw error
+            if (speechConfig?.autoSpeak == true && speechConfig.tts != TtsProvider.NONE) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (activeRunId == runId && canSpeakReply()) playback.beginReply(runId, speechConfig)
                 }
             }
+            val screen = NexoAssistantScreenContexts.snapshot(applicationContext, screenContextId, screenContextMessenger)
+            val runImages = listOfNotNull(screen.image)
+            val result = runAssistantRequest(
+                applicationContext, runtimeClient, runId, normalized, conversationKey, conversationHistory, screen, fromSpeech,
+            ) { event -> handleRuntimeEvent(runId, event) }
             withContext(Dispatchers.Main.immediate) {
                 if (activeRunId != runId) return@withContext
                 flushPendingDelta(runId); activeRunId = null; runJob = null
@@ -709,14 +697,11 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
                     messages = overlayProjection.finishRun(runId, result, uiState.messages),
                 )
                 val interactive = getSystemService(PowerManager::class.java).isInteractive
-                if (!hiddenForForegroundOperation && windowView?.isShown == true && result.ok && interactive &&
-                    speechConfig?.autoSpeak == true && speechConfig.tts != TtsProvider.NONE
-                ) {
-                    val messageId = uiState.messages.filterIsInstance<AgentMessageUi>().lastOrNull()?.id ?: runId
-                    if (!duplex.userSpeaking) playback.speak(messageId, result.content, settings = speechConfig, runId = runId)
-                    awaitingVoiceFollowUp = continuousVoiceConversation
-                } else if (continuousVoiceConversation && result.ok && !hiddenForForegroundOperation && interactive) {
-                    awaitingVoiceFollowUp = true; scheduleVoiceFollowUp()
+                if (result.ok && canSpeakReply()) playback.finishReply(runId, result.content)
+                else playback.cancelReply()
+                if (continuousVoiceConversation && result.ok && !hiddenForForegroundOperation && interactive) {
+                    awaitingVoiceFollowUp = playback.state.value.messageId == runId
+                    if (!awaitingVoiceFollowUp) scheduleVoiceFollowUp()
                 } else if (!result.ok && fromSpeech) {
                     continuousVoiceConversation = false
                 }
@@ -724,8 +709,18 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
                 else resumeAfterForegroundOperation()
             }
             runtimeClient.ackResult(runId)
+        }.also { job ->
+            job.invokeOnCompletion { failure ->
+                if (failure != null) scope.launch(Dispatchers.Main.immediate) {
+                    if (activeRunId == runId) playback.cancelReply()
+                }
+            }
         }
     }
+
+    private fun canSpeakReply(): Boolean =
+        !hiddenForForegroundOperation && windowView?.isShown == true && (duplex.active || !speechInput.state.value.active) &&
+            getSystemService(PowerManager::class.java).isInteractive
 
     private fun resumeAfterForegroundOperation() {
         hiddenForForegroundOperation = false; entryInputPending = true
@@ -743,6 +738,10 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
             if (AgentOverlayVisibilityPolicy.shouldDismissEntrySurfaceFor(event)) hideForForegroundOperation()
             if (event is AgentEvent.AssistantBlockDelta) {
                 if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL || event.delta.isEmpty()) return@launch
+                if (event.kind == AgentEvent.AssistantBlockKind.TEXT) {
+                    if (canSpeakReply()) playback.appendReply(runId, event.delta)
+                    else playback.cancelReply()
+                }
                 overlayProjection.appendDelta(runId, event)?.let { uiState = overlayProjection.applyEvent(runId, it, uiState) }
                 if (deltaFlushJob?.isActive != true) {
                     deltaFlushJob = scope.launch(Dispatchers.Main.immediate) {
@@ -764,6 +763,7 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
 
     private fun stopCurrentRun() {
         val runId = activeRunId ?: run { dismissAndStop(); return }
+        playback.cancelReply()
         flushPendingDelta(runId); activeRunId = null
         requestRuntimeCancellation(runId); runJob?.cancel(); runJob = null
         uiState = uiState.copy(

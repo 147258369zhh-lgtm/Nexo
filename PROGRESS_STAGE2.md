@@ -6,6 +6,7 @@
 
 ## S1　启动、内存、运行库、喜鹊和后台服务（工程门禁通过）
 
+- 本地提交 `618df41f67a0784bd2828610f5d68b6e21a368e3`。
 - 从上游标签 v0.1.6903 获取归档，SHA-256 为 `b5807a1487cc91483295e90fccd706e3b707d6d0ab65265e6e737e9cad0d9eef`。已核对补丁锚点，临时回调服务增加 ReadHeaderTimeout。
 - 已落盘运行库 WAL 与并发用例、首帧后错峰调度、头像分级释放、Go 子进程堆参数、前台服务交接、模型下载续传、GGUF 层数回退，以及喜鹊账号路由、签到和按请求脱敏。文字模型只在用户发起时加载，未新增任何 UI 控件。
 - Android 对照采用 [All-in](https://github.com/xunianooo/All-in/tree/bf50162ac25dcf0ff8197eafc49ccb54e891ac83) 的 CheckinCenter、WorkBuddyCheckin、AccountRoutingPolicy 与会话测试。核对提交后状态未知时防重、开关、重试、账号冷却与成功后会话粘性。国际版登录及签到需另验。
@@ -24,6 +25,15 @@
 - `s1e-before.log` 与 `s1e-android.log` 的 15,007 个输入文件指纹一致。三包复核与 Android ARM64 交叉编译通过。独立产物与 Gradle 生成的 libnexo_magpie_exec.so 均有 4 个 PT_LOAD，全部按 64 KiB 对齐且偏移同余，满足 16 KiB。两份 SHA-256 一致，为 `ba8faa026f8bbdb8de8721baa4c69dc47cf864986e729a7eefb4746ec7561092`。
 - PHY110 未复测。需测首帧及无界面唤醒期间的耗时和调度、头像分级释放、Go 各进程实际内存、MCP/网关/朗读/执行服务快速启停、后台交接与杀进程重启、Android 15–17 真实 dataSync 超时后续传、手动加载 GGUF 的低内存回退。喜鹊需测国内及国际账号积分、开关、同名账号单签、真实重置窗口与粘性、SSE 和工具参数回填、签名及前缀缓存命中。
 
+## S2　端侧断句、语音流与实时会话（工程门禁通过）
+
+- 官方 sherpa-onnx 2.0.4 共享库依赖与 SHA-256 校验同步更新。Silero VAD 和 Pipecat Smart Turn v3.2 int8 按需下载，核对长度和散列后原子安装，未打包权重。通过 JNI 复用同一 ONNX Runtime，缺模型、调用失败或无法加载时按可用能力降级。自动断句按语音、噪声和续说情况调整，原设置作为等待上限。保留按住说话和手动确认。
+- 系统助手经原有运行服务处理模型备用池、工具与审批，按 runId 和正文增量分句，单一音轨首帧起播。打断关闭队列，迟到正文不复播。通话采集和播放总线一致，缺 AEC 时播放期屏蔽回声，取消识别保留热槽。原生 Gemini Live 和 OpenAI Realtime 只提供显式非 UI 会话入口，不自动发音频，覆盖断线、关闭、背压、打断及资源释放。
+- 日志均位于 `F:\NEXO\_safety\stage2\`。初检 `s2a-arch.log` 报新建非托管协程域，改用会话所有者的作用域。复核 `s2b-arch.log` 报助手服务超千行，抽出运行请求构造与计时。未新增豁免。
+- `s2c-arch.log` 通过，64 模块、0 冻结、42 导出、0 脏依赖边、0 编译暴露、0 源码引用，64 个运行库 18,453 个类无重复。`s2c-modules.log` 的 2 模块全量通过 236，跳过 1 项依赖 NEXO_SPEECH_TEST_ARCHIVE 的外部中文 TTS 包测试。`s2c-app.log` 的 App 14 个定向类均命中，220 通过。`s2c-counts.log` 合计 JVM 和 Robolectric 456 通过、1 跳过、0 失败、0 错误。`s2c-compile.log` 的 App 三项 Kotlin 编译通过。
+- `s2c-native.log` 的 ARM64 JNI 构建与 AAR 散列校验通过。`s2-shared-elf.log`、`s2c-jni-elf.log` 中 AAR 的 4 个 arm64-v8a 库及 libnexo_smart_turn.so 全部 PT_LOAD 满足 16 KiB 对齐。宿主 `s2-numeric2.log` 对照 5 组合成音频，特征最大误差 9.54e-7，真实 int8 模型预测与参考输入一致。为核查模型在宿主 Python 用户环境安装了 onnx。以上不代表手机运行时性能。
+- PHY110 待测首次下载/取消、离线与损坏回退、JNI 动态加载、中文长短停顿及续说、冷/热首音延迟、扬声器和蓝牙 AEC、打断与后台抢占、取消后热复用及内存回收、两家实时服务真实握手/音频/断线。未打包、安装或使用真实云端凭据。
+
 ## 后续里程碑
 
-S2 语音、S3 手机操控与虚拟屏、S4 CLI 与工具管线、S5 记忆与知识库、S6 协同与业务收口均待前序门禁通过。
+S3 手机操控与虚拟屏、S4 CLI 与工具管线、S5 记忆与知识库、S6 协同与业务收口均待前序门禁通过。

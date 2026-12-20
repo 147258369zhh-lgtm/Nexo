@@ -55,14 +55,15 @@ class LocalSpeechNativeCrashGuardTest {
     @Test fun onnxCpuCrashBlocksOnlyThatModelAndEngineUntilAnExplicitRetry() {
         val model = record("asr")
         val attempt = guard.beginAttempt(model, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.CPU,
-            "decode", engineId = "sherpa-onnx@2.0.1")
+            "decode", engineId = "sherpa-onnx@2.0.4")
         prefs.edit().putString("failures", org.json.JSONArray().put(JSONObject(prefs.getString("active_attempt_ASR", null)!!)).toString()).commit()
         attempt.failed()
-        assertTrue(guard.hasNativeFailure(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.1"))
-        assertFalse(guard.hasNativeFailure(model, LocalSpeechKind.TTS, "sherpa-onnx@2.0.1"))
+        assertTrue(guard.hasNativeFailure(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.4"))
+        assertFalse(guard.hasNativeFailure(model, LocalSpeechKind.TTS, "sherpa-onnx@2.0.4"))
         assertFalse(guard.hasNativeFailure(model, LocalSpeechKind.ASR, "other-engine"))
-        guard.confirmRetry(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.1")
         assertFalse(guard.hasNativeFailure(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.1"))
+        guard.confirmRetry(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.4")
+        assertFalse(guard.hasNativeFailure(model, LocalSpeechKind.ASR, "sherpa-onnx@2.0.4"))
     }
 
     @Test fun invalidNeighbourDoesNotRemoveGpuFallbackOrUnrelatedEngineOnRetry() {
@@ -71,7 +72,7 @@ class LocalSpeechNativeCrashGuardTest {
             model, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.GPU, "load",
         )
         val gpuRow = JSONObject(prefs.getString("active_attempt_ASR", null)!!)
-        val engine = "sherpa-onnx@2.0.1"
+        val engine = "sherpa-onnx@2.0.4"
         val cpu = guard.beginAttempt(
             model, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.CPU, "decode", engine,
         )
@@ -93,9 +94,9 @@ class LocalSpeechNativeCrashGuardTest {
         fun begin(engine: String) = guard.beginAttempt(
             model, LocalSpeechKind.ASR, LocalRuntimeBackendPolicy.CPU, "load", engine,
         )
-        val asr = begin("sherpa-onnx@2.0.1")
-        val speaker = begin("sherpa-speaker@2.0.1")
-        val wake = begin("sherpa-wake@2.0.1")
+        val asr = begin("sherpa-onnx@2.0.4")
+        val speaker = begin("sherpa-speaker@2.0.4")
+        val wake = begin("sherpa-wake@2.0.4")
         wake.completed()
         assertFalse(prefs.contains("active_attempt_WAKE"))
         assertTrue(prefs.contains("active_attempt_SPEAKER"))

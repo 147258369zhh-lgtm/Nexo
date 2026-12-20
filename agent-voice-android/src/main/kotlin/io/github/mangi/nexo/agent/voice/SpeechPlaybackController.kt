@@ -61,9 +61,69 @@ class SpeechPlaybackController(
     private var lease: SpeechAudioLease? = null
     private var playbackActive = false
     private var cleanupGeneration = 0L
+    private var reply: ReplyStream? = null
+
+    private class ReplyStream(val runId: String, val settings: SpeechSettings, val credentials: SpeechCredentials?) {
+        val segmenter = StreamingSpeechSegmenter()
+        val chunks = Channel<String>(Channel.UNLIMITED)
+        val received = StringBuilder()
+        var finished = false
+    }
+
+    fun beginReply(runId: String, settings: SpeechSettings, credentials: SpeechCredentials? = null) {
+        stop()
+        val stream = ReplyStream(runId, settings, credentials)
+        reply = stream
+    }
+
+    fun appendReply(runId: String, delta: String) {
+        val stream = reply?.takeIf { it.runId == runId && !it.finished } ?: return
+        if (stream.received.length + delta.length > 30_000) {
+            stop()
+            mutableState.value = SpeechPlaybackState(error = "正文过长，请选择较短的回答朗读")
+            return
+        }
+        stream.received.append(delta)
+        enqueueReply(stream, stream.segmenter.append(delta))
+    }
+
+    fun finishReply(runId: String, content: String) {
+        val stream = reply?.takeIf { it.runId == runId && !it.finished } ?: return
+        val received = stream.received.toString()
+        val overlap = speechReplyOverlap(received, content)
+        if (overlap > 0 || received.isEmpty()) {
+            appendReply(runId, content.substring(overlap))
+        } else {
+            val commonPrefix = received.commonPrefixWith(content).length
+            val alreadyConsumed = minOf(commonPrefix, stream.segmenter.consumedLength)
+            stream.segmenter.discardPending()
+            appendReply(runId, content.substring(alreadyConsumed))
+        }
+        if (reply !== stream) return
+        enqueueReply(stream, stream.segmenter.finish())
+        stream.finished = true
+        stream.chunks.close()
+        if (state.value.messageId == null) reply = null
+    }
+
+    private fun enqueueReply(stream: ReplyStream, segments: List<String>) {
+        if (segments.isEmpty()) return
+        segments.forEach { stream.chunks.trySend(it) }
+        if (state.value.messageId == null) {
+            startPlayback(stream.runId, "", stream.settings, stream.credentials, stream.runId, stream)
+        }
+    }
+
+    fun cancelReply() {
+        if (reply != null) stop()
+    }
 
     fun speak(messageId: String, text: String, settings: SpeechSettings? = null, credentials: SpeechCredentials? = null, runId: String? = null) {
         stop()
+        startPlayback(messageId, text, settings, credentials, runId, null)
+    }
+
+    private fun startPlayback(messageId: String, text: String, settings: SpeechSettings?, credentials: SpeechCredentials?, runId: String?, stream: ReplyStream?) {
         val session = generation
         mutableState.value = SpeechPlaybackState(messageId, loading = true)
         job = scope.launch(Dispatchers.Main.immediate) {
@@ -75,7 +135,7 @@ class SpeechPlaybackController(
                     interruptOnScreenOff = interruptOnScreenOff,
                     duplexGroup = duplexAudioGroup,
                     interruptOnBecomingNoisy = true,
-                    voiceCommunication = duplexAudioGroup != null && SpeechBargeInMonitor.isCommunicationCaptureActive,
+                    voiceCommunication = duplexAudioGroup != null,
                     onDuckChanged = { ducked -> output?.setDucked(ducked) },
                 ) { stop() }.also { it.acquire(playback = false) }
                 val config = settings ?: loadSettings()
@@ -84,8 +144,8 @@ class SpeechPlaybackController(
                 sessionEngine?.publishStarting(sessionSurface, sessionOwnerId, transportMode, ttsVendor = vendorId, turnId = runId ?: messageId)
                 val secrets = resolveCredentials(config, credentials)
                 validateSpeechSettings(config, secrets, synthesis = true)
-                val readable = withContext(Dispatchers.Default) { SpeechText.readable(text) }
-                if (readable.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "这条消息没有可朗读的正文")
+                val readable = if (stream == null) withContext(Dispatchers.Default) { SpeechText.readable(text) } else ""
+                if (stream == null && readable.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "这条消息没有可朗读的正文")
                 if (readable.length > 30_000) throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "正文过长，请选择较短的回答朗读")
                 // Android 15+ 的后台音频焦点要求服务已经成功进入前台，而不是仅发出启动 Intent。
                 // 在等待之前登记清理责任：失败、停止和宿主取消也必须释放正在启动的服务。
@@ -96,7 +156,7 @@ class SpeechPlaybackController(
                 val player = createOutput()
                 if (lease?.isDucked == true) player.setDucked(true)
                 output = player
-                playChunks(config, secrets, SpeechText.chunks(readable), player) {
+                playChunks(config, secrets, SpeechText.chunks(readable), player, stream?.chunks) {
                     firstAudio(RuntimePhaseOutcome.SUCCESS)
                     if (session == generation) sessionEngine?.publishSpeaking(sessionSurface, sessionOwnerId, ttsVendor = vendorId, transportMode = transportMode, turnId = runId ?: messageId)
                     scope.launch(Dispatchers.Main.immediate) {
@@ -139,6 +199,7 @@ class SpeechPlaybackController(
         secrets: SpeechCredentials,
         chunks: List<String>,
         player: SpeechAudioOutput,
+        incoming: Channel<String>? = null,
         onFirstAudio: () -> Unit,
     ) = coroutineScope {
         val queueLock = Object()
@@ -179,7 +240,7 @@ class SpeechPlaybackController(
             try {
                 var streamed = false
                 val stream = streamSynthesize
-                if (stream != null && supportsSpeechSession(config.tts)) {
+                if (incoming == null && stream != null && supportsSpeechSession(config.tts)) {
                     try {
                         ahead.acquire()
                         stream(config, secrets, chunks) { bytes ->
@@ -195,10 +256,17 @@ class SpeechPlaybackController(
                         ahead.release()
                     }
                 }
-                if (!streamed) for (chunk in chunks) {
-                    ahead.acquire()
-                    synthesize(config, secrets, chunk, ::enqueueAudio)
-                    queue.send(SpeechQueueItem.ChunkEnd)
+                if (!streamed) {
+                    suspend fun synthesizeChunk(chunk: String) {
+                        ahead.acquire()
+                        synthesize(config, secrets, chunk, ::enqueueAudio)
+                        queue.send(SpeechQueueItem.ChunkEnd)
+                    }
+                    if (incoming != null) {
+                        for (chunk in incoming) synthesizeChunk(chunk)
+                    } else {
+                        for (chunk in chunks) synthesizeChunk(chunk)
+                    }
                 }
                 queue.close()
             } catch (error: Throwable) {
@@ -239,6 +307,8 @@ class SpeechPlaybackController(
     }
 
     fun stop() {
+        reply?.chunks?.cancel()
+        reply = null
         val wasActive = mutableState.value.messageId != null || mutableState.value.loading || job != null || playbackActive || output != null || lease != null
         generation++
         cleanupGeneration++
@@ -260,6 +330,8 @@ class SpeechPlaybackController(
      * 合成、播放与音频焦点在同一处收尾，调用后状态必然回到空闲，可安全地紧接着启动识别。
      */
     suspend fun stopSmoothly(fadeMs: Int = BARGE_IN_FADE_MS) {
+        reply?.chunks?.cancel()
+        reply = null
         generation++
         val cleanup = ++cleanupGeneration
         val player = output
