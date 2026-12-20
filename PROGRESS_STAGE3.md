@@ -64,6 +64,8 @@
 
 ## U6 · 通过
 
+提交 `7098d9ccfc37da4384cd4352ecd3d30c75805a94`。
+
 - 收拢为一个非导出的 Cookie 登录宿主。工具栏和内容归 `:ui-providers`，主窗和 SSO 子窗在 `:agent-browser` 先绑定同一账号的隔离 Profile，登录结果核对会话 ID。连接器仅在用户点击保存后读取精确目标域，凭证经 `:core-store` 加密，返回地址去除查询和片段。沿用 Custom Tabs 与插件 `:plugin_login` 独立进程。设置路由去除插件接管并加门禁，修正通知渠道构造检查的单词边界。
 - 保留设置一级分类。权限页展示实际控制通道及七项权限，支持直达系统设置。系统与环境归纳 Ubuntu、按需运行的 Go 守护进程及网络。电脑协同发现 mDNS 和 Tailscale 节点，点击预填配对，仍需核对目标并认证。
 - 喜鹊接入 smart/pace、平台与单账号签到、待用户处理提示和默认关闭的隐私脱敏。新会议将分工或平行对比模式写入创建事件，旧记录沿用全局偏好。保留自定义工具配额，补 CLI 优先档和 Silero VAD、Smart Turn 单独下载与重试。保留原自动断句补齐机制，不自动删除模型。
@@ -74,5 +76,7 @@
 ## 真机与最终交付
 
 - `app-ui-lines.log` 以相同目录下的文件物理行数对比 Stage 2，512 文件 165551 行降至 511 文件 162384 行，净减 3167 行。架构检查无新增豁免、冻结回弹、重复类或违规依赖。
-- 沿用应用 ID 与版本名，Debug versionCode 由上一个交付包的 2026122101 递增为 2026122102。最终打包校验及真机清单见安全目录中的 `STAGE3_REPORT.md`。
+- 在 U6 代码提交上执行 `:app:assembleDebug -Pnexo.buildMetadata=7098d9cc` 成功。产物为 `app/build/outputs/apk/debug/Nexo-v1.0.2.4-debug+7098d9cc.apk`，安全目录另存同名副本，SHA-256 均为 `218F76A49DA5E5D79D15D97992A732DED2738C0178E347BC918A533C09324BC6`。
+- Debug 包由 231,223,263 字节降至 226,258,512 字节，减少 4,964,751 字节（2.15%）。两包均通过验签且证书相同，应用 ID 保持 `io.github.zhh_lgtm.nexo`，versionCode 从 2026122101 递增至 2026122102。实包喜鹊 ARM64 文件摘要与 U1 一致，四个加载段均满足 16 KiB 对齐。
+- 证据见安全目录 `stage3-assemble.log`、`stage3-apks.json`、`stage2-signature.log`、`stage3-signature.log`、`stage3-apk-elf.log` 和 `stage3-devices.log`。打包后复查信箱，6 项已修复、0 项待处理。验收总表与真机清单见同目录 `STAGE3_REPORT.md`。
 - 暂无已连接的 ADB 设备。PHY110 视觉、持续帧率、耗电、流体云、虚拟屏、真实账号授权隔离、七项权限跳转、模型下载、签到与配对均待实测。未执行设备端 AndroidTest。各批次测试有重复覆盖，禁止按独立用例累计。未进入 Stage 4。
