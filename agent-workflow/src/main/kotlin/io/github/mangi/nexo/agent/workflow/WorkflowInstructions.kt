@@ -2,6 +2,7 @@ package io.github.mangi.nexo.agent.workflow
 
 import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.zhh_lgtm.nexo.kernel.api.PlanDocument
+import io.github.zhh_lgtm.nexo.kernel.api.RunMode
 import io.github.zhh_lgtm.nexo.run.workflow.WorkflowInstructions as AgentRunWorkflowInstructions
 
 object WorkflowInstructions {
@@ -21,6 +22,6 @@ object WorkflowInstructions {
         goalObjective = state.goal?.objective,
         goalConstraints = state.goal?.constraints.orEmpty(),
         completionCriteria = state.goal?.completionCriteria.orEmpty(),
-        checkpoint = state.plan ?: state.checklist,
+        checkpoint = if (policy.mode == RunMode.GOAL) state.plan else state.checklist,
     )
 }

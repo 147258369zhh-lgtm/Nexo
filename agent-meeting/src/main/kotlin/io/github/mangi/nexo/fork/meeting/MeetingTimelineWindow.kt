@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.flowOn
 class MeetingTimelineWindow internal constructor(private val store: MeetingStore<*>) {
     companion object {
         const val PAGE_SIZE = 72
-        const val LIVE_PREVIEW = 4_096
+        // Bound live rows without shifting Markdown block offsets while text is appended.
+        const val LIVE_PREVIEW = 65_536
         private const val PAGE_CHARS = 512_000
         private const val LIVE_INTERVAL_MS = 250L
     }

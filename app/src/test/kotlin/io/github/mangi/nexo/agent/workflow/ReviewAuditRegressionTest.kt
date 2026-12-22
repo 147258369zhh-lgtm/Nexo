@@ -292,6 +292,7 @@ class ReviewAuditRegressionTest {
                             .put(JSONObject().put("id", "cleanup").put("title", "清理缓存").put("effect", "DESTRUCTIVE").put("depends_on", JSONArray().put("edit"))),
                     ),
                 suspendedPolicy,
+                ReviewedProposal("## 可执行计划\n1. 修改文件\n核验：文件修改完成\n2. 清理缓存\n核验：缓存已清理", "帮我修改配置"),
             ).getBoolean("ok"),
         )
         val savedChecklist = requireNotNull(store.executionSnapshot(scope).checklist)

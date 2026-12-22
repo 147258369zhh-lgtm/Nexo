@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +44,7 @@ class EtaBackupMigrationTest {
         val summary = EtaBackupMigration.inspect(context, ByteArrayInputStream(eta))
         assertTrue(summary.legacySource)
         assertEquals("Eta", summary.sourceVersionName)
+        assertNull(summary.sourceApplicationId)
         assertEquals(8, summary.migrationSchemaVersion)
         assertEquals(0, summary.providerCount)
         assertEquals(0, summary.conversationCount)
@@ -247,6 +249,8 @@ class EtaBackupMigrationTest {
         val mergedMemory = AgentMemoryRepository.snapshot().content
         assertTrue("Existing memory preserved", mergedMemory.contains("Nexo 原有记忆"))
         assertTrue("Eta memory merged", mergedMemory.contains("Eta 导入的新记忆"))
+        assertTrue(mergedMemory.contains("<!-- Nexo 导入记忆 -->"))
+        assertTrue(!mergedMemory.contains("<!-- Eta 导入记忆 -->"))
     }
 
     private fun etaJson(): ByteArray = NexoBackupJsonStreams.json.encodeToString(

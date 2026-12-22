@@ -21,6 +21,7 @@ internal class AgentRunStore(
     private class Entry(val conversationId: String, val observed: Boolean) {
         var job: Job? = null
         var flushJob: Job? = null
+        var awaitingFirstDelta: AgentEvent.AssistantBlockStart? = null
         var stopRequested = false
         var stoppedByUser = false
         var settling = false
@@ -118,6 +119,13 @@ internal class AgentRunStore(
         RuntimeDebugTrace.agentEvent(event)
         if (event is AgentEvent.AssistantBlockDelta) {
             if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL || event.delta.isEmpty()) return
+            val start = entry.awaitingFirstDelta
+            if (start != null && start.round == event.round && start.kind == event.kind && start.index == event.index) {
+                entry.awaitingFirstDelta = null
+                flush(runId)
+                onEvent(runId, event)
+                return
+            }
             coalescer.append(runId, event)?.let { onEvent(runId, it) }
             if (entry.flushJob?.isActive != true) {
                 entry.flushJob = scope.launch {
@@ -128,6 +136,13 @@ internal class AgentRunStore(
             }
         } else {
             flush(runId)
+            when (event) {
+                is AgentEvent.AssistantBlockStart -> entry.awaitingFirstDelta = event.takeUnless {
+                    it.kind == AgentEvent.AssistantBlockKind.TOOL_CALL
+                }
+                is AgentEvent.AssistantBlockEnd -> entry.awaitingFirstDelta = null
+                else -> Unit
+            }
             onEvent(runId, event)
         }
     }

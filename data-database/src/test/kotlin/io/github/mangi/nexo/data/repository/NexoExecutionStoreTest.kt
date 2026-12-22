@@ -145,6 +145,35 @@ class NexoExecutionStoreTest {
         assertEquals(NexoExecutionStore.VERSION, store.readableDatabase.version)
     }
 
+    @Test fun unresolvedInputPagesKeepStableCursorAcrossEqualTimestampsAndResolutions() {
+        start()
+        val db = store.writableDatabase
+        repeat(70) { index ->
+            db.execSQL(
+                """INSERT INTO execution_events
+                    (run_id, sequence, event_id, fact_key, type, created_at, item_id, payload_ref)
+                    VALUES (?, ?, ?, ?, 'USER_INPUT_REQUIRED', 100, ?, ?)""".trimIndent(),
+                arrayOf<Any>(request.runId.value, 100 + index, "event-$index", "input-$index", "item-$index", "ref-$index"),
+            )
+        }
+        val first = store.unresolvedUserInputs(32)
+        assertEquals(32, first.size)
+        val resolved = first.first()
+        db.execSQL(
+            """INSERT INTO execution_events
+                (run_id, sequence, event_id, fact_key, type, created_at, item_id)
+                VALUES (?, 999, 'resolved-event', 'resolved-fact', 'USER_INPUT_RESOLVED', 101, ?)""".trimIndent(),
+            arrayOf(request.runId.value, resolved.itemId),
+        )
+        val second = store.unresolvedUserInputs(32, first.last())
+        val third = store.unresolvedUserInputs(32, second.last())
+        assertEquals(32, second.size)
+        assertEquals(6, third.size)
+        assertEquals(70, (first + second + third).map { it.itemId }.distinct().size)
+        assertTrue(store.unresolvedUserInputs(32, third.last()).isEmpty())
+        assertFalse(store.unresolvedUserInputs(128).any { it.itemId == resolved.itemId })
+    }
+
     @Test fun processRestartInterruptsAbandonedApprovalsWithoutApprovingOrReplayingThem() {
         start()
         val approval = ExecutionFact("approve:begin", RunEventType.APPROVAL_REQUIRED, 4,

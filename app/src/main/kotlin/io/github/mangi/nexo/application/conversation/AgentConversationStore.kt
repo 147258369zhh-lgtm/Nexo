@@ -399,7 +399,11 @@ internal object AgentConversationStore {
                 type = TYPE_SYSTEM_NOTICE,
                 content = code.wireValue,
                 resultSummary = detail,
-                argumentsSummary = compactionSummary?.takeIf { code == SystemNoticeCode.ContextCompaction },
+                argumentsSummary = when (code) {
+                    SystemNoticeCode.ContextCompaction -> compactionSummary
+                    SystemNoticeCode.ApprovalWaiting -> approvalId
+                    else -> null
+                },
                 contextTokens = contextTokens,
                 renderMarkdown = false,
             )
@@ -477,6 +481,7 @@ internal object AgentConversationStore {
                     code = code,
                     detail = resultSummary,
                     compactionSummary = argumentsSummary?.takeIf { code == SystemNoticeCode.ContextCompaction },
+                    approvalId = argumentsSummary?.takeIf { code == SystemNoticeCode.ApprovalWaiting },
                     contextTokens = contextTokens,
                 )
             }

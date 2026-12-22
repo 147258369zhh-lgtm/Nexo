@@ -120,6 +120,8 @@ internal fun AgentBrowserScreen(
     var findTotalMatches by remember(session) { mutableIntStateOf(0) }
     var readerContent by remember(session) { mutableStateOf<BrowserReaderContent?>(null) }
     var longPressTarget by remember(session) { mutableStateOf<BrowserHitTarget?>(null) }
+    var showTabsDialog by remember { mutableStateOf(false) }
+    var showMoreDialog by remember { mutableStateOf(false) }
 
     suspend fun libraryAction(notify: Boolean = true, action: suspend () -> Unit) {
         try {
@@ -319,103 +321,103 @@ internal fun AgentBrowserScreen(
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        BrowserAddressBar(
-            snapshot = snapshot,
-            address = address,
-            onAddressChange = { address = it },
-            focused = addressFocused,
-            onFocusChange = { addressFocused = it },
-            actionPending = actionPending,
-            showStartPageChrome = showStartPage,
-            onExit = onBack,
-            onGo = ::navigate,
-            onBack = { session.goBackFromUser() },
-            onForward = { session.goForwardFromUser() },
-            onRefreshOrStop = {
-                if (snapshot.isLoading) session.stopLoadingFromUser() else session.reloadFromUser()
-            },
-            onOpenExternal = {
-                if (isHttpPage) {
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, snapshot.url.toUri()))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        NexoNotice.show(context, noExternalAppMessage, NexoNotice.SHORT)
+        if (showStartPage) {
+            // Minimalist Start Page top bar: Back to chat · Spacer · Tabs [N] · More (...)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = NexoIcons.MirroredArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { showTabsDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .background(
+                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                smoothShape(6.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = snapshot.tabs.size.coerceAtLeast(1).toString(),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
                     }
                 }
-            },
-            onClosePage = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.resetFromUser() }
-            },
-            onClearData = { showClearDataDialog = true },
-            onScanQr = onScanQr,
-            onFinishTakeover = onBack,
-            desktopMode = snapshot.desktopMode,
-            onToggleDesktopMode = {
-                launchBrowserAction { session.setDesktopModeFromUser(!snapshot.desktopMode) }
-            },
-            onNewTab = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.createTab(context.applicationContext) }
-            },
-            searchEngineLabel = searchEngine.label,
-            onChooseSearchEngine = { showSearchEngineDialog = true },
-            onShowPageInfo = { showPageInfoDialog = true },
-            addressFocusRequester = addressFocusRequester,
-            adBlockEnabled = adBlockEnabled,
-            onToggleAdBlock = {
-                val next = !adBlockEnabled
-                adBlockEnabled = next
-                BrowserAdBlockPolicy.enabled = next
-                BrowserFeaturePrefs.setAdBlockEnabled(context, next)
-                NexoNotice.show(context, if (next) "已开启广告与追踪器拦截" else "已关闭广告拦截", NexoNotice.SHORT)
-            },
-            darkWebEnabled = darkWebEnabled,
-            onToggleDarkWeb = {
-                val next = !darkWebEnabled
-                darkWebEnabled = next
-                BrowserFeaturePrefs.setDarkWebEnabled(context, next)
-                BrowserUserEnhancements.applyDarkWebMode(session, next)
-                NexoNotice.show(context, if (next) "已开启网页深色适配" else "已关闭网页深色适配", NexoNotice.SHORT)
-            },
-            onOpenBookmarksHistory = { showBookmarksDialog = true },
-            onStartFindInPage = { showFindBar = !showFindBar },
-            onOpenReaderMode = ::openReaderMode,
-            onClipToKnowledgeBase = { clipCurrentPage() },
-            onGoHome = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                launchBrowserAction { session.resetFromUser() }
-            },
-        )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { showMoreDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = NexoIcons.MoreHoriz,
+                        contentDescription = "更多功能",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        } else {
+            io.github.zhh_lgtm.nexo.ui.browser.MinimalBrowserTopBar(
+                address = address,
+                onAddressChange = { address = it },
+                focused = addressFocused,
+                onFocusChange = { addressFocused = it },
+                isSecure = snapshot.url.startsWith("https://"),
+                isLoading = snapshot.isLoading,
+                progress = snapshot.progress,
+                searchEngineLabel = searchEngine.label,
+                addressFocusRequester = addressFocusRequester,
+                onExit = onBack,
+                onGo = ::navigate,
+                onRefreshOrStop = {
+                    if (snapshot.isLoading) session.stopLoadingFromUser() else session.reloadFromUser()
+                },
+                onChooseSearchEngine = { showSearchEngineDialog = true },
+                onShowPageInfo = { showPageInfoDialog = true },
+                leadingFavicon = if (isHttpPage) {
+                    {
+                        BrowserSiteFavicon(
+                            url = snapshot.url,
+                            title = snapshot.title,
+                            size = 18.dp,
+                            cornerRadius = 5.dp,
+                        )
+                    }
+                } else null,
+            )
+        }
         if (!showStartPage && suggestions.isNotEmpty()) {
             BrowserOmniboxSuggestions(
                 suggestions = suggestions,
                 onSelect = ::openResolvedUrl,
-            )
-        }
-        if (snapshot.tabs.size > 1) {
-            BrowserTabStrip(
-                snapshot = snapshot,
-                actionPending = actionPending,
-                showDebugTelemetry = showDebugTelemetry,
-                onSelectTab = { tabId ->
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    launchBrowserAction { session.switchTab(tabId) }
-                },
-                onNewTab = {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    launchBrowserAction { session.createTab(context.applicationContext) }
-                },
-                onCloseTab = { tabId ->
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    launchBrowserAction { session.closeTab(tabId) }
-                },
             )
         }
         if (showFindBar && isHttpPage) {
@@ -441,37 +443,6 @@ internal fun AgentBrowserScreen(
                 },
             )
         }
-        if (!showStartPage) {
-            // Keep a fixed progress slot so loading does not repeatedly resize the WebView.
-            Row(Modifier.fillMaxWidth().heightIn(min = 26.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                NexoSingleLineText(
-                    text = snapshot.title.ifBlank { stringResource(R.string.page_agent_browser_a66bd5) },
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                if (showDebugTelemetry && (snapshot.consoleErrorCount > 0 || snapshot.networkErrorCount > 0)) {
-                    Text(
-                        text = "E:${snapshot.consoleErrorCount} N:${snapshot.networkErrorCount}",
-                        modifier = Modifier.padding(start = 8.dp),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.error,
-                    )
-                }
-                if (snapshot.isLoading) Text(
-                    text = stringResource(R.string.tool_browser_loading, snapshot.progress),
-                    modifier = Modifier.padding(start = 12.dp),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
-            Box(Modifier.fillMaxWidth().height(3.dp)) {
-                if (snapshot.isLoading) Box(
-                    Modifier.fillMaxWidth(snapshot.progress.coerceIn(0, 100) / 100f).fillMaxHeight()
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = .65f), smoothShape(2.dp)),
-                )
-            }
-        }
         snapshot.error?.let { message ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(message, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -494,16 +465,41 @@ internal fun AgentBrowserScreen(
                             else Modifier.background(MiuixTheme.colorScheme.background),
                         ),
                 ) {
-                    BrowserStartPage(
-                        library = library,
-                        searchEngine = searchEngine,
+                    val shortcutModels = remember(library.bookmarks) {
+                        library.bookmarks.map { bm ->
+                            io.github.zhh_lgtm.nexo.ui.browser.BrowserShortcutUi(
+                                id = bm.url,
+                                title = bm.title.ifBlank { bm.url.toUri().host.orEmpty().ifBlank { bm.url } },
+                                url = bm.url,
+                            )
+                        }
+                    }
+                    val historyModels = remember(library.history) {
+                        library.history.take(5).map { entry ->
+                            io.github.zhh_lgtm.nexo.ui.browser.BrowserHistoryRowUi(
+                                title = entry.title,
+                                url = entry.url,
+                                host = entry.url.toUri().host.orEmpty(),
+                            )
+                        }
+                    }
+                    val suggestionModels = remember(suggestions) {
+                        suggestions.map { s ->
+                            io.github.zhh_lgtm.nexo.ui.browser.BrowserSuggestionRowUi(
+                                title = s.title,
+                                url = s.url,
+                            )
+                        }
+                    }
+                    io.github.zhh_lgtm.nexo.ui.browser.MinimalBrowserStartPage(
+                        searchEngineLabel = searchEngine.label,
                         address = address,
                         onAddressChange = { address = it },
                         onFocusChange = { addressFocused = it },
                         addressFocusRequester = addressFocusRequester,
-                        suggestions = suggestions,
-                        adBlockEnabled = adBlockEnabled,
-                        darkWebEnabled = darkWebEnabled,
+                        suggestions = suggestionModels,
+                        shortcuts = shortcutModels,
+                        recentHistory = historyModels,
                         onGo = ::navigate,
                         onChooseSearchEngine = { showSearchEngineDialog = true },
                         onOpenUrl = ::openResolvedUrl,
@@ -512,50 +508,21 @@ internal fun AgentBrowserScreen(
                             addBookmarkUrl = "https://"
                             showAddBookmarkDialog = true
                         },
-                        onManageBookmark = { bm ->
-                            editingBookmark = bm
-                            editBookmarkTitle = bm.title
-                            editBookmarkUrl = bm.url
+                        onLongPressShortcut = { shortcut ->
+                            library.bookmarks.firstOrNull { it.url == shortcut.url }?.let { bm ->
+                                editingBookmark = bm
+                                editBookmarkTitle = bm.title
+                                editBookmarkUrl = bm.url
+                            }
                         },
                         onOpenBookmarksHistory = { showBookmarksDialog = true },
                         onScanQr = onScanQr,
-                        onToggleAdBlock = {
-                            val next = !adBlockEnabled
-                            adBlockEnabled = next
-                            BrowserAdBlockPolicy.enabled = next
-                            BrowserFeaturePrefs.setAdBlockEnabled(context, next)
-                        },
-                        onToggleDarkWeb = {
-                            val next = !darkWebEnabled
-                            darkWebEnabled = next
-                            BrowserFeaturePrefs.setDarkWebEnabled(context, next)
-                            BrowserUserEnhancements.applyDarkWebMode(session, next)
+                        renderFavicon = { url, title ->
+                            BrowserSiteFavicon(url = url, title = title, size = 22.dp, cornerRadius = 6.dp)
                         },
                     )
                 }
             }
-        }
-        if (isHttpPage && !snapshot.isAgentTakeover && !manualTakeover) {
-            BrowserPageActionBar(
-                isBookmarked = currentBookmarked,
-                busy = actionPending,
-                onHome = {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    launchBrowserAction { session.resetFromUser() }
-                },
-                onToggleBookmark = {
-                    val page = snapshot
-                    editLibrary {
-                        val (_, added) = BrowserBookmarksStore.toggleBookmark(context, page.url, page.title)
-                        NexoNotice.show(context, if (added) "已加入书签" else "已取消收藏", NexoNotice.SHORT)
-                    }
-                },
-                onReaderMode = ::openReaderMode,
-                onClipToKb = { clipCurrentPage() },
-                onAskNexo = { askNexoAboutCurrentPage() },
-                onFindInPage = { showFindBar = !showFindBar },
-            )
         }
         if (snapshot.isAgentTakeover || manualTakeover) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -570,7 +537,160 @@ internal fun AgentBrowserScreen(
                     NexoCompactAction(text = stringResource(if (manualTakeover) R.string.browser_return_to_agent else R.string.browser_finish_takeover), icon = NexoIcons.MirroredArrowBack, onClick = onBack)
                 }
             }
+        } else if (!showStartPage) {
+            io.github.zhh_lgtm.nexo.ui.browser.MinimalBrowserBottomBar(
+                canGoBack = snapshot.canGoBack,
+                canGoForward = snapshot.canGoForward,
+                canAskNexo = isHttpPage && !actionPending,
+                tabCount = snapshot.tabs.size,
+                onBack = { session.goBackFromUser() },
+                onForward = { session.goForwardFromUser() },
+                onAskNexo = { askNexoAboutCurrentPage() },
+                onOpenTabs = { showTabsDialog = true },
+                onOpenMore = { showMoreDialog = true },
+            )
         }
+    }
+
+    if (showTabsDialog) {
+        io.github.zhh_lgtm.nexo.ui.browser.MinimalBrowserTabsDialog(
+            tabs = snapshot.tabs.map { tab ->
+                val tabHost = runCatching { tab.url.toUri().host }.getOrNull().orEmpty()
+                io.github.zhh_lgtm.nexo.ui.browser.BrowserTabItemUi(
+                    id = tab.tabId,
+                    title = tab.title.ifBlank { tabHost.ifBlank { "新标签页" } },
+                    host = tabHost,
+                    active = tab.tabId == snapshot.activeTabId,
+                )
+            },
+            busy = actionPending,
+            onSelectTab = { tabId ->
+                focusManager.clearFocus()
+                keyboard?.hide()
+                launchBrowserAction { session.switchTab(tabId) }
+            },
+            onCloseTab = { tabId ->
+                focusManager.clearFocus()
+                keyboard?.hide()
+                launchBrowserAction { session.closeTab(tabId) }
+            },
+            onNewTab = {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                launchBrowserAction { session.createTab(context.applicationContext) }
+            },
+            onDismiss = { showTabsDialog = false },
+        )
+    }
+
+    if (showMoreDialog) {
+        val moreActions = listOf(
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "书签历史",
+                icon = NexoIcons.Bookmarks,
+                onClick = { showBookmarksDialog = true },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = if (currentBookmarked) "已收藏" else "收藏",
+                icon = if (currentBookmarked) NexoIcons.Bookmark else NexoIcons.BookmarkBorder,
+                active = currentBookmarked,
+                enabled = isHttpPage,
+                onClick = {
+                    val page = snapshot
+                    editLibrary {
+                        val (_, added) = BrowserBookmarksStore.toggleBookmark(context, page.url, page.title)
+                        NexoNotice.show(context, if (added) "已加入书签" else "已取消收藏", NexoNotice.SHORT)
+                    }
+                },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "阅读模式",
+                icon = NexoIcons.Description,
+                enabled = isHttpPage,
+                onClick = ::openReaderMode,
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "剪藏知识库",
+                icon = NexoIcons.LibraryAdd,
+                enabled = isHttpPage,
+                onClick = { clipCurrentPage() },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "页内查找",
+                icon = NexoIcons.Search,
+                active = showFindBar,
+                enabled = isHttpPage,
+                onClick = { showFindBar = !showFindBar },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "桌面版",
+                icon = NexoIcons.Computer,
+                active = snapshot.desktopMode,
+                enabled = !actionPending,
+                onClick = { launchBrowserAction { session.setDesktopModeFromUser(!snapshot.desktopMode) } },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "广告拦截",
+                icon = NexoIcons.Shield,
+                active = adBlockEnabled,
+                onClick = {
+                    val next = !adBlockEnabled
+                    adBlockEnabled = next
+                    BrowserAdBlockPolicy.enabled = next
+                    BrowserFeaturePrefs.setAdBlockEnabled(context, next)
+                    NexoNotice.show(context, if (next) "已开启广告与追踪器拦截" else "已关闭广告拦截", NexoNotice.SHORT)
+                },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "深色网页",
+                icon = NexoIcons.DarkMode,
+                active = darkWebEnabled,
+                onClick = {
+                    val next = !darkWebEnabled
+                    darkWebEnabled = next
+                    BrowserFeaturePrefs.setDarkWebEnabled(context, next)
+                    BrowserUserEnhancements.applyDarkWebMode(session, next)
+                    NexoNotice.show(context, if (next) "已开启网页深色适配" else "已关闭网页深色适配", NexoNotice.SHORT)
+                },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "扫一扫",
+                icon = NexoIcons.QrCodeScanner,
+                onClick = onScanQr,
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "返回主页",
+                icon = NexoIcons.Home,
+                enabled = !showStartPage && !actionPending,
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    launchBrowserAction { session.resetFromUser() }
+                },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "外部打开",
+                icon = NexoIcons.OpenInBrowser,
+                enabled = isHttpPage,
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, snapshot.url.toUri()))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        NexoNotice.show(context, noExternalAppMessage, NexoNotice.SHORT)
+                    }
+                },
+            ),
+            io.github.zhh_lgtm.nexo.ui.browser.BrowserMoreActionUi(
+                label = "清除数据",
+                icon = NexoIcons.DeleteOutline,
+                destructive = true,
+                onClick = { showClearDataDialog = true },
+            ),
+        )
+        io.github.zhh_lgtm.nexo.ui.browser.MinimalBrowserMoreDialog(
+            actions = moreActions,
+            onDismiss = { showMoreDialog = false },
+        )
     }
 
     readerContent?.let { content ->

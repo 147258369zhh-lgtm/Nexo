@@ -74,6 +74,7 @@ data class NexoAppControlConfirmationRequest(
     val allowForThisRunOption: Boolean = false,
     val learnable: Boolean = false,
     val runId: String = "",
+    val conversationId: String? = null,
 )
 
 /**
@@ -242,6 +243,8 @@ class AppControlApprovalQueue(
                 allowForThisRunOption = canGrantForRun,
                 learnable = isLearnable,
                 runId = runId,
+                conversationId = controller?.conversationId?.takeIf(String::isNotBlank)
+                    ?: controller?.executionIdentity?.sessionId?.value,
             )
             pendingItem = Pending(request, completion, System.currentTimeMillis() + timeoutMillis)
             synchronized(lock) {

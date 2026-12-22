@@ -399,15 +399,6 @@ internal fun AgentMetricsScreen(onBack: () -> Unit, onOpenRun: (String) -> Unit,
                     onOpenPrices = onOpenPrices,
                 )
             }
-            item("upstream_balances") {
-                UpstreamBalancesDeck(
-                    accounts = accounts,
-                    onFilterProvider = { chosen ->
-                        provider = chosen
-                        model = null
-                    },
-                )
-            }
             item("activity_heatmap") {
                 SmallTitle("运行活动")
                 AgentMetricsHeatmap(

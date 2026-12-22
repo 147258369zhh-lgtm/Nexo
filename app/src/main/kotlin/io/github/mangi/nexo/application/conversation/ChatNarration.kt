@@ -6,7 +6,8 @@ internal val chatNarration = ChatAutoReadPolicy<AgentChatMessageUi, AgentMessage
     userMessage = { it is UserMessageUi },
     interrupted = { row ->
         row is SystemNoticeMessageUi && (row.code == SystemNoticeCode.Stopped ||
-            row.code == SystemNoticeCode.RuntimeFailed || row.code == SystemNoticeCode.Interrupted)
+            row.code == SystemNoticeCode.RuntimeFailed || row.code == SystemNoticeCode.ApprovalWaiting ||
+            row.code == SystemNoticeCode.Interrupted)
     },
     answer = { it as? AgentMessageUi },
     id = AgentMessageUi::id,

@@ -45,7 +45,7 @@
     <string name="capability_linux_proot_requirements">使用獨立的 App 私有目錄，無需 Root 或 BusyBox</string>
     <string name="capability_linux_chroot">Root 模式 · chroot</string>
     <string name="capability_linux_chroot_summary">使用 Root 與獨立掛載空間，保留既有環境</string>
-    <string name="capability_linux_root_lost">目前環境使用 chroot，需要恢復 Root 授權；也可以選擇 PRoot 安裝獨立環境</string>
+    <string name="capability_linux_root_lost">目前環境使用 chroot，請恢復 Root 授權或切換至 PRoot</string>
     <string name="capability_workspace">工作區與檔案</string>
     <string name="capability_workspace_summary">匯入、匯出與目錄存取</string>
     <string name="capability_workspace_private">私有工作區</string>

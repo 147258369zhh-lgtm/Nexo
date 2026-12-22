@@ -531,9 +531,9 @@ class NexoCliSuperpowersAndProxyTest {
             server.close()
         }
 
-        // Script deployer v4 documents all 29 namespaces, dev port convention, and --timeout
+        // Script deployer documents all 29 namespaces, dev port convention, and --timeout
         val script = NexoCliScriptDeployer.renderPosixScript()
-        assertTrue(script.contains("# nexo-cli-version=5"))
+        assertTrue(script.contains("# nexo-cli-version=${NexoCliScriptDeployer.SCRIPT_VERSION}"))
         assertTrue(script.contains("-H @-"))
         assertFalse(script.contains("-H \"Authorization: Bearer"))
         assertTrue(script.contains("--timeout"))

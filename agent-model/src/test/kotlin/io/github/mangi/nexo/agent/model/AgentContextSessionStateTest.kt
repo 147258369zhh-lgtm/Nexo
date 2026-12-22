@@ -7,7 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentContextSessionStateTest {
-    private class Host(private val failCheckpoint: Boolean = false, private val estimateFailure: Exception? = null) : AgentContextSession.Host {
+    private class Host(private val failCheckpoint: Boolean = false, private val estimateFailure: Exception? = null, private val summary: String = "已完成前两轮并保留后续目标。") : AgentContextSession.Host {
         override val budget = AgentModelContextBudgetPolicy.forCompaction(8192, 80)
         override val operationId = "run-session"
         override val embeddedProvider = false
@@ -32,7 +32,7 @@ class AgentContextSessionStateTest {
         override fun createCompactor() = AgentContextCompactor(8192, operationId, this) { _ ->
             object : AgentContextCompactor.Summarizer {
                 override fun historyInputBudget() = 4096
-                override suspend fun summarize(history: List<ConversationMessage>) = "已完成前两轮并保留后续目标。"
+                override suspend fun summarize(history: List<ConversationMessage>) = summary
             }
         }
     }
@@ -107,4 +107,14 @@ class AgentContextSessionStateTest {
             }
         }
     }
+    @Test fun fallbackKeepsPublicReasonAndEmitsSpecificDiagnostic() = kotlinx.coroutines.runBlocking {
+        val source = history()
+        val host = Host(summary = " ")
+        val session = AgentContextSession(model(), source, 0, host)
+        session.compact(force = true)
+        assertEquals("DETERMINISTIC_FALLBACK", host.updates.last().reasonCode)
+        assertEquals("CONTEXT_SUMMARY_EMPTY", host.updates.last().diagnosticCode)
+        assertTrue(source.toString().contains("当前待完成请求"))
+    }
+
 }

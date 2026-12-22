@@ -181,6 +181,17 @@ private const val BILLABLE_COLUMNS = "recordId, `index`, providerId, modelId, na
     "usage_billableOutputTokens, usage_billingReportedRounds, price_revision, price_currency, price_input, price_output, " +
     "price_cacheRead, price_cacheWrite, price_capturedAt, priceCaptured"
 
+// Only pair tokens and time from the same successful request. The history contains
+// first text, not first reasoning, so reasoning-heavy samples have no comparable window.
+private const val TIMED_OUTPUT = "status = 'succeeded' AND usage_outputTokens > 0 " +
+    "AND COALESCE(usage_reasoningTokens, 0) = 0 AND firstTextMs >= 0 AND totalMs > firstTextMs"
+private const val REQUEST_TIMING_TOTALS =
+    "SELECT recordId, providerId, modelId, COUNT(responseMs) AS responseSamples, COALESCE(SUM(responseMs),0) AS responseSumMs, " +
+    "COUNT(firstTextMs) AS firstTextSamples, COALESCE(SUM(firstTextMs),0) AS firstTextSumMs, " +
+    "COUNT(totalMs) AS durationSamples, COALESCE(SUM(totalMs),0) AS durationSumMs, " +
+    "SUM(CASE WHEN $TIMED_OUTPUT THEN usage_outputTokens ELSE 0 END) AS timedOutputTokens, " +
+    "SUM(CASE WHEN $TIMED_OUTPUT THEN totalMs - firstTextMs ELSE 0 END) AS outputWindowMs "
+
 @Dao
 interface AgentMetricsDao : LocalMetricWrites {
     @Transaction
@@ -207,9 +218,7 @@ interface AgentMetricsDao : LocalMetricWrites {
     @Transaction
     fun exportDetails(ids: List<String>): List<AgentMetricDetail> = ids.mapNotNull(::detail)
 
-    @Query("SELECT recordId, providerId, modelId, COUNT(responseMs) AS responseSamples, COALESCE(SUM(responseMs),0) AS responseSumMs, " +
-        "COUNT(firstTextMs) AS firstTextSamples, COALESCE(SUM(firstTextMs),0) AS firstTextSumMs, " +
-        "COUNT(totalMs) AS durationSamples, COALESCE(SUM(totalMs),0) AS durationSumMs " +
+    @Query(REQUEST_TIMING_TOTALS +
         "FROM metric_requests GROUP BY recordId, providerId, modelId")
     fun requestTimingSummariesFlow(): Flow<List<AgentRequestTimingSummary>>
     // Compaction writes a synthetic start before provider admission; it isn't an HTTP/inference attempt.
@@ -222,9 +231,7 @@ interface AgentMetricsDao : LocalMetricWrites {
               WHERE c.recordId = r.recordId AND c.scopeId = r.scopeId AND c.kind = 'compaction')
     """)
     fun modelRequestSamplesFlow(): Flow<List<ModelRequestSample>>
-    @Query("SELECT recordId, providerId, modelId, COUNT(responseMs) AS responseSamples, COALESCE(SUM(responseMs),0) AS responseSumMs, " +
-        "COUNT(firstTextMs) AS firstTextSamples, COALESCE(SUM(firstTextMs),0) AS firstTextSumMs, " +
-        "COUNT(totalMs) AS durationSamples, COALESCE(SUM(totalMs),0) AS durationSumMs " +
+    @Query(REQUEST_TIMING_TOTALS +
         "FROM metric_requests WHERE recordId IN (SELECT recordId FROM metric_runs WHERE " +
         "(:type = 'meeting' AND roomId = :subjectId) OR (:type = 'conversation' AND conversationId = :subjectId AND roomId = '')) " +
         "GROUP BY recordId, providerId, modelId")

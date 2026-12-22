@@ -71,7 +71,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
@@ -301,7 +301,7 @@ private fun BlockFooter(block: TerminalBlockUi, failed: Boolean) {
         modifier = Modifier.padding(top = 6.dp),
     ) {
         if (block.running) {
-            InfiniteProgressIndicator(size = 12.dp)
+            NexoPageLoadingIndicator(size = 12.dp)
             Text(
                 text = stringResource(R.string.terminal_running),
                 style = MiuixTheme.textStyles.footnote2,

@@ -710,6 +710,14 @@ class AgentContextCompactionTest {
             onEvent = events::add,
             onContextSnapshot = {},
         )
+        // Request-only previews fit, so no checkpoint or mutation is needed yet.
+        val original = messages.toString()
+        session.compact()
+        assertEquals(original, messages.toString())
+        assertNull(session.snapshot())
+        assertEquals(0, llmCalls)
+        // A real high usage measurement must still trigger the existing durable L1 path.
+        session.observeInputTokens(23_500)
         session.compact()
         assertEquals(0, llmCalls)
         assertNotNull(session.snapshot())

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.terminal
 
+import io.github.mangi.nexo.agent.cli.NexoCliScriptDeployer
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -156,7 +157,16 @@ class ShellProcessSupervisor(
         var leaseTransferred = false
         try {
             val mergedEnv = if (environment.isLinux && !isolateFromHostStorage && !internalReader) {
-                cliEnvProvider() + extraEnv
+                val env = cliEnvProvider() + extraEnv
+                if (!readOnlyFileQuery && "NEXO_CLI_URL" in env) {
+                    TerminalRuntime.applicationContextOrNull?.let { context ->
+                        val sharedRootfs = LinuxEnvironmentPaths.sharedUbuntuRootfsDir(context)
+                        if (linuxRootfsPath == sharedRootfs.absolutePath) {
+                            NexoCliScriptDeployer.upgradeBundledScript(sharedRootfs)
+                        }
+                    }
+                }
+                env
             } else extraEnv
             val launcher = try {
                 buildTrackedShellLauncher(

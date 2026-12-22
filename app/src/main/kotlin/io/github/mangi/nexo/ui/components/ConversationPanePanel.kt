@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
+import io.github.zhh_lgtm.nexo.ui.chat.ConversationDrawerActionBar
+import io.github.zhh_lgtm.nexo.ui.chat.ConversationProjectMenuItems
+import io.github.zhh_lgtm.nexo.ui.chat.ProjectConversationGroupHeader
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,6 +52,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -255,7 +260,7 @@ internal fun ConversationPanePanel(
     width: androidx.compose.ui.unit.Dp,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onSearchChange: (String) -> Unit,
-    onCreateProjectConversation: (String) -> Unit,
+    onCreateProjectConversation: suspend (String) -> Unit,
     onConversationSelected: (String) -> Unit,
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
@@ -288,10 +293,15 @@ internal fun ConversationPanePanel(
     showMeetingsByDefault: Boolean = false,
     activeMeetingRoomId: String? = null,
     activityAnimationEnabled: Boolean = true,
+    active: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val paneMode = if (showMeetingsByDefault) ConversationPaneMode.Meetings else ConversationPaneMode.Chats
     var showCreateMeeting by rememberSaveable { mutableStateOf(false) }
+    var showCreateProject by remember { mutableStateOf(false) }
+    if (showCreateProject) ConversationProjectDialog(conversationId = null, onDismiss = { showCreateProject = false }, onProjectCreated = { projectId ->
+        onCreateProjectConversation(projectId)
+    })
     var meetingQuery by rememberSaveable { mutableStateOf("") }
     var meetingFolderDialogRequest by remember { mutableStateOf<ConversationFolderDialogRequest?>(null) }
     var collapsedFolderIds by rememberSaveable(stateSaver = CollapsedFolderIdsSaver) {
@@ -301,13 +311,21 @@ internal fun ConversationPanePanel(
         mutableStateOf(emptySet<String>())
     }
     val context = LocalContext.current
-    val projects by remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.projects(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val projectBindings by remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.conversationBindings(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val showChats = paneMode == ConversationPaneMode.Chats
+    val projects by (if (active && showChats) remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.projects(context) } else emptyFlow())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val projectBindings by (if (active && showChats) remember(context) { io.github.mangi.nexo.fork.projects.ProjectRepository.conversationBindings(context) } else emptyFlow())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val projectConversationIds = remember(projectBindings) {
+        projectBindings.mapTo(hashSetOf()) { it.subjectId }
+    }
     val projectScope = rememberCoroutineScope()
-    val meetingRooms by remember(context) { MeetingRepository.rooms(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val activeMeetingRoomIds by MeetingRepository.activeRoomIds.collectAsStateWithLifecycle(initialValue = emptySet())
+    val meetingRooms by (if (active) remember(context) { MeetingRepository.rooms(context) } else emptyFlow())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeMeetingRoomIds by (if (active && !showChats) MeetingRepository.activeRoomIds else emptyFlow())
+        .collectAsStateWithLifecycle(initialValue = emptySet())
     val activityEnvironment = rememberConversationActivityEnvironment(activityAnimationEnabled)
-    val organization by remember(context) { ConversationPaneOrganizationStore.observe(context) }
+    val organization by (if (active) remember(context) { ConversationPaneOrganizationStore.observe(context) } else emptyFlow())
         .collectAsStateWithLifecycle(initialValue = ConversationPaneOrganization())
     val meetingFolders = remember(organization.meetingFolderDefinitions) {
         organization.meetingFolderDefinitions.sortedBy { it.sortOrder }.map {
@@ -324,7 +342,7 @@ internal fun ConversationPanePanel(
     } else {
         state.conversations
     }
-    val groups = remember(displayedConversations, state.folders, state.archiveViewOpen, query, organization, projects, projectBindings) {
+    val groups = if (!showChats) emptyList() else remember(displayedConversations, state.folders, state.archiveViewOpen, query, organization, projects, projectBindings) {
         val activeProjects = projects.filter { it.archivedAt == null }.associateBy { it.id }
         val bindings = projectBindings.filter { it.projectId in activeProjects }.associate { it.subjectId to it.projectId }
         val projectGroups = if (state.archiveViewOpen) emptyList() else projectConversationGroups(
@@ -337,19 +355,26 @@ internal fun ConversationPanePanel(
             searching = query.isNotBlank(),
         ).map { it.withPaneOrder(organization) }
     }
-    val fullChatGroups = remember(state.unfilteredConversations, state.folders, organization) {
-        state.unfilteredConversations.groupForDrawer(state.folders, archived = false)
-            .map { it.withPaneOrder(organization) }.paneGroupsByScope()
+    val fullChatGroups = when {
+        !showChats -> emptyMap()
+        !state.archiveViewOpen && query.isEmpty() && projectBindings.isEmpty() &&
+            displayedConversations === state.unfilteredConversations -> remember(groups) { groups.paneGroupsByScope() }
+        else -> remember(state.unfilteredConversations, state.folders, organization) {
+            state.unfilteredConversations.groupForDrawer(state.folders, archived = false)
+                .map { it.withPaneOrder(organization) }.paneGroupsByScope()
+        }
     }
-    val naturalChatScopes = remember(state.unfilteredConversations) {
-        state.unfilteredConversations.map { it.copy(isPinned = false, folderId = null) }
-            .groupForDrawer(emptyList(), archived = false).paneGroupsByScope()
-            .flatMap { (scope, group) -> group.items.map { it.id to scope } }.toMap()
+    val naturalChatScopes by remember(state.unfilteredConversations) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            state.unfilteredConversations.map { it.copy(isPinned = false, folderId = null) }
+                .groupForDrawer(emptyList(), archived = false).paneGroupsByScope()
+                .flatMap { (scope, group) -> group.items.map { it.id to scope } }.toMap()
+        }
     }
-    val fullMeetingGroups = remember(meetingRooms, meetingFolders, organization, meetingArchiveViewOpen) {
+    val fullMeetingGroups = if (showChats) emptyList() else remember(meetingRooms, meetingFolders, organization, meetingArchiveViewOpen) {
         meetingPaneGroups(meetingRooms, organization, meetingArchiveViewOpen)
     }
-    val filteredMeetingRooms = remember(
+    val filteredMeetingRooms = if (showChats) emptyList() else remember(
         meetingRooms,
         meetingQuery,
         meetingArchiveViewOpen,
@@ -436,7 +461,9 @@ internal fun ConversationPanePanel(
 
     // 单个共享时钟取代每行独立的 LaunchedEffect(delay 3d/7d)，彻底消除侧栏每行常驻协程开销。
     var paneNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        paneNowMillis = System.currentTimeMillis()
         while (true) {
             delay(600_000L)
             paneNowMillis = System.currentTimeMillis()
@@ -485,6 +512,7 @@ internal fun ConversationPanePanel(
                             archiveViewOpen = state.archiveViewOpen,
                             onSearchChange = onSearchChange,
                             onCreateFolder = onCreateFolder,
+                            onCreateProject = { showCreateProject = true },
                             onToggleArchive = { onArchiveViewChange(!state.archiveViewOpen) },
                         )
                     } else {
@@ -529,6 +557,7 @@ internal fun ConversationPanePanel(
                                     item(key = block.key, contentType = "chat_folder_header") {
                                         ConversationFolderGroup(
                                             group = block.group,
+                                            projectConversationIds = projectConversationIds,
                                             collapsedFolderIds = collapsedFolderIds,
                                             forceExpanded = query.isNotBlank(),
                                             selectedConversationId = state.selectedConversationId,
@@ -555,17 +584,40 @@ internal fun ConversationPanePanel(
                                 is PreparedChatDrawerBlock.SectionHeading -> {
                                     item(key = block.key, contentType = "chat_section_header") {
                                         val project = block.group.section as? ConversationDrawerSection.Project
+                                        val toggle = {
+                                            collapsedSectionKeys = if (block.sectionKey in collapsedSectionKeys) {
+                                                collapsedSectionKeys - block.sectionKey
+                                            } else {
+                                                collapsedSectionKeys + block.sectionKey
+                                            }
+                                        }
                                         if (project != null) {
-                                            io.github.zhh_lgtm.nexo.ui.chat.ProjectConversationGroupHeader(
-                                                name = project.name, expanded = block.expanded,
-                                                onToggle = {
-                                                    collapsedSectionKeys = if (block.sectionKey in collapsedSectionKeys) collapsedSectionKeys - block.sectionKey else collapsedSectionKeys + block.sectionKey
+                                            ProjectConversationGroupHeader(
+                                                name = project.name,
+                                                expanded = block.expanded,
+                                                onToggle = toggle,
+                                                onCreate = {
+                                                    projectScope.launch {
+                                                        try {
+                                                            onCreateProjectConversation(project.id)
+                                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                            throw cancelled
+                                                        } catch (failure: Exception) {
+                                                            io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(
+                                                                context, "创建项目会话失败：${failure.message ?: "请重试"}",
+                                                            )
+                                                        }
+                                                    }
                                                 },
-                                                onCreate = { onCreateProjectConversation(project.id) },
                                                 onRemove = {
                                                     projectScope.launch {
-                                                        runCatching { io.github.mangi.nexo.fork.projects.ProjectRepository.unbindProjectConversations(context, project.id) }
-                                                            .onFailure { io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(context, "移除项目组失败：${it.message ?: "请重试"}") }
+                                                        try {
+                                                            io.github.mangi.nexo.fork.projects.ProjectRepository.unbindProjectConversations(context, project.id)
+                                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                            throw cancelled
+                                                        } catch (failure: Exception) {
+                                                            io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(context, "移除项目组失败：${failure.message ?: "请重试"}")
+                                                        }
                                                     }
                                                 },
                                             )
@@ -573,13 +625,7 @@ internal fun ConversationPanePanel(
                                             group = block.group,
                                             isFirstSection = block.isFirstSection,
                                             expanded = block.expanded,
-                                            onToggleExpanded = {
-                                                collapsedSectionKeys = if (block.sectionKey in collapsedSectionKeys) {
-                                                    collapsedSectionKeys - block.sectionKey
-                                                } else {
-                                                    collapsedSectionKeys + block.sectionKey
-                                                }
-                                            },
+                                            onToggleExpanded = toggle,
                                         )
                                     }
                                 }
@@ -592,6 +638,7 @@ internal fun ConversationPanePanel(
                                         ConversationTextRow(
                                             conversation = conversation,
                                             selected = conversation.id == state.selectedConversationId,
+                                            hasProject = conversation.id in projectConversationIds,
                                             onClick = { onConversationSelected(conversation.id) },
                                             onTogglePin = { onConversationTogglePin(conversation) },
                                             onRename = { onConversationRename(conversation) },
@@ -1195,48 +1242,31 @@ private fun PaneActionBar(
     archiveViewOpen: Boolean,
     onSearchChange: (String) -> Unit,
     onCreateFolder: () -> Unit,
+    onCreateProject: () -> Unit,
     onToggleArchive: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchBar(
-            modifier = Modifier.weight(1f).height(38.dp),
-            insideMargin = DpSize.Zero,
-            expanded = false,
-            onExpandedChange = {},
-            inputField = {
-                InputField(
-                    query = query,
-                    onQueryChange = onSearchChange,
-                    onSearch = onSearchChange,
-                    expanded = false,
-                    onExpandedChange = {},
-                    label = stringResource(R.string.conversation_search_hint),
-                    // 深色下侧栏已抬高到 surfaceContainer，搜索框需再高一档才能显出轮廓；
-                    // 浅色的 surfaceContainerHigh 与 surfaceContainerHighest 相同，观感不变。
-                    color = MiuixTheme.colorScheme.surfaceContainerHighest,
-                )
-            },
-            content = {},
-        )
-        Spacer(Modifier.width(8.dp))
-        PaneActionButton(
-            icon = if (archiveViewOpen) NexoIcons.OutlineRefresh else NexoIcons.OutlineArchive,
-            contentDescription = stringResource(
-                if (archiveViewOpen) R.string.conversation_archive_close_action else R.string.conversation_archive_open_action,
-            ),
-            selected = archiveViewOpen,
-            onClick = onToggleArchive,
-        )
-        Spacer(Modifier.width(6.dp))
-        PaneActionButton(
-            icon = NexoIcons.OutlineAdd,
-            contentDescription = stringResource(R.string.conversation_folder_create_action),
-            onClick = onCreateFolder,
-        )
-    }
+    ConversationDrawerActionBar(
+        archiveViewOpen = archiveViewOpen,
+        archiveLabel = stringResource(
+            if (archiveViewOpen) R.string.conversation_archive_close_action else R.string.conversation_archive_open_action,
+        ),
+        folderLabel = stringResource(R.string.conversation_folder_create_action),
+        onCreateFolder = onCreateFolder,
+        onCreateProject = onCreateProject,
+        onToggleArchive = onToggleArchive,
+        inputField = {
+            InputField(
+                query = query,
+                onQueryChange = onSearchChange,
+                onSearch = onSearchChange,
+                expanded = false,
+                onExpandedChange = {},
+                label = stringResource(R.string.conversation_search_hint),
+                color = MiuixTheme.colorScheme.surfaceContainerHighest,
+            )
+        },
+        actionButton = { icon, label, selected, action -> PaneActionButton(icon, label, selected, action) },
+    )
 }
 
 @Composable
@@ -1336,6 +1366,7 @@ private fun PaneMeetingFolderHeader(
 @Composable
 private fun ConversationFolderGroup(
     group: ConversationDrawerGroup,
+    projectConversationIds: Set<String>,
     collapsedFolderIds: Set<String>,
     forceExpanded: Boolean,
     selectedConversationId: String?,
@@ -1455,6 +1486,7 @@ private fun ConversationFolderGroup(
                     key((child.section as ConversationDrawerSection.Folder).folder.id) {
                         ConversationFolderGroup(
                             group = child,
+                            projectConversationIds = projectConversationIds,
                             collapsedFolderIds = collapsedFolderIds,
                             forceExpanded = forceExpanded,
                             selectedConversationId = selectedConversationId,
@@ -1480,6 +1512,7 @@ private fun ConversationFolderGroup(
                     ConversationTextRow(
                         conversation = conversation,
                         selected = conversation.id == selectedConversationId,
+                        hasProject = conversation.id in projectConversationIds,
                         onClick = { onConversationSelected(conversation.id) },
                         onTogglePin = { onConversationTogglePin(conversation) },
                         onRename = { onConversationRename(conversation) },
@@ -1556,27 +1589,24 @@ private fun PaneSectionHeading(
 private fun ConversationStatusMarker(
     conversation: ConversationSummaryUi,
 ) {
-    ConversationActivityMarker(
-        running = conversation.isActiveRun,
-        activityAtMillis = conversation.lastActivityAtMillis,
-        modifier = Modifier.width(18.dp).height(28.dp),
+    val hasPending = rememberConversationHasPendingDecision(conversation.id)
+    val environment = LocalConversationActivityEnvironment.current
+    val status = when {
+        hasPending -> io.github.zhh_lgtm.nexo.ui.chat.ConversationRowStatus.NEEDS_ATTENTION
+        conversation.isActiveRun -> io.github.zhh_lgtm.nexo.ui.chat.ConversationRowStatus.RUNNING
+        else -> io.github.zhh_lgtm.nexo.ui.chat.ConversationRowStatus.IDLE
+    }
+    io.github.zhh_lgtm.nexo.ui.chat.ConversationRowStatusDot(
+        status = status,
+        animate = environment.animateRunning,
     )
 }
 
-/** Keep the existing row fill and rim independent of the status dot's calendar colors. */
+/** Neutral row rim accent: only highlight actively running rows instead of arbitrary age colors. */
 @Composable
 private fun conversationRecencyAccent(conversation: ConversationSummaryUi): Color {
-    val colors = MiuixTheme.colorScheme
-    if (conversation.isActiveRun) return Color(0xFF28B36F)
-    val activity = conversation.lastActivityAtMillis
-    if (activity <= 0L) return colors.outline.copy(alpha = .58f)
-    val now = LocalConversationPaneNowMillis.current
-    val age = (now - activity).coerceAtLeast(0L)
-    return when {
-        age <= 3 * 86_400_000L -> Color(0xFFF19A32)
-        age <= 7 * 86_400_000L -> Color(0xFFE75C65)
-        else -> colors.outline.copy(alpha = .62f)
-    }
+    if (conversation.isActiveRun) return Color(0xFF22C55E)
+    return MiuixTheme.colorScheme.outline.copy(alpha = 0.28f)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1594,11 +1624,47 @@ internal fun ConversationTextRow(
     onRestore: () -> Unit,
     onMoveToFolder: () -> Unit,
     archived: Boolean,
+    hasProject: Boolean = false,
     hasBranchChildren: Boolean = false,
     isBranchChild: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
+    var showProjectDialog by remember(conversation.id) { mutableStateOf(false) }
+    var showUnbindConfirmation by remember(conversation.id) { mutableStateOf(false) }
+    val projectContext = LocalContext.current
+    if (showProjectDialog) ConversationProjectDialog(conversation.id, onDismiss = { showProjectDialog = false })
+    val unbindScope = rememberCoroutineScope()
+    if (showUnbindConfirmation) {
+        io.github.zhh_lgtm.nexo.ui.chat.ConversationProjectConfirmation(
+            show = true,
+            title = "解除关联",
+            message = "解除此会话的项目关联？消息、项目和文件将保留。",
+            isSaf = false,
+            needsCopy = false,
+            busy = false,
+            error = null,
+            confirmEnabled = true,
+            onChooseCopy = {},
+            onCancel = { showUnbindConfirmation = false },
+            onConfirm = {
+                showUnbindConfirmation = false
+                unbindScope.launch {
+                    try {
+                        io.github.mangi.nexo.fork.projects.ProjectRepository.unbindSubject(
+                            projectContext, io.github.mangi.nexo.fork.projects.ProjectSubjectType.CONVERSATION, conversation.id,
+                        )
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice.show(projectContext, "解除关联失败：${failure.message ?: "请重试"}")
+                    }
+                }
+            },
+            confirmLabel = "解除关联",
+            extra = {},
+        )
+    }
     var menuMounted by remember { mutableStateOf(false) }
     val hapticFeedback = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1782,206 +1848,27 @@ internal fun ConversationTextRow(
             onDismissRequest = { showActionMenu = false },
             onDismissFinished = { menuMounted = false },
         ) {
-            val pinText = stringResource(
-                if (conversation.isPinned) {
-                    R.string.action_unpin_conversation
-                } else {
-                    R.string.action_pin_conversation
-                },
+            ConversationProjectMenuItems(
+                archived = archived,
+                bound = hasProject,
+                pinText = pinLabel,
+                renameText = stringResource(R.string.action_rename),
+                moveText = stringResource(R.string.conversation_folder_move_action),
+                exportText = stringResource(R.string.action_export),
+                archiveText = stringResource(R.string.conversation_archive_action),
+                restoreText = stringResource(R.string.conversation_archive_restore_action),
+                deleteText = stringResource(R.string.action_delete),
+                onDismiss = { showActionMenu = false },
+                onManage = { showProjectDialog = true },
+                onUnbind = { showUnbindConfirmation = true },
+                onTogglePin = onTogglePin,
+                onRename = onRename,
+                onMoveToFolder = onMoveToFolder,
+                onExport = onExport,
+                onArchive = onArchive,
+                onRestore = onRestore,
+                onDelete = onDelete,
             )
-            val renameText = stringResource(R.string.action_rename)
-            val moveText = stringResource(R.string.conversation_folder_move_action)
-            val exportText = stringResource(R.string.action_export)
-            val archiveText = stringResource(R.string.conversation_archive_action)
-            val restoreText = stringResource(R.string.conversation_archive_restore_action)
-            val deleteText = stringResource(R.string.action_delete)
-            val pinItem = remember(pinText) {
-                DropdownItem(
-                    text = pinText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlinePushPin,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val renameItem = remember(renameText) {
-                DropdownItem(
-                    text = renameText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineEdit,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val exportItem = remember(exportText) {
-                DropdownItem(
-                    text = exportText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineDownload,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val moveItem = remember(moveText) {
-                DropdownItem(
-                    text = moveText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineFolder,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val archiveItem = remember(archiveText) {
-                DropdownItem(
-                    text = archiveText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineArchive,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val restoreItem = remember(restoreText) {
-                DropdownItem(
-                    text = restoreText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineRefresh,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                        )
-                    },
-                )
-            }
-            val deleteItem = remember(deleteText) {
-                DropdownItem(
-                    text = deleteText,
-                    icon = { modifier ->
-                        Icon(
-                            imageVector = NexoIcons.OutlineDelete,
-                            contentDescription = null,
-                            modifier = modifier.size(ConversationPanelMetrics.ActionIconSize),
-                            tint = MiuixTheme.colorScheme.error,
-                        )
-                    },
-                )
-            }
-            val deleteColors = DropdownDefaults.dropdownColors(
-                contentColor = MiuixTheme.colorScheme.error,
-                selectedContentColor = MiuixTheme.colorScheme.error,
-                selectedIndicatorColor = MiuixTheme.colorScheme.error,
-            )
-            ListPopupColumn {
-                if (archived) {
-                    DropdownImpl(
-                        item = restoreItem,
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 0,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onRestore()
-                        },
-                    )
-                    DropdownImpl(
-                        item = exportItem,
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 1,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onExport()
-                        },
-                    )
-                    DropdownImpl(
-                        item = deleteItem,
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 2,
-                        dropdownColors = deleteColors,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onDelete()
-                        },
-                    )
-                } else {
-                    DropdownImpl(
-                        item = pinItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 0,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onTogglePin()
-                        },
-                    )
-                    DropdownImpl(
-                        item = renameItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 1,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onRename()
-                        },
-                    )
-                    DropdownImpl(
-                        item = moveItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 2,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onMoveToFolder()
-                        },
-                    )
-                    DropdownImpl(
-                        item = exportItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 3,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onExport()
-                        },
-                    )
-                    DropdownImpl(
-                        item = archiveItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 4,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onArchive()
-                        },
-                    )
-                    DropdownImpl(
-                        item = deleteItem,
-                        optionSize = 6,
-                        isSelected = false,
-                        index = 5,
-                        dropdownColors = deleteColors,
-                        onSelectedIndexChange = {
-                            showActionMenu = false
-                            onDelete()
-                        },
-                    )
-                }
-            }
         }
     }
 }

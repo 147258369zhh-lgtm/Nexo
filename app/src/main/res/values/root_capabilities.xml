@@ -45,7 +45,7 @@
     <string name="capability_linux_proot_requirements">Uses an independent app-private directory; no Root or BusyBox required</string>
     <string name="capability_linux_chroot">Root mode · chroot</string>
     <string name="capability_linux_chroot_summary">Uses Root and a separate mount namespace while preserving the existing environment</string>
-    <string name="capability_linux_root_lost">This environment uses chroot. Restore Root access, or choose PRoot to install an independent environment.</string>
+    <string name="capability_linux_root_lost">This environment uses chroot. Restore Root access or switch to PRoot.</string>
     <string name="capability_workspace">Workspace and files</string>
     <string name="capability_workspace_summary">Import, export, and directory access</string>
     <string name="capability_workspace_private">Private workspace</string>

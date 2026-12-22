@@ -67,6 +67,7 @@ class WorkflowRunPolicyEngine(
     }
 
     val finalNote: String? get() = policyCoordinator?.finalNote
+    val originalRequest: String? get() = policyCoordinator?.originalRequest
 
     fun hasBoundCoordinator(): Boolean = policyCoordinator != null
 
@@ -154,7 +155,7 @@ class WorkflowRunPolicyEngine(
 
     /** Unified tool visibility predicate using the configured [WorkflowToolReadOnlyPolicy]. */
     fun visible(tool: String, descriptor: ToolDescriptor? = null): Boolean {
-        if (mode == RunMode.SIMPLE) return false
+        if (blocked || mode == RunMode.SIMPLE) return false
         if (effectReviewRequired || verifyingStep) {
             return readOnlyPolicy.isVisibleInReadOnlyStage(
                 toolId = tool,
@@ -176,7 +177,7 @@ class WorkflowRunPolicyEngine(
 
     /** Overload kept for callers that only have a pre-classified [EffectClass]. */
     fun visible(tool: String, effect: EffectClass): Boolean {
-        if (mode == RunMode.SIMPLE) return false
+        if (blocked || mode == RunMode.SIMPLE) return false
         if (effectReviewRequired || verifyingStep) {
             return effect == EffectClass.READ || readOnlyPolicy.isVisibleInReadOnlyStage(
                 toolId = tool,
@@ -211,7 +212,7 @@ class WorkflowRunPolicyEngine(
         child: Boolean = false,
         descriptor: ToolDescriptor? = null,
     ): Boolean {
-        if (mode == RunMode.SIMPLE) return false
+        if (blocked || mode == RunMode.SIMPLE) return false
         val action = arguments.optString("action").trim().lowercase()
         if (effectReviewRequired || verifyingStep) {
             if (!effectReviewRequired && !child && tool == "plan_manage" && action in setOf("progress", "update_step")) {
@@ -223,7 +224,7 @@ class WorkflowRunPolicyEngine(
         }
         if (isPlanReviewStage()) {
             if (tool == "plan_manage" && !child) {
-                return action in setOf("", "status", "revision", "set", "replace")
+                return action in setOf("", "status", "revision", "set", "replace", "propose")
             }
             if (tool in WORKFLOW_TOOLS) {
                 return action in readOnlyPolicy.workflowReadActions

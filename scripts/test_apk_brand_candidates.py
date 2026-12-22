@@ -69,6 +69,15 @@ class ApkBrandAuditTest(unittest.TestCase):
         self.assertEqual(4, self.run_audit(rows))
         self.assertEqual(["approved"] + ["unapproved"] * 4, [item["review"] for item in rows])
 
+    def test_legacy_import_rules_do_not_allow_product_copy_or_retired_package(self):
+        rows = []
+        for text in ("eta-backup", "Eta 备份缺少版本", "Mangi-11/Eta", "我是 Eta", "欢迎使用 Eta",
+                     "Eta 备份缺少版本，欢迎使用", "fuck.andes", "<!-- Eta 导入记忆 -->"):
+            brand.hits(text, "dex", "classes3.dex", "test", rows)
+        brand.hits("Eta", "aapt2-strings", "resources.arsc", "test", rows)
+        self.assertEqual(6, self.run_audit(rows))
+        self.assertEqual(["approved"] * 3 + ["unapproved"] * 6, [item["review"] for item in rows])
+
     def test_retired_package_cannot_be_approved(self):
         rows = []
         brand.hits("fuck.andes.client", "dex", "classes.dex", "test", rows)

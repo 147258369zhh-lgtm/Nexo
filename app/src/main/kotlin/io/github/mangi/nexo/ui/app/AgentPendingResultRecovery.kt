@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.application.conversation.waitingForApproval
 import io.github.mangi.nexo.agent.runtime.assistantRound
 import io.github.mangi.nexo.agent.runtime.isAssistantMessageForRun
 import io.github.mangi.nexo.agent.runtime.supplementMessageId
@@ -63,6 +64,14 @@ internal object AgentPendingResultRecovery {
             ) + result.transcript,
         )
         if (history.alreadyApplied) return Outcome(cleaned, alreadyApplied = true)
+        if (result.waitingForApproval) {
+            val messages = stateWithSupplements.messages.filterNot { it.id == interruptedNoticeId(runId) }
+            return Outcome(history.state.copy(
+                messages = AgentRunMessageProjector.applyApproval(runId, messages, result),
+                isStreaming = false,
+                isCompacting = false,
+            ), false)
+        }
         if (result.operation == AgentRuntimeWire.OP_COMPACT) {
             return Outcome(history.state.copy(isStreaming = false, isCompacting = false,
                 messages = AgentRunMessageProjector.mergeCompactionResultNotice(

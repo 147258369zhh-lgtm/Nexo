@@ -69,9 +69,26 @@ internal enum class GraphFilter(val label: String, val dotColor: Color?) {
     CORE("核心", Color(0xFFF59E0B)),
     PROJECT("项目", Color(0xFF60A5FA)),
     KNOWLEDGE("知识", Color(0xFF34D399)),
-    DOCUMENTS("知识库", Color(0xFF34D399)),
     EXPERIENCE("经验", Color(0xFFA78BFA)),
     CROSS("跨项目", Color(0xFF2DD4BF)),
+}
+
+internal enum class GraphMode(val title: String) {
+    MEMORY("记忆关系图谱"),
+    KNOWLEDGE("知识库图谱"),
+}
+
+internal fun GraphMode.filters(): List<GraphFilter> =
+    if (this == GraphMode.MEMORY) GraphFilter.entries else emptyList()
+
+internal suspend fun GraphMode.loadGraph(
+    loadMemory: suspend () -> Unit,
+    loadKnowledge: suspend () -> Unit,
+) {
+    when (this) {
+        GraphMode.MEMORY -> loadMemory()
+        GraphMode.KNOWLEDGE -> loadKnowledge()
+    }
 }
 
 internal data class GraphNeighborChip(
@@ -81,6 +98,7 @@ internal data class GraphNeighborChip(
 )
 
 internal data class GraphHudState(
+    val mode: GraphMode,
     val visibleNodeCount: Int,
     val visibleEdgeCount: Int,
     val filter: GraphFilter,
@@ -152,7 +170,7 @@ internal fun MemoryGraphTopHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    NexoSingleLineText("记忆关系图谱", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
+                    NexoSingleLineText(state.mode.title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
                     NexoSingleLineText("${state.visibleNodeCount}·${state.visibleEdgeCount}", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
                 }
                 GraphHudIconButton(NexoIcons.Search, "搜索图谱", glass, onClick = onOpenSearch)
@@ -161,12 +179,12 @@ internal fun MemoryGraphTopHud(
         }
 
         // Layer 2: Uniform-height (32dp) horizontal filter strip with consistent 16dp pill radius
-        Row(
+        if (state.mode.filters().isNotEmpty()) Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GraphFilter.entries.forEach { entry ->
+            state.mode.filters().forEach { entry ->
                 val active = state.filter == entry
                 val chipShape = smoothShape(16.dp)
                 Row(

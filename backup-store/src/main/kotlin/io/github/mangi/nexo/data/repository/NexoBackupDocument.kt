@@ -64,7 +64,7 @@ fun mergeBackupMarkdownMemory(existing: String, incoming: String, maxBytes: Int 
     if (add.isBlank()) return cur
     if (cur.isBlank()) return add
     if (cur.contains(add)) return cur
-    val separator = "\n\n<!-- Eta 导入记忆 -->\n\n"
+    val separator = "\n\n<!-- Nexo 导入记忆 -->\n\n"
     val combined = cur + separator + add
     if (combined.toByteArray(Charsets.UTF_8).size <= maxBytes) return combined
     val remaining = (maxBytes - (cur + separator).toByteArray(Charsets.UTF_8).size).coerceAtLeast(0)

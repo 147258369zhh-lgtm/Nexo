@@ -20,6 +20,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NexoGatewayHttpServerTest {
+    @Test fun countTokensUsesLocalEstimateAndDoesNotCallProvider() {
+        var calls = 0
+        withServer(listOf(route()), complete = { _, _, _ -> calls++; response("unexpected") }) { _, port ->
+            val body = """{"model":"provider/model","system":"instructions","messages":[{"role":"user","content":"hello"}],"tools":[{"name":"lookup","input_schema":{"type":"object"}}]}"""
+            val result = post(port, "/v1/messages/count_tokens", body)
+            assertTrue(result, result.startsWith("HTTP/1.1 200 OK"))
+            assertTrue(JSONObject(result.substringAfter("\r\n\r\n")).getInt("input_tokens") > 0)
+            assertEquals(0, calls)
+            val denied = request(port, "POST /v1/messages/count_tokens HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray(StandardCharsets.UTF_8).size}\r\n\r\n$body")
+            assertTrue(denied, denied.startsWith("HTTP/1.1 401 Unauthorized"))
+        }
+    }
+
+    @Test fun silentStreamsSendKeepaliveBeforeCompletion() {
+        withServer(listOf(route()), heartbeatIntervalMs = 40, complete = { _, _, _ ->
+            Thread.sleep(180)
+            response("hello")
+        }) { _, port ->
+            for (path in listOf("/v1/chat/completions", "/v1/responses", "/v1/messages")) {
+                val body = if (path == "/v1/responses") """{"model":"provider/model","stream":true,"input":"hi"}"""
+                else """{"model":"provider/model","max_tokens":32,"stream":true,"messages":[{"role":"user","content":"hi"}]}"""
+                val result = post(port, path, body)
+                assertTrue(result, result.contains(": keepalive\n\n"))
+                assertTrue(result, result.endsWith("0\r\n\r\n"))
+            }
+        }
+    }
     @Test fun authenticatedModelListUsesTheSuppliedCatalogWithoutLeakingCredentials() {
         withServer(emptyList()) { _, port ->
             val response = request(port, "GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nAuthorization: Bearer test-key\r\n\r\n")
@@ -191,6 +218,7 @@ class NexoGatewayHttpServerTest {
         catalog: List<GatewayModelRoute>,
         complete: (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse = { _, _, _ -> response("hello") },
         recordRequest: (GatewayModelRoute, GatewayProtocol, AgentTokenUsage?, Long, Boolean) -> Unit = { _, _, _, _, _ -> },
+        heartbeatIntervalMs: Long = 15_000,
         block: (NexoGatewayHttpServer, Int) -> Unit,
     ) {
         val server = NexoGatewayHttpServer(
@@ -201,6 +229,7 @@ class NexoGatewayHttpServerTest {
             },
             completeProvider = { request, control, onEvent -> complete(request, control, onEvent) },
             recordRequest = recordRequest,
+            heartbeatIntervalMs = heartbeatIntervalMs,
         )
         try { block(server, server.start(0)) } finally { server.close() }
     }

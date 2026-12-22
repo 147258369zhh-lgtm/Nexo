@@ -59,7 +59,7 @@ import androidx.core.content.FileProvider
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
@@ -302,7 +302,7 @@ fun AgentSkillsScreen(
                     },
                     endActions = {
                         if (state.isImporting) {
-                            InfiniteProgressIndicator(size = 20.dp)
+                            NexoPageLoadingIndicator(size = 20.dp)
                         }
                     },
                     enabled = !operationPending,
@@ -322,7 +322,7 @@ fun AgentSkillsScreen(
                         )
                     },
                     endActions = {
-                        if (folderWorking) InfiniteProgressIndicator(size = 20.dp)
+                        if (folderWorking) NexoPageLoadingIndicator(size = 20.dp)
                     },
                     enabled = !operationPending,
                     onClick = { folderPicker.launch(null) },
@@ -441,7 +441,7 @@ fun AgentSkillsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    InfiniteProgressIndicator(size = 24.dp)
+                    NexoPageLoadingIndicator(size = 24.dp)
                 }
             }
         }

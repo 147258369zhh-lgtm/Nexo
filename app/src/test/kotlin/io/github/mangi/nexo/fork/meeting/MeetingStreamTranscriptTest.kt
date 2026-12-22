@@ -69,6 +69,7 @@ class MeetingStreamTranscriptTest {
         assertEquals(prompt, current.latestUser)
         assertTrue(current.messages.all { it.content.length <= MeetingTimelineWindow.LIVE_PREVIEW + 1 })
         assertEquals(MeetingTimelineWindow.PAGE_SIZE, current.timelineEvents.count { it.type.startsWith(MeetingStreamActivity.EVENT_PREFIX) })
+        assertEquals(large, current.messages.last().content)
         assertTrue(current.messages.last().content.endsWith("最新末尾"))
         val earlier = MeetingRepository.timelineWindow.observe(context, room, current.messages.first().sortIndex).first()!!
         assertEquals(prompt, earlier.messages.first())
@@ -82,6 +83,15 @@ class MeetingStreamTranscriptTest {
         assertEquals(final, MeetingRepository.timelineWindow.observe(context, room).first()!!.latestSummary?.content)
         assertEquals(final, MeetingRepository.runtimeSnapshot(context, room)!!.messages.last().content)
         assertTrue(MeetingMarkdownExporter.export(snapshot(room)).contains(final))
+    }
+
+    @Test fun oversizedLiveAnswerKeepsItsFirstBlockAndFullTranscript() = runBlocking(Dispatchers.IO) {
+        val room = room()
+        val prefix = "# 固定标题\n" + "甲".repeat(MeetingTimelineWindow.LIVE_PREVIEW)
+        save(room, stream(round = 1, content = prefix + "尾部内容"))
+        val visible = MeetingRepository.timelineWindow.observe(context, room).first()!!.messages.single()
+        assertEquals(prefix.take(MeetingTimelineWindow.LIVE_PREVIEW) + "…", visible.content)
+        assertEquals(prefix + "尾部内容", snapshot(room).messages.single().content)
     }
 
     @Test fun largeResultsCountAgainstPageBudgetWithoutCuttingAFinalAnswer() = runBlocking(Dispatchers.IO) {

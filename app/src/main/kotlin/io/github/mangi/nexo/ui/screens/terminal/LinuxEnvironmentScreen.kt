@@ -2,10 +2,6 @@ package io.github.mangi.nexo.ui.screens.terminal
 
 import android.content.Context
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon
-import io.github.mangi.nexo.agent.network.NexoGlobalTailscaleManager
-import io.github.mangi.nexo.agent.network.TailscaleConnectionState
-import io.github.mangi.nexo.agent.network.NexoNetworkProxyProvider
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.foundation.horizontalScroll
@@ -368,40 +364,6 @@ internal fun LinuxEnvironmentScreen(context: Context, onNavigate: (AppRoute) -> 
         if (category == 0) {
             item(key = "quick-actions") { LinuxToolboxQuickActions(stringResource(R.string.linux_toolbox_terminal), stringResource(R.string.linux_files_entry_title), selectedBaseReady && idle && !requiresRoot,
                 { onNavigate(AppRoute.Terminal) }, { onNavigate(AppRoute.LinuxFiles(selectedDistribution.wireName)) }) }
-            item(key = "runtime_overview") {
-                val snapshot by remember(appContext) {
-                    NexoGlobalTailscaleManager.get(appContext).snapshot
-                }.collectAsStateWithLifecycle()
-                val running by produceState<Boolean?>(null, cacheRevision) {
-                    value = EmbeddedMagpieDaemon.health()
-                }
-                val proxy = buildList {
-                    if (NexoNetworkProxyProvider.socksProxy() != null) add("SOCKS5")
-                    if (NexoNetworkProxyProvider.httpProxy() != null) add("HTTP")
-                }.joinToString(" / ").ifEmpty { "未启用" }
-                val network = when (snapshot.state) {
-                    TailscaleConnectionState.CONNECTED -> "已连接"
-                    TailscaleConnectionState.SYSTEM_FALLBACK -> "系统接管"
-                    TailscaleConnectionState.NEEDS_LOGIN -> "待登录"
-                    TailscaleConnectionState.STARTING -> "启动中"
-                    TailscaleConnectionState.ERROR -> "连接异常"
-                    TailscaleConnectionState.STOPPED -> "未连接"
-                }
-                NexoSettingsGroup {
-                    NexoSettingsArrowPreference(
-                        title = "喜鹊 Go 守护进程",
-                        summary = when (running) {
-                            true -> "当前进程运行中"
-                            false -> "当前进程按需待命"
-                            null -> "检查中…"
-                        },
-                        onClick = { onNavigate(AppRoute.MagpieAccounts) },
-                    )
-                    NexoSettingsArrowPreference(title = "网络代理与 Tailscale",
-                        summary = "代理 $proxy · Tailscale $network",
-                        onClick = { onNavigate(AppRoute.TailscaleNetwork) })
-                }
-            }
             item(key = "shared-ubuntu-base") {
                 UbuntuSharedBaseCard(
                     backend = backend,

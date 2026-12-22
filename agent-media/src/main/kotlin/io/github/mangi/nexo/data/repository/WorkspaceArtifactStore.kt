@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 
 /**
@@ -107,10 +108,9 @@ class WorkspaceArtifactStore(context: Context) {
     fun observeChanges(): Flow<Long> {
         val targetName = file.name
         val parentDir = filesDir
-        val diskWatcher = callbackFlow {
-            trySend(changeSignal.value)
+        return callbackFlow {
             val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE or FileObserver.DELETE
-            val observer = runCatching {
+            val observer =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     object : FileObserver(parentDir, mask) {
                         override fun onEvent(event: Int, path: String?) {
@@ -131,11 +131,13 @@ class WorkspaceArtifactStore(context: Context) {
                         }
                     }
                 }
-            }.getOrNull()
-            runCatching { observer?.startWatching() }
-            awaitClose { runCatching { observer?.stopWatching() } }
-        }
-        return merge(changeSignal, diskWatcher)
+            observer.startWatching()
+            // Subscribe only after the watcher is live. StateFlow supplies the initial
+            // revision as well as any in-process write that happened during registration.
+            synchronized(lock) { cached = null }
+            launch { changeSignal.collect { trySend(it) } }
+            awaitClose { observer.stopWatching() }
+        }.conflate()
     }
 
     fun record(

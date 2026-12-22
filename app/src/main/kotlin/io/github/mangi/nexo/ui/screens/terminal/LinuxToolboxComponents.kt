@@ -12,7 +12,7 @@ import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoIconTone
 import io.github.mangi.nexo.ui.components.NexoSettingsCard
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -42,7 +42,7 @@ internal fun LinuxToolboxCard(
                     style = MiuixTheme.textStyles.headline2,
                     modifier = Modifier.weight(1f),
                 )
-                if (busy) InfiniteProgressIndicator(size = 18.dp)
+                if (busy) NexoPageLoadingIndicator(size = 18.dp)
             }
             Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             status?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary) }
@@ -83,7 +83,7 @@ internal fun LinuxToolboxCapabilityCard(
                             style = MiuixTheme.textStyles.headline2,
                             modifier = Modifier.weight(1f),
                         )
-                        if (busy) InfiniteProgressIndicator(size = 18.dp)
+                        if (busy) NexoPageLoadingIndicator(size = 18.dp)
                     }
                     status?.let {
                         Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)

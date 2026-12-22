@@ -87,31 +87,64 @@ class ChatTimelineProjection<T : Any> internal constructor(
     val streamingMessageIds: Set<String>,
 )
 
-/** Update only the last entry (including a reasoning block inside its work group) when the
- * prefix is proven unchanged. All other transitions still run the grouping/anchoring logic. */
+/** Reuse the structural projection when only existing streaming messages change. */
 fun <T : Any> projectChatTimeline(
     messages: List<T>,
     workGroups: Map<String, String?>,
     previous: ChatTimelineProjection<T>?,
     fields: ChatTimelineMessageFields<T>,
 ): ChatTimelineProjection<T> {
-    val tail = messages.lastOrNull()
-    val old = previous?.messages?.lastOrNull()
-    if (previous != null && tail != null && old != null && fields.id(tail) == fields.id(old) &&
-        fields.kind(tail).let { it.canStream && it == fields.kind(old) } &&
-        workGroups == previous.workGroups && messages.hasSameTimelinePrefix(previous.messages)) {
-        val last = previous.entries.lastOrNull()
-        val updated = when {
-            last is AgentTimelineEntry.Message && last.message === old -> AgentTimelineEntry.Message(fields.id(tail), tail)
-            last is AgentTimelineEntry.WorkProcess && last.messages.lastOrNull() === old ->
-                last.copy(messages = last.messages.withTimelineTail(tail))
-            else -> null
+    if (previous != null && workGroups == previous.workGroups && messages.size == previous.messages.size) {
+        val prior = previous.messages
+        if (messages is TailOverlayList && prior is TailOverlayList && messages.prefix === prior.prefix) {
+            val tail = messages.tail
+            val old = prior.tail
+            val id = fields.id(tail)
+            if (id == fields.id(old) && fields.kind(tail).let { it.canStream && it == fields.kind(old) }) {
+                val last = previous.entries.last()
+                val updated = when (last) {
+                    is AgentTimelineEntry.Message -> last.copy(message = tail)
+                    is AgentTimelineEntry.WorkProcess -> last.copy(messages = last.messages.withTimelineTail(tail))
+                }
+                val ids = previous.streamingMessageIds
+                return ChatTimelineProjection(
+                    messages, workGroups, previous.entries.withTimelineTail(updated), previous.structure,
+                    when {
+                        fields.isStreaming(tail) == fields.isStreaming(old) -> ids
+                        fields.isStreaming(tail) -> ids + id
+                        else -> ids - id
+                    },
+                )
+            }
         }
-        if (updated != null) return ChatTimelineProjection(
-            messages, workGroups, previous.entries.withTimelineTail(updated), previous.structure,
-            if (fields.isStreaming(old) == fields.isStreaming(tail)) previous.streamingMessageIds
-            else messages.streamingIds(fields),
-        )
+        val changed = HashMap<String, T>()
+        var compatible = true
+        for (index in messages.indices) {
+            val current = messages[index]
+            val old = previous.messages[index]
+            if (current === old) continue
+            if (fields.id(current) != fields.id(old) || fields.kind(current) != fields.kind(old) ||
+                !fields.kind(current).canStream || !(fields.isStreaming(old) || fields.isStreaming(current))) {
+                compatible = false
+                break
+            }
+            changed[fields.id(current)] = current
+        }
+        if (compatible) {
+            val entries = previous.entries.map { entry ->
+                when (entry) {
+                    is AgentTimelineEntry.Message -> changed[entry.key]?.let { entry.copy(message = it) } ?: entry
+                    is AgentTimelineEntry.WorkProcess -> {
+                        if (entry.messages.none { fields.id(it) in changed }) entry
+                        else entry.copy(messages = entry.messages.map { changed[fields.id(it)] ?: it })
+                    }
+                }
+            }
+            val ids = previous.streamingMessageIds
+            val updatedIds = if (changed.all { (id, item) -> fields.isStreaming(item) == (id in ids) }) ids
+                else messages.streamingIds(fields)
+            return ChatTimelineProjection(messages, workGroups, entries, previous.structure, updatedIds)
+        }
     }
     return ChatTimelineProjection(
         messages,
@@ -121,17 +154,13 @@ fun <T : Any> projectChatTimeline(
     )
 }
 
+private fun <T> List<T>.withTimelineTail(tail: T): List<T> =
+    TailOverlayList((this as? TailOverlayList)?.prefix ?: subList(0, lastIndex), tail)
+
 private fun <T : Any> List<T>.streamingIds(fields: ChatTimelineMessageFields<T>): Set<String> =
     mapNotNullTo(mutableSetOf()) { message ->
         if (fields.isStreaming(message)) fields.id(message) else null
     }
-
-private fun <T> List<T>.hasSameTimelinePrefix(other: List<T>): Boolean =
-    size == other.size && ((this is TailOverlayList && other is TailOverlayList && prefix === other.prefix) ||
-        (0 until lastIndex).all { this[it] === other[it] })
-
-private fun <T> List<T>.withTimelineTail(tail: T): List<T> =
-    TailOverlayList((this as? TailOverlayList)?.prefix ?: subList(0, lastIndex), tail)
 
 /**
  * 一轮对话（两条用户消息之间）里最后一条 Agent 正文视为最终结果，其余为中间步骤。

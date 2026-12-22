@@ -6,6 +6,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import io.github.mangi.nexo.data.provider.PublicModelChannels
+import okio.Buffer
+import org.json.JSONObject
 
 /**
  * 凭据仅在请求发送前解析；401 恢复止于响应头，不重放已经开始的模型流。
@@ -35,12 +38,34 @@ object ModelAuthorizedHttp {
         onAuthenticationRetry: () -> Unit = {},
         consume: (Response) -> T,
     ): T {
+        if (PublicModelChannels.isPublic(providerId)) {
+            require(authMode == io.github.mangi.nexo.data.model.ProviderAuthModes.API_KEY)
+            require(request.headers.names().all { it.lowercase() in setOf("authorization", "accept", "content-type", "user-agent", "x-opencode-session") }) {
+                "公共渠道不接受自定义请求头"
+            }
+            require(request.header("User-Agent") == null || request.header("User-Agent") == "Nexo") {
+                "公共渠道不接受自定义 User-Agent"
+            }
+            require(request.headers.values("Authorization").size <= 1) { "公共渠道认证头重复" }
+            val model = request.body?.let { body ->
+                val buffer = Buffer()
+                body.writeTo(buffer)
+                JSONObject(buffer.readUtf8()).getString("model")
+            }
+            if (request.url.encodedPath.endsWith("/models")) {
+                require(request.method == "GET" && request.body == null) { "公共渠道目录请求无效" }
+            } else {
+                require(request.method == "POST" && !model.isNullOrBlank()) { "公共渠道模型请求无效" }
+            }
+            PublicModelChannels.validate(providerId, request.url, request.header("Authorization"), model)
+        }
         val profile = ProviderConnectionProfile.forAuthMode(authMode)
         profile?.let { validateTarget(it, request.url) }
-        val httpClient = if (profile == null) client else client.newBuilder()
+        val httpClient = if (profile == null && !PublicModelChannels.isPublic(providerId)) client else client.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
+            .apply { if (PublicModelChannels.isPublic(providerId)) cookieJar(okhttp3.CookieJar.NO_COOKIES) }
             .build()
         var rejectedToken: String? = null
         var refreshed = false
@@ -61,6 +86,7 @@ object ModelAuthorizedHttp {
                 controller.throwIfCancelled()
                 call.execute().use { response ->
                     controller.throwIfCancelled()
+                    if (response.code == 429) PublicModelChannels.rateLimited(providerId, response.header("Retry-After"))
                     if (profile != null && response.code == 401 && !refreshed) {
                         rejectedToken = token
                         refreshed = true

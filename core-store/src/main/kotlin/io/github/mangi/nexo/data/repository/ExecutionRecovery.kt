@@ -44,6 +44,10 @@ internal class ExecutionRecovery(
             }
         }
         abandoned.forEach { runId ->
+            // A later event can obscure a durable question or approval in the run projection.
+            if (checks.pendingInputCount(db, runId) > 0 || checks.pendingApprovalCount(db, runId) > 0) {
+                return@forEach
+            }
             append(runId, ExecutionFact(
                 key = "run:process-restarted",
                 type = RunEventType.RUN_INTERRUPTED,

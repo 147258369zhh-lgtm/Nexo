@@ -31,4 +31,6 @@
     <string name="vd_intervention_captcha">Verification needed</string>
     <string name="vd_intervention_payment">Payment confirmation</string>
     <string name="vd_intervention_login">Sign-in required</string>
+    <string name="vd_overlay_paused">Virtual display controls unavailable. Task paused.</string>
+    <string name="vd_overlay_stop_requested">Virtual display controls unavailable. Stop requested.</string>
 </resources>

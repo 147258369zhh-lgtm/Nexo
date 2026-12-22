@@ -278,7 +278,7 @@ class AgentWebTools(
         val static = WebPageContent.extract(decoded.text, decoded.contentType, response.finalUrl, response.truncated, ::ensureActive)
         val rendered = renderer?.let { transport.renderShell(it, static, decoded.text) }
         val document = rendered ?: static
-        if (document.format == "html" && document.content.isBlank() && decoded.text.contains("<script", true)) {
+        if (isUnresolvedWebShell(document, decoded.text)) {
             throw WebRequestException("WEB_RENDER_UNAVAILABLE", "页面需要动态加载，当前无法获取正文")
         }
         val retained = if (decoded.lossy) document.copy(

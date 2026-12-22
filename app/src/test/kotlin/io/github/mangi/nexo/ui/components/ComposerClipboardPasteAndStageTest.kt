@@ -80,6 +80,10 @@ class ComposerClipboardPasteAndStageTest {
             )
             sim.step(1f / 60f)
             for (i in 0 until model.count) {
+                val angle = sim.timeSeconds * 1.65f
+                val phase = model.phase[i] * 0.45f - (model.normX[i] * 0.78f + model.normY[i] * 0.62f) * 2.6f
+                assertEquals(kotlin.math.sin(angle + phase),
+                    kotlin.math.sin(angle) * sim.waveCos[i] + kotlin.math.cos(angle) * sim.waveSin[i], 0.00001f)
                 assertTrue("${kind.name} posX[$i] finite", sim.posX[i].isFinite())
                 assertTrue("${kind.name} posY[$i] finite", sim.posY[i].isFinite())
                 assertTrue("${kind.name} posZ[$i] finite", sim.posZ[i].isFinite())

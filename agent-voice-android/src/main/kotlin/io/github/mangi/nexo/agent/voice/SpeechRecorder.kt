@@ -10,10 +10,14 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-class SpeechRecorder : SpeechAudioCapture {
-    override val frames = speechFrameChannel()
+class SpeechRecorder private constructor(private val liveRate: Int?) : SpeechAudioCapture {
+    constructor() : this(null)
+
+    override val frames = if (liveRate == null) speechFrameChannel() else Channel<ByteArray>(8)
     private val finishing = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
 
@@ -29,11 +33,16 @@ class SpeechRecorder : SpeechAudioCapture {
             if (finishing.get()) return@withContext
             SpeechBargeInMonitor.awaitCaptureReleased()
             if (finishing.get()) return@withContext
-            val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val rate = liveRate ?: RATE
+            // Full-duplex audio is streamed in 40 ms chunks and never accumulated into a recording.
+            val frameBytes = if (liveRate == null) FRAME_BYTES else rate * 2 / 25
+            val source = if (liveRate == null) MediaRecorder.AudioSource.VOICE_RECOGNITION
+                else MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (minimum <= 0) throw SpeechFailure(SpeechErrorCode.AUDIO, "设备不支持语音录音格式")
             val audio = try {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, FRAME_BYTES * 2))
+                AudioRecord(source, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, frameBytes * 2))
             } catch (_: IllegalArgumentException) {
                 throw SpeechFailure(SpeechErrorCode.AUDIO, "无法初始化麦克风")
             }
@@ -51,8 +60,9 @@ class SpeechRecorder : SpeechAudioCapture {
             }
             onReady()
             var total = 0
-            while (!finishing.get() && total < MAX_BYTES) {
-                val frame = ByteArray(minOf(FRAME_BYTES, MAX_BYTES - total))
+            while (!finishing.get() && (liveRate != null || total < MAX_BYTES)) {
+                ensureActive()
+                val frame = ByteArray(if (liveRate == null) minOf(frameBytes, MAX_BYTES - total) else frameBytes)
                 val count = audio.read(frame, 0, frame.size)
                 if (count <= 0 && finishing.get()) break
                 if (count <= 0 || count % 2 != 0) throw SpeechFailure(SpeechErrorCode.AUDIO, "麦克风读取失败")
@@ -62,9 +72,11 @@ class SpeechRecorder : SpeechAudioCapture {
                     if (finishing.get() && sent.isClosed) break
                     throw SpeechFailure(SpeechErrorCode.BACKPRESSURE, "网络上传不及时，请重试")
                 }
-                total += count
-                onLevel(speechCaptureLevel(bytes))
-                onWaveform(timeDomainWaveform(bytes))
+                if (liveRate == null) {
+                    total += count
+                    onLevel(speechCaptureLevel(bytes))
+                    onWaveform(timeDomainWaveform(bytes))
+                }
             }
         } catch (denied: SecurityException) {
             throw denied.speechFailure()
@@ -95,6 +107,8 @@ class SpeechRecorder : SpeechAudioCapture {
     override fun cancel() { finish(); frames.cancel() }
 
     companion object {
+        internal fun live(rate: Int) = SpeechRecorder(rate)
+
         const val RATE = SpeechCaptureFormat.RATE
         const val FRAME_BYTES = SpeechCaptureFormat.FRAME_BYTES
         const val MAX_BYTES = SpeechCaptureFormat.MAX_BYTES

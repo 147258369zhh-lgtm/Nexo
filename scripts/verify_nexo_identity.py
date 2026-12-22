@@ -13,14 +13,13 @@ A = '{http://schemas.android.com/apk/res/android}'
 LEGACY = r'io\.github\.(?:mangi|zhh_lgtm)\.(?:eta|nexa|nexus)\b'
 COMPONENTS = {
     'activity': ('ui.MainActivity', 'ui.screens.backup.BackupRestartActivity',
-                 'agent.capability.CapabilityOAuthCallbackActivity',
+                 'agent.capability.CapabilityOAuthCallbackActivity', 'agent.mcp.McpOAuthCallbackActivity',
                  'ui.components.NexoFullscreenVideoActivity', 'ui.screens.browser.AgentBrowserActivity',
                  'ui.screens.browser.BrowserQrCaptureActivity', 'ui.screens.artwork.NexoWebArtworkActivity',
                  'agent.voice.NexoVoiceAssistActivity'),
     'service': ('agent.plugin2.Plugin2SandboxService', 'agent.voice.NexoVoiceInteractionService',
                 'agent.voice.NexoVoiceInteractionSessionService', 'agent.voice.NexoRecognitionService',
                 'agent.voice.NexoAssistantOverlayService', 'agent.voice.ReadAloudPlaybackService',
-                'agent.workflow.NotebookRecordingService',
                 'agent.runtime.AgentRuntimeService', 'agent.runtime.AgentExecutionService',
                 'fork.tasks.AutomationMonitorService', 'fork.a2a.A2AInboundService',
                 'agent.accessibility.AgentAccessibilityService', 'agent.device.AgentNotificationHistoryService'),
@@ -47,6 +46,8 @@ def check_manifest(root, *, packaged=False):
     else:
         require(attr(app, 'label') == '@string/app_name', 'Application label must use app_name')
     require(app.find('activity-alias') is None, 'Activity aliases are not allowed')
+    require(all(attr(node, 'name') != NS + '.agent.workflow.NotebookRecordingService' for node in app),
+            'Retired NotebookRecordingService must stay unregistered')
     for route in app.findall('.//intent-filter/data'):
         require(attr(route, 'scheme') not in {'eta', 'nexa', 'nexus'}, 'Legacy URI scheme in manifest')
     for node in root.iter():
@@ -84,14 +85,20 @@ def check_manifest(root, *, packaged=False):
             'android.permission.BIND_ACCESSIBILITY_SERVICE', 'Missing accessibility binding permission')
     require(attr(owned['agent.accessibility.AgentAccessibilityHealthProvider'], 'authorities') == APP + '.accessibility.health',
             'Wrong accessibility health authority')
-    callback = owned['agent.capability.CapabilityOAuthCallbackActivity']
-    require(attr(callback, 'exported') == 'true', 'OAuth activity is not exported')
-    filters = callback.findall('intent-filter')
-    routes = [(attr(n, 'scheme'), attr(n, 'host'), attr(n, 'path')) for f in filters for n in f.findall('data')]
-    require(routes == [('nexo', 'capability-oauth', '/callback')], 'Wrong or additional OAuth redirect URI')
-    require(any(f.find('data') is not None and any(attr(n, 'name') == 'android.intent.action.VIEW' for n in f.findall('action'))
-                and {'android.intent.category.DEFAULT', 'android.intent.category.BROWSABLE'} <=
-                {attr(n, 'name') for n in f.findall('category')} for f in filters), 'OAuth route is not browsable')
+    for name, expected in {
+        'agent.capability.CapabilityOAuthCallbackActivity': ('nexo', 'capability-oauth', '/callback'),
+        'agent.mcp.McpOAuthCallbackActivity': ('io.github.nexo.app', 'oauth', '/mcp'),
+    }.items():
+        callback = owned[name]
+        require(attr(callback, 'exported') == 'true', f'{name}: OAuth activity is not exported')
+        filters = callback.findall('intent-filter')
+        routes = [(attr(n, 'scheme'), attr(n, 'host'), attr(n, 'path')) for f in filters for n in f.findall('data')]
+        require(routes == [expected], f'{name}: wrong or additional OAuth redirect URI')
+        require(any(f.find('data') is not None and
+                    any(attr(n, 'name') == 'android.intent.action.VIEW' for n in f.findall('action')) and
+                    {'android.intent.category.DEFAULT', 'android.intent.category.BROWSABLE'} <=
+                    {attr(n, 'name') for n in f.findall('category')} for f in filters),
+                f'{name}: OAuth route is not browsable')
 
 
 def text(path):
@@ -107,7 +114,7 @@ def check_display_text(value, location):
 
 def check_outgoing_const(source, key, expected, location):
     pattern = rf'^\s*(?:(?:private|internal)\s+)?const val {re.escape(key)}(?:\s*:\s*String)?\s*=\s*"([^"]+)"'
-    require(re.findall(pattern, source, re.M) == [expected],
+    require(re.findall(pattern + r'\s*$', source, re.M) == [expected],
             f'{location}: outgoing {key} must be {expected}')
 
 
@@ -144,29 +151,42 @@ def check_source(root):
     product = root / 'kernel-api/src/main/kotlin/io/github/zhh_lgtm/nexo/kernel/api/NexoProduct.kt'
     require(re.search(r'^\s*const val APPLICATION_ID(?:\s*:\s*String)?\s*=\s*"' + re.escape(APP) + '"', text(product), re.M),
             'Exported product ID does not match Android applicationId')
-    # Check only the canonical writer identifiers, not import-only legacy formats or dependencies.
-    host = main / 'kotlin/io/github/mangi/nexo'
-    full_backup_source = text(host / 'data/repository/NexoFullBackupArchive.kt')
-    check_outgoing_const(full_backup_source, 'SUFFIX', '.nexo-backup', 'data/repository/NexoFullBackupArchive.kt')
-    require(re.search(r'^\s*(?:(?:private|internal)\s+)?const val FORMAT(?:\s*:\s*String)?\s*=\s*SWITCH_BACKUP_FORMAT\b',
+    check_outgoing_identifiers(root)
+
+
+def check_outgoing_identifiers(root):
+    # Check the current writer declarations, keeping import-only legacy formats independent.
+    def source(module, filename):
+        return text(root / module / 'src/main/kotlin/io/github/mangi/nexo' / filename)
+
+    options = source('backup-store', 'data/repository/NexoBackupOptions.kt')
+    suffix = (r'^\s*enum class NexoBackupFormat\s*\(\s*val suffix\s*:\s*String\s*,[^)]*\)\s*\{'
+              r'[^}]*?^\s*FULL\s*\(\s*"([^"]+)"\s*,')
+    require(re.findall(suffix, options, re.M) == ['.nexo-backup'],
+            'NexoBackupOptions.kt: outgoing FULL suffix must be .nexo-backup')
+    full_backup_source = source('app', 'data/repository/NexoFullBackupArchive.kt')
+    require(re.search(r'^\s*(?:(?:private|internal)\s+)?const val FORMAT(?:\s*:\s*String)?\s*=\s*SWITCH_BACKUP_FORMAT\s*$',
                       full_backup_source, re.M),
             'data/repository/NexoFullBackupArchive.kt: outgoing FORMAT must delegate to SWITCH_BACKUP_FORMAT')
-    for filename, constants in {
-        'application/backup/SwitchPhoneBackupModels.kt': {
+    for (module, filename), constants in {
+        ('backup-store', 'application/backup/SwitchPhoneBackupManifest.kt'): {
             'SWITCH_BACKUP_FORMAT': 'nexo-switch-backup',
             'SWITCH_MANIFEST_ENTRY': 'manifest.json',
         },
-        'data/repository/NexoBackupRepository.kt': {'FORMAT': 'nexo-backup'},
-        'agent/capability/McpPortableConfig.kt': {'SCHEMA': 'nexo-mcp-connections/v1'},
-        'agent/capability/SkillMarketService.kt': {'SCHEMA': 'nexo-skill-catalog/v1'},
-        'fork/a2a/A2APairingCode.kt': {'PREFIX': 'nexo-a2a://pair?payload='},
+        ('backup-store', 'data/repository/NexoBackupDocument.kt'): {'FORMAT': 'nexo-backup'},
+        ('agent-mcp', 'agent/capability/McpPortableCodec.kt'): {'SCHEMA': 'nexo-mcp-connections/v1'},
+        ('agent-capability', 'agent/capability/SkillCatalogParser.kt'): {'SCHEMA': 'nexo-skill-catalog/v1'},
+        ('agent-a2a', 'fork/a2a/A2APairingCode.kt'): {'PREFIX': 'nexo-a2a://pair?payload='},
+        ('agent-capability', 'agent/capability/ApiConnectorModels.kt'): {
+            'REDIRECT_URI': 'nexo://capability-oauth/callback',
+        },
+        ('agent-mcp', 'agent/mcp/McpOAuthClient.kt'): {
+            'NEXO_MCP_OAUTH_REDIRECT_URI': 'io.github.nexo.app://oauth/mcp',
+        },
     }.items():
-        source = text(host / filename)
+        declaration = source(module, filename)
         for key, expected in constants.items():
-            check_outgoing_const(source, key, expected, filename)
-    connector = main / 'kotlin/io/github/mangi/nexo/agent/capability/ApiConnectorModels.kt'
-    require(re.search(r'^\s*const val REDIRECT_URI(?:\s*:\s*String)?\s*=\s*"nexo://capability-oauth/callback"', text(connector), re.M),
-            'Outgoing OAuth redirect does not match manifest route')
+            check_outgoing_const(declaration, key, expected, f'{module}/{filename}')
 
 
 def check_apk(root, filename, badging):

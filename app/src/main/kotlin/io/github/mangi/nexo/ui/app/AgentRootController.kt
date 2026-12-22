@@ -30,6 +30,7 @@ import io.github.mangi.nexo.ui.screens.tasks.AutomationConversationDraft
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -112,6 +113,7 @@ internal class AgentRootController(
     val navigator: AgentNavigator = AgentNavigator(backStack)
     val panePlacementMutex: Mutex = Mutex()
     private var settingsNavigationJob: Job? = null
+    private var meetingLookupJob: Job? = null
 
     var navigationResetKey by saved.navigationResetKey
     var activeMeetingRoomId by saved.activeMeetingRoomId
@@ -161,12 +163,28 @@ internal class AgentRootController(
         delete(id)
     }
 
+    private fun closeConversationOverlays() {
+        io.github.mangi.nexo.application.approval.PendingApprovalInboxService.closeSheet()
+        contextBudgetConversationId = null
+        meetingRoomRenameTarget = null
+        meetingRoomDeleteTarget = null
+        conversationRenameTarget = null
+        conversationDeleteTarget = null
+        messageDeleteTarget = null
+        messageRegenerateTarget = null
+        automationConversationDraft = null
+        folderDialogRequest = null
+        createMeetingRoomDialogOpen = false
+    }
+
     fun selectConversation(conversationId: String) {
+        closeConversationOverlays()
         onClearFocus(); exitMeetingToChat(); onSelectConversationState(conversationId)
         navigator.popToHome(); conversationPaneOpen = false
     }
 
     fun createConversation() {
+        closeConversationOverlays()
         onClearFocus(); exitMeetingToChat(); onCreateConversationState()
         navigator.popToHome(); conversationPaneOpen = false
     }
@@ -175,6 +193,8 @@ internal class AgentRootController(
         onClearFocus()
         navigator.popToHome()
         if (closePane) conversationPaneOpen = false
+        meetingLookupJob?.cancel()
+        createMeetingRoomDialogOpen = false
         conversationPaneShowsMeetings = showMeetings
         meetingArchiveViewOpen = false
         if (!showMeetings) { activeMeetingRoomId = null; return }
@@ -182,8 +202,9 @@ internal class AgentRootController(
         if (roomId != null) {
             activeMeetingRoomId = roomId
         } else {
-            scope.launch {
+            meetingLookupJob = scope.launch {
                 val firstRoomId = findFirstActiveMeetingRoomId()
+                if (!isActive || !conversationPaneShowsMeetings || activeMeetingRoomId != null) return@launch
                 if (firstRoomId == null) {
                     activeMeetingRoomId = null
                     createMeetingRoomDialogOpen = true
@@ -222,7 +243,12 @@ internal class AgentRootController(
 
     fun returnHomeWithReset() { conversationPaneOpen = false; navigator.popToHome(); navigationResetKey++ }
 
-    fun exitMeetingToChat() { activeMeetingRoomId = null; conversationPaneShowsMeetings = false }
+    fun exitMeetingToChat() {
+        meetingLookupJob?.cancel()
+        createMeetingRoomDialogOpen = false
+        activeMeetingRoomId = null
+        conversationPaneShowsMeetings = false
+    }
 
     fun openTaskCenterWithDraft(draft: AutomationConversationDraft) {
         automationConversationDraft = draft; taskToOpen = null; pushRoute(AppRoute.TaskCenter)

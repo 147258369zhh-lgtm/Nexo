@@ -33,7 +33,7 @@ interface WorkflowCoordinatorHost {
  *
  * - CHAT: zero workflow interference or regex delivery blocks; model may voluntarily track steps via `plan_manage`.
  * - PLAN: two-phase (Read-Only Research & Plan -> explicit user approval via button -> Execute).
- * - GOAL: starts RUNNING immediately with durable checkpoints, high budgets, and gentle anti-premature-stop nudges.
+ * - GOAL: confirms the draft before running, then tracks progress with bounded continuation prompts.
  */
 open class WorkflowCoordinatorCore(
     private val store: WorkflowStoreEngine,
@@ -42,13 +42,14 @@ open class WorkflowCoordinatorCore(
     private val toolsSupported: Boolean,
     private val host: WorkflowCoordinatorHost,
 ) : WorkflowPolicyCoordinator {
+    override val originalRequest: String get() = request
     private val scope = policy.scope
     private val run = policy.runId
     private fun state() = store.executionSnapshot(scope)
     private var first = state()
     private var currentRound = 0
     private var pendingSteering = ""
-    private var goalNudges = 0
+    private var consecutiveNoProgress = 0
     private var hasPrepared = false
     private var approved: PlanDocument? = null
     private var stopped = false
@@ -78,8 +79,13 @@ open class WorkflowCoordinatorCore(
                     policy.reviewOnly -> Unit
                     recovery && saved != null && policy.owns(saved) && !saved.reviewOnly -> approve(saved)
                     recovery -> Unit
+                    saved?.reviewOnly == true && command == null -> Unit
                     policy.resumeAllowed && saved != null -> {
                         if (saved.steps.none { saved.progress[it.id]?.state != PlanStepState.DONE }) changed()
+                        if (saved.reviewOnly && !WorkflowRequirements.isExecutableReview(saved)) {
+                            stop("旧计划缺少可核验的结构，请重新生成并确认后执行。")
+                            return
+                        }
                         adopt(saved)
                         approve(state().checklist ?: changed())
                     }
@@ -129,7 +135,7 @@ open class WorkflowCoordinatorCore(
             stop("需要先确定本次目标。")
             return
         }
-        val criteria = WorkflowRequirements.criteria(objective)
+        val criteria = WorkflowRequirements.criteria(objective).ifEmpty { listOf(objective) }
         val args = JSONObject()
             .put("action", "create")
             .put("objective", objective)
@@ -157,7 +163,7 @@ open class WorkflowCoordinatorCore(
     private suspend fun resumeGoal(goal: GoalSpec, plan: PlanDocument?, recovery: Boolean) {
         if (plan != null && (plan.planId != goal.planId || plan.goalId != goal.goalId)) changed()
         if (goal.state == GoalState.BUDGET_PAUSED) {
-            stop("目标的累计预算已用尽。请先在卡片中调高预算，再继续现有成果。")
+            stop("目标的累计预算已用尽。请先调高预算，再继续现有成果。")
             return
         }
         if (recovery && policy.ownsActiveGoal(goal.goalId)) return
@@ -222,6 +228,7 @@ open class WorkflowCoordinatorCore(
 
     private fun stop(reason: String) {
         waitingFor = reason
+        finalNote = reason
         policy.block(reason)
         trace("WORKFLOW_WAITING", "WAITING_USER")
     }
@@ -238,11 +245,13 @@ open class WorkflowCoordinatorCore(
         return when (policy.mode) {
             RunMode.PLAN -> {
                 if (policy.isPlanReviewStage()) {
-                    if (reply.isNotBlank()) saveProposal(reply, state.checklist)
+                    if (reply.isNotBlank() && !(state.checklist?.reviewOnly == true && policy.owns(state.checklist) && state.checklist != first.checklist)) {
+                        saveProposal(reply, state.checklist)
+                    }
                 }
                 null
             }
-            RunMode.GOAL -> finishGoal(state.goal, state.plan ?: state.checklist, reply)
+            RunMode.GOAL -> finishGoal(state.goal, state.plan)
             RunMode.CHAT -> null
             else -> null
         }
@@ -254,6 +263,11 @@ open class WorkflowCoordinatorCore(
             return
         }
         val body = reply.trim()
+        val steps = WorkflowRequirements.structuredPlan(body)
+        if (steps == null) {
+            finalNote = "本次回复未形成可执行计划。请补充信息或重新生成包含步骤和核验条件的计划。"
+            return
+        }
         val original = if (previous != null && !policy.owns(previous) && previous.reviewOnly &&
             WorkflowRequirements.modifiesPlan(request)
         ) {
@@ -261,11 +275,10 @@ open class WorkflowCoordinatorCore(
         } else {
             request
         }
-        val ownedCurrent = previous?.takeIf(policy::owns)
         val args = JSONObject()
             .put("action", "set")
             .put("review_only", true)
-            .put("steps", WorkflowRequirements.projection(body, ownedCurrent))
+            .put("steps", steps)
         try {
             commit("plan_manage", args, ReviewedProposal(body, (original + pendingSteering).trim()))
             trace("WORKFLOW_WAITING", "PLAN_REVIEW")
@@ -275,41 +288,45 @@ open class WorkflowCoordinatorCore(
             throw failure
         } catch (failure: Throwable) {
             if (host.isCancellationThrowable(failure)) throw failure
+            finalNote = "计划未能保存，暂时无法在输入框上方审阅或执行。请重新生成计划。"
             trace("PROGRAM_ERROR", "VERIFY_FAILED")
         }
     }
 
-    private fun finishGoal(goal: GoalSpec?, plan: PlanDocument?, reply: String): String? {
-        if (goal == null || !policy.ownsActiveGoal(goal.goalId)) return null
-        if (goal.state in setOf(GoalState.COMPLETED, GoalState.CANCELLED, GoalState.FAILED, GoalState.PAUSED, GoalState.WAITING_USER, GoalState.BUDGET_PAUSED)) {
-            if (goal.state == GoalState.COMPLETED) trace("WORKFLOW_COMPLETED", "OK")
+    private fun finishGoal(goal: GoalSpec?, plan: PlanDocument?): String? {
+        if (goal == null || !policy.ownsActiveGoal(goal)) return null
+        if (goal.state == GoalState.COMPLETED) trace("WORKFLOW_COMPLETED", "OK")
+        if (goal.state != GoalState.RUNNING && goal.state != GoalState.VERIFYING) return null
+        val ready = plan?.steps?.filter { step ->
+            val status = plan.progress[step.id]?.state ?: PlanStepState.PENDING
+            (status == PlanStepState.PENDING || status == PlanStepState.RUNNING) &&
+                step.dependsOn.all { plan.progress[it]?.state == PlanStepState.DONE }
+        }.orEmpty()
+        val blocked = ready.isEmpty() && plan?.progress?.values?.any { it.state == PlanStepState.BLOCKED } == true
+        val progressed = policy.recordNudgeCheck()
+        consecutiveNoProgress = if (progressed) 0 else consecutiveNoProgress + 1
+        val reason = when {
+            blocked -> "剩余步骤受阻，暂时没有可独立执行的步骤"
+            !toolsSupported -> "当前模型无法调用工具核验验收条件"
+            consecutiveNoProgress >= 3 -> "连续多轮无新的可核验工具结果，尚未完成逐项验收"
+            else -> null
+        }
+        if (reason != null) {
+            store.pauseGoalDirectly(scope, policy, reason)
+            finalNote = "目标已暂停，进度已保留。$reason。"
+            trace("WORKFLOW_WAITING", "NO_PROGRESS")
             return null
         }
-        val unfinishedActionable = plan?.steps.orEmpty().filter { step ->
-            val st = plan?.progress?.get(step.id)?.state ?: PlanStepState.PENDING
-            st == PlanStepState.PENDING || st == PlanStepState.RUNNING
+        if (!progressed) trace("WORKFLOW_BLOCKED", "NO_PROGRESS", count = ready.size)
+        val next = when {
+            plan?.steps.isNullOrEmpty() -> "尚未建立目标步骤。请用 plan_manage(action=\"set\", steps=[...]) 列出步骤并立即用工具推进。"
+            ready.isNotEmpty() -> "请继续执行并核验可推进的步骤（" + ready.take(4).joinToString("、") { it.title } +
+                "），用 plan_manage(action=\"update_step\", ...) 更新进度。"
+            else -> "步骤已标记完成，但目标尚未通过逐项验收。请核对已有回执，仅补做缺失的核验。"
         }
-        val hasBlocked = plan?.steps.orEmpty().any { step ->
-            plan?.progress?.get(step.id)?.state == PlanStepState.BLOCKED
-        }
-        if (unfinishedActionable.isNotEmpty() && toolsSupported && goalNudges < MAX_GOAL_NUDGES && policy.recordNudgeCheck()) {
-            goalNudges++
-            trace("WORKFLOW_BLOCKED", "NO_PROGRESS", count = unfinishedActionable.size)
-            val names = unfinishedActionable.take(4).joinToString("、") { it.title }
-            return "持久目标尚有未完成的步骤（$names）。请直接继续推进并核验结果，完成后调用 goal_manage(action=\"finish\", summary=\"...\") 结案；如遇到客观无法绕过的阻塞或需要用户决定，请调用 goal_manage(action=\"pause\", reason=\"...\") 或 request_user_input。"
-        }
-        if (unfinishedActionable.isEmpty() && !hasBlocked && reply.isNotBlank() &&
-            store.completeGoalDirectly(scope, policy, reply.take(1_200))
-        ) {
-            trace("WORKFLOW_COMPLETED", "OK")
-            return null
-        }
-        store.pauseGoalDirectly(scope, policy, "目标尚有未完成或受阻项，进度已保留")
-        trace("WORKFLOW_WAITING", "NO_PROGRESS")
-        return null
+        return next + "全部核验后按验收条件原文和顺序调用 goal_manage(action=\"finish\", summary=\"...\", " +
+            "criteria_evidence=[{criterion: 验收条件原文, evidence: [工具回执编号]}])。不重复已执行的操作。" +
+            "确有阻塞时调用 goal_manage(action=\"pause\", reason=\"...\")，需要用户决定时调用 request_user_input。"
     }
 
-    private companion object {
-        const val MAX_GOAL_NUDGES = 2
-    }
 }

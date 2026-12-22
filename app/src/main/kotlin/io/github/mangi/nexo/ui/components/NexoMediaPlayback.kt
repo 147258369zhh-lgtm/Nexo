@@ -19,19 +19,23 @@ internal data class NexoMediaSnapshot(val position: Long, val speed: Float, val 
 
 /** Lazy native playback: historical media does not prepare decoders or keep a polling timer. */
 @Stable
-internal class NexoMediaPlayback(private val context: Context, private val uri: String, initialDuration: Long?) {
+internal class NexoMediaPlayback(private val context: Context, private val uri: String, initialDuration: Long?) : MediaPlayback {
     var player by mutableStateOf<ExoPlayer?>(null); private set
-    var playing by mutableStateOf(false); private set
-    var playRequested by mutableStateOf(false); private set
-    var loading by mutableStateOf(false); private set
-    var ready by mutableStateOf(false); private set
-    var seekable by mutableStateOf(false); private set
+    override var playing by mutableStateOf(false); private set
+    override var playRequested by mutableStateOf(false); private set
+    override var loading by mutableStateOf(false); private set
+    override var ready by mutableStateOf(false); private set
+    override var seekable by mutableStateOf(false); private set
     var failure by mutableStateOf<String?>(null); private set
-    var duration by mutableLongStateOf(initialDuration?.coerceAtLeast(0L) ?: 0L); private set
-    var position by mutableLongStateOf(0L); private set
-    var buffered by mutableLongStateOf(0L); private set
-    var speed by mutableFloatStateOf(1f); private set
-    var muted by mutableStateOf(false); private set
+    override var duration by mutableLongStateOf(initialDuration?.coerceAtLeast(0L) ?: 0L); private set
+    override var position by mutableLongStateOf(0L); private set
+    override var buffered by mutableLongStateOf(0L); private set
+    override var speed by mutableFloatStateOf(1f); private set
+    override var muted by mutableStateOf(false); private set
+
+    fun setPrefetchedDuration(value: Long) {
+        if (duration <= 0 && value > 0) duration = value
+    }
 
     fun snapshot(): NexoMediaSnapshot {
         updatePosition()
@@ -101,14 +105,14 @@ internal class NexoMediaPlayback(private val context: Context, private val uri: 
         }
     }
 
-    fun seek(value: Long) {
+    override fun seek(value: Long) {
         if (!seekable || duration <= 0) return
         position = value.coerceIn(0L, duration)
         player?.seekTo(position)
     }
-    fun skip(delta: Long) { updatePosition(); seek(position + delta) }
-    fun selectSpeed(value: Float) { speed = value.takeIf { it in NEXO_PLAYBACK_SPEEDS } ?: 1f; player?.setPlaybackSpeed(speed) }
-    fun toggleMute() { muted = !muted; player?.volume = if (muted) 0f else 1f }
+    override fun skip(delta: Long) { updatePosition(); seek(position + delta) }
+    override fun selectSpeed(value: Float) { speed = value.takeIf { it in NEXO_PLAYBACK_SPEEDS } ?: 1f; player?.setPlaybackSpeed(speed) }
+    override fun toggleMute() { muted = !muted; player?.volume = if (muted) 0f else 1f }
     fun pause() { player?.pause(); updatePosition() }
     fun updatePosition() { player?.let { position = it.currentPosition.coerceAtLeast(0L); buffered = it.bufferedPosition.coerceAtLeast(0L) } }
     fun release() {

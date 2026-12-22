@@ -80,7 +80,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextField as TextField
@@ -729,7 +729,7 @@ private fun WorkspaceScreenContent(
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
-                ) { InfiniteProgressIndicator(size = 24.dp) }
+                ) { NexoPageLoadingIndicator(size = 24.dp) }
             }
             !deepSearch && listingFailed -> item(key = "list-error") {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

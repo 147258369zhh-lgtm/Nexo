@@ -50,7 +50,7 @@ import io.github.mangi.nexo.ui.screens.metrics.AgentMetricsHeatmap
 import io.github.mangi.nexo.ui.screens.metrics.MetricDistribution
 import io.github.mangi.nexo.ui.screens.metrics.MetricTimeline
 import io.github.mangi.nexo.ui.screens.metrics.MetricTimelineBucket
-import io.github.mangi.nexo.ui.voice.DictationWaveform
+import io.github.zhh_lgtm.nexo.ui.chat.DictationWaveform
 import java.io.File
 import java.time.Duration
 import java.time.LocalDateTime

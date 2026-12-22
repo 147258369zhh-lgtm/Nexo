@@ -11,6 +11,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptSystemAssemblerTest {
+    @Test fun embeddedRawPromptKeepsIdentityAndOnlyCompleteParagraphs() {
+        val largeParagraph = "指令".repeat(600) + "{{template_variable}}"
+        val messages = PromptSystemAssembler.buildSystemMessages(
+            config = TestPromptModel("local", "model", "", supportsTools = false, embeddedLocal = true),
+            skillPrompt = PromptSkillProvider.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            simpleChat = true,
+            promptInjection = ResolvedPromptInjection(rawModeActive = true, systemTopText = "完整指令。\n\n$largeParagraph"),
+        )
+        val text = messages.toString()
+        assertTrue(text.contains("你是 Nexo"))
+        assertTrue(text.contains("完整指令。"))
+        assertFalse(text.contains("{{template_variable}}"))
+        assertFalse(text.contains("指令指令"))
+    }
+
     @Test fun textOnlyProvidersKeepCustomInstructionsWithoutTemplateDowngrade() {
         val text = PromptSystemAssembler.buildSystemMessages(
             config = TestPromptModel("provider", "model", "identity", supportsTools = false),

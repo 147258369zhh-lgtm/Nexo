@@ -16,22 +16,29 @@ import kotlin.math.roundToInt
 class LocalModelEventStreamBridge(
     private val exposedTools: Set<String>,
     private val onEvent: (ProviderEvent) -> Unit,
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val streamFilter = LocalTextToolProtocol.StreamingFilter()
     private var currentKind: AssistantBlockKind? = null
     private var currentIndex: Int = -1
     private val currentBlockText = StringBuilder()
     private var coalescer: LocalStreamDeltaCoalescer? = null
+    private val textBlocks = mutableListOf<Pair<Int, String>>()
 
     private val thinkingSplitter = LocalThinkingStreamSplitter { kind, delta ->
-        if (delta.isEmpty()) return@LocalThinkingStreamSplitter
+        val filtered = if (kind == AssistantBlockKind.TEXT && exposedTools.isNotEmpty()) streamFilter.accept(delta) else delta
+        emitBlock(kind, filtered)
+    }
+
+    private fun emitBlock(kind: AssistantBlockKind, delta: String) {
+        if (delta.isEmpty()) return
         if (currentKind != kind) {
-            closeActiveBlock(replacementContent = null)
+            closeActiveBlock()
             currentIndex += 1
             currentKind = kind
             currentBlockText.setLength(0)
             onEvent(ProviderEvent.BlockStart(kind, currentIndex))
-            coalescer = LocalStreamDeltaCoalescer { batch ->
+            coalescer = LocalStreamDeltaCoalescer(nowMs = nowMs) { batch ->
                 onEvent(ProviderEvent.BlockDelta(kind, currentIndex, batch))
             }
         }
@@ -41,41 +48,54 @@ class LocalModelEventStreamBridge(
 
     fun accept(delta: String) {
         if (delta.isEmpty()) return
-        if (exposedTools.isEmpty()) {
-            thinkingSplitter.accept(delta)
-        } else {
-            val visible = streamFilter.accept(delta)
-            if (visible.isNotEmpty()) thinkingSplitter.accept(visible)
-        }
+        thinkingSplitter.accept(delta)
     }
 
     private fun drainPendingDeltas() {
-        if (exposedTools.isNotEmpty()) {
-            streamFilter.finish().takeIf(String::isNotEmpty)?.let(thinkingSplitter::accept)
-        }
         thinkingSplitter.finish()
+        if (exposedTools.isNotEmpty()) {
+            emitBlock(AssistantBlockKind.TEXT, streamFilter.finish())
+        }
         coalescer?.flush()
     }
 
     fun flushPartial() {
         drainPendingDeltas()
-        closeActiveBlock(replacementContent = null)
+        closeActiveBlock()
+        textBlocks.forEach { (index, content) ->
+            onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TEXT, index, content = content))
+        }
+        textBlocks.clear()
     }
 
     fun finishWithDecoded(decoded: LocalTextToolProtocol.Decoded) {
         drainPendingDeltas()
-        if (currentKind == AssistantBlockKind.TEXT) {
-            closeActiveBlock(replacementContent = decoded.visibleText)
+        closeActiveBlock()
+        if (textBlocks.isEmpty() && decoded.visibleText.isNotEmpty()) {
+            val idx = ++currentIndex
+            onEvent(ProviderEvent.BlockStart(AssistantBlockKind.TEXT, idx))
+            onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, idx, decoded.visibleText))
+            onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TEXT, idx, content = decoded.visibleText, replaceContent = true))
         } else {
-            closeActiveBlock(replacementContent = null)
-            if (decoded.visibleText.isNotEmpty() || decoded.calls.isEmpty()) {
-                val idx = ++currentIndex
-                onEvent(ProviderEvent.BlockStart(AssistantBlockKind.TEXT, idx))
-                if (decoded.visibleText.isNotEmpty()) {
-                    onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, idx, decoded.visibleText))
+            // Normalization can remove CRs, blank lines or empty fences. Keep the
+            // surviving text on its own side of each thinking block. The final
+            // block also owns any suffix withheld by the tool marker filter.
+            val answer = decoded.visibleText
+            var cursor = 0
+            textBlocks.forEachIndexed { index, (blockIndex, content) ->
+                val start = cursor
+                when {
+                    index == textBlocks.lastIndex -> cursor = answer.length
+                    answer.startsWith(content, cursor) -> cursor += content.length
+                    else -> cursor = normalizedBoundary(content, answer, cursor)
                 }
-                onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TEXT, idx, content = decoded.visibleText, replaceContent = true))
+                val replacement = answer.substring(start, cursor)
+                onEvent(ProviderEvent.BlockEnd(
+                    AssistantBlockKind.TEXT, blockIndex, content = replacement,
+                    replaceContent = replacement != content,
+                ))
             }
+            textBlocks.clear()
         }
         decoded.calls.forEach { call ->
             val blockIndex = ++currentIndex
@@ -93,12 +113,26 @@ class LocalModelEventStreamBridge(
         }
     }
 
-    private fun closeActiveBlock(replacementContent: String?) {
+    private fun normalizedBoundary(content: String, answer: String, start: Int): Int {
+        var cursor = start
+        val normalized = content.replace("\r\n", "\n").replace('\r', '\n')
+        for (char in normalized) {
+            if (cursor == answer.length) break
+            if (char == answer[cursor]) cursor++
+        }
+        return if (cursor > start && answer[cursor - 1].isHighSurrogate()) cursor - 1 else cursor
+    }
+
+    private fun closeActiveBlock() {
         coalescer?.flush()
         coalescer = null
         val kind = currentKind ?: return
-        val content = replacementContent ?: currentBlockText.toString()
-        onEvent(ProviderEvent.BlockEnd(kind, currentIndex, content = content, replaceContent = replacementContent != null))
+        val content = currentBlockText.toString()
+        if (kind == AssistantBlockKind.TEXT) {
+            textBlocks += currentIndex to content
+        } else {
+            onEvent(ProviderEvent.BlockEnd(kind, currentIndex, content = content))
+        }
         currentKind = null
         currentBlockText.setLength(0)
     }

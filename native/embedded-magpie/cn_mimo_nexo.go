@@ -601,6 +601,12 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 						a.Base = nexoMiMoHosts["SGP"]
 					}
 					release, inFlightNow := cnPoolAcquire(rec)
+					if release == nil {
+						return cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded"), nil
+					}
+					stopRelease := context.AfterFunc(req.Context(), release)
+					originalRelease := release
+					release = func() { stopRelease(); originalRelease() }
 					a, err := refreshNexoMiMoIfNeeded(req.Context(), a, rec.User, false)
 					if err != nil {
 						release()
@@ -670,12 +676,13 @@ func buildNexoMiMoProvider(records []nexoCNRecord) Provider {
 						return cnAuthRefreshResult(req.Context(), failure == nil)
 					}
 					if res.StatusCode >= 400 {
-						if cnShouldCoolDown(res.StatusCode) {
+						if cnShouldCoolDown(res.StatusCode) && res.Header.Get("X-Nexo-Local-Error") == "" {
 							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
 						}
 						release()
 						return cnWrapResponseWithPool(res, nil, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
+					cnPoolMarkSuccess(rec)
 					cnPoolRememberSticky(req.Context(), NexoMiMoID, rec)
 					return cnWrapResponseWithPool(res, release, NexoMiMoID, rec, reqModel, fallbackReason, inFlightNow), nil
 				}

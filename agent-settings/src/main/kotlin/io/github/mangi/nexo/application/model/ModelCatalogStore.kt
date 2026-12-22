@@ -95,15 +95,15 @@ private data class AuxCatalogInputs(
  * `selectedProviderId`/`selectedModelId` and notifies downstream runtime/engine observers.
  */
 class ModelCatalogStore(
-    providersFlow: Flow<List<ProviderSetting>>,
-    candidateSettingsFlow: Flow<ModelCandidateSettings>,
-    roleSettingsFlow: Flow<ModelRoleSettings>,
-    legacySettingsFlow: Flow<Settings>,
-    fallbackSettingsFlow: Flow<ModelFallbackSettings> = flowOf(ModelFallbackSettings()),
-    speechSettingsFlow: Flow<SpeechSettings> = flowOf(SpeechSettings()),
-    providerHealthFlow: Flow<Map<String, ProviderHealthRecord>> = flowOf(emptyMap()),
-    modelHealthFlow: Flow<Map<ModelHealthKey, ModelHealthRecord>> = flowOf(emptyMap()),
-    localModelsFlow: Flow<List<LocalModelRecord>> = flowOf(emptyList()),
+    private val providersFlow: Flow<List<ProviderSetting>>,
+    private val candidateSettingsFlow: Flow<ModelCandidateSettings>,
+    private val roleSettingsFlow: Flow<ModelRoleSettings>,
+    private val legacySettingsFlow: Flow<Settings>,
+    private val fallbackSettingsFlow: Flow<ModelFallbackSettings> = flowOf(ModelFallbackSettings()),
+    private val speechSettingsFlow: Flow<SpeechSettings> = flowOf(SpeechSettings()),
+    private val providerHealthFlow: Flow<Map<String, ProviderHealthRecord>> = flowOf(emptyMap()),
+    private val modelHealthFlow: Flow<Map<ModelHealthKey, ModelHealthRecord>> = flowOf(emptyMap()),
+    private val localModelsFlow: Flow<List<LocalModelRecord>> = flowOf(emptyList()),
     private val writer: ModelCatalogWriter,
     private val scope: CoroutineScope,
     private val credentialChecker: (ProviderSetting) -> Boolean = ProviderSetting::hasUsableConnection,
@@ -117,9 +117,14 @@ class ModelCatalogStore(
 
     private var hasLoadedOnce = false
     private var lastPrimary: ResolvedModelTarget? = null
-    private val collectorJob: Job
+    @Volatile
+    private var collectorJob: Job? = null
 
     init {
+        startCollector()
+    }
+
+    private fun startCollector() {
         val coreFlow = combine(
             providersFlow,
             candidateSettingsFlow,
@@ -137,7 +142,7 @@ class ModelCatalogStore(
         ) { speech, providerHealth, modelHealth, localModels ->
             AuxCatalogInputs(speech, providerHealth, modelHealth, localModels)
         }
-        collectorJob = scope.launch {
+        val next = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             combine(coreFlow, auxFlow) { core, aux ->
                 ModelCatalogProjector.project(
                     providers = core.providers,
@@ -183,10 +188,13 @@ class ModelCatalogStore(
                     }
                 }
         }
-        // Handles early close, an already cancelled parent, and a completed empty source.
-        collectorJob.invokeOnCompletion {
-            if (mutableSnapshot.value.loadState == CatalogLoadState.LOADING) failLoad()
+        collectorJob = next
+        next.invokeOnCompletion {
+            synchronized(this) {
+                if (collectorJob === next && mutableSnapshot.value.loadState == CatalogLoadState.LOADING) failLoad()
+            }
         }
+        next.start()
     }
 
     private fun failLoad() {
@@ -195,8 +203,19 @@ class ModelCatalogStore(
         )
     }
 
+    /** Recreates a terminal collector after a source failure or early completion. */
+    fun retryLoad() {
+        synchronized(this) {
+            if (mutableSnapshot.value.loadState == CatalogLoadState.LOADED) return
+            if (collectorJob?.isActive == true && mutableSnapshot.value.loadState == CatalogLoadState.LOADING) return
+            collectorJob?.cancel()
+            mutableSnapshot.value = ModelCatalogSnapshot(revision = revisionCounter.incrementAndGet())
+            startCollector()
+        }
+    }
+
     fun close() {
-        collectorJob.cancel()
+        collectorJob?.cancel()
     }
 
     suspend fun ensureLoaded(): ModelCatalogSnapshot {

@@ -50,8 +50,8 @@ import io.github.mangi.nexo.agent.subagent.SubagentProfile
 import io.github.mangi.nexo.agent.subagent.SubagentProfileCatalog
 import io.github.mangi.nexo.fork.meeting.MeetingProfileOption
 import io.github.mangi.nexo.fork.meeting.MeetingRoomCreationBridge
-import io.github.mangi.nexo.fork.meeting.MeetingRoomCreationOptions
 import io.github.zhh_lgtm.nexo.ui.chat.MeetingModeSelector
+import io.github.zhh_lgtm.nexo.ui.chat.MeetingInlineStatus
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSelectionDraft
 import io.github.mangi.nexo.fork.meeting.MeetingRoomStatus
 import io.github.mangi.nexo.fork.meeting.MeetingRoomSummaryRow
@@ -74,7 +74,6 @@ import io.github.mangi.nexo.ui.components.UnifiedModelSpecialOption
 import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.mangi.nexo.ui.components.nexoControlSurface
 import io.github.mangi.nexo.ui.components.nexoFieldSurface
-import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -226,8 +225,8 @@ internal fun MeetingRoomCreateDialog(
     val invalidDraftMessage = stringResource(R.string.meeting_room_invalid_draft)
     var title by rememberSaveable { mutableStateOf("") }
     var systemTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    var options by remember { mutableStateOf<MeetingRoomCreationOptions?>(null) }
-    var hostProfile by rememberSaveable { mutableStateOf("") }
+    var options by remember { mutableStateOf(MeetingRoomCreationBridge.initialOptions) }
+    var hostProfile by rememberSaveable { mutableStateOf(SubagentProfile.TYPE_MEETING_HOST) }
     var hostOverrideName by rememberSaveable { mutableStateOf("") }
     var hostOverrideInstruction by rememberSaveable { mutableStateOf("") }
     val hostOverride = hostOverrideInstruction.takeIf(String::isNotBlank)?.let { MeetingHostOverride(hostOverrideName, it) }
@@ -248,7 +247,7 @@ internal fun MeetingRoomCreateDialog(
         savedModelOverrides = overrides.flatMap { (profile, model) -> listOf(profile, model.providerId, model.modelId) }
     }
     var modelTarget by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var loadAttempt by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var templateLoading by remember { mutableStateOf(false) }
@@ -259,47 +258,44 @@ internal fun MeetingRoomCreateDialog(
     var workflowId by rememberSaveable { mutableStateOf<String?>(null) }
     val roomTemplates by remember(context) { MeetingRepository.rooms(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    LaunchedEffect(context) {
-        try {
-            MeetingRoomCreationBridge.optionsFlow(context).collect { loaded ->
-                options = loaded
-                val availableNames = loaded.profiles.mapTo(hashSetOf()) { it.name }
-                val restored = selectionInitialized
-                hostProfile = hostProfile.takeIf { it in availableNames } ?: loaded.defaultHostProfile
-                val previousSelection = selectedProfiles
-                selectedProfiles = if (!restored) emptySet()
-                    else previousSelection.filterTo(linkedSetOf()) { it in availableNames && it != hostProfile }
-                selectionInitialized = true
-                val restoredModels = savedModelOverrides.chunked(3).mapNotNull { saved ->
-                    if (saved.size != 3 || saved[0] !in availableNames) null else
-                        loaded.models.firstOrNull { it.providerId == saved[1] && it.modelId == saved[2] }?.let { saved[0] to it }
-                }.toMap()
-                if (restored && (previousSelection.any { it !in availableNames } || restoredModels.size * 3 != savedModelOverrides.size)) {
-                    error = "部分参与者或模型已不可用，请检查当前选择。"
-                }
-                selectModels(restoredModels)
-                loading = false
+    LaunchedEffect(context, loadAttempt) {
+        MeetingRoomCreationBridge.optionsFlow(context, retry = loadAttempt > 0).collect { loaded ->
+            if (loaded.catalogLoading || loaded.catalogLoadFailed) {
+                // A partial snapshot cannot invalidate saved remote roles or explicit model choices.
+                options = options.copy(catalogLoading = loaded.catalogLoading, catalogLoadFailed = loaded.catalogLoadFailed)
+                return@collect
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (throwable: Throwable) {
-            loading = false
-            error = throwable.message ?: createFailedMessage
+            options = loaded
+            val availableNames = loaded.profiles.mapTo(hashSetOf()) { it.name }
+            val restored = selectionInitialized
+            hostProfile = hostProfile.takeIf { restored && it in availableNames } ?: loaded.defaultHostProfile
+            val previousSelection = selectedProfiles
+            selectedProfiles = previousSelection.filterTo(linkedSetOf()) { it in availableNames && it != hostProfile }
+            selectionInitialized = true
+            val restoredModels = savedModelOverrides.chunked(3).mapNotNull { saved ->
+                if (saved.size != 3 || saved[0] !in availableNames) null else
+                    loaded.models.firstOrNull { it.providerId == saved[1] && it.modelId == saved[2] }?.let { saved[0] to it }
+            }.toMap()
+            if (restored && (previousSelection.any { it !in availableNames } || restoredModels.size * 3 != savedModelOverrides.size)) {
+                error = "部分参与者或模型已不可用，请检查当前选择。"
+            }
+            selectModels(restoredModels)
         }
     }
 
     val loadedOptions = options
     val selectedWorkflow = workflowId?.let(MeetingWorkflowCatalog::find)
-    val bindingPreview = loadedOptions?.let { loaded -> runCatching {
+    val optionsReady = !loadedOptions.catalogLoading && !loadedOptions.catalogLoadFailed
+    val bindingPreview = if (!optionsReady) emptyMap() else runCatching {
         MeetingRoomCreationBridge.automaticBindings(MeetingRoomSelectionDraft(title, hostProfile, selectedProfiles + hostProfile,
-            modelOverrides, if (blindComparison) null else workflowId, blindComparison = blindComparison), loaded)
-    }.getOrNull() }.orEmpty()
-    val canConfirmCreate = !loading && !creating && !templateLoading &&
-        loadedOptions != null && title.isNotBlank() && hostProfile.isNotBlank() &&
+            modelOverrides, if (blindComparison) null else workflowId, blindComparison = blindComparison), loadedOptions)
+    }.getOrNull().orEmpty()
+    val canConfirmCreate = optionsReady && !creating && !templateLoading &&
+        title.isNotBlank() && hostProfile.isNotBlank() &&
         (!blindComparison || (selectedProfiles - hostProfile).size >= 2)
     fun submitCreateRoom() {
         if (!canConfirmCreate) return
-        val profiles = loadedOptions?.profiles.orEmpty()
+        val profiles = loadedOptions.profiles
         val draft = MeetingRoomSelectionDraft(
             title = title,
             systemSuppliedTitle = title == systemTitle,
@@ -329,7 +325,7 @@ internal fun MeetingRoomCreateDialog(
 
     NexoWindowBottomSheet(
         show = true,
-        title = stringResource(R.string.meeting_room_create),
+        title = stringResource(R.string.meeting_room_title),
         onDismissRequest = { if (!creating) onDismiss() },
         allowDismiss = !creating,
         startAction = {
@@ -344,7 +340,7 @@ internal fun MeetingRoomCreateDialog(
                 text = if (creating) {
                     stringResource(R.string.meeting_room_creating)
                 } else {
-                    stringResource(R.string.meeting_room_create)
+                    stringResource(R.string.meeting_room_create_confirm)
                 },
                 enabled = canConfirmCreate,
                 selected = true,
@@ -360,22 +356,6 @@ internal fun MeetingRoomCreateDialog(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "mode") {
-                    Column {
-                        MeetingModeSelector(blindComparison, enabled = !creating) { selected ->
-                            blindComparison = selected
-                            if (selected) workflowId = null
-                        }
-                        if (blindComparison && (selectedProfiles - hostProfile).size < 2) {
-                            Text(
-                                text = "请选择至少两位协作者",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                            )
-                        }
-                    }
-                }
                 item(key = "basic_card") {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -384,6 +364,13 @@ internal fun MeetingRoomCreateDialog(
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            MeetingModeSelector(blindComparison, enabled = !creating) { selected ->
+                                blindComparison = selected
+                                if (selected) workflowId = null
+                            }
+                            if (blindComparison && (selectedProfiles - hostProfile).size < 2) {
+                                Text("请选择至少两位协作者", style = MiuixTheme.textStyles.footnote2)
+                            }
                             Text(
                                 text = "基本信息与协作模式",
                                 style = MiuixTheme.textStyles.footnote1,
@@ -402,11 +389,111 @@ internal fun MeetingRoomCreateDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        if (!loading && loadedOptions != null) {
+
+                    }
+                }
+                if (loadedOptions.catalogLoadFailed) {
+                    item(key = "catalog_error") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.meeting_room_options_failed),
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            TextButton(
+                                text = stringResource(R.string.action_retry),
+                                onClick = {
+                                    options = loadedOptions.copy(catalogLoading = true, catalogLoadFailed = false)
+                                    loadAttempt++
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "host_section") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ProfileChoiceHeading(
+                            title = stringResource(R.string.meeting_room_host),
+                            subtitle = "可仅由主持人开场，收到任务后按需招募协作者",
+                            action = if (showHostChoices) "收起" else "更换",
+                            onAction = { showHostChoices = !showHostChoices },
+                        )
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (hostOverride == null) {
+                                    loadedOptions.profiles.firstOrNull { it.name == hostProfile }?.let { currentHost ->
+                                        ProfileChoiceRow(currentHost, true) { showHostChoices = !showHostChoices }
+                                    }
+                                }
+                                hostOverride?.let { temporary ->
+                                    ProfileChoiceRow(
+                                        profile = MeetingProfileOption(
+                                            name = hostProfile,
+                                            summary = "仅本会议 · 临时主持职责",
+                                            builtIn = false,
+                                            displayName = temporary.displayName,
+                                        ),
+                                        isSelected = true,
+                                    ) {
+                                        hostEditorName = temporary.displayName
+                                        hostEditorInstruction = temporary.instruction
+                                        showHostEditor = true
+                                    }
+                                }
+                                if (showHostChoices) {
+                                    loadedOptions.profiles
+                                        .filter { it.name != hostProfile || hostOverride != null }
+                                        .forEach { profile ->
+                                            ProfileChoiceRow(
+                                                profile = profile,
+                                                isSelected = profile.name == hostProfile && hostOverride == null,
+                                            ) {
+                                                selectionInitialized = true
+                                                hostProfile = profile.name
+                                                hostOverrideName = ""
+                                                hostOverrideInstruction = ""
+                                                selectedProfiles = selectedProfiles - profile.name
+                                                showHostChoices = false
+                                            }
+                                        }
+                                }
+                            }
+                            ArrowPreference(
+                                title = "临时新建 / 覆盖主持",
+                                summary = "只用于本会议，保留当前主持的模型与工具配置",
+                                enabled = loadedOptions.profiles.any { it.name == hostProfile && it.remoteAgentId == null },
+                                onClick = {
+                                    scope.launch {
+                                        val profile = withContext(Dispatchers.IO) { SubagentProfileCatalog.get(hostProfile) }
+                                        hostEditorName = hostOverride?.displayName ?: "临时主持"
+                                        hostEditorInstruction = hostOverride?.instruction ?: profile?.roleInstruction ?: SubagentProfile.MEETING_HOST.roleInstruction
+                                        showHostEditor = true
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (!blindComparison || selectedWorkflow != null || roomTemplates.isNotEmpty()) {
+                    item(key = "workflow_options") {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             if (!blindComparison) ArrowPreference(
                                 title = selectedWorkflow?.title ?: "选择会议用途",
                                 summary = selectedWorkflow?.description ?: presetNote ?: "${MeetingWorkflowCatalog.CURATED_TEMPLATES.size} 种精选协作流程 · 阶段、材料共享与结束规则",
-                                enabled = !creating && !templateLoading,
+                                enabled = optionsReady && !creating && !templateLoading,
                                 onClick = { showPresets = true },
                             )
                             selectedWorkflow?.let { workflow ->
@@ -421,29 +508,63 @@ internal fun MeetingRoomCreateDialog(
                                 ArrowPreference(
                                     title = "从现有会议室创建",
                                     summary = "复制主持人、参与者和可用模型，可继续调整",
-                                    enabled = !creating && !templateLoading,
+                                    enabled = optionsReady && !creating && !templateLoading,
                                     onClick = { showRoomTemplates = true },
                                 )
                             }
                         }
                     }
                 }
-                when {
-                    loading -> item(key = "loading") { MeetingInlineStatus(stringResource(R.string.meeting_room_loading)) }
-                    loadedOptions == null -> item(key = "load_error") {
-                        MeetingInlineStatus(error ?: stringResource(R.string.meeting_room_create_failed))
+                item(key = "participants_section") {
+                    val participantItems = loadedOptions.profiles.filter {
+                        it.name != hostProfile && (showParticipantChoices || it.name in selectedProfiles)
                     }
-                    else -> {
-                        item(key = "host_section") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ProfileChoiceHeading(
+                            title = stringResource(R.string.meeting_room_participants),
+                            subtitle = if (selectedProfiles.isEmpty()) "暂不预选 · 主持人可按任务动态招募" else "已预选 ${selectedProfiles.size} 位协作者",
+                            action = if (showParticipantChoices) "完成" else "选择",
+                            onAction = { showParticipantChoices = !showParticipantChoices },
+                        )
+                        if (participantItems.isNotEmpty()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    participantItems.forEach { profile ->
+                                        ProfileChoiceRow(profile, profile.name in selectedProfiles) {
+                                            selectedProfiles = if (profile.name in selectedProfiles) {
+                                                selectedProfiles - profile.name
+                                            } else {
+                                                selectedProfiles + profile.name
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (optionsReady && hostProfile.isNotBlank()) {
+                    val localSelections = (selectedProfiles + hostProfile).filter(String::isNotBlank).distinct()
+                        .filter { name ->
+                            loadedOptions.profiles.firstOrNull { it.name == name }?.remoteAgentId == null
+                        }
+                    if (localSelections.isNotEmpty()) {
+                        item(key = "model_section") {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 ProfileChoiceHeading(
-                                    title = stringResource(R.string.meeting_room_host),
-                                    subtitle = "可仅由主持人开场，收到任务后按需招募协作者",
-                                    action = if (showHostChoices) "收起" else "更换",
-                                    onAction = { showHostChoices = !showHostChoices },
+                                    title = "模型分配",
+                                    subtitle = "创建时固定，点按任一角色即可单独指定模型",
                                 )
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(
@@ -452,140 +573,27 @@ internal fun MeetingRoomCreateDialog(
                                             .padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        if (hostOverride == null) {
-                                            loadedOptions.profiles.firstOrNull { it.name == hostProfile }?.let { currentHost ->
-                                                ProfileChoiceRow(currentHost, true) { showHostChoices = !showHostChoices }
-                                            }
-                                        }
-                                        hostOverride?.let { temporary ->
-                                            ProfileChoiceRow(
-                                                profile = MeetingProfileOption(
-                                                    name = hostProfile,
-                                                    summary = "仅本会议 · 临时主持职责",
-                                                    builtIn = false,
-                                                    displayName = temporary.displayName,
-                                                ),
-                                                isSelected = true,
-                                            ) {
-                                                hostEditorName = temporary.displayName
-                                                hostEditorInstruction = temporary.instruction
-                                                showHostEditor = true
-                                            }
-                                        }
-                                        if (showHostChoices) {
-                                            loadedOptions.profiles
-                                                .filter { it.name != hostProfile || hostOverride != null }
-                                                .forEach { profile ->
-                                                    ProfileChoiceRow(
-                                                        profile = profile,
-                                                        isSelected = profile.name == hostProfile && hostOverride == null,
-                                                    ) {
-                                                        hostProfile = profile.name
-                                                        hostOverrideName = ""
-                                                        hostOverrideInstruction = ""
-                                                        selectedProfiles = selectedProfiles - profile.name
-                                                        showHostChoices = false
-                                                    }
-                                                }
-                                        }
-                                    }
-                                    ArrowPreference(
-                                        title = "临时新建 / 覆盖主持",
-                                        summary = "只用于本会议，保留当前主持的模型与工具配置",
-                                        enabled = loadedOptions.profiles.firstOrNull { it.name == hostProfile }?.remoteAgentId == null,
-                                        onClick = {
-                                            scope.launch {
-                                                val profile = withContext(Dispatchers.IO) { SubagentProfileCatalog.get(hostProfile) }
-                                                hostEditorName = hostOverride?.displayName ?: "临时主持"
-                                                hostEditorInstruction = hostOverride?.instruction ?: profile?.roleInstruction ?: SubagentProfile.MEETING_HOST.roleInstruction
-                                                showHostEditor = true
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        item(key = "participants_section") {
-                            val participantItems = loadedOptions.profiles.filter {
-                                it.name != hostProfile && (showParticipantChoices || it.name in selectedProfiles)
-                            }
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ProfileChoiceHeading(
-                                    title = stringResource(R.string.meeting_room_participants),
-                                    subtitle = if (selectedProfiles.isEmpty()) "暂不预选 · 主持人可按任务动态招募" else "已预选 ${selectedProfiles.size} 位协作者",
-                                    action = if (showParticipantChoices) "完成" else "选择",
-                                    onAction = { showParticipantChoices = !showParticipantChoices },
-                                )
-                                if (participantItems.isNotEmpty()) {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            participantItems.forEach { profile ->
-                                                ProfileChoiceRow(profile, profile.name in selectedProfiles) {
-                                                    selectedProfiles = if (profile.name in selectedProfiles) {
-                                                        selectedProfiles - profile.name
-                                                    } else {
-                                                        selectedProfiles + profile.name
-                                                    }
-                                                }
-                                            }
+                                        localSelections.forEach { profileName ->
+                                            ModelOverrideRow(
+                                                profileName = profileName,
+                                                selected = bindingPreview[profileName],
+                                                automatic = profileName !in modelOverrides,
+                                                onClick = { modelTarget = profileName },
+                                            )
                                         }
                                     }
                                 }
-                            }
-                        }
-                        if (hostProfile.isNotBlank()) {
-                            val localSelections = (selectedProfiles + hostProfile).filter(String::isNotBlank).distinct()
-                                .filter { name ->
-                                    loadedOptions.profiles.firstOrNull { it.name == name }?.remoteAgentId == null
-                                }
-                            if (localSelections.isNotEmpty()) {
-                                item(key = "model_section") {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        ProfileChoiceHeading(
-                                            title = "模型分配",
-                                            subtitle = "创建时固定，点按任一角色即可单独指定模型",
-                                        )
-                                        Card(modifier = Modifier.fillMaxWidth()) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                localSelections.forEach { profileName ->
-                                                    ModelOverrideRow(
-                                                        profileName = profileName,
-                                                        selected = bindingPreview[profileName],
-                                                        automatic = profileName !in modelOverrides,
-                                                        onClick = { modelTarget = profileName },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (bindingPreview.values.map { it.diversityIdentity }.distinct().size < localSelections.size) {
-                                            MeetingInlineStatus("当前候选或明确绑定不足以让所有成员使用不同模型；将显示实际绑定，不会把同一模型重复计作多样模型。")
-                                        }
-                                    }
+                                if (bindingPreview.values.map { it.diversityIdentity }.distinct().size < localSelections.size) {
+                                    MeetingInlineStatus("当前候选或明确绑定不足以让所有成员使用不同模型；将显示实际绑定，不会把同一模型重复计作多样模型。")
                                 }
                             }
-                        }
-                        if (loadedOptions.models.isEmpty()) {
-                            item(key = "no_models") { MeetingInlineStatus(stringResource(R.string.meeting_room_no_models)) }
                         }
                     }
                 }
-                error?.takeIf { loadedOptions != null }?.let { text ->
+                if (optionsReady && loadedOptions.models.isEmpty()) {
+                    item(key = "no_models") { MeetingInlineStatus(stringResource(R.string.meeting_room_no_models)) }
+                }
+                error?.let { text ->
                     item(key = "error") { MeetingInlineStatus(text) }
                 }
             }
@@ -618,8 +626,8 @@ internal fun MeetingRoomCreateDialog(
                             selected = workflowId == workflow.id,
                             onClick = {
                                 workflowId = workflow.id
-                                val available = loadedOptions?.profiles.orEmpty().map { it.name }
-                                if (hostProfile !in available) hostProfile = loadedOptions?.defaultHostProfile.orEmpty()
+                                val available = loadedOptions.profiles.map { it.name }
+                                if (hostProfile !in available) hostProfile = loadedOptions.defaultHostProfile
                                 val selected = selectedProfiles.filter { it in available && it != hostProfile }.toMutableSet()
                                 selectedProfiles = selected
                                 if (title.isBlank()) {
@@ -658,7 +666,7 @@ internal fun MeetingRoomCreateDialog(
                                             MeetingRepository.snapshot(context, room.id).first() to MeetingRepository.hostOverride(context, room.id)
                                         }
                                         requireNotNull(snapshot) { "会议室不存在" }
-                                        val availableProfiles = loadedOptions?.profiles.orEmpty().associateBy { it.name }
+                                        val availableProfiles = loadedOptions.profiles.associateBy { it.name }
                                         val members = snapshot.participants.filter { it.enabled }
                                         fun compatible(member: io.github.mangi.nexo.fork.meeting.MeetingParticipantEntity): Boolean {
                                             val option = availableProfiles[member.profileName] ?: return false
@@ -674,7 +682,7 @@ internal fun MeetingRoomCreateDialog(
                                         workflowId = if (blindComparison) null else snapshot.room.workflowSnapshotJson?.let { MeetingWorkflowTemplate.decode(it).id }
                                         presetNote = "从 ${room.title} 复制"
                                         selectModels(members.mapNotNull { member ->
-                                            loadedOptions?.models?.firstOrNull {
+                                            loadedOptions.models.firstOrNull {
                                                 it.providerId == member.providerId && it.modelId == member.modelId
                                             }?.let { member.profileName to it }
                                         }.toMap())
@@ -713,6 +721,7 @@ internal fun MeetingRoomCreateDialog(
                     style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 MiuixDialogActions(confirmText = "创建并选中", confirmEnabled = MeetingHostOverride(hostEditorName, hostEditorInstruction).validate(),
                     onCancel = { showHostEditor = false }, onConfirm = {
+                        selectionInitialized = true
                         hostOverrideName = hostEditorName.trim()
                         hostOverrideInstruction = hostEditorInstruction.trim()
                         selectedProfiles = selectedProfiles - hostProfile
@@ -726,7 +735,7 @@ internal fun MeetingRoomCreateDialog(
     if (target != null) {
         val health by ProviderConnectionHealthStore.modelRecords.collectAsStateWithLifecycle()
         LaunchedEffect(context) { withContext(Dispatchers.IO) { ProviderConnectionHealthStore.observe(context) } }
-        val usableModels = loadedOptions?.models.orEmpty()
+        val usableModels = loadedOptions.models
         val modelByKey = remember(usableModels) { usableModels.associateBy { it.providerId to it.modelId } }
         val pickerGroups = remember(usableModels, health) {
             UnifiedModelPickerCatalog.fromMeetingOptions(usableModels, health)
@@ -955,19 +964,6 @@ private fun ModelOptionRow(
             )
         }
     }
-}
-
-@Composable
-private fun MeetingInlineStatus(text: String) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .nexoGlassSurface(cornerRadius = 15.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    )
 }
 
 @Composable

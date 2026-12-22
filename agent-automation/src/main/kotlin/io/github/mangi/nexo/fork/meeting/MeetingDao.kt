@@ -97,7 +97,7 @@ interface MeetingDao {
 
     @Query("SELECT id, room_id, sort_index, author_type, author_profile, author_name, " +
         "CASE WHEN :live AND author_type = 'system' AND id GLOB 'meeting-stream-*' AND length(content) > :preview " +
-        "THEN '…' || substr(content, -:preview) ELSE content END AS content, " +
+        "THEN substr(content, 1, :preview) || '…' ELSE content END AS content, " +
         "mentions_json, task_id, created_at FROM meeting_messages WHERE room_id = :roomId " +
         "AND sort_index BETWEEN :start AND :endIndex ORDER BY sort_index ASC")
     suspend fun visibleMessages(roomId: String, start: Int, endIndex: Int, live: Boolean, preview: Int): List<MeetingMessageEntity>

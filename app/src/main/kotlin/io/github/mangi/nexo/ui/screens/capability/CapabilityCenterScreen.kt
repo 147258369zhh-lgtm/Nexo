@@ -112,7 +112,7 @@ import kotlinx.coroutines.withContext
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
@@ -1335,7 +1335,7 @@ private fun MarketDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        InfiniteProgressIndicator(size = 18.dp)
+                        NexoPageLoadingIndicator(size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("正在读取详细说明", style = MiuixTheme.textStyles.footnote1)
                     }

@@ -88,4 +88,59 @@ class AgentContextCompactorTest {
         assertEquals(before, source.toString())
     }
 
+    @Test fun emptyAndUncompressedSummariesUseFallbackWithDiagnostics() = runBlocking {
+        for ((reply, expected) in listOf(
+            "  " to "CONTEXT_SUMMARY_EMPTY",
+            "result".repeat(300) to "CONTEXT_SUMMARY_NO_REDUCTION",
+        )) {
+            val compactor = AgentContextCompactor(8192, "run", runtime) {
+                object : AgentContextCompactor.Summarizer {
+                    override fun historyInputBudget() = 4096
+                    override suspend fun summarize(history: List<ConversationMessage>) = reply
+                }
+            }
+            val result = compactor.compact(messages(), 0, emptySet())
+            assertTrue(compactor.lastUsedDeterministicFallback)
+            assertEquals(expected, compactor.lastFallbackDiagnostic)
+            assertTrue(result.toString().contains("中间内容已省略"))
+            assertTrue(result.toString().contains("next request"))
+        }
+    }
+
+    @Test fun summaryPromptCapacityFailureFallsBackWithoutSuppressingItsCode() = runBlocking {
+        val compactor = AgentContextCompactor(8192, "run", runtime) {
+            object : AgentContextCompactor.Summarizer {
+                override fun historyInputBudget() = 4096
+                override suspend fun summarize(history: List<ConversationMessage>): String =
+                    throw IllegalStateException("wrapped", AgentModelFailure("LOCAL_PROMPT_BUDGET", false, "capacity"))
+            }
+        }
+        val result = compactor.compact(messages(), 0, emptySet())
+        assertTrue(compactor.lastUsedDeterministicFallback)
+        assertEquals("LOCAL_PROMPT_BUDGET", compactor.lastFallbackDiagnostic)
+        assertTrue(result.toString().contains("next request"))
+    }
+
+    @Test fun permissionAndWrappedBudgetFailuresAreNotConvertedToFallback() {
+        val failures = listOf(
+            AgentModelFailure("LOCAL_NETWORK_PERMISSION_REQUIRED", false, "permission"),
+            IllegalStateException("wrapped", AgentModelFailure("RUN_COST_BUDGET_EXCEEDED", false, "budget")),
+            SecurityException("permission"),
+        )
+        failures.forEach { expected ->
+            val source = messages()
+            val original = source.toString()
+            val compactor = AgentContextCompactor(8192, "run", runtime) {
+                object : AgentContextCompactor.Summarizer {
+                    override fun historyInputBudget() = 4096
+                    override suspend fun summarize(history: List<ConversationMessage>): String = throw expected
+                }
+            }
+            val actual = assertThrows(expected.javaClass) { runBlocking { compactor.compact(source, 0, emptySet()) } }
+            assertSame(expected, actual)
+            assertEquals(original, source.toString())
+            assertFalse(compactor.lastUsedDeterministicFallback)
+        }
+    }
+
 }

@@ -23,7 +23,7 @@ class WorkflowEvidence {
 
     private val receipts = linkedMapOf<String, Receipt>()
     private var sequence = 0
-    private var lastNudge = -1
+    private var lastNudge = 0
 
     @Synchronized
     fun record(call: String, item: String, tool: String, arguments: String, goal: GoalSpec?, plan: PlanDocument?) {

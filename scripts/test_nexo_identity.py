@@ -1,6 +1,7 @@
 """Mutation tests over the shipping source manifest. No Gradle, ADB or signing inputs."""
 
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 from verify_nexo_identity import (
@@ -13,6 +14,8 @@ from verify_nexo_identity import (
     check_manifest,
     check_outgoing_const,
     check_source,
+    check_outgoing_identifiers,
+    text,
 )
 
 
@@ -46,6 +49,17 @@ class NexoIdentityGateTest(unittest.TestCase):
     def test_extra_owned_component_cannot_use_install_id_as_namespace(self):
         ET.SubElement(self.app, 'service', {A + 'name': APP + '.Extra'})
         with self.assertRaisesRegex(ValueError, 'namespace'):
+            check_manifest(self.root)
+
+    def test_retired_notebook_service_cannot_return(self):
+        ET.SubElement(self.app, 'service', {A + 'name': NS + '.agent.workflow.NotebookRecordingService'})
+        with self.assertRaisesRegex(ValueError, 'NotebookRecordingService'):
+            check_manifest(self.root)
+
+    def test_mcp_oauth_route_must_remain_distinct(self):
+        callback = self.component('agent.mcp.McpOAuthCallbackActivity')
+        callback.find('intent-filter/data').set(A + 'scheme', 'nexo')
+        with self.assertRaisesRegex(ValueError, 'McpOAuthCallbackActivity'):
             check_manifest(self.root)
 
     def test_component_type_matters(self):
@@ -99,6 +113,27 @@ class NexoIdentityGateTest(unittest.TestCase):
 
     def test_source_identity_check_passes(self):
         check_source(ROOT)
+
+    def test_current_identity_declarations_reject_modified_values(self):
+        for filename, value, error in [
+            ('NexoBackupOptions.kt', '.nexo-backup', 'FULL suffix'),
+            ('NexoFullBackupArchive.kt', '= SWITCH_BACKUP_FORMAT', 'delegate'),
+            ('SwitchPhoneBackupManifest.kt', 'nexo-switch-backup', 'SWITCH_BACKUP_FORMAT'),
+            ('SwitchPhoneBackupManifest.kt', 'manifest.json', 'SWITCH_MANIFEST_ENTRY'),
+            ('NexoBackupDocument.kt', 'nexo-backup', 'FORMAT'),
+            ('McpPortableCodec.kt', 'nexo-mcp-connections/v1', 'SCHEMA'),
+            ('SkillCatalogParser.kt', 'nexo-skill-catalog/v1', 'SCHEMA'),
+            ('A2APairingCode.kt', 'nexo-a2a://pair?payload=', 'PREFIX'),
+            ('ApiConnectorModels.kt', 'nexo://capability-oauth/callback', 'REDIRECT_URI'),
+            ('McpOAuthClient.kt', 'io.github.nexo.app://oauth/mcp', 'NEXO_MCP_OAUTH_REDIRECT_URI'),
+        ]:
+            def modified(path):
+                original = text(path)
+                return original.replace(value, 'eta') if path.name == filename else original
+
+            with self.subTest(file=filename, field=error), patch('verify_nexo_identity.text', modified):
+                with self.assertRaisesRegex(ValueError, error):
+                    check_outgoing_identifiers(ROOT)
 
     def test_outgoing_const_matcher_handles_typed_internal_and_rejects_legacy(self):
         check_outgoing_const('    const val SUFFIX: String = ".nexo-backup"\n', 'SUFFIX', '.nexo-backup', 'sample.kt')

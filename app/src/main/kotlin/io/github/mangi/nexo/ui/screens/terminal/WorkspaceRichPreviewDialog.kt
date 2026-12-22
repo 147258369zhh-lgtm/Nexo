@@ -29,7 +29,7 @@ import io.github.mangi.nexo.ui.components.NexoAttachmentSource
 import io.github.mangi.nexo.ui.components.NexoBoundedFilePreview
 import io.github.mangi.nexo.ui.components.NexoMonospace
 import java.io.File
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -99,7 +99,7 @@ internal fun WorkspaceRichPreviewDialog(
                 current == null -> Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
-                ) { InfiniteProgressIndicator(size = 24.dp) }
+                ) { NexoPageLoadingIndicator(size = 24.dp) }
                 current.binary -> {
                     Text(
                         stringResource(R.string.capability_workspace_preview_binary),

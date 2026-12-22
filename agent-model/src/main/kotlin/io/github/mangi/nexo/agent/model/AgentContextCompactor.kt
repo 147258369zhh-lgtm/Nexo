@@ -37,6 +37,9 @@ class AgentContextCompactor(
     var lastUsedDeterministicFallback: Boolean = false
         private set
 
+    var lastFallbackDiagnostic: String = ""
+        private set
+
     suspend fun compactMultiple(
         messages: JSONArray,
         systemCount: Int,
@@ -54,15 +57,18 @@ class AgentContextCompactor(
         var working = messages
         var demoted = 0
         var usedFallback = false
+        var fallbackDiagnostic = ""
         // Compact from the tail backward so earlier segment indices remain exact across passes.
         for (range in sortedAsc.asReversed()) {
             runtime.checkActive()
             working = compact(working, systemCount, sensitiveIds, range)
             demoted += lastDemotedToolResults
             usedFallback = usedFallback || lastUsedDeterministicFallback
+            if (fallbackDiagnostic.isBlank()) fallbackDiagnostic = lastFallbackDiagnostic
         }
         lastDemotedToolResults = demoted
         lastUsedDeterministicFallback = usedFallback
+        lastFallbackDiagnostic = fallbackDiagnostic
         return working
     }
 
@@ -74,6 +80,7 @@ class AgentContextCompactor(
         preserveFinalAnswerOnFallback: Boolean = false,
     ): JSONArray {
         lastUsedDeterministicFallback = false
+        lastFallbackDiagnostic = ""
         runtime.checkActive()
         if (SignedToolContext.hasPendingResponse(messages)) {
             throw SignedToolContext.compactionFailure(messages)
@@ -123,13 +130,11 @@ class AgentContextCompactor(
         val summary = try {
             summarizeInChunks(summarizerFor(sensitiveSummary), safe)
         } catch (failure: Exception) {
-            if (failure is RunStopSignal || failure is CancellationException || failure is InterruptedException) throw failure
+            if (isAbortFailure(failure)) throw failure
             runtime.checkActive()
-            val code = (failure as? AgentModelFailure)?.code.orEmpty()
-            if (code.startsWith("RUN_") || code.startsWith("MODEL_BUDGET_") ||
-                code.startsWith("MODEL_COST_") || failure.javaClass.simpleName == "ModelBudgetDenied"
-            ) throw failure
             lastUsedDeterministicFallback = true
+            lastFallbackDiagnostic = generateSequence<Throwable>(failure) { it.cause }
+                .take(16).filterIsInstance<AgentModelFailure>().firstOrNull()?.code ?: "CONTEXT_SUMMARY_FAILED"
             // A substring of a completed answer must never replace the answer in the final outbox.
             // Keep it after its request. If it alone exceeds the budget the session retains the
             // entire original snapshot and can compact it on the next request.
@@ -273,13 +278,39 @@ class AgentContextCompactor(
         summarizer: Summarizer,
         chunk: List<ConversationMessage>,
     ): String = try {
-        summarizer.summarize(chunk)
+        val summary = summarizer.summarize(chunk)
+        if (summary.isBlank() || summary.trim() == "null") {
+            throw failure("CONTEXT_SUMMARY_EMPTY", "摘要为空，使用安全裁剪。")
+        }
+        val sourceTokens = chunk.sumOf { AgentModelContextBudgetPolicy.estimateTextTokens(it.content) }
+        if (sourceTokens >= 128 && AgentModelContextBudgetPolicy.estimateTextTokens(summary) >= sourceTokens) {
+            throw failure("CONTEXT_SUMMARY_NO_REDUCTION", "摘要未缩小历史内容，使用安全裁剪。")
+        }
+        summary
     } catch (failure: Throwable) {
         runtime.checkActive()
         throw failure
     }
 
     companion object {
+        internal fun isAbortFailure(failure: Throwable): Boolean {
+            var current: Throwable? = failure
+            val seen = mutableSetOf<Throwable>()
+            while (current != null && seen.add(current)) {
+                if (current is RunStopSignal || current is CancellationException || current is InterruptedException ||
+                    current is SecurityException || current is io.github.mangi.nexo.agent.device.LocalNetworkAccessException ||
+                    current is io.github.zhh_lgtm.nexo.application.api.ModelBudgetDenied
+                ) return true
+                val code = (current as? AgentModelFailure)?.code.orEmpty()
+                if (code.startsWith("RUN_") || (code.contains("BUDGET") && code != "LOCAL_PROMPT_BUDGET") || code.startsWith("MODEL_COST_") ||
+                    code.contains("PERMISSION") || code.startsWith("APPROVAL_") || code.startsWith("POLICY_") ||
+                    code == "PRIVATE_HISTORY_REQUIRES_LOCAL_MODEL"
+                ) return true
+                current = current.cause
+            }
+            return false
+        }
+
         private const val MAX_SUMMARY_SOURCE_REFERENCES = 24
         private const val MAX_SUMMARY_HIERARCHY_LEVELS = 12
         private const val MAX_PARALLEL_SUMMARY_REQUESTS = 3

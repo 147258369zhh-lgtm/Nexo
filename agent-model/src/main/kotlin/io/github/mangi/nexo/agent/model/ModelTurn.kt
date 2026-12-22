@@ -27,6 +27,7 @@ class ModelTurn(
     filterPublished: (JSONArray) -> JSONArray,
     localChatSelection: ((JSONArray, String) -> JSONArray)?,
 ) {
+    private val generationWindow = GenerationWindow()
     private val roundConfig = PromptKillReasoningHelper.applyKillReasoning(
         if (config.hostedWebSearchEnabled && (onDeviceOnly || !hostedRead)) {
             config.copy(hostedWebSearchEnabled = false)
@@ -38,6 +39,10 @@ class ModelTurn(
     )
     val toolNames = tools.toolNames()
     private var reasoningStart = accumulatedReasoning.length
+    private var attemptReasoningTokens = 0
+    private var attemptHostedTool = false
+    private var attemptThinking = false
+    private var thinkingRecovery = false
 
     data class Reply(
         val round: Int,
@@ -52,7 +57,8 @@ class ModelTurn(
         PromptRuntimeHooks.applyLoopRoundReminder(messages, initialRound, promptInjection)
         val projected = projectRole(messages, promptInjection.composition != null)
         return ProviderRequest(
-            roundConfig, AssistantScreenContextProjection.project(projected), tools, sessionId, purpose,
+            roundConfig, AssistantScreenContextProjection.project(historicalToolProjection(projected)), tools, sessionId, purpose,
+            thinkingRecovery = thinkingRecovery,
             contextOutputTokenCeiling = if (purpose.acceptsSteering) null else
                 AgentModelContextBudgetPolicy.outputReserveTokens(roundConfig.knownContextWindow),
         )
@@ -62,6 +68,8 @@ class ModelTurn(
         accumulatedReasoning.setLength(reasoningStart)
     }
 
+    fun generationTokensPerSecond(): Double? = generationWindow.tokensPerSecond()
+
     /** Observe before validation, so a rejected hosted call still prevents unsafe replay. */
     fun observe(
         event: ProviderEvent,
@@ -70,6 +78,21 @@ class ModelTurn(
         hostedResult: () -> Unit,
         inputTokens: (Int?) -> Unit,
     ): Boolean {
+        generationWindow.observe(event)
+        if (event is ProviderEvent.RequestStarted) {
+            attemptReasoningTokens = 0
+            attemptHostedTool = false
+            attemptThinking = false
+        }
+        if ((event is ProviderEvent.BlockDelta && event.kind == AssistantBlockKind.THINKING && event.delta.isNotBlank()) ||
+            (event is ProviderEvent.BlockEnd && event.kind == AssistantBlockKind.THINKING && event.content.isNotBlank())
+        ) attemptThinking = true
+        if (event is ProviderEvent.Usage) {
+            attemptReasoningTokens = maxOf(attemptReasoningTokens, event.usage.reasoningTokens ?: 0)
+        }
+        if (event is ProviderEvent.HostedToolStarted || event is ProviderEvent.HostedToolFinished) {
+            attemptHostedTool = true
+        }
         // A block header alone can precede the request or prefill.
         if (event is ProviderEvent.BlockDelta || event is ProviderEvent.HostedToolStarted ||
             event is ProviderEvent.SearchSuggestions
@@ -119,15 +142,39 @@ class ModelTurn(
                 throwIfCancelled()
                 val response = result.response
                 val message = response.assistantMessage
+                if (response.stopReason == AssistantStopReason.CONTENT_FILTER) {
+                    ModelReplyValidation.checkResponse(purpose, response)
+                }
                 val calls = AgentConversationCodec.parseLiveToolCalls(message, endpoint)
                 ModelReplyValidation.checkDecoded(purpose, response.stopReason, calls.isNotEmpty())
                 val media = ProviderMediaOutput.decodeFiles(message)
+                val emptyStop = response.stopReason == AssistantStopReason.END_TURN &&
+                    message.optString("content").let { it.isBlank() || it == "null" } &&
+                    calls.isEmpty() && (message.optJSONArray("tool_calls")?.length() ?: 0) == 0 &&
+                    media.isEmpty() && !attemptHostedTool && !message.optBoolean(PROVIDER_OTHER_RELAY_OUTPUT) &&
+                    !message.has("error") && !message.has("refusal") && !message.has("stop_details")
+                val hasThinking = message.optString("reasoning_content").let { it.isNotBlank() && it != "null" } ||
+                    accumulatedReasoning.substring(reasoningStart).isNotBlank() || attemptReasoningTokens > 0 || attemptThinking
+                if (emptyStop && (thinkingRecovery || hasThinking) && purpose == ProviderRequestPurpose.CHAT) {
+                    if (thinkingRecovery || SignedToolContext.hasPendingResponse(messages)) {
+                        throw AgentModelFailure("MODEL_THINKING_EMPTY", false,
+                            "模型完成思考后未输出正文。请调高单次输出上限，或关闭、调低思考强度后重试。")
+                    }
+                    thinkingRecovery = true
+                    discardAttemptReasoning()
+                    messages.put(JSONObject().put("role", "user")
+                        .put("content", "请根据已有上下文继续，直接输出最终结论。")
+                        .put(PROMPT_INJECTION_MARKER, true)
+                        .put(PROMPT_INJECTION_KIND, PromptRefusalRecovery.PROMPT_KIND_REFUSAL_RECOVERY))
+                    continue
+                }
                 if (calls.isEmpty() && media.isEmpty() && recoveries < limit &&
                     PromptRefusalRecovery.detectFalseRefusal(message.optString("content"))
                 ) {
                     recover(userText, ++recoveries)
                     continue
                 }
+                ModelReplyValidation.checkResponse(purpose, response)
                 val artifacts = capture(result.round, message, calls, media, captureModelMedia)
                 val reasoning = message.optString("reasoning_content")
                 if (reasoning.isNotBlank() && accumulatedReasoning.length == reasoningStart) {

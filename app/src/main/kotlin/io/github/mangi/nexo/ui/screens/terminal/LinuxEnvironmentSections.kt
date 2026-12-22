@@ -28,7 +28,7 @@ import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -63,7 +63,7 @@ internal fun LinuxEnvironmentStatusCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (busy) InfiniteProgressIndicator(size = 20.dp)
+                if (busy) NexoPageLoadingIndicator(size = 20.dp)
                 Text(
                     text = summary,
                     style = MiuixTheme.textStyles.body2,
@@ -148,39 +148,19 @@ internal fun UbuntuSharedBaseCard(
                 }
             }
 
-            if (selinuxRepairRecommended && baseReady) {
-                Text(
-                    text = "权限或 SELinux 标签异常，建议修复",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.error,
-                )
-            }
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                NexoCompactAction(
-                    text = stringResource(R.string.linux_toolbox_normal),
-                    selected = backend == LinuxExecutionBackend.PROOT,
-                    enabled = !busy,
-                    onClick = { onSwitchBackend(LinuxExecutionBackend.PROOT) },
-                )
-                NexoCompactAction(
-                    text = stringResource(R.string.linux_toolbox_root),
-                    selected = backend == LinuxExecutionBackend.CHROOT,
-                    enabled = !busy && rootGranted,
-                    onClick = { onSwitchBackend(LinuxExecutionBackend.CHROOT) },
-                )
-                NexoCompactAction(
-                    text = if (repairing) "修复中…" else "修复权限 / SELinux",
-                    icon = NexoIcons.BuildCircle,
-                    selected = selinuxRepairRecommended,
-                    enabled = !busy && baseReady,
-                    onClick = onRepairOwnership,
-                )
-            }
+            io.github.zhh_lgtm.nexo.ui.terminal.UbuntuSharedBasePanel(
+                isChroot = backend == LinuxExecutionBackend.CHROOT,
+                baseReady = baseReady,
+                rootGranted = rootGranted,
+                selinuxRepairRecommended = selinuxRepairRecommended,
+                busy = busy,
+                repairing = repairing,
+                normalLabel = stringResource(R.string.linux_toolbox_normal),
+                rootLabel = stringResource(R.string.linux_toolbox_root),
+                onSelectNormal = { onSwitchBackend(LinuxExecutionBackend.PROOT) },
+                onSelectRoot = { onSwitchBackend(LinuxExecutionBackend.CHROOT) },
+                onRepairOwnership = onRepairOwnership,
+            )
         }
     }
 }

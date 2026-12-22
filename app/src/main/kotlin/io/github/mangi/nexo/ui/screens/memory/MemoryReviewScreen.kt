@@ -38,7 +38,6 @@ import io.github.mangi.nexo.ui.navigation.EntryBackHandler
 import io.github.mangi.nexo.ui.screens.plugin2.LocalPlugin2Navigator
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -240,7 +239,7 @@ internal fun AgentMemoryScreen(
                     onBack = ::back,
                     onOpenEntry = ::openEntry,
                     onOpenKnowledgeDocument = { readingId = it },
-                    initialFilter = if (knowledgeGraph) GraphFilter.DOCUMENTS else GraphFilter.ALL,
+                    mode = if (knowledgeGraph) GraphMode.KNOWLEDGE else GraphMode.MEMORY,
                 )
             }
         } else {
@@ -565,6 +564,24 @@ private fun LazyListScope.memoryHome(
     open: (MemoryPage) -> Unit,
     selectLayer: (MemoryWorkspaceLayer) -> Unit,
 ) {
+    item("knowledge") {
+        NexoSettingsSmallTitle("知识库")
+        MemoryWorkspaceChromeCard {
+            DetailListRow(
+                title = "本地知识库",
+                subtitle = "管理文档与结构化记录，支持关键词和语义混合检索",
+                icon = NexoIcons.LibraryBooks,
+                tone = NexoIconTone.MEMORY,
+            ) { open(MemoryPage.KnowledgeBase) }
+            NotebookDivider()
+            DetailListRow(
+                title = "知识库图谱",
+                subtitle = "浏览知识文档与主题之间的关联",
+                icon = NexoIcons.Hub,
+                tone = NexoIconTone.MEMORY,
+            ) { open(MemoryPage.KnowledgeGraph) }
+        }
+    }
     item("memory") {
         NexoSettingsSmallTitle("记忆")
         MemoryWorkspaceChromeCard {
@@ -620,24 +637,7 @@ private fun LazyListScope.memoryHome(
             onOpenLocalModels = onOpenLocalModels,
         )
     }
-    item("knowledge") {
-        NexoSettingsSmallTitle("知识库")
-        MemoryWorkspaceChromeCard {
-            DetailListRow(
-                title = "本地知识库",
-                subtitle = "管理文档与结构化记录，支持关键词和语义混合检索",
-                icon = NexoIcons.LibraryBooks,
-                tone = NexoIconTone.MEMORY,
-            ) { open(MemoryPage.KnowledgeBase) }
-            NotebookDivider()
-            DetailListRow(
-                title = "知识库图谱",
-                subtitle = "浏览知识文档与主题之间的关联",
-                icon = NexoIcons.Hub,
-                tone = NexoIconTone.MEMORY,
-            ) { open(MemoryPage.KnowledgeGraph) }
-        }
-    }
+
 }
 
 @Composable
@@ -650,73 +650,32 @@ private fun MemoryVectorIndexCard(
     onOpenLocalModels: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val pillLabel = when {
-        loadFailed -> "读取失败"
-        status == null -> "检测中…"
-        status.active -> "本地向量召回"
-        else -> "词法检索回退"
-    }
-    val pillTone = when {
-        loadFailed -> NexoStatusTone.Warning
-        status?.active == true -> NexoStatusTone.Positive
-        else -> NexoStatusTone.Neutral
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val summary = when {
+        loadFailed -> "索引状态读取失败 · 点击了解"
+        status == null -> "正在检测索引状态…"
+        status.active -> "本地向量索引已启用 · 点击了解"
+        else -> "关键词检索模式 · 点击了解"
     }
     MemoryWorkspaceChromeCard {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                NexoIconTile(
-                    icon = NexoIcons.Psychology,
-                    tone = NexoIconTone.MEMORY,
-                    size = 34.dp,
-                    glyphSize = 18.dp,
-                    enabled = status?.active == true,
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    NexoSingleLineText(
-                        text = "本地向量语义索引",
-                        style = MiuixTheme.textStyles.body1,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    val modelText = when {
-                        loadFailed -> "读取失败"
-                        status == null -> "检测中…"
-                        status.active -> status.modelDisplayName ?: status.modelId ?: "本地 Embedding"
-                        else -> "未配置本地 Embedding"
-                    }
-                    Text(
-                        text = modelText,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                NexoStatusPill(pillLabel, tone = pillTone)
-            }
+        DetailListRow(
+            title = summary,
+            icon = NexoIcons.Psychology,
+            tone = NexoIconTone.MEMORY,
+        ) { expanded = !expanded }
+        if (expanded) {
             NexoHairlineDivider()
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (status != null) {
-                    val coverageText = buildString {
-                        append("已索引 ${status.indexedCount} / ${status.totalActiveCount} 条活跃记忆")
-                        if (status.active && status.missingCount > 0) {
-                            append(" · 待补全 ${status.missingCount} 条")
-                        }
-                    }
-                    Text(
-                        text = coverageText,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                val detail = when {
+                    loadFailed -> "无法读取本地向量索引状态"
+                    status == null -> "正在检测本地向量索引"
+                    status.active -> "${status.modelDisplayName ?: status.modelId ?: "本地 Embedding"} · 已索引 ${status.indexedCount} / ${status.totalActiveCount} 条活跃记忆 · 待补全 ${status.missingCount} 条"
+                    else -> "未配置端侧 Embedding 模型，当前使用关键词检索"
                 }
+                Text(detail, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -731,10 +690,7 @@ private fun MemoryVectorIndexCard(
                             onClick = onBackfill,
                         )
                     }
-                    NexoCompactAction(
-                        text = "本地模型",
-                        onClick = onOpenLocalModels,
-                    )
+                    NexoCompactAction(text = "本地模型", onClick = onOpenLocalModels)
                 }
             }
         }

@@ -850,6 +850,12 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 						continue
 					}
 					release, inFlightNow := cnPoolAcquire(rec)
+					if release == nil {
+						return cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded"), nil
+					}
+					stopRelease := context.AfterFunc(req.Context(), release)
+					originalRelease := release
+					release = func() { stopRelease(); originalRelease() }
 					cred, err := refreshNexoQoderIfNeeded(req.Context(), spec, cred, rec.User, false)
 					if err != nil {
 						release()
@@ -888,12 +894,13 @@ func buildNexoQoderProvider(agent string, records []nexoCNRecord) Provider {
 						return cnAuthRefreshResult(req.Context(), failure == nil && next.Token != "" && next.Token != cred.Token)
 					}
 					if res.StatusCode >= 400 {
-						if cnShouldCoolDown(res.StatusCode) {
+						if cnShouldCoolDown(res.StatusCode) && res.Header.Get("X-Nexo-Local-Error") == "" {
 							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
 						}
 						release()
 						return cnWrapResponseWithPool(res, nil, spec.id, rec, model, fallbackReason, inFlightNow), nil
 					}
+					cnPoolMarkSuccess(rec)
 					cnPoolRememberSticky(req.Context(), spec.id, rec)
 					out := qoderTranslateSSEToOpenAI(res.Body, model)
 					if !wantStream {

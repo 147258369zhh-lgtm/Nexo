@@ -51,6 +51,12 @@ class WorkflowChecklistTest {
         assertEquals(PlanStepState.RUNNING, next.progress.getValue("b").state)
     }
 
+    @Test fun futureRevisionCannotCreateOrReplaceAChecklist() {
+        rejected("PLAN_REVISION_CONFLICT", set(step("a")).put("expected_revision", 1))
+        commit(set(step("a")))
+        rejected("PLAN_REVISION_CONFLICT", set(step("b")).put("expected_revision", 3))
+    }
+
     @Test fun staleReplacementPreservesUnmentionedStepsAndTheirProgress() {
         commit(set(step("a"), step("b")))
         commit(update("b", "done"))

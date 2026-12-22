@@ -38,6 +38,7 @@ internal object ConversationMarkdownExporter {
         val noticeModelRetry: String,
         val noticeRuntimeFailed: String,
         val noticeInterrupted: String,
+        val noticeApprovalWaiting: String,
         val noticeContextCompaction: String = "上下文压缩",
         val noticeAccessibility: String = "Accessibility recovery",
         val accessibilityPhases: Map<String, String> = emptyMap(),
@@ -56,6 +57,7 @@ internal object ConversationMarkdownExporter {
             SystemNoticeCode.ModelRetry -> noticeModelRetry
             SystemNoticeCode.RuntimeFailed -> noticeRuntimeFailed
             SystemNoticeCode.Interrupted -> noticeInterrupted
+            SystemNoticeCode.ApprovalWaiting -> noticeApprovalWaiting
             SystemNoticeCode.AccessibilityWaiting -> noticeAccessibility
         }
     }

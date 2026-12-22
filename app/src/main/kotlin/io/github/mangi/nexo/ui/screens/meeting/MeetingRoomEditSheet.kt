@@ -107,6 +107,7 @@ internal fun MeetingRoomEditSheet(
         try {
             MeetingRoomCreationBridge.optionsFlow(context).collect { loaded ->
                 options = loaded
+                if (loaded.catalogLoadFailed || loaded.catalogLoading) return@collect
                 if (!modelsInitialized) {
                     modelOverrides = state.participants.mapNotNull { member ->
                         if (member.providerId.isNullOrBlank() || member.modelId.isNullOrBlank()) null
@@ -143,7 +144,8 @@ internal fun MeetingRoomEditSheet(
     }
     val profilesByName = remember(allProfiles) { allProfiles.associateBy { it.name } }
     val selectedWorkflow = workflowId?.let(MeetingWorkflowCatalog::find)
-    val canSave = !saving && !state.isRunning && title.isNotBlank() && hostProfile.isNotBlank()
+    val canSave = modelsInitialized && loadedOptions?.catalogLoading == false && !loadedOptions.catalogLoadFailed &&
+        !saving && !state.isRunning && title.isNotBlank() && hostProfile.isNotBlank()
 
     fun saveChanges() {
         if (!canSave) return
@@ -396,6 +398,9 @@ internal fun MeetingRoomEditSheet(
                             }
                         }
                     }
+                }
+                if (loadedOptions?.catalogLoadFailed == true) {
+                    item(key = "options_error") { EditorInlineNotice(stringResource(R.string.meeting_room_options_failed)) }
                 }
                 error?.let { msg ->
                     item(key = "error") { EditorInlineNotice(msg) }

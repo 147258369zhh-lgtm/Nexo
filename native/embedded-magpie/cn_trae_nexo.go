@@ -1032,6 +1032,12 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 						continue
 					}
 					release, inFlightNow := cnPoolAcquire(rec)
+					if release == nil {
+						return cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded"), nil
+					}
+					stopRelease := context.AfterFunc(req.Context(), release)
+					originalRelease := release
+					release = func() { stopRelease(); originalRelease() }
 					a, err := refreshNexoTraeIfNeeded(req.Context(), a, rec.User, false)
 					if err != nil {
 						release()
@@ -1064,12 +1070,13 @@ func buildNexoTraeCNProvider(records []nexoCNRecord) Provider {
 						return cnAuthRefreshResult(req.Context(), failure == nil && next.Token != "" && next.Token != a.Token)
 					}
 					if res.StatusCode >= 400 {
-						if cnShouldCoolDown(res.StatusCode) {
+						if cnShouldCoolDown(res.StatusCode) && res.Header.Get("X-Nexo-Local-Error") == "" {
 							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
 						}
 						release()
 						return cnWrapResponseWithPool(res, nil, NexoTraeCNID, rec, model, fallbackReason, inFlightNow), nil
 					}
+					cnPoolMarkSuccess(rec)
 					cnPoolRememberSticky(req.Context(), NexoTraeCNID, rec)
 					out := traeTranslateSSEToOpenAI(res.Body, model)
 					if !wantStream {

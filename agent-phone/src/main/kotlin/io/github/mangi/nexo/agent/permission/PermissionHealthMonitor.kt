@@ -30,36 +30,37 @@ class PermissionHealthMonitor<T>(
     private val publish: (T) -> Unit,
 ) {
     private val appContext = context.applicationContext
+    private var observationJob: Job? = null
     private var permissionRefreshJob: Job? = null
     private var permissionMode = AgentPermissionMode.SMART_APPROVAL
 
     fun observe() {
-        scope.launch {
-            rootChanges.collectLatest { refresh() }
-        }
-        scope.launch {
-            wireless.connectionChanges.collectLatest { refresh() }
-        }
-        scope.launch {
-            health.observeChanges(appContext).collectLatest { refresh() }
-        }
-        scope.launch {
-            recovery.state.collectLatest { refresh() }
-        }
-        scope.launch {
-            modeFlow().collectLatest { mode ->
-                permissionMode = mode
-                refresh()
+        if (observationJob != null) return
+        observationJob = scope.launch {
+            launch { rootChanges.collectLatest { refresh() } }
+            launch { wireless.connectionChanges.collectLatest { refresh() } }
+            launch { health.observeChanges(appContext).collectLatest { refresh() } }
+            launch { recovery.state.collectLatest { refresh() } }
+            launch {
+                modeFlow().collectLatest { mode ->
+                    permissionMode = mode
+                    refresh()
+                }
             }
+            launch { client.health.collectLatest { refresh() } }
         }
-        scope.launch {
-            client.health.collectLatest {
-                refresh()
-            }
-        }
+        refresh()
+    }
+
+    fun stopObserving() {
+        observationJob?.cancel()
+        observationJob = null
+        permissionRefreshJob?.cancel()
+        permissionRefreshJob = null
     }
 
     fun refresh() {
+        if (observationJob == null) return
         permissionRefreshJob?.cancel()
         permissionRefreshJob = scope.launch(Dispatchers.IO) {
             // Root, recovery, permission mode and accessibility emit together on resume.

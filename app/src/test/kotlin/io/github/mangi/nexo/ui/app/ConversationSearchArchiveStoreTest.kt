@@ -236,6 +236,7 @@ class ConversationSearchArchiveStoreTest {
             noticeModelRetry = "retry",
             noticeRuntimeFailed = "failed",
             noticeInterrupted = "interrupted",
+            noticeApprovalWaiting = "waiting for approval",
         )
         override suspend fun exportBackup(
             output: OutputStream,

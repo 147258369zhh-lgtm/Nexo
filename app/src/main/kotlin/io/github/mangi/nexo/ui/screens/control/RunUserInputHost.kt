@@ -23,7 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +37,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.runtime.RunInputPhase
@@ -64,6 +67,7 @@ import io.github.mangi.nexo.ui.components.nexoPressScale
 import io.github.mangi.nexo.ui.components.rememberStructuredUserInputDraft
 import io.github.mangi.nexo.ui.components.smoothShape
 import io.github.zhh_lgtm.nexo.kernel.api.RunSource
+import io.github.zhh_lgtm.nexo.run.input.RunInputForms
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,8 +78,30 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal data class SubmittedInput(val scope: String, val run: String, val id: String, val title: String, val summary: String)
+
 internal class RunInputDockState {
+    var preferredInputId by mutableStateOf<String?>(null)
     val minimized = mutableStateMapOf<String, Boolean>()
+    val fieldKeys = mutableMapOf<String, String>()
+    // Retain confirmed answers only while this app host lives, outside saved instance state.
+    val submitted = mutableStateListOf<SubmittedInput>()
+
+    fun accepted(request: RunInputRequest, answer: String) {
+        val scope = request.conversationId ?: return
+        if (request.source in meetingSources) return
+        val part = request.part
+        val title = part.question.ifBlank { part.questions.firstOrNull()?.title.orEmpty() }
+        val summary = if (part.questions.isEmpty()) answer else try {
+            RunInputForms.summary(part.questions, RunInputForms.answer(part.questions, answer))
+        } catch (failure: Exception) {
+            android.util.Log.w("NexoRunInput", "Unable to format accepted answer", failure)
+            "已提交回答"
+        }
+        submitted.removeAll { it.scope == scope && it.run == request.runId && it.id == part.requestId }
+        if (submitted.size >= 32) submitted.removeAt(0)
+        submitted.add(SubmittedInput(scope, request.runId, part.requestId, title, summary.take(1000)))
+    }
 }
 
 internal val LocalRunInputChatId = staticCompositionLocalOf<String?> { null }
@@ -88,12 +114,11 @@ private fun RunInputRequest.matches(id: String?, meeting: Boolean): Boolean = id
 @Composable
 private fun rememberRemainingSeconds(deadlineAtMillis: Long?): Long? {
     if (deadlineAtMillis == null || deadlineAtMillis <= 0L) return null
-    var remaining by remember(deadlineAtMillis) {
-        mutableLongStateOf(((deadlineAtMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L))
-    }
+    fun secondsLeft() = ((deadlineAtMillis - System.currentTimeMillis()).coerceAtLeast(0L) + 999L) / 1000L
+    var remaining by remember(deadlineAtMillis) { mutableLongStateOf(secondsLeft()) }
     LaunchedEffect(deadlineAtMillis) {
         while (true) {
-            val left = ((deadlineAtMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            val left = secondsLeft()
             remaining = left
             if (left <= 0L) break
             delay(1000L)
@@ -226,22 +251,55 @@ internal fun RunUserInputHost(
     onRecoveredAnswer: suspend (RunInputRequest, String) -> Boolean = { _, _ -> false },
     conversationId: String? = null,
     meetingRoomId: String? = null,
+    fields: SaveableStateHolder,
 ) {
     val context = LocalContext.current
     val pending by RunUserInput.pending.collectAsStateWithLifecycle()
     val approval by NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
     val dock = LocalRunInputDock.current ?: return
     val minimizedIds by RunUserInput.minimized.collectAsStateWithLifecycle()
-    val fields = rememberSaveableStateHolder()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeCount by remember { mutableIntStateOf(0) }
+    // Recovered requests no longer have a live worker to remove them at their deadline.
+    val nextDeadline = pending.asSequence().filter { it.recovered }
+        .mapNotNull { it.part.deadlineAtMillis }.filter { it > 0L }.minOrNull()
+    LaunchedEffect(nextDeadline) {
+        if (nextDeadline != null) {
+            delay((nextDeadline - System.currentTimeMillis()).coerceAtLeast(0L) + 1L)
+            resumeCount++
+        }
+    }
+    LaunchedEffect(conversationId, meetingRoomId, resumeCount) {
+        if (conversationId != null || meetingRoomId != null || resumeCount > 0) {
+            try {
+                RunUserInput.restore(context.applicationContext)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("NexoRunInput", "Unable to restore pending questions", failure)
+            }
+        }
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeCount++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(pending) {
         val live = pending.mapTo(hashSetOf()) { it.part.requestId }
-        dock.minimized.keys.filterNot(live::contains).forEach { id ->
+        dock.fieldKeys.keys.filterNot(live::contains).toList().forEach { id ->
             dock.minimized.remove(id)
-            fields.removeState(id)
+            dock.fieldKeys.remove(id)?.let(fields::removeState)
         }
     }
     val matchingRequests = pending.filter { it.matches(meetingRoomId ?: conversationId, meetingRoomId != null) }
-    val activeRequest = matchingRequests.firstOrNull()
+    val activeRequest = matchingRequests.firstOrNull {
+        it.part.requestId == dock.preferredInputId && it.part.requestId !in minimizedIds
+    } ?: matchingRequests.firstOrNull { it.part.requestId !in minimizedIds } ?: matchingRequests.firstOrNull()
     val request = activeRequest ?: return
     val scope = rememberCoroutineScope()
     var busy by remember(request.part.requestId) { mutableStateOf(false) }
@@ -261,6 +319,11 @@ internal fun RunUserInputHost(
 
     fun resolve(answer: String? = null, declined: Boolean = false) {
         if (busy) return
+        if (request.part.deadlineAtMillis?.let { it > 0L && System.currentTimeMillis() >= it } == true) {
+            error = "此问题已过期，请重新提问"
+            resumeCount++
+            return
+        }
         busy = true
         error = null
         scope.launch {
@@ -280,6 +343,7 @@ internal fun RunUserInputHost(
                     else RunUserInput.answer(request.part.requestId, answer)
                 }
                 if (!accepted) error = "请求已结束或回答无效"
+                else if (answer != null) dock.accepted(request, answer)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -291,11 +355,15 @@ internal fun RunUserInputHost(
     }
 
     val totalQuestions = request.part.questions.size.coerceAtLeast(1)
-    val shouldShowSheet = activeRequest != null && approval == null && !minimized
+    val inboxOpen by io.github.mangi.nexo.application.approval.PendingApprovalInboxService.sheetOpen.collectAsStateWithLifecycle()
+    val blocked = approval?.let { it.conversationId == null || it.conversationId == conversationId } == true
+    val shouldShowSheet = !blocked && !inboxOpen && !minimized
 
     if (shouldShowSheet) NexoFloatingDialog(
         onDismissRequest = later,
         kind = NexoDialogKind.Question,
+        cornerRadius = 18.dp,
+        contentPadding = 16.dp,
     ) {
         val dark = colors.surface.luminance() < 0.42f
         val questionBlockShape = remember { smoothShape(16.dp) }
@@ -305,7 +373,9 @@ internal fun RunUserInputHost(
             else -> "确认你的偏好或补充说明，回答后将继续推进任务"
         }
 
-        fields.SaveableStateProvider(requestId) {
+        val fieldKey = "${request.conversationId}:${request.targetId}:${request.runId}:$requestId"
+        dock.fieldKeys[requestId] = fieldKey
+        fields.SaveableStateProvider(fieldKey) {
             val isStructured = request.part.questions.isNotEmpty()
             val structuredDraft = if (isStructured) rememberStructuredUserInputDraft(requestId) else null
             var picked by rememberSaveable(requestId) { mutableIntStateOf(-1) }
@@ -549,7 +619,7 @@ internal fun RunUserInputHost(
                     }
                     DecisionFooter(
                         onLater = later,
-                        enableSubmit = !busy && (isStructured || fallbackAnswer.isNotBlank()),
+                        enableSubmit = !busy && remaining != 0L && (isStructured || fallbackAnswer.isNotBlank()),
                         enabled = !busy,
                         submitLabel = if (busy) "正在提交…" else "确认并继续",
                         onCancel = { resolve(answer = null, declined = true) },

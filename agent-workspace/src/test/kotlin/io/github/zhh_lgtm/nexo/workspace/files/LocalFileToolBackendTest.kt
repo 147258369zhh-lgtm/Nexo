@@ -6,6 +6,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.nio.file.Files
 
 internal val testTransferLimits = object : FileTransferLimits {
     override val readBytes = 32 * 1024
@@ -14,6 +15,46 @@ internal val testTransferLimits = object : FileTransferLimits {
 
 class LocalFileToolBackendTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun cancelledCopyCleansStagedFiles() {
+        val source = temporary.newFolder("source")
+        source.resolve("file").writeText("content")
+        val backend = LocalFileToolBackend(testTransferLimits, temporary.root, isCancelled = {
+            temporary.root.listFiles()!!.any { it.name.startsWith(".nexo-copy-") && it.resolve("content").exists() }
+        })
+        assertThrows(InterruptedException::class.java) { backend.copy("source", "destination") }
+        assertEquals(listOf("source"), temporary.root.list()!!.sorted())
+    }
+
+    @Test fun failedCopyOfNestedSymlinkCleansStagedFiles() {
+        val source = temporary.newFolder("source").toPath()
+        try {
+            Files.createSymbolicLink(source.resolve("link"), source.resolve("missing"))
+        } catch (_: UnsupportedOperationException) {
+            org.junit.Assume.assumeTrue("Symbolic links unavailable", false)
+        } catch (_: java.io.IOException) {
+            org.junit.Assume.assumeTrue("Symbolic links unavailable", false)
+        }
+        val backend = LocalFileToolBackend(testTransferLimits, temporary.root)
+        val failure = assertThrows(FileToolException::class.java) { backend.copy("source", "destination") }
+        assertEquals("SYMLINK_UNSUPPORTED", failure.code)
+        assertEquals(listOf("source"), temporary.root.list()!!.sorted())
+    }
+
+    @Test fun copyDoesNotOverwriteDestinationCreatedDuringCopy() {
+        temporary.newFile("source").writeText("source")
+        val destination = temporary.root.resolve("destination")
+        val backend = LocalFileToolBackend(testTransferLimits, temporary.root, isCancelled = {
+            if (!destination.exists() && temporary.root.listFiles()!!.any {
+                    it.name.startsWith(".nexo-copy-") && it.resolve("content").isFile
+                }) destination.writeText("existing")
+            false
+        })
+        val failure = assertThrows(FileToolException::class.java) { backend.copy("source", "destination") }
+        assertEquals("DESTINATION_EXISTS", failure.code)
+        assertEquals("existing", destination.readText())
+        assertEquals(listOf("destination", "source"), temporary.root.list()!!.sorted())
+    }
 
     @Test fun boundedAppendIsAtomicAndKeepsOldContentWhenTheLimitWouldBeExceeded() {
         val limits = object : FileTransferLimits {

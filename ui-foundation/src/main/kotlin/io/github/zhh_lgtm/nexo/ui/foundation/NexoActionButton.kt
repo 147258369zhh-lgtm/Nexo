@@ -2,6 +2,7 @@ package io.github.zhh_lgtm.nexo.ui.foundation
 
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
@@ -17,7 +18,10 @@ internal fun actionHeight(request: Dp): Dp = when {
     else -> 40.dp
 }
 
-/** Keep a single semantics/click target outside the visual surface. */
+/**
+ * Keep a 48dp accessible click target outside while confining press indication strictly to
+ * the clipped visual button surface so custom corner radii and heights never show mismatched shadows.
+ */
 @Composable
 fun NexoActionButton(
     onClick: () -> Unit,
@@ -34,14 +38,19 @@ fun NexoActionButton(
     val height = resolveNexoButtonMinHeight(actionHeight(minHeight), LocalAppearanceSettings.current.buttonHeightScale)
     Box(
         modifier.sizeIn(minWidth = maxOf(minWidth, 48.dp), minHeight = 48.dp)
-            .clickable(interactionSource, indication, enabled, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         propagateMinConstraints = true,
     ) {
         Row(
-            modifier = Modifier.wrapContentHeight().height(height).then(surface).padding(
-                start = insideMargin.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current).coerceAtMost(14.dp),
-                end = insideMargin.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current).coerceAtMost(14.dp),
-            ),
+            modifier = Modifier
+                .wrapContentHeight()
+                .height(height)
+                .then(surface)
+                .indication(interactionSource, indication)
+                .padding(
+                    start = insideMargin.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current).coerceAtMost(14.dp),
+                    end = insideMargin.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current).coerceAtMost(14.dp),
+                ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
             content = content,

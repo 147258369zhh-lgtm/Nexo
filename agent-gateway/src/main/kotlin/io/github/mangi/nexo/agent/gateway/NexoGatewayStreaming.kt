@@ -14,20 +14,46 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import org.json.JSONObject
 
 class NexoGatewayStreaming(
     private val completeProvider: suspend (ProviderRequest, ModelCallControl, (ProviderEvent) -> Unit) -> ProviderResponse,
+    private val heartbeatIntervalMs: Long = 15_000,
 ) {
-    suspend fun serve(socket: Socket, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
+    private var lastWriteNanos = System.nanoTime()
+
+    suspend fun serve(socket: Socket, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) = coroutineScope {
+        require(heartbeatIntervalMs > 0)
         val output = socket.getOutputStream()
         output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" +
             "Cache-Control: no-cache, no-transform\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(UTF_8))
         output.flush()
-        if (protocol == GatewayProtocol.RESPONSES) responses(output, body, request, controller)
-        else direct(output, body, request, controller, protocol)
+        val heartbeat = launch(Dispatchers.IO) {
+            while (true) {
+                delay(heartbeatIntervalMs)
+                try {
+                    synchronized(output) {
+                        if (System.nanoTime() - lastWriteNanos >= java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(heartbeatIntervalMs)) {
+                            writeChunk(output, ": keepalive\n\n".toByteArray(UTF_8))
+                        }
+                    }
+                } catch (_: java.io.IOException) {
+                    controller.cancel()
+                    return@launch
+                }
+            }
+        }
+        try {
+            if (protocol == GatewayProtocol.RESPONSES) responses(output, body, request, controller)
+            else direct(output, body, request, controller, protocol)
+        } finally {
+            heartbeat.cancelAndJoin()
+        }
+        writeTerminator(output)
     }
 
     private suspend fun direct(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl, protocol: GatewayProtocol) {
@@ -58,7 +84,6 @@ class NexoGatewayStreaming(
             if (messages != null) messages.error().forEach { write(it.toByteArray(UTF_8)) }
             else write("data: ${streamError()}\n\n".toByteArray(UTF_8))
         }
-        writeTerminator(output)
     }
 
     private suspend fun responses(output: OutputStream, body: JSONObject, request: ProviderRequest, controller: ModelCallControl) = coroutineScope {
@@ -103,20 +128,22 @@ class NexoGatewayStreaming(
                     writeChunk(output, buffer, count)
                 }
             }
-            writeTerminator(output)
-        } finally {
+        } catch (disconnected: java.io.IOException) {
             controller.cancel()
+            throw disconnected
+        } finally {
             binding.close()
             source.close()
             producer.cancel()
         }
     }
 
-    private fun writeChunk(output: OutputStream, bytes: ByteArray, count: Int = bytes.size) {
+    private fun writeChunk(output: OutputStream, bytes: ByteArray, count: Int = bytes.size) = synchronized(output) {
         output.write("${count.toString(16)}\r\n".toByteArray(UTF_8))
         output.write(bytes, 0, count)
         output.write("\r\n".toByteArray(UTF_8))
         output.flush()
+        lastWriteNanos = System.nanoTime()
     }
 
     private fun writeTerminator(output: OutputStream) {

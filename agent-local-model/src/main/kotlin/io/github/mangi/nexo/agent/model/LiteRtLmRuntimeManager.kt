@@ -120,7 +120,7 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
         val journal = checkNotNull(runJournal) { "LITERT_RUN_JOURNAL_NOT_INITIALIZED" }
         check(journal.admit(runId, recordId, digest) == LiteRtRunAdmission.NEW) { "LITERT_RUN_NO_REPLAY_OR_ID_CONFLICT" }
         return try {
-            completeInternal(recordId, systemPrompt, messages, runController, requestId, outputTokenCeiling, allowSpeculativeText, onDelta)
+            completeInternal(recordId, systemPrompt, messages, runController, requestId, digest, outputTokenCeiling, allowSpeculativeText, onDelta)
                 .also { journal.finish(runId, LiteRtRunOutcome.SUCCESS) }
         } catch (failure: Throwable) {
             if (journal.record(runId)?.outcome == LiteRtRunOutcome.RUNNING) {
@@ -141,6 +141,7 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
         messages: JSONArray,
         runController: RunLifecycle,
         requestId: String,
+        requestDigest: String,
         outputTokenCeiling: Int?,
         allowSpeculativeText: Boolean,
         onDelta: (String) -> Unit,
@@ -171,6 +172,7 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
                 conversation.alive && runtime.history.isNotEmpty() &&
                     runtime.conversationSpeculationMode == speculationMode &&
                     continuesRuntimeHistory(rawHistory, runtime.history) &&
+                    rawHistory.filter { it.role == "system" } == runtime.history.filter { it.role == "system" } &&
                     runCatching {
                         val used = conversation.tokenCount()
                         val currentInput = LocalRuntimePromptBudget.estimateInputTokens(
@@ -201,11 +203,6 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
             }
             require(turns.any { it.role == "user" }) { "本地模型请求中没有用户消息" }
             val lastUserIndex = turns.indexOfLast { it.role == "user" }
-            val initial = JSONArray().also { history ->
-                turns.take(lastUserIndex).filter { it.role == "user" || it.role == "assistant" }.forEach { turn ->
-                    history.put(LiteRtHostPayload.turn(turn.role, turn.text, turn.images))
-                }
-            }
             val prompt = turns[lastUserIndex].text.trim()
             val promptImages = turns[lastUserIndex].images
             require(prompt.isNotEmpty() || promptImages.isNotEmpty()) { "本地模型请求内容为空" }
@@ -246,6 +243,14 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
             val conversation = try {
                 reusable ?: run {
                     runController.throwIfStopped()
+                    val initial = JSONArray().also { history ->
+                        for (index in 0 until lastUserIndex) {
+                            val turn = turns[index]
+                            if (turn.role == "user" || turn.role == "assistant") {
+                                history.put(LiteRtHostPayload.turn(turn.role, turn.text, turn.images))
+                            }
+                        }
+                    }
                     val replacement = createConversation(runtime, systemInstruction, initial, speculationMode)
                     val actualMode = SpeculativeDecodingMode.valueOf(replacement.speculationMode)
                     if (actualMode != speculationMode) runtime.availableSpeculationMode = actualMode
@@ -292,9 +297,6 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
                     putBoolean("thinkingEnabled", runtime.settings.thinkingEnabled)
                     putInt("thinkingBudgetTokens", THINKING_BUDGET_TOKENS)
                 }
-                val requestDigest = LiteRtRunJournal.digest(
-                    requestId, recordId, systemPrompt, messages.toString(), outputTokenCeiling, allowSpeculativeText,
-                )
                 runController.throwIfStopped()
                 val generation = conversation.generate(
                     requestId = requestId,
@@ -966,10 +968,11 @@ object LiteRtLmRuntimeManager : LocalTextEngine {
 
 private fun Double.formatRate(): String = String.format(java.util.Locale.US, "%.1f", this)
 
-internal fun <T> continuesRuntimeHistory(requested: List<T>, represented: List<T>): Boolean =
-    represented.isEmpty() || (
-        requested.size >= represented.size && requested.takeLast(represented.size) == represented
-    )
+internal fun <T> continuesRuntimeHistory(requested: List<T>, represented: List<T>): Boolean {
+    if (requested.size < represented.size) return false
+    val offset = requested.size - represented.size
+    return represented.indices.all { requested[offset + it] == represented[it] }
+}
 
 private fun LiteRtRemoteBenchmark.firstTokenMillis(): Long? = timeToFirstTokenInSecond
     .takeIf { it.isFinite() && it > 0.0 }?.times(1_000.0)?.toLong()?.takeIf { it > 0L }

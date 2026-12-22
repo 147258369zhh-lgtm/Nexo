@@ -50,6 +50,8 @@ data class MeetingRoomCreationOptions(
     val unavailablePreferredProfiles: Set<String> = emptySet(),
     val defaultHostProfile: String = SubagentProfile.TYPE_MEETING_HOST,
     val catalogModels: List<MeetingModelOption> = models,
+    val catalogLoadFailed: Boolean = false,
+    val catalogLoading: Boolean = false,
 )
 
 data class MeetingRoomSelectionDraft(

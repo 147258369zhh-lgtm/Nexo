@@ -58,6 +58,7 @@ func cnSendModel(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	res.Header.Del("X-Nexo-Local-Error")
 	if res.StatusCode >= 300 && res.StatusCode < 400 {
 		res.Body.Close()
 		return cnErrorResponse(http.StatusBadRequest, "unexpected model endpoint redirect", "invalid_endpoint"), nil
@@ -76,11 +77,7 @@ func cnAuthRefreshResult(ctx context.Context, renewed bool) (*http.Response, err
 }
 
 func cnShouldCoolDown(status int) bool {
-	switch status {
-	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusPaymentRequired, http.StatusBadGateway, http.StatusServiceUnavailable:
-		return true
-	}
-	return false
+	return status == http.StatusTooManyRequests || status >= 500 && status <= 599
 }
 
 func cnPoolReady(ctx context.Context, agent string, records []nexoCNRecord) ([]nexoCNRecord, *http.Response) {
@@ -307,6 +304,8 @@ type nexoCNPoolRuntime struct {
 	mu       sync.Mutex
 	inFlight map[string]int
 	cooldown map[string]time.Time
+	failures map[string]int
+	halfOpen map[string]bool
 	rrCursor map[string]uint64
 	sticky   map[string]string
 }
@@ -314,6 +313,8 @@ type nexoCNPoolRuntime struct {
 var nexoCNPool = &nexoCNPoolRuntime{
 	inFlight: map[string]int{},
 	cooldown: map[string]time.Time{},
+	failures: map[string]int{},
+	halfOpen: map[string]bool{},
 	rrCursor: map[string]uint64{},
 	sticky:   map[string]string{},
 }
@@ -546,6 +547,14 @@ func NexoNativeRoutingOrder(agent string, logins []Login) ([]string, bool) {
 func cnPoolAcquire(rec nexoCNRecord) (release func(), inFlightNow int) {
 	k := rec.stableKey()
 	nexoCNPool.mu.Lock()
+	if nexoCNPool.cooldown[k].After(time.Now()) || nexoCNPool.halfOpen[k] {
+		nexoCNPool.mu.Unlock()
+		return nil, 0
+	}
+	halfOpen := nexoCNPool.failures[k] >= 3
+	if halfOpen {
+		nexoCNPool.halfOpen[k] = true
+	}
 	nexoCNPool.inFlight[k]++
 	inFlightNow = nexoCNPool.inFlight[k]
 	nexoCNPool.mu.Unlock()
@@ -554,6 +563,9 @@ func cnPoolAcquire(rec nexoCNRecord) (release func(), inFlightNow int) {
 	release = func() {
 		once.Do(func() {
 			nexoCNPool.mu.Lock()
+			if halfOpen {
+				delete(nexoCNPool.halfOpen, k)
+			}
 			if cur := nexoCNPool.inFlight[k]; cur <= 1 {
 				delete(nexoCNPool.inFlight, k)
 			} else {
@@ -566,27 +578,40 @@ func cnPoolAcquire(rec nexoCNRecord) (release func(), inFlightNow int) {
 }
 
 func cnPoolMarkCooldown(rec nexoCNRecord, status int, retryAfterHeader string) {
+	if !cnShouldCoolDown(status) {
+		return
+	}
 	cfg := NexoCNGetRoutingConfig()
 	dur := time.Duration(cfg.CooldownSec) * time.Second
+	hasRetryAfter := false
 	if s := strings.TrimSpace(retryAfterHeader); s != "" {
-		if secs, err := strconv.ParseInt(s, 10, 64); err == nil && secs > 0 {
+		if secs, err := strconv.ParseInt(s, 10, 64); err == nil && secs >= 0 {
 			dur = time.Duration(min(secs, int64((1<<63-1)/time.Second))) * time.Second
-		} else if when, err := http.ParseTime(s); err == nil && when.After(time.Now()) {
-			dur = time.Until(when)
+			hasRetryAfter = true
+		} else if when, err := http.ParseTime(s); err == nil {
+			dur = max(time.Until(when), 0)
+			hasRetryAfter = true
 		}
-	}
-	if status == http.StatusForbidden {
-		if dur < 120*time.Second {
-			dur = 120 * time.Second
-		}
-	}
-	if status == http.StatusPaymentRequired && dur < time.Hour {
-		dur = time.Hour
 	}
 	k := rec.stableKey()
 	nexoCNPool.mu.Lock()
+	nexoCNPool.failures[k]++
+	if nexoCNPool.failures[k] >= 3 && !hasRetryAfter {
+		dur = 30 * time.Second
+	}
 	if until := time.Now().Add(dur); until.After(nexoCNPool.cooldown[k]) {
 		nexoCNPool.cooldown[k] = until
+	}
+	nexoCNPool.mu.Unlock()
+}
+
+func cnPoolMarkSuccess(rec nexoCNRecord) {
+	k := rec.stableKey()
+	nexoCNPool.mu.Lock()
+	// An older in-flight request can finish after another request was throttled.
+	if !nexoCNPool.cooldown[k].After(time.Now()) {
+		delete(nexoCNPool.failures, k)
+		delete(nexoCNPool.cooldown, k)
 	}
 	nexoCNPool.mu.Unlock()
 }

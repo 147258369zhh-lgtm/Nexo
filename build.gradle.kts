@@ -91,7 +91,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "app" to setOf(
                 "kernel-api", "application-api", "run-metrics", "ui-metrics", "ui-foundation", "ui-plugins",
                 "metrics-store", "media-store", "core-store", "agent-runtime-host", "system-hooks", "data-database", "core-runtime", "backup-store", "agent-automation",
-                "ui-chat", "ui-markdown", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities", "agent-memory",
+                "ui-chat", "ui-settings", "ui-markdown", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities", "ui-browser", "agent-memory",
                 "agent-voice", "agent-workspace", "agent-run", "agent-approval", "tool-permissions", "agent-android", "agent-browser",
                 "agent-model", "agent-gateway", "agent-workflow", "agent-subagent", "agent-local-model", "agent-settings", "agent-knowledge", "agent-control", "agent-meeting", "agent-capability", "agent-voice-android", "agent-runtime-core", "agent-skill", "agent-plugin2", "agent-a2a", "agent-mcp", "agent-device", "agent-terminal", "agent-web", "agent-context", "agent-connector", "agent-accessibility", "agent-network", "agent-media", "agent-projects", "agent-roleplay", "a2a-store", "agent-phone", "agent-cloud", "agent-learning", "agent-tasks", "agent-virtualdisplay", "agent-cli", "plugin-runtime",
             ),
@@ -150,6 +150,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "agent-cli" to setOf("kernel-api", "agent-memory", "agent-media", "agent-approval", "agent-run"),
             "plugin-runtime" to emptySet(),
             "ui-foundation" to setOf("application-api"),
+            "ui-settings" to setOf("application-api", "ui-foundation"),
             "ui-chat" to setOf("ui-foundation"),
             "ui-markdown" to emptySet(),
             "ui-metrics" to setOf("run-metrics", "ui-foundation"),
@@ -158,6 +159,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "ui-automation" to setOf("ui-foundation"),
             "ui-terminal" to setOf("application-api", "ui-foundation"),
             "ui-capabilities" to setOf("ui-foundation"),
+            "ui-browser" to setOf("ui-foundation"),
         )
     }
 
@@ -419,6 +421,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
         val presentationProjects = mapOf(
             "ui-metrics" to setOf("run-metrics", "ui-foundation"),
             "ui-foundation" to setOf("application-api"),
+            "ui-settings" to setOf("application-api", "ui-foundation"),
             "ui-plugins" to setOf("ui-foundation"),
             "ui-chat" to setOf("ui-foundation"),
             "ui-markdown" to emptySet<String>(),
@@ -426,6 +429,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "ui-automation" to setOf("ui-foundation"),
             "ui-terminal" to setOf("application-api", "ui-foundation"),
             "ui-capabilities" to setOf("ui-foundation"),
+            "ui-browser" to setOf("ui-foundation"),
         )
         val forbiddenPresentationImport = Regex("""^\s*import\s+io\.github\.(?:mangi\.nexo|zhh_lgtm\.nexo\.(?:agent(?:[a-z_]+)?|run|memory|voice|approval|toolpermissions|plugins?))\.""")
         val uiModuleViolations = presentationFiles.files.flatMap { file ->
@@ -509,9 +513,17 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
             "UI must access databases/DAOs and protected model repositories through application services:\n" + presentationViolations.joinToString("\n")
         }
         val settingsPlugin = Regex("""\b(?:Plugin2Store|Plugin2ScreenEntry|Plugin2SlotHost|Plugin2ScreenHost|settingsTakeoverFlow)\b""")
-        listOf("ui/SettingsScreen.kt", "ui/app/AgentSettingsDestinations.kt", "ui/app/AgentRootController.kt").forEach { path ->
-            check(!settingsPlugin.containsMatchIn(appRoot.resolve(path).readText())) {
-                "$path: settings navigation and content belong to the app, never a plugin slot"
+        val settingsSources = presentationFiles.files.filter {
+            it.extension == "kt" && "/ui-settings/src/" in it.invariantSeparatorsPath
+        }
+        check(settingsSources.any { it.name == "SettingsScreen.kt" }) { "Missing ui-settings screen" }
+        val settingsHosts = listOf(
+            "ui/SettingsHost.kt", "ui/SettingsHostSlots.kt",
+            "ui/app/AgentSettingsDestinations.kt", "ui/app/AgentRootController.kt",
+        ).map { appRoot.resolve(it) }
+        (settingsSources + settingsHosts).forEach { file ->
+            check(!settingsPlugin.containsMatchIn(file.readText())) {
+                "$file: settings navigation and content belong to the app, never a plugin slot"
             }
         }
         val forbiddenMutations = Regex("""(?:AgentRunMetricsStore\s*\.\s*clear\s*\(|AutomationRepository\s*\([^)]*\)\s*\.\s*(?:save|setEnabled|delete)\s*\()""")
@@ -759,7 +771,7 @@ abstract class CheckNexoArchitecture : org.gradle.api.DefaultTask() {
 }
 
 val nexoFeatureModules = listOf("agent-memory", "agent-voice", "agent-workspace", "agent-run", "agent-approval", "tool-permissions")
-val nexoPresentationModules = listOf("ui-metrics", "ui-foundation", "ui-plugins", "ui-chat", "ui-markdown", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities")
+val nexoPresentationModules = listOf("ui-metrics", "ui-foundation", "ui-plugins", "ui-chat", "ui-settings", "ui-markdown", "ui-providers", "ui-automation", "ui-terminal", "ui-capabilities", "ui-browser")
 
 tasks.register<CheckNexoArchitecture>("checkNexoArchitecture") {
     group = "verification"

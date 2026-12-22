@@ -13,6 +13,7 @@ internal class MagpieAttemptRouter(
     private val attempted = mutableSetOf<String>()
     private var returnedOriginal = false
     private var explicitPin = false
+    private var selectedKey: String? = null
     private var selectedSticky = false
 
     suspend fun select(request: ProviderRequest): ProviderRequest? {
@@ -57,11 +58,10 @@ internal class MagpieAttemptRouter(
         val session = request.sessionId.trim()
         val sessionKey = if (session.isEmpty()) null else "$prefix|$session"
         val chosen = synchronized(sharedLock) {
-            cooldown.entries.removeAll { it.value <= timestamp }
-            val healthy = candidates.filter { (cooldown["$prefix|${it.pin}"] ?: 0L) <= timestamp }
+            val healthy = candidates.filter { cooldown.remaining(accountKey(prefix, it.pin), timestamp) == 0L }
             val stickyEnabled = healthy.firstOrNull()?.routingSticky == true
             val remembered = if (stickyEnabled && sessionKey != null) sticky[sessionKey] else null
-            healthy.firstOrNull { it.pin == remembered } ?: when (healthy.firstOrNull()?.routingStrategy) {
+            val preferred = healthy.firstOrNull { it.pin == remembered } ?: when (healthy.firstOrNull()?.routingStrategy) {
                 MagpieRoutingConfig.STRATEGY_ROUND_ROBIN -> {
                     val cursor = roundRobin[prefix] ?: 0L
                     if (healthy.isEmpty()) null else healthy[(cursor % healthy.size).toInt()].also {
@@ -72,6 +72,7 @@ internal class MagpieAttemptRouter(
                 else -> healthy.filter { it.routingOrder != null }.minByOrNull { it.routingOrder!! }
                     ?: healthy.minByOrNull { it.inFlight }
             }
+            preferred?.takeIf { acquire(prefix, it.pin, timestamp) }
         }
         if (chosen == null) return null
         attempted.add(chosen.pin)
@@ -81,6 +82,7 @@ internal class MagpieAttemptRouter(
     }
 
     fun succeeded(request: ProviderRequest) {
+        selectedKey?.let { cooldown.succeeded(it, now()) }
         val session = request.sessionId.trim()
         if (explicitPin || !selectedSticky || session.isEmpty()) return
         val pin = request.effectiveConfig.customHeaders.lastOrNull {
@@ -94,30 +96,47 @@ internal class MagpieAttemptRouter(
         }
     }
 
-    fun failed(request: ProviderRequest) {
-        if (explicitPin) return
-        val pin = request.effectiveConfig.customHeaders.firstOrNull {
-            it.name.equals("X-Magpie-Account", true) || it.name.equals("X-Nexo-Account", true)
-        }?.value?.trim().orEmpty()
-        if (pin !in attempted) return
+    fun failed(request: ProviderRequest, failure: AgentModelFailure) {
+        val key = selectedKey ?: return
+        if (!failure.isPassiveFailure) return
+        cooldown.failed(key, failure, now())
+        val prefix = request.effectiveConfig.model.substringBefore('/', "").substringBefore('@').trim().lowercase()
         synchronized(sharedLock) {
-            val prefix = request.effectiveConfig.model.substringBefore('/', "").trim().lowercase()
-            cooldown["$prefix|$pin"] = now() + 45_000L
-            sticky.entries.removeAll { it.key.startsWith("$prefix|") && it.value == pin }
+            sticky.entries.removeAll { it.key.startsWith("$prefix|") && accountKey(prefix, it.value) == key }
         }
+    }
+
+    fun release() {
+        selectedKey?.let(cooldown::release)
+        selectedKey = null
+    }
+
+    private fun accountKey(prefix: String, pin: String) = "$prefix|" + pin.removePrefix("$prefix/")
+
+    private fun acquire(prefix: String, pin: String, timestamp: Long): Boolean {
+        val key = accountKey(prefix, pin)
+        if (!cooldown.acquire(key, timestamp)) return false
+        selectedKey = key
+        return true
     }
 
     private fun unpinnedIfSafe(request: ProviderRequest): ProviderRequest? {
         val prefix = request.effectiveConfig.model.substringBefore('/', "").trim().lowercase()
         val timestamp = now()
-        val hasCoolingAccount = synchronized(sharedLock) {
-            cooldown.any { (key, until) -> key.startsWith("$prefix|") && until > timestamp }
-        }
+        val hasCoolingAccount = cooldown.needsRouting(timestamp) { it.startsWith("$prefix|") }
         return if (hasCoolingAccount) null else originalOnce(request)
     }
 
     private fun originalOnce(request: ProviderRequest): ProviderRequest? {
         if (returnedOriginal || attempted.isNotEmpty()) return null
+        val config = request.effectiveConfig
+        if (explicitPin && config.gatewayAuthentication) {
+            val route = config.model.substringBefore('/', "").trim()
+            val pin = config.customHeaders.firstOrNull {
+                (it.name.equals("X-Magpie-Account", true) || it.name.equals("X-Nexo-Account", true)) && it.value.isNotBlank()
+            }?.value?.trim() ?: route.substringAfter('@')
+            if (!acquire(route.substringBefore('@').lowercase(), pin, now())) return null
+        }
         returnedOriginal = true
         return request
     }
@@ -125,7 +144,7 @@ internal class MagpieAttemptRouter(
     private companion object {
         val sharedLock = Any()
         val sticky = mutableMapOf<String, String>()
-        val cooldown = mutableMapOf<String, Long>()
+        val cooldown = PassiveCooldown<String>(45_000L)
         val roundRobin = mutableMapOf<String, Long>()
     }
 }

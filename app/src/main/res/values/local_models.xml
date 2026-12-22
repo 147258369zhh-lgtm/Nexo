@@ -184,6 +184,7 @@
     <string name="local_models_runtime_context">Context window</string>
     <string name="local_models_runtime_context_summary">Bounds the token budget used by the engine.</string>
     <string name="local_models_runtime_max_output">Max output tokens</string>
+    <string name="local_models_runtime_output_context_limit">With this context size, a reply can use up to %1$d tokens.</string>
     <string name="local_models_runtime_max_output_summary">Limits a single generated response.</string>
     <string name="local_models_runtime_temperature">Temperature</string>
     <string name="local_models_runtime_temperature_summary">Lower values are focused; higher values produce more variation.</string>

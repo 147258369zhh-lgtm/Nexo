@@ -43,18 +43,11 @@ import io.github.zhh_lgtm.nexo.kernel.api.GoalSpec
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import io.github.zhh_lgtm.nexo.ui.chat.GOAL_BUDGET_PRESETS
 import org.json.JSONArray
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private data class GoalBudgetPreset(val label: String, val rounds: Int, val tools: Int, val minutes: Int)
-
-private val GOAL_BUDGET_PRESETS = listOf(
-    GoalBudgetPreset("常规", rounds = 25, tools = 120, minutes = 20),
-    GoalBudgetPreset("长任务", rounds = 60, tools = 300, minutes = 60),
-    GoalBudgetPreset("深度自治", rounds = 120, tools = 600, minutes = 120),
-)
 
 @Composable
 internal fun WorkflowGoalEditor(
@@ -72,7 +65,8 @@ internal fun WorkflowGoalEditor(
     var objective by rememberSaveable(goal.goalId.value, goal.revision) { mutableStateOf(goal.objective) }
     var encodedCriteria by rememberSaveable(goal.goalId.value, goal.revision) {
         mutableStateOf(
-            JSONArray(goal.completionCriteria.filter { it.isNotBlank() }.ifEmpty { listOf("") }).toString(),
+            JSONArray(goal.completionCriteria.filter { it.isNotBlank() && it.trim() != goal.objective.trim() }
+                .ifEmpty { listOf("") }).toString(),
         )
     }
     val criteriaItems = remember(goal.goalId.value, goal.revision) {
@@ -100,6 +94,7 @@ internal fun WorkflowGoalEditor(
     val validationHint = when {
         objective.isBlank() -> "请填写目标描述"
         nonBlankCriteria.isEmpty() -> "请至少填写 1 条验收条件"
+        nonBlankCriteria.distinct() == listOf(objective.trim()) -> "请写明怎样验证目标已经完成"
         limits == null -> "轮数、工具次数、分钟数均须为正整数"
         else -> null
     }

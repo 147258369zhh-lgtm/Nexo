@@ -51,6 +51,11 @@ object CloudToolExecution {
             controller.throwIfStopped()
             val config = resolveConfig(context)
             val operation = args.optString("operation")
+            if (call.name == "cloud_media") {
+                CloudMediaTools.validateArguments(args)?.let {
+                    return@withContext AgentToolProtocol.ToolResult(it.toString(), sensitive = true)
+                }
+            }
             val screenOcrRequested = call.name == "cloud_document" && operation == "ocr" &&
                 args.optString("input_source") == "current_screen"
             if (screenImage != null && !screenOcrRequested) {

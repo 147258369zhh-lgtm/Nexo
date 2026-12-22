@@ -151,6 +151,78 @@ class ModelRequestRetryTest {
         }
     }
 
+    @Test fun thinkingSignalsBypassRelayEmptyReplay() = runBlocking {
+        for (event in listOf(
+            ProviderEvent.BlockDelta(AssistantBlockKind.THINKING, 0, "thinking"),
+            ProviderEvent.BlockEnd(AssistantBlockKind.THINKING, 0, content = "thinking"),
+            ProviderEvent.Usage(io.github.mangi.nexo.agent.runtime.AgentTokenUsage(reasoningTokens = 2)),
+        )) {
+            var attempts = 0
+            val result = runRelay { _, emit ->
+                attempts++
+                emit(ProviderEvent.RequestStarted)
+                emit(ProviderEvent.ResponseHeaders(200))
+                emit(event)
+                response()
+            }
+            assertEquals(1, attempts)
+            assertEquals(1, result.round)
+        }
+    }
+
+    @Test fun emptyThinkingEventsDoNotBypassRelayEmptyReplay() = runBlocking {
+        for (event in listOf(
+            ProviderEvent.BlockStart(AssistantBlockKind.THINKING, 0),
+            ProviderEvent.BlockDelta(AssistantBlockKind.THINKING, 0, " "),
+            ProviderEvent.BlockEnd(AssistantBlockKind.THINKING, 0),
+        )) {
+            var attempts = 0
+            var retries = 0
+            val answer = response("answer")
+            val result = ModelRequestRetry.complete(
+                initialRound = 1,
+                purpose = ProviderRequestPurpose.CHAT,
+                useRelayEmptyCompletionHandling = { true },
+                throwIfCancelled = {},
+                waitBeforeRetry = { assertEquals(2_000L, it) },
+                onRoundStarted = {},
+                onRetryScheduled = {
+                    assertEquals("MODEL_EMPTY_RESPONSE", it.code)
+                    assertEquals(1, it.retry)
+                    retries++
+                },
+                onProviderEvent = { _, _ -> },
+                discardAttemptReasoning = {},
+            ) { options, emit ->
+                attempts++
+                emit(ProviderEvent.RequestStarted)
+                emit(ProviderEvent.ResponseHeaders(200))
+                emit(event)
+                if (options.emptyCompletionReplay) answer else response()
+            }
+            assertSame(answer, result.response)
+            assertEquals(1, retries)
+            assertEquals(2, attempts)
+            assertEquals(2, result.round)
+        }
+    }
+
+    @Test fun recoveryRequestBypassesRelayEmptyReplay() = runBlocking {
+        var attempts = 0
+        ModelRequestRetry.complete(
+            initialRound = 3, purpose = ProviderRequestPurpose.CHAT, thinkingRecovery = true,
+            useRelayEmptyCompletionHandling = { true }, throwIfCancelled = {}, waitBeforeRetry = {},
+            onRoundStarted = {}, onRetryScheduled = { error("unexpected retry") },
+            onProviderEvent = { _, _ -> }, discardAttemptReasoning = {},
+        ) { _, emit ->
+            attempts++
+            emit(ProviderEvent.RequestStarted)
+            emit(ProviderEvent.ResponseHeaders(200))
+            response()
+        }
+        assertEquals(1, attempts)
+    }
+
     private fun failure(block: suspend () -> Unit): AgentModelFailure = runBlocking {
         val thrown = runCatching { block() }.exceptionOrNull()
         assertTrue("expected AgentModelFailure, got $thrown", thrown is AgentModelFailure)

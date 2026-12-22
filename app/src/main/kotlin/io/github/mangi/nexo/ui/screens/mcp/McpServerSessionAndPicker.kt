@@ -35,7 +35,7 @@ import io.github.mangi.nexo.ui.components.StatusError
 import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.components.StatusWarning
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -276,7 +276,7 @@ internal fun McpToolDebugDialog(
                     Text("调用参数", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                     Text("JSON", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
-                if (debugWorking) InfiniteProgressIndicator(size = 18.dp)
+                if (debugWorking) NexoPageLoadingIndicator(size = 18.dp)
             }
             TextField(
                 value = debugArgs,

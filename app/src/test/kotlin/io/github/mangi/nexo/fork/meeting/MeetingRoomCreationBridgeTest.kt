@@ -1,5 +1,10 @@
 package io.github.mangi.nexo.fork.meeting
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -7,6 +12,42 @@ import org.junit.Test
 import io.github.mangi.nexo.agent.subagent.SubagentProfile
 
 class MeetingRoomCreationBridgeTest {
+    @Test fun builtInHostIsAvailableBeforeLoadingAndAfterRepeatedSourceFailure() = runBlocking {
+        val initial = MeetingRoomCreationBridge.initialOptions
+        assertTrue(initial.catalogLoading && !initial.catalogLoadFailed)
+        assertTrue(initial.profiles.any { it.builtIn && it.name == initial.defaultHostProfile })
+        assertTrue(initial.profiles.any { it.builtIn && it.name != initial.defaultHostProfile })
+        val failures = mutableListOf<Exception>()
+        val failed = MeetingRoomCreationBridge.observeOptions({ failures.add(it) }) {
+            flow { throw IllegalStateException() }
+        }.first()
+        assertEquals(2, failures.size)
+        assertTrue(failed.catalogLoadFailed && !failed.catalogLoading)
+        assertEquals(initial.profiles, failed.profiles)
+        assertTrue(failed.models.isEmpty())
+    }
+
+    @Test fun initialStoreOpenFailureResubscribesOnceAndUsesRealSettings() = runBlocking {
+        var attempts = 0
+        val loaded = MeetingRoomCreationBridge.initialOptions.copy(defaultHostProfile = "plan", catalogLoading = false)
+        val result = MeetingRoomCreationBridge.observeOptions({ assertTrue(it is IllegalStateException) }) {
+            if (++attempts == 1) throw IllegalStateException()
+            flowOf(loaded)
+        }.first()
+        assertEquals(2, attempts)
+        assertEquals(loaded, result)
+    }
+
+    @Test(expected = CancellationException::class)
+    fun cancelledOptionsCollectionNeverRetriesOrReportsFailure() {
+        runBlocking {
+            MeetingRoomCreationBridge.observeOptions({ throw AssertionError("Cancellation was reported", it) }) {
+                flow { throw CancellationException("closed") }
+            }.first()
+        }
+    }
+
+
     @Test fun blindComparisonRequiresTwoNonHostParticipantsAndNoWorkflow() {
         val draft = MeetingRoomSelectionDraft("Compare", "host", setOf("host", "one"), blindComparison = true)
         assertTrue(!draft.validate())

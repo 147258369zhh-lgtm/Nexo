@@ -53,7 +53,7 @@ object AgentWorkflowToolCatalog {
 
     private fun goalSchema(): JSONObject = function(
         GOAL,
-        "Manage a persistent long-horizon goal. In Goal mode the goal starts RUNNING immediately. Use action='update' to refine objective/criteria, action='finish' when all criteria are verified, action='pause' with reason if genuinely blocked on external/user requirements, or action='increase_budget' to request higher limits.",
+        "Manage a persistent long-horizon goal. In Goal mode the goal awaits user confirmation before execution. Use action='update' to refine objective/criteria, action='finish' when all criteria are verified, action='pause' with reason if genuinely blocked on external/user requirements, or action='increase_budget' to request higher limits.",
         JSONObject()
             .put("action", enum("Action", listOf("status", "create", "update", "finish", "pause", "increase_budget", "revision", "revise", "transition")))
             .put("revision_ref", string("Immutable revision reference returned by a prior write", required = false))
@@ -65,6 +65,15 @@ object AgentWorkflowToolCatalog {
             .put("summary", string("Final outcome summary for finish, or current progress summary for pause", required = false, maxLength = 4_000))
             .put("reason", string("Explicit blocker or reason when pausing", required = false, maxLength = 2_000))
             .put("verified_criteria", stringArray("Criteria verified before finishing", required = false))
+            .put("criteria_evidence", typedArray(
+                "One entry per completion criterion in order, each with actual tool receipt references",
+                JSONObject().put("type", "object")
+                    .put("properties", JSONObject()
+                        .put("criterion", string("Exact completion criterion"))
+                        .put("evidence", stringArray("Tool receipt labels or references")))
+                    .put("required", JSONArray(listOf("criterion", "evidence")))
+                    .put("additionalProperties", false), required = false,
+            ))
             .put("missing_items", stringArray("Remaining noncritical or blocked items if any", required = false))
             .put("completion", JSONObject()
                 .put("type", "object")
@@ -97,11 +106,13 @@ object AgentWorkflowToolCatalog {
         PLAN,
         "Show and update task steps in the UI progress card. Use action='set' with a clean steps list (no expected_revision or receipt IDs needed) on multi-step tasks, and action='update_step' to update one step's status (pending|running|done|blocked) and detail. In Chat mode this displays live progress without pausing; in Plan review mode steps are saved for user approval before execution.",
         JSONObject()
-            .put("action", enum("Action", listOf("status", "set", "update_step", "replace", "progress", "adopt", "revision")))
+            .put("action", enum("Action", listOf("status", "set", "propose", "update_step", "replace", "progress", "adopt", "revision")))
             .put("revision_ref", string("Immutable revision reference returned by a prior write", required = false))
             .put("goal_id", string("Goal linked to this plan (optional)", required = false))
             .put("plan_id", string("Existing plan id (optional)", required = false))
             .put("expected_revision", integer("Optional revision hint", 0, Int.MAX_VALUE, required = false))
+            .put("title", string("Plan title for review", required = false, maxLength = 200))
+            .put("summary", string("Plan objective summary for review", required = false, maxLength = 4000))
             .put("review_only", boolean("Save for review without executing changes", required = false))
             .put("step_id", string("Step ID for update_step/progress", required = false))
             .put("status", enum("Step status", listOf("pending", "running", "done", "blocked"), required = false))

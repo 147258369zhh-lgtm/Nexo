@@ -72,6 +72,7 @@ fun <C : ModelRunControl> createAgentContextSession(
                         tokensAfter = update.tokensAfter,
                         reasonCode = update.reasonCode,
                         summary = update.summary,
+                        diagnosticCode = update.diagnosticCode,
                     ),
                 )
             }

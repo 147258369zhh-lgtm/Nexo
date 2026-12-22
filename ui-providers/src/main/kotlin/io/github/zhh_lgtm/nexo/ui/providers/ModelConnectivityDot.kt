@@ -10,14 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.zhh_lgtm.nexo.ui.foundation.nexoRenderingActive
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class ModelConnectivityStatus { VERIFIED, FAILED, PROBING, UNCHECKED }
@@ -39,17 +39,17 @@ fun ModelConnectivityDot(
         ModelConnectivityStatus.PROBING -> ConnectivityProbingAmber
         ModelConnectivityStatus.UNCHECKED -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)
     }
-    val pulseAlpha = if (status == ModelConnectivityStatus.PROBING) {
+    val pulse = if (status == ModelConnectivityStatus.PROBING && nexoRenderingActive()) {
         val transition = rememberInfiniteTransition(label = "connectivity-dot-pulse")
-        val alpha by transition.animateFloat(
+        val pulseAlpha = transition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
             label = "dot-alpha",
         )
-        alpha
+        Modifier.graphicsLayer { alpha = pulseAlpha.value }
     } else {
-        1f
+        Modifier
     }
 
     Box(
@@ -68,14 +68,14 @@ fun ModelConnectivityDot(
             Box(
                 modifier = Modifier
                     .size(14.dp)
-                    .alpha(pulseAlpha)
+                    .then(pulse)
                     .background(dotColor.copy(alpha = 0.22f), CircleShape),
             )
         }
         Box(
             modifier = Modifier
                 .size(if (status == ModelConnectivityStatus.UNCHECKED) 6.dp else 8.dp)
-                .alpha(pulseAlpha)
+                .then(pulse)
                 .background(dotColor, CircleShape),
         )
     }

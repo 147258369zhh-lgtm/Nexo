@@ -74,7 +74,10 @@ class AgentHistoryRetentionTest {
         // 重复保存、缩短正文、删除会话都清理对应分块。
         runBlocking { AgentConversationStore.save(context, "c", mapOf("c" to restored), mapOf("c" to "历史"), mapOf("c" to 2L)) }
         assertEquals(journal, kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }.conversationsById.getValue("c").journal)
-        runBlocking { AgentConversationStore.save(context, null, emptyMap(), emptyMap(), emptyMap()) }
+        val persistence = io.github.mangi.nexo.application.conversation.AgentConversationPersistence(
+            runBlocking { AgentConversationStore.loadForUi(context) },
+        )
+        runBlocking { persistence.save(context, AgentConversationStore.Snapshot(null, emptyMap(), emptyMap(), emptyMap())) }
         NexoDatabase.get(context).getSupportWrapper().query("SELECT COUNT(*) FROM agent_text_chunks").use {
             assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
         }

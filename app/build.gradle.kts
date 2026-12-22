@@ -36,6 +36,8 @@ val workBuddyBrokerOrigin = providers.gradleProperty("nexo.workBuddyBrokerOrigin
 require(workBuddyBrokerOrigin.isBlank() || workBuddyBrokerOrigin.matches(Regex("https://[A-Za-z0-9.-]{1,253}")))
 val outlookClientId = providers.gradleProperty("nexo.outlookClientId").orNull.orEmpty()
 require(outlookClientId.isBlank() || outlookClientId.matches(Regex("[A-Fa-f0-9-]{36}")))
+val githubClientId = providers.gradleProperty("nexo.githubClientId").orNull.orEmpty()
+require(githubClientId.isBlank() || githubClientId.matches(Regex("[A-Za-z0-9_]{1,100}")))
 val drive115AppId = providers.gradleProperty("nexo.drive115AppId").orNull.orEmpty()
 require(drive115AppId.isBlank() || drive115AppId.matches(Regex("[0-9]{1,20}")))
 
@@ -188,11 +190,12 @@ android {
         applicationId = "io.github.zhh_lgtm.nexo"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2026122102
+        versionCode = 2026122109
         versionName = "1.0.2.4"
         testInstrumentationRunner = "io.github.mangi.nexo.agent.plugin2.QuickJsInstallProbe"
         buildConfigField("String", "WORKBUDDY_BROKER_ORIGIN", "\"$workBuddyBrokerOrigin\"")
         buildConfigField("String", "OUTLOOK_CLIENT_ID", "\"$outlookClientId\"")
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("String", "DRIVE_115_APP_ID", "\"$drive115AppId\"")
 
 
@@ -363,6 +366,8 @@ dependencies {
     implementation(project(":backup-store"))
     implementation(project(":agent-automation"))
     implementation(project(":ui-metrics"))
+    implementation(project(":ui-settings"))
+    implementation(project(":ui-browser"))
     implementation(project(":ui-foundation"))
     implementation(project(":ui-plugins"))
     implementation(project(":ui-chat"))

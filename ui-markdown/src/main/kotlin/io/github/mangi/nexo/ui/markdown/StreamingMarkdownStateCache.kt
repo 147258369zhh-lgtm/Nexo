@@ -1,10 +1,8 @@
 package io.github.mangi.nexo.ui.markdown
 
-import androidx.compose.runtime.mutableStateMapOf
-
 /** 流式状态只跨条目挂载保留；已结束且脱离组合的文档交给有界静态缓存。 */
 class StreamingMarkdownStateCache {
-    private val retainedStates = mutableStateMapOf<String, StreamingMarkdownState>()
+    private val retainedStates = HashMap<String, StreamingMarkdownState>()
     val states: Map<String, StreamingMarkdownState> get() = retainedStates
 
     fun getOrCreate(messageId: String): StreamingMarkdownState =

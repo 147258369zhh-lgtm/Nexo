@@ -28,6 +28,24 @@ class NativeRealtimeVoiceProviderTest {
         assertFalse(provider.isAvailable())
     }
 
+    @Test fun nativeCallEnablesServerVadWithoutChangingRegularSessions() = runBlocking {
+        suspend fun setup(metadata: Map<String, String>): JSONObject {
+            val socket = FakeSocket()
+            val provider = NativeRealtimeVoiceProvider(NativeRealtimeVoiceProvider.Service.OPENAI_REALTIME,
+                "gpt-realtime", this, { "secret" }) { socket }
+            val opening = async { provider.openSession(RealtimeVoiceSessionConfig(sampleRateHz = 24_000, metadata = metadata)) }
+            socket.awaitSent(1)
+            val session = JSONObject(socket.sent[0]).getJSONObject("session")
+            socket.receive("""{"type":"session.updated"}""")
+            opening.await().close()
+            return session
+        }
+        val live = setup(mapOf("nexo_native_call_server_vad" to "true")).getJSONObject("audio").getJSONObject("input")
+        assertEquals("server_vad", live.getJSONObject("turn_detection").getString("type"))
+        assertFalse(live.has("transcription"))
+        assertTrue(setup(emptyMap()).getJSONObject("audio").getJSONObject("input").isNull("turn_detection"))
+    }
+
     @Test fun geminiLifecycleUsesManualTurnsAndParsesEvents() = runBlocking {
         val socket = FakeSocket()
         var request: Request? = null

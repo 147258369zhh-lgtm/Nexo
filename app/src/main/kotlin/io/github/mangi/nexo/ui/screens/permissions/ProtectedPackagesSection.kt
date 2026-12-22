@@ -54,7 +54,6 @@ internal data class ProtectedPackagePreset(
 
 internal val COMMON_FINANCIAL_PACKAGE_PRESETS: List<ProtectedPackagePreset> = listOf(
     ProtectedPackagePreset("支付宝", "com.eg.android.alipaygphone"),
-    ProtectedPackagePreset("微信", "com.tencent.mm"),
     ProtectedPackagePreset("云闪付", "com.unionpay"),
     ProtectedPackagePreset("招商银行", "cmb.pb"),
     ProtectedPackagePreset("工商银行", "com.icbc"),
@@ -329,7 +328,7 @@ internal fun ProtectedPackagesSection() {
                     inputError = null
                 },
                 label = "自定义应用包名",
-                supportingText = "例如 com.tencent.mm",
+                supportingText = "例如 com.example.bank（微信支付/转账按钮已内置拦截）",
                 singleLine = true,
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),

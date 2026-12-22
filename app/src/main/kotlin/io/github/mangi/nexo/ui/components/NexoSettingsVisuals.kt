@@ -94,8 +94,6 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.dp
 
-/** Entry-local styling: a retained chat entry must never inherit settings colors during back. */
-internal val LocalNexoSettingsVisuals = staticCompositionLocalOf { false }
 private val LocalSettingsCard = staticCompositionLocalOf { false }
 
 @Composable

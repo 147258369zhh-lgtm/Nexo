@@ -84,7 +84,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
@@ -325,7 +325,7 @@ private fun McpServersContent(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        InfiniteProgressIndicator(size = 18.dp)
+                        NexoPageLoadingIndicator(size = 18.dp)
                         Text("正在迁移 MCP 连接…", style = MiuixTheme.textStyles.footnote1)
                     }
                 }
@@ -659,7 +659,7 @@ internal fun McpServerDetailScreen(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        InfiniteProgressIndicator(size = 18.dp)
+                        NexoPageLoadingIndicator(size = 18.dp)
                         Text(if (debugWorking) "工具运行中…" else "正在更新连接…", style = MiuixTheme.textStyles.footnote1)
                     }
                 }

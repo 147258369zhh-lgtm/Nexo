@@ -98,6 +98,14 @@ data class ProactiveProposalEntity(
     fun parsedStatus(): ProactiveProposalStatus = ProactiveProposalStatus.fromWire(status)
 }
 
+data class DigestHistoryRow(
+    val id: String,
+    val title: String,
+    val dedupKey: String,
+    val summary: String,
+    val createdAt: Long,
+)
+
 @Dao
 interface ProactiveProposalDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -130,8 +138,18 @@ interface ProactiveProposalDao {
     )
     fun observePendingOrSnoozed(): Flow<List<ProactiveProposalEntity>>
 
-    @Query("SELECT * FROM proactive_proposals WHERE action_type = 'OPEN_DIGEST' ORDER BY created_at DESC")
-    fun observeDigestHistory(): Flow<List<ProactiveProposalEntity>>
+    @Query("SELECT * FROM proactive_proposals WHERE action_type = 'OPEN_DIGEST' ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+    fun observeDigestHistory(limit: Int = 100, offset: Int = 0): Flow<List<ProactiveProposalEntity>>
+
+    @Query("""
+        SELECT id, title, dedup_key AS dedupKey, substr(short_summary, 1, 180) AS summary, created_at AS createdAt
+        FROM proactive_proposals WHERE action_type = 'OPEN_DIGEST' AND id NOT IN (:active)
+        ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset
+    """)
+    fun digestHistoryRows(active: List<String>, limit: Int, offset: Int): Flow<List<DigestHistoryRow>>
+
+    @Query("SELECT COUNT(*) FROM proactive_proposals WHERE action_type = 'OPEN_DIGEST' AND id NOT IN (:active)")
+    fun digestHistoryCount(active: List<String>): Flow<Int>
 
     @Query("SELECT * FROM proactive_proposals ORDER BY created_at DESC LIMIT :limit")
     suspend fun recentAll(limit: Int = 100): List<ProactiveProposalEntity>

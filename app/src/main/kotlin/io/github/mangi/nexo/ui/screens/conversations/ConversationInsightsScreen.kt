@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.padding
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.application.metrics.RunMetricsActions
-import io.github.mangi.nexo.application.plugin2.MiniAppCenterFacade
+import io.github.mangi.nexo.ui.screens.plugin2.LocalPlugin2UiSnapshot
 import io.github.mangi.nexo.data.model.ConversationSubject
 import io.github.mangi.nexo.data.repository.NexoArtifactAccess
 import io.github.mangi.nexo.data.repository.NexoArtifactMedia
@@ -69,6 +72,9 @@ import io.github.zhh_lgtm.nexo.metrics.MetricModel
 import io.github.zhh_lgtm.nexo.metrics.MetricOverview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -101,9 +107,7 @@ internal fun ConversationInsightsScreen(
     val context = uiContext.applicationContext
     val scope = rememberCoroutineScope()
     val plugin2Nav = LocalPlugin2Navigator.current
-    val miniAppFacade = remember(context) { MiniAppCenterFacade.get(context) }
-    val pluginRevision by miniAppFacade.revisionFlow().collectAsStateWithLifecycle()
-    var pinnedIds by remember(context) { mutableStateOf(readPinnedMiniAppIds(context)) }
+    var pinnedIds by remember(context) { mutableStateOf(emptySet<String>()) }
 
     val type = if (meetingRoomId.isNotBlank()) "meeting" else "conversation"
     val subjectId = if (meetingRoomId.isNotBlank()) meetingRoomId else conversationId
@@ -111,7 +115,7 @@ internal fun ConversationInsightsScreen(
     var tab by rememberSaveable(subjectId, type) { mutableIntStateOf(initialTab) }
     var trendTokenMode by rememberSaveable(subjectId, type) { mutableStateOf(true) }
     var refresh by remember(subjectId, type) { mutableIntStateOf(0) }
-    var loading by remember(subjectId, type) { mutableStateOf(true) }
+    var loading by remember(subjectId, type) { mutableStateOf(subjectId.isNotBlank()) }
     var fileLoading by remember(subjectId, type) { mutableStateOf(false) }
     var runs by remember(subjectId, type) { mutableStateOf(emptyList<MetricOverview>()) }
     var requestTimings by remember(subjectId, type) { mutableStateOf(emptyList<AgentRequestTimingSummary>()) }
@@ -163,10 +167,7 @@ internal fun ConversationInsightsScreen(
     }
 
     LaunchedEffect(subjectId, type, refresh) {
-        if (subjectId.isBlank()) {
-            loading = false
-            return@LaunchedEffect
-        }
+        if (subjectId.isBlank()) return@LaunchedEffect
         try {
             RunMetricsActions.queries(context).subjectOverview(type, subjectId).collectLatest { all ->
                 runs = all.filter {
@@ -182,7 +183,8 @@ internal fun ConversationInsightsScreen(
             error = "读取失败：${failure.localizedMessage ?: "请重试"}"
         }
     }
-    LaunchedEffect(subjectId, type, refresh) {
+    LaunchedEffect(subjectId, type, refresh, tab) {
+        if (tab != 0) return@LaunchedEffect
         if (subjectId.isBlank()) return@LaunchedEffect
         try {
             RunMetricsActions.queries(context).subjectRequestTimingSummaries(type, subjectId).collectLatest {
@@ -195,7 +197,8 @@ internal fun ConversationInsightsScreen(
         }
     }
     val runIdsKey = remember(runs) { runs.map { it.run.recordId } }
-    LaunchedEffect(runIdsKey, refresh) {
+    LaunchedEffect(runIdsKey, refresh, tab) {
+        if (tab != 0) return@LaunchedEffect
         if (runIdsKey.isEmpty()) {
             localSamples = emptyList()
             return@LaunchedEffect
@@ -208,47 +211,53 @@ internal fun ConversationInsightsScreen(
             // Keep subject insights resilient if local metrics table is empty.
         }
     }
-    LaunchedEffect(subjectId, type, tab, refresh) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(subjectId, type, refresh, lifecycle) {
         if (subjectId.isBlank()) return@LaunchedEffect
-        if (tab == 2) {
-            io.github.mangi.nexo.data.repository.WorkspaceArtifactStore(context).notifyExternalRefresh()
-        }
-    }
-    LaunchedEffect(subjectId, type, refresh) {
-        if (subjectId.isBlank()) return@LaunchedEffect
-        fileLoading = true
-        try {
-            io.github.mangi.nexo.data.repository.WorkspaceArtifactStore(context).notifyExternalRefresh()
-            SubjectFilesRepository.observeFiles(context, type, subjectId).collectLatest {
-                files = it
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            fileLoading = true
+            try {
+                // A completed run is a second chance to read the ledger on devices that
+                // coalesce file events. Token updates do not change this key.
+                val completions = snapshotFlow {
+                    runs.maxOfOrNull { it.run.completedAt ?: 0L } ?: 0L
+                }.map { Unit }
+                SubjectFilesRepository.observeFiles(context, type, subjectId, completions).collectLatest {
+                    files = it
+                    fileLoading = false
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = "文件读取失败：${failure.localizedMessage ?: "请重试"}"
+            } finally {
                 fileLoading = false
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = "文件读取失败：${failure.localizedMessage ?: "请重试"}"
-        } finally {
-            fileLoading = false
         }
     }
 
-    val records = runs.map { it.run }
+    val records = remember(runs) { runs.map { it.run } }
     val activeRun = records.firstOrNull { it.status == AgentMetricStatus.RUNNING }
-    val visibleRecords = records.filter { record ->
-        selectedWindow?.let { record.startedAt >= it.first && record.startedAt < it.second } ?: true
+    val visibleRecords = remember(records, selectedWindow) {
+        selectedWindow?.let { window -> records.filter { it.startedAt in window.first until window.second } } ?: records
     }
-    val models = runs.flatMap(::metricScopedModels)
-    val metricsByRun = models.groupBy(MetricModel::recordId).mapValues { (_, values) -> values.map { it.metrics } }
-    val usages = records.flatMap { metricsByRun[it.recordId].orEmpty().ifEmpty { listOf(it.metrics) } }
+    val models = remember(runs) { runs.flatMap(::metricScopedModels) }
+    val metricsByRun = remember(models) { models.groupBy(MetricModel::recordId) { it.metrics } }
+    val usages = remember(records, metricsByRun) {
+        records.flatMap { metricsByRun[it.recordId].orEmpty().ifEmpty { listOf(it.metrics) } }
+    }
     val kpiSummary = remember(records, usages) { buildUnifiedKpiSummary(records, usages) }
-    val timeline = adaptiveMetricTimeline(records, metricsByRun)
-    val inputs = files.filter { it.input }
-    val outputs = files.filterNot { it.input }
+    val timeline = remember(records, metricsByRun) { adaptiveMetricTimeline(records, metricsByRun) }
+    val (inputs, outputs) = remember(files) { files.partition { it.input } }
 
-    val pluginRecords = remember(pluginRevision, miniAppFacade) {
-        miniAppFacade.listAllRecords().filter { it.manifest.primaryEntryPage() != null }
+    val inventory = if (tab == 1) LocalPlugin2UiSnapshot.current else null
+    val pluginRecords = remember(inventory) {
+        inventory?.records.orEmpty().filter { it.manifest.primaryEntryPage() != null }
     }
-    val safeMode = remember(pluginRevision, miniAppFacade) { miniAppFacade.isSafeMode() }
+    val safeMode = inventory?.safeMode ?: true
+    LaunchedEffect(context, tab) {
+        if (tab == 1) pinnedIds = withContext(Dispatchers.IO) { readPinnedMiniAppIds(context) }
+    }
     val launcherTiles = remember(pluginRecords, pinnedIds, safeMode) {
         val mapped = pluginRecords.map { rec ->
             MiniAppLauncherTile(
@@ -380,14 +389,9 @@ internal fun ConversationInsightsScreen(
                 val inputTokens = metricKnownSum(usages, ::metricReportedInput)
                 val outputTokens = metricKnownSum(usages) { it.billableOutputTokens ?: it.outputTokens }
                 val cacheRate = metricCacheHitRate(usages)?.let { "%.0f%%".format(it) } ?: "—"
-                val timedOutputs = records.mapNotNull { run ->
-                    if (run.durationMs <= 0L) null
-                    else metricKnownSum(metricsByRun[run.recordId] ?: listOf(run.metrics)) {
-                        it.billableOutputTokens ?: it.outputTokens
-                    }?.let { it to run.durationMs }
-                }
-                val speedText = if (timedOutputs.isEmpty()) "—" else "%.1f tok/s".format(
-                    timedOutputs.sumOf { it.first } * 1000.0 / timedOutputs.sumOf { it.second },
+                val outputWindowMs = requestTimings.sumOf { it.outputWindowMs }
+                val speedText = if (outputWindowMs <= 0L) "—" else "%.1f tok/s".format(
+                    requestTimings.sumOf { it.timedOutputTokens } * 1000.0 / outputWindowMs,
                 )
                 val latestContext = records.firstOrNull { it.metrics.contextTokens != null }
                     ?.metrics?.contextTokens?.toLong()?.let(::compactMetric) ?: "—"

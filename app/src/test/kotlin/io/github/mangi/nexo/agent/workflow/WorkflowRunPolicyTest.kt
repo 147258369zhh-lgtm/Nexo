@@ -202,7 +202,7 @@ class WorkflowRunPolicyTest {
         state = state.copy(goal = goal.copy(state = GoalState.RUNNING))
         p.activateGoal(id, goal.revision)
         assertNull(policy(RunMode.CHAT).nextInstruction())
-        assertTrue(p.recordNudgeCheck())
+        assertFalse(p.recordNudgeCheck())
         assertFalse(p.recordNudgeCheck())
         p.observe(result("found"))
         assertTrue(p.recordNudgeCheck())

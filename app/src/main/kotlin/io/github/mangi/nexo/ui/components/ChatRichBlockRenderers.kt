@@ -57,37 +57,13 @@ internal fun classifyRichCodeBlock(language: String?, code: String): ChatRichBlo
     }
 }
 
-/** Formats per-reply duration and average generation speed (e.g. `3.2s · 46.8 tok/s`). */
-internal fun formatReplyMetrics(durationMs: Long?, tokensPerSec: Double?): String? {
-    val dur = durationMs?.takeIf { it > 0L } ?: return null
-    val durationText = if (dur >= 60_000L) {
-        val mins = dur / 60_000L
-        val secs = (dur % 60_000L) / 1000L
-        "${mins}m ${secs}s"
-    } else {
-        String.format(Locale.US, "%.1fs", dur / 1000.0)
-    }
-    val speed = tokensPerSec?.takeIf { it.isFinite() && it > 0.0 }
-    return if (speed != null) {
-        "$durationText · ${String.format(Locale.US, "%.1f", speed)} tok/s"
-    } else {
-        durationText
-    }
-}
+internal fun formatReplyMetrics(tokensPerSec: Double?): String? =
+    tokensPerSec?.takeIf { it.isFinite() && it > 0.0 }
+        ?.let { String.format(Locale.US, "%.1f tok/s", it) }
 
 @Composable
 internal fun AssistantReplyMetricsBadge(message: AgentMessageUi, modifier: Modifier = Modifier) {
-    val label = remember(
-        message.upstreamRoute,
-        message.modelName,
-        message.durationMs,
-        message.firstTextMs,
-        message.usage?.outputTokens,
-    ) {
-        val route = (message.upstreamRoute ?: message.modelName)?.trim()?.takeIf { it.isNotBlank() }
-        val metrics = formatReplyMetrics(message.durationMs, message.tokensPerSec)
-        listOfNotNull(route, metrics).joinToString(" · ").takeIf { it.isNotBlank() }
-    } ?: return
+    val label = remember(message.tokensPerSec) { formatReplyMetrics(message.tokensPerSec) } ?: return
     NexoSingleLineText(
         text = label,
         style = MiuixTheme.textStyles.footnote2.copy(

@@ -31,4 +31,6 @@
     <string name="vd_intervention_captcha">需要完成验证</string>
     <string name="vd_intervention_payment">需要确认支付</string>
     <string name="vd_intervention_login">需要登录账号</string>
+    <string name="vd_overlay_paused">虚拟屏控制窗无法打开，任务已暂停</string>
+    <string name="vd_overlay_stop_requested">虚拟屏控制窗无法打开，已请求停止任务</string>
 </resources>

@@ -17,10 +17,10 @@
   <string name="settings_virtual_display_failed">上次画布会话意外停止</string>
   <string name="overlay_virtual_canvas_auto">后台画布</string>
   <string name="overlay_virtual_canvas_takeover">手动接管中</string>
-  <string name="overlay_virtual_takeover">接管</string>
+  <string name="overlay_virtual_takeover">全屏接管</string>
   <string name="overlay_virtual_continue">继续</string>
   <string name="overlay_virtual_fullscreen">全屏</string>
-  <string name="overlay_virtual_collapse">收起画板</string>
+  <string name="overlay_virtual_collapse">最小化</string>
   <string name="overlay_virtual_focus_unverified">显示标记已请求焦点，设备实际焦点未验证</string>
   <string name="overlay_virtual_focus_not_requested">兼容模式：未请求焦点标记</string>
   <string name="overlay_virtual_capture_only">仅取景模式：未请求交互焦点</string>
@@ -133,6 +133,8 @@
   <string name="meeting_rooms_empty_summary">创建房间、指定主持人，然后邀请一个或多个 Agent。</string>
   <string name="meeting_room_settings_summary">由主持人协调的多 Agent 工作空间</string>
   <string name="meeting_room_create">创建会议室</string>
+  <string name="meeting_room_create_confirm">创建</string>
+  <string name="meeting_room_options_failed">会议选项加载失败</string>
   <string name="meeting_room_creating">正在创建…</string>
   <string name="meeting_room_loading">正在载入会议室…</string>
   <string name="meeting_room_name">会议室名称</string>
@@ -145,7 +147,7 @@
   <string name="meeting_room_model_auto_summary">使用 Agent 已配置的模型，并在不可用时自动回退。</string>
   <string name="meeting_room_change_model">更改</string>
   <string name="meeting_room_choose_model">为 @%1$s 选择模型</string>
-  <string name="meeting_room_no_models">尚未配置启用的模型。会议室可以创建，但需配置模型后才能运行。</string>
+  <string name="meeting_room_no_models">本机角色需要可用模型，请先配置提供商。</string>
   <string name="meeting_room_invalid_draft">请输入名称、选择主持人，并至少选择一位参与者。</string>
   <string name="meeting_room_create_failed">创建会议室失败。</string>
   <string name="meeting_room_row_summary">主持人：%1$s · %2$d 位参与者 · %3$s</string>
@@ -424,6 +426,9 @@
   <string name="tool_list_directory">列出目录</string>
   <string name="system_notice_stopped">已停止</string>
   <string name="system_notice_empty_result">运行已完成，但没有返回文字。</string>
+  <string name="system_notice_approval_waiting">等待你的确认 · 已挂起</string>
+  <string name="system_notice_approval_review">去审批</string>
+  <string name="system_notice_approval_inactive">此审批已不在待处理列表中</string>
   <string name="system_notice_runtime_failed">任务未能完成</string>
   <string name="conversation_persistence_failed">无法保存对话，请重试</string>
   <string name="system_notice_interrupted">任务已中断。已保留部分输出，未自动重试尚未完成的操作。</string>
@@ -1682,7 +1687,7 @@
   <string name="project_untitled_meeting">未命名会议室</string>
   <string name="project_untitled_conversation">未命名会话</string>
   <string name="project_add_conversation">加入项目</string>
-  <string name="project_no_active_projects">暂无可用项目，请先在设置中创建。</string>
+  <string name="project_no_active_projects">暂无可用项目。</string>
   <string name="project_current">当前所属项目</string>
   <string name="project_move_confirmation">将此会话从“%1$s”移动到“%2$s”？</string>
   <string name="project_bind_confirmation">将此会话加入“%1$s”？</string>

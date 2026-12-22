@@ -9,7 +9,6 @@ import io.github.mangi.nexo.ui.model.AgentMessageUi
 import io.github.mangi.nexo.ui.model.SystemNoticeCode
 import io.github.mangi.nexo.ui.model.SystemNoticeMessageUi
 import io.github.mangi.nexo.ui.model.ThinkingMessageUi
-import io.github.mangi.nexo.ui.model.TokenUsageUi
 import io.github.mangi.nexo.ui.model.TailOverlayList
 import io.github.mangi.nexo.ui.model.ToolActivityMessageUi
 import io.github.mangi.nexo.ui.model.ToolActivityStatusUi
@@ -783,22 +782,20 @@ class AgentRunMessageProjectorTest {
             AgentEvent.AssistantBlockEnd(1, AgentEvent.AssistantBlockKind.TEXT, 0, contentChars = 4),
             messages,
         )
-        messages = projector.applyEvent(
-            runId,
-            AgentEvent.UsageReceived(1, AgentTokenUsage(100, 20, 120, null, null)),
-            messages,
-        )
+        messages = projector.applyEvent(runId, AgentEvent.UsageReceived(
+            1, AgentTokenUsage(100, 20, 120, null, null), generationTokensPerSecond = 50.0,
+        ), messages)
         now = 5_000L
         messages = projector.applyEvent(runId, AgentEvent.RunFinished(1, 4), messages)
 
         val reply = messages.filterIsInstance<AgentMessageUi>().single()
         assertEquals(3_200L, reply.durationMs)
         assertEquals(800L, reply.firstTextMs)
-        // Decode duration = 3200 - 800 = 2400ms -> 120 / 2.4 = 50.0 tok/s
         assertEquals(50.0, reply.tokensPerSec!!, 0.05)
-
-        // When firstTextMs leaves < 200ms decode tail, falls back to total durationMs to avoid spikes.
-        val shortTail = reply.copy(durationMs = 2_000L, firstTextMs = 1_950L, usage = TokenUsageUi(outputTokens = 40))
-        assertEquals(20.0, shortTail.tokensPerSec!!, 0.05)
+        val shortTail = reply.copy(durationMs = 2_000L, firstTextMs = 1_950L)
+        assertEquals(50.0, shortTail.tokensPerSec!!, 0.05)
+        assertEquals(null, shortTail.copy(tokensPerSec = null).tokensPerSec)
+        val sparse = projector.applyEvent(runId, AgentEvent.UsageReceived(1, AgentTokenUsage(inputTokens = 40)), messages)
+        assertEquals(50.0, sparse.filterIsInstance<AgentMessageUi>().single().tokensPerSec!!, 0.05)
     }
 }

@@ -560,6 +560,12 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						continue
 					}
 					release, inFlightNow := cnPoolAcquire(rec)
+					if release == nil {
+						return cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded"), nil
+					}
+					stopRelease := context.AfterFunc(req.Context(), release)
+					originalRelease := release
+					release = func() { stopRelease(); originalRelease() }
 					a, err := refreshNexoWBAuth(req.Context(), site, a, rec.User, false)
 					if err != nil {
 						release()
@@ -615,7 +621,7 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						return cnAuthRefreshResult(req.Context(), failure == nil && next.Access != "" && next.Access != a.Access)
 					}
 					if res.StatusCode >= 400 {
-						if cnShouldCoolDown(res.StatusCode) {
+						if (cnShouldCoolDown(res.StatusCode) || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusPaymentRequired) && res.Header.Get("X-Nexo-Local-Error") == "" {
 							rawErr, _ := io.ReadAll(io.LimitReader(res.Body, 512<<10))
 							res.Body.Close()
 							if WBRestricted(res.StatusCode, rawErr) {
@@ -627,6 +633,7 @@ func buildNexoWorkBuddyProvider(agent string, records []nexoCNRecord) Provider {
 						release()
 						return cnWrapResponseWithPool(res, nil, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
+					cnPoolMarkSuccess(rec)
 					cnPoolRememberSticky(req.Context(), site.id, rec)
 					return cnWrapResponseWithPool(res, release, site.id, rec, reqModel, fallbackReason, inFlightNow), nil
 				}

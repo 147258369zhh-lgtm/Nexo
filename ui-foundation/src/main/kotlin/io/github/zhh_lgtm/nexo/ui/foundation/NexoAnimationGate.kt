@@ -7,6 +7,12 @@ import android.os.SystemClock
 import android.view.View
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -19,16 +25,73 @@ import androidx.compose.ui.unit.Velocity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.rememberLifecycleOwner
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal class MotionGate {
+internal class MotionGate(
+    private val parent: MotionGate? = null,
+    private val pageActive: State<Boolean>? = null,
+) {
     val blockers = mutableStateMapOf<Any, Boolean>()
-    val blocked: Boolean get() = blockers.values.any { it }
+    val blocked: Boolean by derivedStateOf {
+        pageActive?.value == false || parent?.blocked == true || blockers.isNotEmpty()
+    }
+}
+
+private val LocalGlassQuality = staticCompositionLocalOf<androidx.compose.runtime.State<Float>?> { null }
+
+/** One shared transition per page, read only by draw/effect lambdas. */
+@Composable
+fun rememberGlassQuality(): State<Float> =
+    LocalGlassQuality.current ?: rememberUpdatedState(if (nexoRenderingActive()) 1f else 0f)
+
+@Composable
+private fun pageGlassQuality(gate: MotionGate, active: Boolean): State<Float> {
+    val quality = remember(gate) {
+        androidx.compose.animation.core.Animatable(if (gate.blocked) 0f else 1f)
+    }
+    LaunchedEffect(gate, active) {
+        snapshotFlow { gate.blocked }.collectLatest { blocked ->
+            if (!active) quality.snapTo(0f)
+            else quality.animateTo(
+                if (blocked) 0f else 1f,
+                animationSpec = androidx.compose.animation.core.tween(if (blocked) 64 else 160),
+            )
+        }
+    }
+    return quality.asState()
 }
 
 private val LocalMotionGate = staticCompositionLocalOf<MotionGate?> { null }
+
+internal fun pageMotionActive(state: Lifecycle.State, transitioning: Boolean): Boolean =
+    state == Lifecycle.State.RESUMED || (state == Lifecycle.State.STARTED && transitioning)
+
+/** Keep the entry composed and its remembered state intact while covered. */
+@Composable
+fun NexoPageMotionScope(transitioning: Boolean, content: @Composable () -> Unit) {
+    val entry = LocalLifecycleOwner.current
+    val state by entry.lifecycle.currentStateFlow.collectAsState()
+    val active = pageMotionActive(state, transitioning)
+    val host = LocalMotionGate.current
+    val pageActive = rememberUpdatedState(active && (host != null || rememberMotionEnvironmentActive()))
+    val gate = remember(host, entry) { MotionGate(host, pageActive) }
+
+    // Pause STARTED UI collectors without changing the navigation owner or its ViewModel scope.
+    val renderingOwner = rememberLifecycleOwner(
+        maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
+        parent = entry,
+    )
+    CompositionLocalProvider(
+        LocalMotionGate provides gate,
+        LocalGlassQuality provides pageGlassQuality(gate, active),
+        LocalLifecycleOwner provides renderingOwner,
+        content = content,
+    )
+}
 
 /** Shares window, lifecycle and motion state across all renderers in the host. */
 @Composable
@@ -66,8 +129,26 @@ fun NexoMotionHost(content: @Composable () -> Unit) {
     val environmentActive = rememberMotionEnvironmentActive()
     CompositionLocalProvider(LocalMotionGate provides gate) {
         ReportNexoMotionBlock(!environmentActive)
+        BlockMotionDuringImeTransition()
         Box(Modifier.nestedScroll(connection)) { content() }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BlockMotionDuringImeTransition() {
+    val source = WindowInsets.imeAnimationSource
+    val target = WindowInsets.imeAnimationTarget
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    // Only publish transitions, never the animated inset at every pixel.
+    val transitioning by remember(source, target, ime, density) {
+        derivedStateOf {
+            val end = target.getBottom(density)
+            source.getBottom(density) != end && ime.getBottom(density) != end
+        }
+    }
+    ReportNexoMotionBlock(transitioning)
 }
 
 /** Read inside the effect builder to skip the lens without rebuilding any surfaces. */

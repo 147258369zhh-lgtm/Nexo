@@ -101,7 +101,7 @@ class SubagentDurableExecutionTest {
                     val selected = mutableSetOf<String>()
                     return gateway.execute(request, io.github.mangi.nexo.data.model.ModelPool.SUBAGENT, false,
                         { runController.preferredAlternates }, {},
-                        { it.takeIf { candidate -> selected.add(candidate.config.model) } }, {}, {}, onEvent,
+                        { it.takeIf { candidate -> selected.add(candidate.config.model) } }, { _, _ -> }, {}, onEvent,
                     ) { actual, emit ->
                         attempts += actual.config.model
                         emit(ProviderEvent.RequestStarted)

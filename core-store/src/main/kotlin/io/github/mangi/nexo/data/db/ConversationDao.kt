@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 
+data class UserAttachmentRow(val id: String, val content: String, val images: String)
+
 @Dao
 interface ConversationDao : ChunkedTextDao {
     @Query("SELECT m.id, COALESCE((SELECT substr(content, 1, 160) FROM agent_text_chunks WHERE owner_table = 'conversation_messages' AND owner_id = m.id AND field = 'content' AND chunk_index = 0), substr(m.content, 1, 160)) AS label FROM conversation_messages m WHERE conversation_id = :id AND type = 'user' ORDER BY sort_index")
@@ -223,6 +225,19 @@ interface ConversationDao : ChunkedTextDao {
 
     @Query("SELECT * FROM conversation_messages WHERE conversation_id = :conversationId ORDER BY sort_index ASC LIMIT :limit OFFSET :offset")
     suspend fun messageRowsPage(conversationId: String, limit: Int, offset: Int): List<ConversationMessageEntity>
+
+    @Query("SELECT id, content, images_json AS images FROM conversation_messages " +
+        "WHERE conversation_id = :conversationId AND type = 'user' ORDER BY sort_index ASC LIMIT :limit OFFSET :offset")
+    suspend fun userAttachmentRows(conversationId: String, limit: Int, offset: Int): List<UserAttachmentRow>
+
+    @Transaction
+    suspend fun userAttachmentPage(conversationId: String, limit: Int, offset: Int): List<UserAttachmentRow> =
+        userAttachmentRows(conversationId, limit, offset).map { row ->
+            row.copy(
+                content = restoreText("conversation_messages", row.id, "content", row.content),
+                images = restoreText("conversation_messages", row.id, "images", row.images),
+            )
+        }
 
     @Query("SELECT COUNT(*) FROM conversation_messages WHERE conversation_id = :conversationId AND type = 'user'")
     fun userMessageChanges(conversationId: String): kotlinx.coroutines.flow.Flow<Int>

@@ -34,6 +34,21 @@ class CliCommandHandlersTest {
     }
 
     @Test
+    fun notificationListUsesHistoryWithoutPosting() = runBlocking {
+        var posted = false
+        val handler = NotifyCliBridgeHandler(listNotifications = { request ->
+            assertEquals("list", request.action)
+            io.github.zhh_lgtm.nexo.kernel.api.CliBridgeResponse.ok("{\"notifications\":[]}")
+        }) { _, _ -> posted = true; true }
+        val result = handler.handle(CliBridgeRequest("notify", "list"))
+        assertTrue(result.ok)
+        assertFalse(posted)
+        assertEquals("search_notification_history", CliCommandBoundary.tool(CliBridgeRequest("notify", "list")))
+        assertEquals(io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity.PRIVATE_READ_ONLY,
+            handler.commands().first { it.action == "list" }.dataSensitivity)
+    }
+
+    @Test
     fun embeddingChecksActualBytesBeforeDispatchingEvenIfLengthIsStale() = runBlocking {
         val path = Files.createTempFile("cli-embed-test", ".txt")
         val file = object : java.io.File(path.toString()) {

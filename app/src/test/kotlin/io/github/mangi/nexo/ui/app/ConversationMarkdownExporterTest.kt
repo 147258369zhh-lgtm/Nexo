@@ -38,6 +38,7 @@ class ConversationMarkdownExporterTest {
         noticeModelRetry = "Retrying",
         noticeRuntimeFailed = "Runtime failed",
         noticeInterrupted = "Interrupted",
+        noticeApprovalWaiting = "Waiting for approval",
     )
 
     @Test
@@ -170,6 +171,15 @@ class ConversationMarkdownExporterTest {
         assertTrue(result.contains("> Tool: observe_screen (Failed)"))
         assertTrue(result.contains("> Tool: tap_element (Result unknown)"))
         assertTrue(result.contains("> Arguments: 确定"))
+    }
+
+    @Test
+    fun approvalExportOnlyIncludesLocalizedStatus() {
+        val notice = SystemNoticeMessageUi("assistant-run-approval", SystemNoticeCode.ApprovalWaiting, approvalId = "pending-call-id")
+        val markdown = ConversationMarkdownExporter.export("Chat", listOf(notice), labels)
+        assertTrue(markdown.contains("Waiting for approval"))
+        assertFalse(markdown.contains("pending-call-id"))
+        assertFalse(markdown.contains("waiting_for_approval"))
     }
 
     @Test

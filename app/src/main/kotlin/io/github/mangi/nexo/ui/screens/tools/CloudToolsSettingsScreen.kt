@@ -47,7 +47,7 @@ import io.github.mangi.nexo.ui.components.StatusWarning
 import io.github.mangi.nexo.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoTextField as TextField
@@ -169,7 +169,7 @@ internal fun CloudToolsSettingsScreen(
                         },
                     )
                 } else Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                    InfiniteProgressIndicator(size = 24.dp)
+                    NexoPageLoadingIndicator(size = 24.dp)
                 }
             }
             return@MiuixScaffoldPage

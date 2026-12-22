@@ -863,6 +863,26 @@ class MemoryAutomationTest {
         return requireNotNull(db.memoryDao().entry(proposed.id))
     }
 
+    @Test fun personalSummaryIsPersistedGloballyFromMultilineIntroduction() = runBlocking {
+        val text = "我叫小明\n平时主要写 Android Kotlin，喜欢简洁回答"
+        val turn = requireNotNull(MemoryJobQueue.prepare(text, null))
+        val keys = listOf("global", "conversation:personal")
+        val job = MemoryJobQueue.enqueue(null, "personal", MemoryJobQueue.TRUSTED_USER_SOURCE_PREFIX + "personal",
+            keys.joinToString(","), turn, now)
+        val working = MemoryJobQueue.start(job, now + 1)
+        db.memoryDao().insertJob(working)
+        val raw = """{"decisions":[{"action":"ADD","scope":"current","topic":"个人背景",
+            "content":"用户叫小明，主要写 Kotlin，偏好简洁回答","evidence":"我叫小明，平时主要写 Android Kotlin 喜欢简洁回答"}]}"""
+        val decisions = MemoryExtractionPrompts.parseGrounded(raw, text, emptyList())
+        db.withTransaction {
+            MemoryDecisionWriter.commitExtractionInTx(db, db.memoryDao(), repository, job, working, decisions,
+                MemoryAutomationSettings(captureDecisions = true), keys, emptyMap(), emptyList())
+        }
+        val entry = repository.active(listOf(AgentMemoryScope.GLOBAL)).single()
+        assertEquals("global", entry.scope)
+        assertEquals("用户叫小明，主要写 Kotlin，偏好简洁回答", entry.content)
+    }
+
     @Test fun extractionCommitsOnlyGroundedUserStatements() = runBlocking {
         val dao = db.memoryDao()
         val first = "我平时开发主要用 Kotlin 和 Compose"

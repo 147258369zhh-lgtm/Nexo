@@ -54,7 +54,7 @@ abstract class LocalTextProvider<C : ModelCallControl>(
     ): ProviderResponse = prepare(request, runController, onEvent) { messages, exposedTools ->
         val config = request.effectiveConfig
         val startedElapsedMs = elapsedRealtime()
-        val bridge = LocalModelEventStreamBridge(exposedTools, onEvent)
+        val bridge = LocalModelEventStreamBridge(exposedTools, onEvent, nowMs = ::elapsedRealtime)
         val result = try {
             infer(request, messages, runController, bridge::accept)
         } catch (failure: Throwable) {
@@ -70,7 +70,12 @@ abstract class LocalTextProvider<C : ModelCallControl>(
             throw failure
         }
         runController.throwIfCancelled()
-        val decoded = LocalTextToolProtocol.decode(result.text, exposedTools)
+        var decoded = LocalTextToolProtocol.decode(result.text, exposedTools)
+        if (decoded.visibleText.isBlank() && decoded.calls.isEmpty() &&
+            decoded.reasoningText.isNotBlank() && result.finishReason == "length"
+        ) {
+            decoded = decoded.copy(visibleText = "模型在思考时达到输出长度限制，请提高输出长度后重试。")
+        }
         if (decoded.visibleText.isBlank() && decoded.calls.isEmpty()) {
             throw AgentModelFailure.stream(JSONObject().put("message", emptyResponse), emptyResponse)
         }

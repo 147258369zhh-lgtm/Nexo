@@ -75,7 +75,10 @@ class UbuntuSharedRootfsAndLegacyFallbackTest {
         )
         assertTrue(directProot.contains("libproot_exec.so"))
         assertTrue(directProot.contains("VIRTUAL_ENV=/opt/nexo/venv"))
-        assertTrue(directProot.contains("NEXO_CLI_TOKEN=secret-tok"))
+        assertFalse("Credentials must never enter argv", directProot.contains("secret-tok"))
+        assertTrue(directProot.contains("IFS= read -r NEXO_CLI_TOKEN"))
+        assertTrue(directProot.contains("export NEXO_CLI_TOKEN"))
+        assertTrue(directProot.contains("exec 3<&0"))
     }
 
     @Suppress("DEPRECATION")

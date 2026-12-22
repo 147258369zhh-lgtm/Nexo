@@ -79,7 +79,7 @@ import io.github.mangi.nexo.ui.components.StatusError
 import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.components.NexoStatusPill
 import io.github.mangi.nexo.ui.components.NexoStatusTone
-import io.github.mangi.nexo.ui.layout.horizontalCutoutPadding
+import io.github.zhh_lgtm.nexo.ui.foundation.horizontalCutoutPadding
 import io.github.mangi.nexo.ui.navigation.NewProviderType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -466,6 +466,7 @@ private fun ProviderConfigTab(
     var testStatus by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showPublicEnableDialog by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
     var creationCommitted by remember { mutableStateOf(false) }
     val connectionListState = rememberLazyListState()
@@ -542,7 +543,8 @@ private fun ProviderConfigTab(
                             title = if (GeminiEndpointMode.isVertex(draft.endpointMode))
                                 "测试草稿连接（可能计费）" else "测试草稿目录",
                             summary = testStatus,
-                            enabled = !isWorking && !loginState.isBusy,
+                            enabled = !isWorking && !loginState.isBusy &&
+                                (!io.github.mangi.nexo.data.provider.PublicModelChannels.isPublic(provider.id) || provider.isEnabled),
                             onClick = {
                                 val validationError = validateProviderDraft(context, draft)
                                 if (validationError != null) {
@@ -583,7 +585,11 @@ private fun ProviderConfigTab(
                         SwitchPreference(
                             title = stringResource(R.string.ui_enable_this_provider_683a76),
                             checked = draft.isEnabled,
-                            onCheckedChange = { onDraftChange(draft.copy(isEnabled = it)) },
+                            onCheckedChange = {
+                                if (it && !provider.isEnabled && io.github.mangi.nexo.data.provider.PublicModelChannels.isPublic(provider.id)) {
+                                    showPublicEnableDialog = true
+                                } else onDraftChange(draft.copy(isEnabled = it))
+                            },
                             enabled = !isWorking && !loginState.isBusy,
                         )
                     }
@@ -646,10 +652,22 @@ private fun ProviderConfigTab(
                                         creationCommitted = true
                                         onCreated(added.id)
                                     } else {
-                                        io.github.mangi.nexo.data.repository.ProviderSettingsService(context).save(built, provider)
+                                        val saved = io.github.mangi.nexo.data.repository.ProviderSettingsService(context).save(built, provider)
                                         RuntimeConfigRepository.syncToRemotePreferences(
                                             NexoApp.serviceInstance
                                         )
+                                        if (!provider.isEnabled && built.isEnabled &&
+                                            io.github.mangi.nexo.data.provider.PublicModelChannels.isPublic(provider.id)) {
+                                            try {
+                                                val catalog = RemoteModelFetcher.fetchCatalog(saved).getOrThrow()
+                                                io.github.mangi.nexo.data.repository.ModelRepository.addDiscoveredCatalog(catalog)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                status = "已启用，模型目录拉取失败：${failure.message ?: "请重试"}"
+                                                return@launch
+                                            }
+                                        }
                                         status = when {
                                             !built.isEnabled -> context.getString(R.string.page_saved_provider_not_enabled_7afa54)
                                             else -> context.getString(R.string.capability_provider_saved)
@@ -705,6 +723,18 @@ private fun ProviderConfigTab(
                 MiuixPageBottomSpacer()
             }
         }
+    }
+
+    if (showPublicEnableDialog) {
+        io.github.zhh_lgtm.nexo.ui.providers.PublicChannelConfirmation(
+            provider.name,
+            onDismiss = { showPublicEnableDialog = false },
+            onConfirm = {
+                showPublicEnableDialog = false
+                onDraftChange(draft.copy(isEnabled = true))
+            },
+            enabling = true,
+        )
     }
 
     if (showDeleteDialog) {

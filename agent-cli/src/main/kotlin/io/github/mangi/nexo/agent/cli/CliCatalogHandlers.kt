@@ -12,6 +12,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRegistry
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeRequest
 import io.github.zhh_lgtm.nexo.kernel.api.CliBridgeResponse
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
+import io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -152,15 +153,21 @@ class ArtifactCliBridgeHandler(
 }
 
 class NotifyCliBridgeHandler(
+    private val listNotifications: (suspend (CliBridgeRequest) -> CliBridgeResponse)? = null,
     private val notifier: (title: String, body: String) -> Boolean,
 ) : CliBridgeHandler {
     override val namespace: String = "notify"
 
     override fun commands(): List<CliBridgeCommand> = listOf(
         CliBridgeCommand("notify", "send", "Post a local Android notification from CLI", EffectClass.REVERSIBLE_WRITE),
+        CliBridgeCommand("notify", "list", "Search recent notification history", dataSensitivity = DataSensitivity.PRIVATE_READ_ONLY),
     )
 
     override suspend fun handle(request: CliBridgeRequest): CliBridgeResponse {
+        if (request.action == "list") {
+            return listNotifications?.invoke(request)
+                ?: CliBridgeResponse.error("NOTIFICATION_HISTORY_UNAVAILABLE", "Notification history is unavailable")
+        }
         val title = request.args["title"] ?: request.positional.getOrNull(0).orEmpty()
         val body = request.args["body"] ?: request.positional.drop(1).joinToString(" ").trim()
         if (title.isBlank()) {

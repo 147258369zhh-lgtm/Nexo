@@ -6,7 +6,7 @@
     <string name="linux_environment_tools_ready">Base tools ready; install extension tools as needed</string>
     <string name="linux_environment_shared_folders_summary">Mount Android directories in the Linux environment</string>
     <string name="linux_distribution_ubuntu">Ubuntu 24.04 LTS</string>
-    <string name="linux_distribution_ubuntu_summary">Ubuntu 24.04 LTS (Noble) shared Chroot/PRoot rootfs with full APT repos, uv, Node.js, C.UTF-8, and nexo CLI</string>
+    <string name="linux_distribution_ubuntu_summary">Ubuntu 24.04 LTS (Noble) with common CLI tools</string>
     <string name="linux_ubuntu_already_ready">The Ubuntu 24.04 LTS environment is already ready</string>
     <string name="linux_ubuntu_base_install_complete">Ubuntu %1$s base environment installed</string>
     <string name="linux_ubuntu_install_complete">Ubuntu %1$s base tools and runtime ready</string>

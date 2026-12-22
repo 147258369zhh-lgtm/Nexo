@@ -27,15 +27,15 @@ internal suspend fun ProjectRepository.prepareDevelopment(context: Context, proj
     withContext(Dispatchers.IO) {
         val workspace = checkNotNull(ProjectWorkspaceRepository.forRun(context, project.id, "setup"))
         workspace.ensurePrepared()
-        if (project.source == "APP_WORKSPACE") {
+        // Local projects can use files without a terminal. Git init is available in the workbench.
+        if (project.source == "APP_WORKSPACE" && project.providerId == "github") {
             val root = java.io.File(workspace.binding.hostPath)
             val git = java.io.File(root, ".git")
             if (!git.isDirectory || !java.io.File(git, "HEAD").isFile) {
                 val session = runProjectGit(context, workspace) {
                     AgentRuntimePolicy.permissions(Prefs.localAgentPreferences()).terminalTools
                 }
-                if (project.providerId == "github") session.perform("clone", project.rootDisplayName)
-                else session.perform("init")
+                session.perform("clone", project.rootDisplayName)
             }
         }
     }

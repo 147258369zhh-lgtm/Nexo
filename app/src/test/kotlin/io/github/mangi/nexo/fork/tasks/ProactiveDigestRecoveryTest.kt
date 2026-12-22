@@ -111,7 +111,14 @@ class ProactiveDigestRecoveryTest {
                 actionType = ProactiveActions.ACTION_OPEN_DIGEST, createdAt = index.toLong(),
             ))
         }
-        assertEquals(60, ProactiveProposalRepository(context).observeDigestHistory().first().size)
+        val history = ProactiveProposalRepository(context)
+        assertEquals(60, history.observeDigestHistory().first().size)
+        assertEquals("history-56", history.observeDigestHistory(1, 3).first().single().id)
+        assertEquals(59, history.digestHistoryCount(listOf("history-59")).first())
+        assertEquals(60, history.digestHistoryCount(emptyList()).first())
+        assertEquals(listOf("history-58", "history-57", "history-56"),
+            history.digestHistoryRows(listOf("history-59"), 3, 0).first().map { it.id })
+        assertEquals(30, history.digestHistoryRows(emptyList(), 500, 30).first().size)
     }
 
     @Test fun inboxReschedulesAfterWritesAndCyclesFromTheDisplayedSnapshot() {

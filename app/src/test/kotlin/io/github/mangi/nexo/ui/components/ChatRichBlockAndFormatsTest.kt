@@ -27,12 +27,11 @@ class ChatRichBlockAndFormatsTest {
     }
 
     @Test
-    fun formatsReplyDurationAndTokenSpeedCleanly() {
-        assertEquals("3.2s · 46.8 tok/s", formatReplyMetrics(3_200L, 46.84))
-        assertEquals("1m 12s · 25.0 tok/s", formatReplyMetrics(72_000L, 25.0))
-        assertEquals("1.5s", formatReplyMetrics(1_500L, null))
-        assertNull(formatReplyMetrics(null, 40.0))
-        assertNull(formatReplyMetrics(0L, 40.0))
+    fun formatsOnlyValidReplySpeed() {
+        assertEquals("46.8 tok/s", formatReplyMetrics(46.84))
+        assertNull(formatReplyMetrics(null))
+        assertNull(formatReplyMetrics(0.0))
+        assertNull(formatReplyMetrics(Double.NaN))
     }
 
     @Test

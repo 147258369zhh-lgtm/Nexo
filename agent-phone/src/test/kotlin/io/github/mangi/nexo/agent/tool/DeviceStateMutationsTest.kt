@@ -93,6 +93,14 @@ class DeviceStateMutationsTest {
     }
 
     @Test
+    fun truncatedBluetoothDumpCannotConfirmState() {
+        val mutations = DeviceStateMutations(context) {
+            BoundedRootCommandExecutor.Result(0, "state: ON\n", "", false, true)
+        }
+        assertNull(mutations.readDeviceState("bluetooth"))
+    }
+
+    @Test
     fun alreadySatisfiedTargetIsVerifiedWithoutClaimingChange() {
         val result = DeviceMutationResult.observed("test", 0, "app_user", true, true, true, true)
         assertTrue(result.getBoolean("ok"))

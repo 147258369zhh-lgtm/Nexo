@@ -139,7 +139,12 @@ class AgentRootControllerTest {
         controller.conversationPaneShowsMeetings = true
         controller.conversationPaneOpen = true
 
+        val inbox = io.github.mangi.nexo.application.approval.PendingApprovalInboxService
+        inbox.openSheet("old")
+        controller.contextBudgetConversationId = "old"
         controller.selectConversation("conv-42")
+        assertFalse(inbox.sheetOpen.value)
+        assertNull(controller.contextBudgetConversationId)
         assertEquals(listOf("conv-42"), selectedIds)
         assertNull(controller.activeMeetingRoomId)
         assertFalse(controller.conversationPaneShowsMeetings)
@@ -151,13 +156,34 @@ class AgentRootControllerTest {
         controller.conversationPaneShowsMeetings = true
         controller.conversationPaneOpen = true
 
+        inbox.openSheet("conv-42")
+        controller.contextBudgetConversationId = "conv-42"
         controller.createConversation()
+        assertNull(controller.contextBudgetConversationId)
+        assertFalse(inbox.sheetOpen.value)
+        assertEquals(io.github.zhh_lgtm.nexo.application.api.WorkflowMode.CHAT, emptyChatState(false).workflowMode)
         assertEquals(1, createdCount)
         assertEquals(2, clearedFocus)
         assertNull(controller.activeMeetingRoomId)
         assertFalse(controller.conversationPaneShowsMeetings)
         assertFalse(controller.conversationPaneOpen)
         assertEquals(listOf(AppRoute.Home), controller.backStack.toList())
+    }
+
+    @Test
+    fun lateMeetingLookupCannotRestoreAnOverlayAfterAConversationSwitch() {
+        for (blank in listOf(true, false)) {
+            val lookup = CompletableDeferred<String?>()
+            val controller = newController(findFirstActiveMeetingRoomId = { lookup.await() })
+            controller.selectHomeMode(showMeetings = true)
+            shadowOf(Looper.getMainLooper()).idle()
+            if (blank) controller.createConversation() else controller.selectConversation("other")
+            lookup.complete(if (blank) null else "stale")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(controller.createMeetingRoomDialogOpen)
+            assertFalse(controller.conversationPaneShowsMeetings)
+            assertNull(controller.activeMeetingRoomId)
+        }
     }
 
     @Test

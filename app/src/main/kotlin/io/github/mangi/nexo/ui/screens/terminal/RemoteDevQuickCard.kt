@@ -248,169 +248,45 @@ internal fun RemoteDevQuickCard(
                     color = colors.onSurfaceVariantSummary,
                 )
             } else {
-                // Subsection 1: SSH Terminal Service
-                NexoHairlineDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        NexoStatusPill(
-                            text = when {
-                                ssh.running -> stringResource(R.string.remote_dev_ssh_running, ssh.port)
-                                ssh.sshPackageMissing -> stringResource(R.string.remote_dev_ssh_not_installed)
-                                else -> "SSH ${stringResource(R.string.remote_dev_stopped)}"
-                            },
-                            tone = when {
-                                ssh.running -> NexoStatusTone.Positive
-                                ssh.sshPackageMissing -> NexoStatusTone.Warning
-                                else -> NexoStatusTone.Neutral
-                            },
-                        )
-                        NexoSingleLineText(
-                            text = snapshot.lanAddress.orEmpty().ifBlank { stringResource(R.string.remote_dev_ssh_section) },
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colors.onSurfaceVariantSummary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        NexoStatusPill(
-                            text = if (ssh.authorizedKeysCount > 0) "已配 ${ssh.authorizedKeysCount} 把公钥" else "需添加公钥",
-                            tone = if (ssh.authorizedKeysCount > 0) NexoStatusTone.Positive else NexoStatusTone.Warning,
-                        )
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (ssh.sshPackageMissing) {
-                            NexoCompactAction(
-                                text = if (installingSsh) "安装中" else "安装 SSH",
-                                icon = NexoIcons.Download,
-                                selected = true,
-                                enabled = actionEnabled,
-                                onClick = ::installSshPackage,
-                            )
-                        } else {
-                            NexoCompactAction(
-                                text = stringResource(if (ssh.running) R.string.remote_dev_ssh_stop else R.string.remote_dev_ssh_start),
-                                icon = NexoIcons.Terminal,
-                                selected = ssh.running,
-                                enabled = actionEnabled,
-                                onClick = { runServiceAction { if (ssh.running) service.stopSsh() else service.startSsh() } },
-                            )
-                        }
-                        NexoCompactAction(
-                            text = "公钥",
-                            icon = NexoIcons.Key,
-                            enabled = !localBusy,
-                            onClick = ::openKeysDialog,
-                        )
-                        NexoCompactAction(
-                            text = stringResource(R.string.remote_dev_copy),
-                            icon = NexoIcons.ContentCopy,
-                            enabled = ssh.sshCommand.isNotBlank(),
-                            onClick = { copyText("SSH", ssh.sshCommand) },
-                        )
-                        NexoCompactAction(
-                            text = stringResource(R.string.remote_dev_copy_vscode),
-                            icon = NexoIcons.Code,
-                            enabled = ssh.vscodeSnippet.isNotBlank(),
-                            onClick = { copyText("VS Code", ssh.vscodeSnippet) },
-                        )
-                    }
-                }
-
-                // Subsection 2: WebDAV File Mount
-                NexoHairlineDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        NexoSingleLineText(
-                            text = stringResource(R.string.remote_dev_webdav_section),
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        NexoStatusPill(
-                            text = if (webDav.running) {
-                                stringResource(R.string.remote_dev_webdav_running, webDav.port)
-                            } else {
-                                stringResource(R.string.remote_dev_stopped)
-                            },
-                            tone = if (webDav.running) NexoStatusTone.Positive else NexoStatusTone.Neutral,
-                        )
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        NexoCompactAction(
-                            text = stringResource(if (webDav.running) R.string.remote_dev_webdav_stop else R.string.remote_dev_webdav_start),
-                            icon = NexoIcons.FolderShared,
-                            selected = webDav.running,
-                            enabled = actionEnabled,
-                            onClick = { runServiceAction { if (webDav.running) service.stopWebDav() else service.startWebDav() } },
-                        )
-                        NexoCompactAction(
-                            text = stringResource(R.string.remote_dev_copy_webdav),
-                            icon = NexoIcons.ContentCopy,
-                            enabled = webDav.running && !webDav.ephemeralPassword.isNullOrBlank(),
-                            onClick = { copyText("WebDAV", webDav.credentialsClipboardText()) },
-                        )
-                    }
-                }
-
-                // Subsection 3: Local Dev Service Ports
                 NexoHairlineDivider()
                 val visiblePorts = remember(snapshot.ports) { selectCompactPorts(snapshot.ports) }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        NexoSingleLineText(
-                            text = stringResource(R.string.remote_dev_ports_section),
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
+                io.github.zhh_lgtm.nexo.ui.terminal.RemoteDevServicesPanel(
+                    sshRunning = ssh.running,
+                    sshPackageMissing = ssh.sshPackageMissing,
+                    installingSsh = installingSsh,
+                    sshPort = ssh.port,
+                    lanAddress = snapshot.lanAddress.orEmpty(),
+                    authorizedKeysCount = ssh.authorizedKeysCount,
+                    canCopySsh = ssh.sshCommand.isNotBlank(),
+                    canCopyVsCode = ssh.vscodeSnippet.isNotBlank(),
+                    webDavRunning = webDav.running,
+                    webDavPort = webDav.port,
+                    canCopyWebDav = webDav.running && !webDav.ephemeralPassword.isNullOrBlank(),
+                    actionEnabled = actionEnabled,
+                    localBusy = localBusy,
+                    ports = visiblePorts.map {
+                        io.github.zhh_lgtm.nexo.ui.terminal.RemoteDevPortRowUi(
+                            port = it.port,
+                            label = it.label,
+                            lanReachable = it.lanReachable,
+                            alive = it.alive,
                         )
-                        if (visiblePorts.isNotEmpty()) {
-                            NexoStatusPill(
-                                text = "${visiblePorts.size}",
-                                tone = NexoStatusTone.Positive,
-                            )
-                        }
-                    }
-                    if (visiblePorts.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.remote_dev_ports_empty_tip),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colors.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            visiblePorts.forEach { portStatus ->
-                                RemoteDevPortItemRow(
-                                    portStatus = portStatus,
-                                    onOpen = { openLocalPortInBrowser(portStatus.port) },
-                                    onCopy = {
-                                        val targetUrl = portStatus.url.ifBlank { "http://127.0.0.1:${portStatus.port}" }
-                                        copyText(":${portStatus.port}", targetUrl)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    portsEmptyTip = stringResource(R.string.remote_dev_ports_empty_tip),
+                    onInstallSsh = ::installSshPackage,
+                    onToggleSsh = { runServiceAction { if (ssh.running) service.stopSsh() else service.startSsh() } },
+                    onOpenKeys = ::openKeysDialog,
+                    onCopySsh = { copyText("SSH", ssh.sshCommand) },
+                    onCopyVsCode = { copyText("VS Code", ssh.vscodeSnippet) },
+                    onToggleWebDav = { runServiceAction { if (webDav.running) service.stopWebDav() else service.startWebDav() } },
+                    onCopyWebDav = { copyText("WebDAV", webDav.credentialsClipboardText()) },
+                    onOpenPort = ::openLocalPortInBrowser,
+                    onCopyPort = { port ->
+                        val found = visiblePorts.firstOrNull { it.port == port }
+                        val targetUrl = found?.url?.takeIf(String::isNotBlank) ?: "http://127.0.0.1:$port"
+                        copyText(":$port", targetUrl)
+                    },
+                )
             }
 
             // Bottom single-line feedback / error slot

@@ -98,3 +98,6 @@ include(":ui-providers")
 include(":ui-automation")
 include(":ui-terminal")
 include(":ui-capabilities")
+
+include(":ui-settings")
+include(":ui-browser")

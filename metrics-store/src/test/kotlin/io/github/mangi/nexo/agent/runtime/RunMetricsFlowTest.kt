@@ -101,6 +101,19 @@ class RunMetricsFlowTest {
         assertEquals("frozen", row.getJSONArray("requests").getJSONObject(0).getJSONObject("price").getString("revision"))
     }
 
+    @Test fun subjectSpeedPairsOnlyMeasuredOutputsWithTheirOwnStreamingTime() = runBlocking(Dispatchers.IO) {
+        val sample = run.requests.single().copy(usage = usage.copy(outputTokens = 60, billableOutputTokens = 75),
+            firstTextMs = 2_000, totalMs = 5_000)
+        val requests = listOf(sample, sample.copy(firstTextMs = null), sample.copy(totalMs = 2_000),
+            sample.copy(status = AgentMetricStatus.FAILED), sample.copy(usage = sample.usage.copy(reasoningTokens = 40)),
+            sample.copy(firstTextMs = 1_000, totalMs = 2_000, usage = usage.copy(outputTokens = 20)))
+            .mapIndexed { index, item -> item.copy(requestId = "root:$index", order = index.toLong()) }
+        dao.saveCheckpoint(run.copy(requests = requests), "owner", "")
+        val summary = queries.subjectRequestTimingSummaries("conversation", "chat-id").first().single()
+        assertEquals(80L, summary.timedOutputTokens)
+        assertEquals(4_000L, summary.outputWindowMs)
+    }
+
     @Test fun separateMeetingAndConversationThenClearOnlyFinished() = runBlocking(Dispatchers.IO) {
         dao.saveCheckpoint(run, "owner", "")
         dao.saveCheckpoint(run.copy(recordId = "second", roomId = "meeting-id", status = AgentMetricStatus.RUNNING), "owner", "")

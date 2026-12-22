@@ -65,28 +65,6 @@ class AgentChatScrollPolicyTest {
     }
 
     @Test
-    fun completedConversationDoesNotJumpToInitialBottom() {
-        assertFalse(
-            shouldRequestInitialBottom(
-                isStreaming = false,
-                keepBottomAnchored = true,
-                isUserDragging = false,
-            )
-        )
-    }
-
-    @Test
-    fun streamingConversationRequestsInitialBottom() {
-        assertTrue(
-            shouldRequestInitialBottom(
-                isStreaming = true,
-                keepBottomAnchored = true,
-                isUserDragging = false,
-            )
-        )
-    }
-
-    @Test
     fun contentGrowthDoesNotDisableBottomFollowing() {
         assertTrue(
             resolveKeepBottomAnchored(
@@ -128,20 +106,22 @@ class AgentChatScrollPolicyTest {
                 bottomItemIndex = 8,
                 sentinelBottom = 1024,
                 viewportEnd = 1000,
+                viewportSize = 800,
                 lastVisibleIndex = 8,
             ),
         )
     }
 
     @Test
-    fun largeAppendRequestsBottomOnlyWhenSentinelLeftTheViewport() {
+    fun nonTailGrowthFollowsSmoothlyWhenSentinelLeavesViewport() {
         assertEquals(
-            BottomFollowDecision(requestIndex = 8),
+            BottomFollowDecision(scrollByPx = 800),
             resolveBottomFollowDecision(
                 enabled = true,
                 bottomItemIndex = 8,
                 sentinelBottom = null,
                 viewportEnd = 1000,
+                viewportSize = 800,
                 lastVisibleIndex = 6,
             ),
         )
@@ -156,6 +136,7 @@ class AgentChatScrollPolicyTest {
                 bottomItemIndex = 8,
                 sentinelBottom = 1100,
                 viewportEnd = 1000,
+                viewportSize = 800,
                 lastVisibleIndex = 8,
             ),
         )

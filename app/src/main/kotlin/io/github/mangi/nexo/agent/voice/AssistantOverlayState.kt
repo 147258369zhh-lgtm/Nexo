@@ -18,6 +18,7 @@ internal sealed interface NexoVoiceStatus {
     data object InputRequest : NexoVoiceStatus
     data object Reasoning : NexoVoiceStatus
     data object Completed : NexoVoiceStatus
+    data object ApprovalWaiting : NexoVoiceStatus
     data class RunningTool(val name: String) : NexoVoiceStatus
     data class Failed(val detail: String?) : NexoVoiceStatus
     data object Stopped : NexoVoiceStatus

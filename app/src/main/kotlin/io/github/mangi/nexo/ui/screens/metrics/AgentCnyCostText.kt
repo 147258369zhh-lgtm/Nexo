@@ -29,6 +29,7 @@ import java.math.RoundingMode
 
 @Composable
 internal fun CnyMetricCostText(models: List<MetricModel>): String? {
+    if (models.isEmpty()) return null
     val context = LocalContext.current.applicationContext
     val exchange = androidx.compose.runtime.remember(context) { RunMetricsActions.exchange(context) }
     val revision by exchange.revision.collectAsStateWithLifecycle()
@@ -48,7 +49,7 @@ internal fun CnyMetricCostText(models: List<MetricModel>): String? {
     }
     // Never retain another selected subject's money while its conversion is loading.
     val loaded = estimate ?: return null
-    if (loaded.first != models || models.isEmpty()) return null
+    if (loaded.first != models) return null
     val result = loaded.second
     return result.amount?.let { cnyAmountText(it) + if (result.complete) "" else " · 部分" }
 }

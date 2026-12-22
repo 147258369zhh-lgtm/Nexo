@@ -133,14 +133,35 @@ class HardRedLineDetectorTest {
         )
         assertEquals(HardRedLine.UNSOLICITED_SOCIAL_MESSAGE, HardRedLineDetector.detect(unsolicitedWeChat))
 
-        val solicitedWeChat = unsolicitedWeChat.copy(explicitUserIntentText = "帮我发微信给张三说晚上七点见面")
+        val solicitedWeChat = unsolicitedWeChat.copy(
+            urlOrRecipient = "张三",
+            explicitUserIntentText = "帮我发微信给张三说晚上七点见面",
+        )
         assertNull(HardRedLineDetector.detect(solicitedWeChat))
+
+        // Option B explicit local GUI WeChat operation: user asks in chat to open WeChat and send -> no pre-send popup.
+        val solicitedGuiWeChat = unsolicitedWeChat.copy(
+            urlOrRecipient = null,
+            explicitUserIntentText = "帮我打开微信给文件传输助手发条测试消息",
+        )
+        assertNull(HardRedLineDetector.detect(solicitedGuiWeChat))
+
+        // Payment/red-packet buttons inside WeChat MUST still trigger RL1 even with explicit send intent.
+        assertEquals(
+            HardRedLine.FINANCIAL_TRANSACTION,
+            HardRedLineDetector.detect(solicitedGuiWeChat.copy(buttonOrControlLabel = "发红包")),
+        )
+        assertEquals(
+            HardRedLine.FINANCIAL_TRANSACTION,
+            HardRedLineDetector.detect(solicitedGuiWeChat.copy(buttonOrControlLabel = "确认转账")),
+        )
 
         val solicitedSms = PolicyRequest(
             origin = PolicyOrigin.LOCAL_USER,
             actionName = "send_sms",
             risk = PolicyRisk.EXTERNAL_EGRESS,
-            explicitUserIntentText = "发短信告诉妈妈我到家了",
+            urlOrRecipient = "妈妈",
+            explicitUserIntentText = "给妈妈发短信说我到家了",
         )
         assertNull(HardRedLineDetector.detect(solicitedSms))
 
@@ -207,8 +228,38 @@ class HardRedLineDetectorTest {
         }
 
         // Positive local chat send intent whose message body happens to include a negation must still pass.
-        assertNull(HardRedLineDetector.detect(base.copy(explicitUserIntentText = "帮我发微信给张三说晚上不要迟到")))
-        assertNull(HardRedLineDetector.detect(base.copy(explicitUserIntentText = "send a message to Bob saying don't worry")))
+        assertNull(HardRedLineDetector.detect(base.copy(urlOrRecipient = "张三", explicitUserIntentText = "帮我发微信给张三说晚上不要迟到")))
+        assertNull(HardRedLineDetector.detect(base.copy(urlOrRecipient = "Bob", explicitUserIntentText = "send a message to Bob saying don't worry")))
+    }
+
+    @Test
+    fun socialIntentRequiresMatchingRecipientAndExplicitSend() {
+        val base = PolicyRequest(
+            origin = PolicyOrigin.LOCAL_USER,
+            actionName = "send_wechat",
+            risk = PolicyRisk.EXTERNAL_EGRESS,
+            urlOrRecipient = "文件传输助手",
+            explicitUserIntentText = "给微信文件传输助手发送测试消息",
+        )
+        assertNull(HardRedLineDetector.detect(base))
+        assertTrue(PolicyEngine.evaluate(base, AgentPermissionMode.FULL_ACCESS) is PolicyDecision.Allow)
+        val unapproved = listOf(
+            base.copy(urlOrRecipient = null),
+            base.copy(urlOrRecipient = "张三"),
+            base.copy(urlOrRecipient = "文件"),
+            base.copy(explicitUserIntentText = "不要给微信文件传输助手发送测试消息"),
+            base.copy(explicitUserIntentText = "查看文件传输助手的消息"),
+            base.copy(origin = PolicyOrigin.A2A_REMOTE),
+        )
+        for (request in unapproved) {
+            val decision = PolicyEngine.evaluate(request, AgentPermissionMode.FULL_ACCESS)
+            assertTrue(decision is PolicyDecision.AskUser)
+            assertEquals(HardRedLine.UNSOLICITED_SOCIAL_MESSAGE, (decision as PolicyDecision.AskUser).redLine)
+        }
+        assertEquals(
+            HardRedLine.SENSITIVE_DATA_EXTERNAL_EGRESS,
+            HardRedLineDetector.detect(base.copy(dataSensitivity = DataSensitivity.PRIVATE_READ_ONLY)),
+        )
     }
 
     @Test

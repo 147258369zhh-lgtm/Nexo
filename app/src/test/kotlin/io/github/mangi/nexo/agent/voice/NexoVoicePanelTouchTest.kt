@@ -209,7 +209,9 @@ class NexoVoicePanelTouchTest {
     @Test
     fun dismissingDuringEntranceDoesNotRequestKeyboardLater() =
         withPanel(recognitionEnabled = false, initialFrames = 1) { panel ->
-            panel.advance(20)
+            // Dismiss halfway through the current wake animation.
+            panel.advance((io.github.zhh_lgtm.nexo.ui.automation.ASSISTANT_EDGE_ARRIVAL_MS / 32).toInt())
+            assertEquals(0, panel.entrances)
             panel.close()
             panel.advance()
             assertEquals(0, panel.entrances)
@@ -255,6 +257,7 @@ class NexoVoicePanelTouchTest {
         var opened = 0
         var closed = 0
         private val frameClock = BroadcastFrameClock()
+        private var frameTimeMs = 0L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + frameClock)
         private val recomposer = Recomposer(scope.coroutineContext)
 
@@ -334,7 +337,8 @@ class NexoVoicePanelTouchTest {
             repeat(frames) {
                 Snapshot.sendApplyNotifications()
                 shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-                frameClock.sendFrame(SystemClock.uptimeMillis() * 1_000_000L)
+                frameTimeMs += 16
+                frameClock.sendFrame(frameTimeMs * 1_000_000L)
                 root().measureAndLayoutForTest()
             }
         }

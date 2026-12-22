@@ -76,7 +76,7 @@ class AgentNavigatorAndHintsTest {
         assertNull(SettingsNavigationHints.consumePermissionsTab())
 
         SettingsNavigationHints.requestPermissionsTab(99)
-        assertEquals(SettingsNavigationHints.PERMISSIONS_TAB_APPROVAL, SettingsNavigationHints.consumePermissionsTab())
+        assertEquals(SettingsNavigationHints.PERMISSIONS_TAB_TOOLS, SettingsNavigationHints.consumePermissionsTab())
 
         SettingsNavigationHints.requestAppearanceTab(SettingsNavigationHints.APPEARANCE_TAB_FONT_MOTION)
         assertEquals(SettingsNavigationHints.APPEARANCE_TAB_FONT_MOTION, SettingsNavigationHints.consumeAppearanceTab())

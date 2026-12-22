@@ -113,7 +113,7 @@ class ProjectRepositoryTest {
         val key = SecretKeySpec(ByteArray(32) { (it + 7).toByte() }, "AES")
         val vault = CredentialVaultRepository(context) { key }
         val entry = vault.upsert(CredentialVaultDraft(
-            label = "github", hostOrUrl = "github.com", kind = CredentialVaultKind.PASSWORD,
+            label = "github", hostOrUrl = "github.com", kind = CredentialVaultKind.API_TOKEN,
             payload = CredentialVaultPayload(bearerToken = "secret-token"),
         ))
         ProjectRepository.bindGithubAccount(context, project, entry.id, vault)
@@ -130,7 +130,7 @@ class ProjectRepositoryTest {
             runBlocking { ProjectRepository.bindGithubAccount(context, project, wrongHost.id, vault) }
         }
         vault.upsert(CredentialVaultDraft(id = entry.id, label = "github", hostOrUrl = "github.com",
-            kind = CredentialVaultKind.PASSWORD, payload = CredentialVaultPayload(bearerToken = "rotated")))
+            kind = CredentialVaultKind.API_TOKEN, payload = CredentialVaultPayload(bearerToken = "rotated")))
         assertThrows(Exception::class.java) { ProjectGitAccounts.token(context, project, vault) }
         ProjectRepository.bindGithubAccount(context, project, entry.id, vault)
         assertEquals("rotated", ProjectGitAccounts.token(context, project, vault))

@@ -15,6 +15,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPendingResultRecoveryTest {
+    @Test
+    fun approvalPauseRecoversOnceAndReplacesStaleFailureWithoutLosingEarlierText() {
+        val initial = AgentChatUiState(
+            messages = listOf(
+                AgentMessageUi("assistant-run-1", "我已整理好草稿。"),
+                SystemNoticeMessageUi("assistant-run-failed", SystemNoticeCode.RuntimeFailed),
+                SystemNoticeMessageUi("interrupted-run", SystemNoticeCode.Interrupted),
+            ),
+            input = "", isStreaming = true, thinkingEnabled = false,
+        )
+        val result = AgentRuntimeWire.RunResult("run", false, "", "internal detail",
+            pause = AgentRuntimeWire.RunPause(AgentRuntimeWire.RunPause.KIND_APPROVAL_SUSPENDED,
+                pendingCallId = "approval-1"))
+        val recovered = AgentPendingResultRecovery.apply(initial, "run", result, supplements = emptyList())
+        assertFalse(recovered.state.isStreaming)
+        assertEquals(initial.messages.first(), recovered.state.messages.first())
+        val notice = recovered.state.messages.filterIsInstance<SystemNoticeMessageUi>().single()
+        assertEquals(SystemNoticeCode.ApprovalWaiting, notice.code)
+        assertEquals("approval-1", notice.approvalId)
+        assertEquals(null, notice.detail)
+        val replay = AgentPendingResultRecovery.apply(recovered.state, "run", result, supplements = emptyList())
+        assertTrue(replay.alreadyApplied)
+        assertEquals(recovered.state.messages, replay.state.messages)
+        val done = AgentRunMessageProjector.applyResult("run", recovered.state.messages, "已完成", null)
+        assertTrue(done.none { it is SystemNoticeMessageUi })
+    }
+
+    @Test
+    fun failureToRecordSuspensionRemainsAnActualFailure() {
+        val initial = AgentChatUiState(messages = emptyList(), input = "", isStreaming = true, thinkingEnabled = false)
+        val result = AgentRuntimeWire.RunResult("run", false, "", "checkpoint failed", failureCode = "APPROVAL_RECORD_FAILED")
+        val recovered = AgentPendingResultRecovery.apply(initial, "run", result, supplements = emptyList())
+        val notice = recovered.state.messages.single() as SystemNoticeMessageUi
+        assertEquals(SystemNoticeCode.RuntimeFailed, notice.code)
+        assertEquals("checkpoint failed", notice.detail)
+    }
+
     @Test fun recoveredReceiptRemovesOnlyItsQueueItemEvenWhenResultHasAlreadyBeenApplied() {
         val first = io.github.mangi.nexo.ui.model.QueuedMessageUi("q1", "相同的要求")
         val second = first.copy(id = "q2")

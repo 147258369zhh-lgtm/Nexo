@@ -376,6 +376,7 @@ internal const val SYNTHETIC_STATUS_STOPPED = "nexo_status:stopped"
 
 internal fun emptyChatState(thinkingEnabled: Boolean): AgentChatHomeUiState =
     AgentChatHomeUiState(
+        workflowMode = io.github.zhh_lgtm.nexo.application.api.WorkflowMode.CHAT,
         messages = emptyList(),
         history = emptyList(),
         journal = emptyList(),

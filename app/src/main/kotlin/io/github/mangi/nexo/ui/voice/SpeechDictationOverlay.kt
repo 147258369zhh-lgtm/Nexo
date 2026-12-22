@@ -61,7 +61,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.mangi.nexo.agent.voice.NexoSpeechPhase
 import io.github.mangi.nexo.agent.voice.SpeechInputController
 import io.github.mangi.nexo.ui.app.LocalNexoDesignTokens
-import io.github.mangi.nexo.ui.components.LocalNexoBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import io.github.mangi.nexo.ui.components.LocalNexoRootBackdrop
 import io.github.mangi.nexo.ui.components.NexoMotion
 import io.github.mangi.nexo.ui.components.nexoControlSurface

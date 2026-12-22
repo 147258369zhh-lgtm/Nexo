@@ -8,6 +8,7 @@ data class ContextCompactionUpdate(
     val tokensAfter: Int? = null,
     val reasonCode: String = "",
     val summary: String = "",
+    val diagnosticCode: String = "",
 ) {
     companion object {
         const val PHASE_STARTED = "started"

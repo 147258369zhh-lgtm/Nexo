@@ -30,6 +30,10 @@ import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import io.github.zhh_lgtm.nexo.approval.AgentPermissionMode
 import io.github.zhh_lgtm.nexo.kernel.api.DataSensitivity
 import io.github.zhh_lgtm.nexo.kernel.api.EffectClass
+import io.github.zhh_lgtm.nexo.kernel.api.GoalId
+import io.github.zhh_lgtm.nexo.kernel.api.GoalSpec
+import io.github.zhh_lgtm.nexo.kernel.api.GoalState
+import io.github.zhh_lgtm.nexo.kernel.api.SessionId
 import io.github.zhh_lgtm.nexo.kernel.api.HostKind
 import io.github.zhh_lgtm.nexo.kernel.api.ReplayPolicy
 import io.github.zhh_lgtm.nexo.kernel.api.RunMode
@@ -198,11 +202,19 @@ class NexoRedesignVerificationTest {
         assertTrue(planExec.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
 
         // Goal Mode: starts writable directly and tracks progress cleanly for gentle anti-premature-stop nudges
+        val goal = GoalSpec(
+            GoalId("goal-1"), SessionId("scope-2"), objective = "Read the file",
+            completionCriteria = listOf("File contents verified"), state = GoalState.RUNNING,
+            executionRunId = "run-goal-1",
+        )
         val goalPolicy = WorkflowRunPolicy(RunMode.GOAL, "run-goal-1", "scope-2", reviewOnly = false) {
-            WorkflowSnapshot("scope-2", mode = WorkflowMode.GOAL)
+            WorkflowSnapshot("scope-2", mode = WorkflowMode.GOAL, goal = goal)
         }
         assertFalse(goalPolicy.isPlanReviewStage())
         assertTrue(goalPolicy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
+        goalPolicy.observe(AgentEvent.ToolFinished(0, "unowned", "read_file", "ok", 0, 0, true))
+        assertFalse(goalPolicy.recordNudgeCheck())
+        goalPolicy.activateGoal(goal.goalId, goal.revision)
         goalPolicy.observe(AgentEvent.ToolFinished(1, "c1", "read_file", "ok", 0, 0, true))
         assertTrue(goalPolicy.recordNudgeCheck())
         // No new tool calls since last check -> stops nudging rather than looping forever

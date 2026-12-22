@@ -58,7 +58,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextField as TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -405,7 +405,7 @@ private fun SharedFolderPickerDialog(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            InfiniteProgressIndicator(size = 20.dp)
+                            NexoPageLoadingIndicator(size = 20.dp)
                         }
                     }
                     entries.orEmpty().isEmpty() && browseError == null -> item(key = "empty") {

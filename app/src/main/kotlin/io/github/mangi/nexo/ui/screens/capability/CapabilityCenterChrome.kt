@@ -47,7 +47,7 @@ import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
@@ -229,7 +229,7 @@ internal fun LoadingCapabilityRow() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfiniteProgressIndicator(size = 22.dp)
+        NexoPageLoadingIndicator(size = 22.dp)
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.capability_local_data_loading), style = MiuixTheme.textStyles.body2)
     }

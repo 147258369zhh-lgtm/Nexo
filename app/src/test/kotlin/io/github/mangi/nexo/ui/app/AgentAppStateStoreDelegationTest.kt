@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import io.github.mangi.nexo.agent.model.ConversationMessage
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
+import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
+import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
 import io.github.mangi.nexo.application.conversation.AgentConversationStore
 import io.github.mangi.nexo.config.Prefs
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
@@ -19,7 +21,10 @@ import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.ui.IncomingShareRequest
 import io.github.mangi.nexo.ui.model.AgentChatHomeUiState
 import io.github.mangi.nexo.ui.model.UserMessageUi
+import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.zhh_lgtm.nexo.application.api.WorkflowMode
+import io.github.zhh_lgtm.nexo.ui.chat.PendingActionKind
+import io.github.zhh_lgtm.nexo.ui.chat.workflowDecisions
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,9 +32,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -40,6 +47,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class, qualifiers = "en-rUS")
@@ -70,6 +78,73 @@ class AgentAppStateStoreDelegationTest {
         scope.cancel()
         awaitCondition { job.isCompleted }
         NexoDatabase.closeForTests()
+    }
+
+    @Test
+    fun newChatClearsGoalAndOverlaysWithoutLosingThePreviousConversationsDecision() {
+        val previous = "goal-${System.nanoTime()}"
+        val workflows = GoalPlanNotepadStore.get(context)
+        val inbox = PendingApprovalInboxService
+        try {
+            workflows.setMode(previous, WorkflowMode.GOAL)
+            val created = workflows.goalManage(
+                previous, JSONObject().put("action", "create").put("objective", "核对本周报表"),
+            )
+            assertTrue(created.toString(), created.getBoolean("ok"))
+            val original = workflows.executionSnapshot(previous)
+            assertEquals(PendingActionKind.Goal, original.workflowDecisions().single().kind)
+            val initial = runBlocking {
+                AgentConversationStore.save(
+                    context, previous, mapOf(previous to conversation(previous)),
+                    mapOf(previous to "周报"), mapOf(previous to 1L),
+                )
+                AgentConversationStore.loadForUi(context)
+            }
+            val state = AgentAppState(context, scope, initial)
+            val controller = AgentRootController(
+                backStack = navBackStackOf(AppRoute.Home),
+                scope = scope,
+                onSelectConversationState = state::selectConversation,
+                onCreateConversationState = state::createConversation,
+            )
+            assertEquals(WorkflowMode.GOAL, state.homeState.workflowMode)
+            inbox.openSheet(previous)
+            controller.contextBudgetConversationId = previous
+            controller.messageDeleteTarget = MessageMutationTarget("$previous-0", 0)
+
+            controller.createConversation()
+
+            val draft = requireNotNull(state.conversationPaneState.selectedConversationId)
+            assertTrue(draft != previous)
+            assertEquals(draft, state.sessionBranchStore.state.value.selectedConversationId)
+            assertEquals(WorkflowMode.CHAT, state.homeState.workflowMode)
+            assertEquals(WorkflowMode.CHAT, state.sessionBranchStore.state.value.activeConversation.workflowMode)
+            assertEquals(WorkflowMode.CHAT, state.modelSelectionStore.selectionState.value.workflowMode)
+            assertTrue(state.homeState.messages.isEmpty())
+            assertFalse(inbox.sheetOpen.value)
+            assertNull(controller.contextBudgetConversationId)
+            assertNull(controller.messageDeleteTarget)
+            val blank = workflows.executionSnapshot(draft)
+            assertEquals(draft, blank.scopeId)
+            assertNull(blank.goal)
+            assertNull(blank.checklist)
+            assertTrue(blank.workflowDecisions().isEmpty())
+
+            inbox.openSheet(draft)
+            controller.contextBudgetConversationId = draft
+            controller.selectConversation(previous)
+            awaitCondition {
+                state.conversationPaneState.selectedConversationId == previous &&
+                    state.homeState.isConversationLoaded && !state.isLoadingConversation
+            }
+            assertFalse(inbox.sheetOpen.value)
+            assertNull(controller.contextBudgetConversationId)
+            assertEquals(WorkflowMode.GOAL, state.homeState.workflowMode)
+            assertEquals(original, workflows.executionSnapshot(previous))
+        } finally {
+            inbox.closeSheet()
+            workflows.deleteScope(previous)
+        }
     }
 
     @Test

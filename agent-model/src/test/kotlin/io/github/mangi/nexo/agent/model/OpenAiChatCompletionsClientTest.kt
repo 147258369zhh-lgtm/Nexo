@@ -29,7 +29,7 @@ class OpenAiChatCompletionsClientTest {
             OpenAiChatCompletionsClient.headers("fixture") {},
             payload,
         )
-        for ((type, body) in fixtures) {
+        for ((type, body) in fixtures + ("application/json" to (": keepalive\n\n" + fixtures.last().second))) {
             val events = mutableListOf<ProviderEvent>()
             val parsed = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .header("Content-Type", type).body(body.toResponseBody()).build().use { response ->

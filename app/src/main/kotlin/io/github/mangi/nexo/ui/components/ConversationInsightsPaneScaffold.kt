@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
 import androidx.compose.animation.core.spring
+import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.animateTo
@@ -80,6 +81,7 @@ internal fun ConversationInsightsPaneScaffold(
                 spring<Float>(dampingRatio = 1f, stiffness = 146f, visibilityThreshold = 0.5f)
             }
             var paneActive by remember(subjectKey) { mutableStateOf(false) }
+            ReportNexoMotionBlock(paneActive)
             var settleJob by remember(subjectKey) { mutableStateOf<Job?>(null) }
             val currentEnabled by rememberUpdatedState(enabled)
             val currentWidthPx by rememberUpdatedState(widthPx)

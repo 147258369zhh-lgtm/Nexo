@@ -69,6 +69,8 @@ class RunDataBoundaryTest {
                 io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.FILE_CONTENT,
                 io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.WEB_CONTENT,
                 io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.EXTERNAL_TOOL,
+                io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.OCR,
+                io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.BROWSER,
             ),
             routine.snapshot(),
         )
@@ -83,10 +85,15 @@ class RunDataBoundaryTest {
         ).forEach { toolName ->
             val sensitive = RunDataBoundary()
             sensitive.recordResult(toolName, AgentToolProtocol.ToolResult("fixture"))
-            assertEquals(toolName, setOf(
+            val expected = mutableSetOf(
                 io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SENSITIVE_RESULT,
                 io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.EXTERNAL_TOOL,
-            ), sensitive.snapshot())
+            )
+            when (toolName) {
+                "read_sms_code" -> expected.add(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.SMS)
+                "recent_notifications" -> expected.add(io.github.mangi.nexo.agent.model.AgentConversationCodec.Origin.NOTIFICATION)
+            }
+            assertEquals(toolName, expected, sensitive.snapshot())
         }
     }
 

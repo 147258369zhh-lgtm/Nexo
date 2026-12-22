@@ -97,6 +97,16 @@ class LinuxPackageProfileStatusTest {
         assertTrue(script.indexOf(selector) < script.indexOf("schema=2"))
         assertEquals(6, script.lineSequence().count { it == "[ -n \"${'$'}nexo_version\" ] || exit 73" })
     }
+    @Test fun browserAndScientificProbesEmitEvidenceAndRequireForwardingWrappers() {
+        val browser = LinuxPlaywrightProfile.profile.spec(LinuxDistribution.UBUNTU)
+        assertTrue(browser.setupScript!!.contains("\\${'$'}@"))
+        assertTrue("libdbus-1-3" in browser.packages)
+        assertTrue(browser.setupScript!!.contains("install --no-shell chromium"))
+        assertTrue(browser.checks.any { it.versionCommand.contains("browser smoke passed") })
+        assertTrue(browser.checks.any { it.versionCommand.contains("grep -F") && it.versionCommand.contains("chromium") })
+        val scientific = LinuxCapabilityCatalog.SCIENTIFIC.spec(LinuxDistribution.UBUNTU)
+        assertTrue(scientific.checks.any { it.versionCommand.contains("kernel spec valid") })
+    }
     @Test fun documentProfilesRequireChineseFontsAndAWorkingTexPdf() {
         assertTrue(LinuxCapabilityCatalog.PDF_FONTS.revision > 1)
         assertTrue(LinuxCapabilityCatalog.TEX.revision > 1)

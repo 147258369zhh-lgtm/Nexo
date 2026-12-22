@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.capability.NexoToolEffectClassifier
 import io.github.zhh_lgtm.nexo.run.AgentRunExecutionIds
 import io.github.mangi.nexo.storage.DatabaseRegistry
 import io.github.mangi.nexo.storage.NexoRunDatabase
+import io.github.zhh_lgtm.nexo.kernel.api.RunId
 import java.io.Closeable
 
 /** Resolve the current Room helper on each access so process checks also apply after restore. */
@@ -20,6 +21,12 @@ class NexoExecutionStore(context: Context) : ExecutionLedger(
 
     public override val readableDatabase: SupportSQLiteDatabase
         get() = NexoRunDatabase.get(appContext).openHelper.readableDatabase
+
+    override fun reconcileAbandonedRuns(now: Long, liveRoots: Set<RunId>) {
+        super.reconcileAbandonedRuns(now, liveRoots)
+        // The runtime still holds its admission fence. Never acquire the workflow lock inside SQLite.
+        InterruptedWorkflowRecovery(appContext, this).reconcile(liveRoots)
+    }
 
     override fun close() = Unit
 

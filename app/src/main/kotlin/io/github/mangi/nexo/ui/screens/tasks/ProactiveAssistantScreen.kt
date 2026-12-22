@@ -48,6 +48,9 @@ import io.github.mangi.nexo.ui.markdown.MarkdownImage
 import io.github.mangi.nexo.ui.markdown.MarkdownImageBlock
 import io.github.mangi.nexo.ui.markdown.MarkdownTone
 import io.github.mangi.nexo.ui.markdown.StaticMarkdown
+import io.github.zhh_lgtm.nexo.ui.automation.BriefingPage
+import io.github.zhh_lgtm.nexo.ui.automation.DigestHistory
+import io.github.zhh_lgtm.nexo.ui.automation.briefingHistoryItem
 import io.github.zhh_lgtm.nexo.ui.automation.BriefingTopics
 import io.github.zhh_lgtm.nexo.ui.automation.briefingBodyWithoutDuplicateTopics
 import io.github.zhh_lgtm.nexo.ui.automation.isSafeBriefingWebUrl
@@ -88,10 +91,17 @@ internal fun ProactiveAssistantScreen(
     }
 
     val allProposals by remember(repository) { repository.observeActive() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val digestHistory by remember(repository) { repository.observeDigestHistory() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val pastDigests = remember(digestHistory, allProposals) {
-        val activeIds = allProposals.map { it.id }.toSet()
-        digestHistory.filterNot { it.id in activeIds }
+    val activeIds = remember(allProposals) { allProposals.map { it.id } }
+    var historyPage by remember { mutableStateOf(BriefingPage()) }
+    val historyCount by remember(repository, activeIds) {
+        repository.digestHistoryCount(activeIds)
+    }.collectAsStateWithLifecycle(initialValue = 0)
+    val page = historyPage.move(0, historyCount)
+    val pastDigests by remember(repository, activeIds, page) {
+        repository.digestHistoryRows(activeIds, page.limit, page.offset)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val historyItems = remember(pastDigests) {
+        pastDigests.map { briefingHistoryItem(it.id, it.dedupKey, it.title, it.summary, it.createdAt) }
     }
     val (primaryProposals, silentBatchProposals) = remember(allProposals) { groupInboxProposals(allProposals) }
 
@@ -374,17 +384,22 @@ internal fun ProactiveAssistantScreen(
             }
         }
 
-        if (pastDigests.isNotEmpty()) {
+        if (historyCount > 0) {
             item(key = "muse_digest_history_title") {
-                NexoSettingsSmallTitle(text = "简报历史", modifier = Modifier.padding(start = 20.dp))
+                NexoSettingsSmallTitle(text = "简报历史", modifier = Modifier.padding(start = 4.dp))
             }
-            pastDigests.forEach { proposal ->
-                item(key = "muse_digest_history:${proposal.id}") {
-                    NexoCompactAction(
-                        text = proposal.title,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        onClick = { activeDigest = digestFromHistory(proposal) },
-                    )
+            item(key = "muse_digest_history") {
+                NexoSettingsGroup {
+                    DigestHistory(historyItems, historyCount, page, { historyPage = it }) { id ->
+                        scope.launch {
+                            try {
+                                val proposal = repository.getById(id)
+                                if (proposal == null) statusBanner = "简报已不存在"
+                                else activeDigest = digestFromHistory(proposal)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: Exception) { statusBanner = "简报读取失败，请重试" }
+                        }
+                    }
                 }
             }
         }

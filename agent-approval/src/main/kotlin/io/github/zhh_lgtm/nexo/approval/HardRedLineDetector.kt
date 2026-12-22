@@ -39,7 +39,7 @@ object HardRedLineDetector {
 
     private val PAYMENT_BUTTON_LABELS = listOf(
         "立即支付", "确认付款", "确认支付", "确认转账", "立即付款", "去付款", "免密支付", "确认扣款",
-        "立即充值", "确认下单并支付", "提交订单并支付", "确认打款",
+        "立即充值", "确认下单并支付", "提交订单并支付", "确认打款", "发红包", "塞钱进红包", "向商家付款", "微信支付",
         "confirm payment", "pay now", "send money", "complete purchase", "confirm transfer",
         "authorize payment", "place order & pay", "place order and pay",
     )
@@ -64,17 +64,6 @@ object HardRedLineDetector {
     private val SOCIAL_SEND_BUTTON_LABELS = listOf(
         "发送", "发表", "发布", "立即发布", "发布笔记", "发布动态", "发送邮件", "发送短信",
         "send", "send message", "send email", "post", "publish", "tweet",
-    )
-
-    private val EXPLICIT_USER_SOCIAL_INTENT_MARKERS = listOf(
-        "发送", "发给", "发消息", "发微信", "发qq", "发短信", "发邮件", "回复", "发布", "发一条",
-        "发个", "私信", "评论", "转告", "通知一下",
-        "send ", "send a ", "message ", "text ", "email ", "mail ", "reply ", "post ", "publish ", "dm ",
-    )
-
-    private val EXPLICIT_USER_SOCIAL_INTENT_WORD_REGEX = Regex(
-        """\b(?:send|reply|post|publish|message|email|mail|text|dm)\b""",
-        RegexOption.IGNORE_CASE,
     )
 
     private val SOCIAL_INTENT_NEGATION_PATTERNS = listOf(
@@ -201,7 +190,15 @@ object HardRedLineDetector {
     fun isUnsolicitedSocialMessage(request: PolicyRequest): Boolean {
         if (!isSocialSendAction(request)) return false
         if (request.origin in setOf(PolicyOrigin.A2A_REMOTE, PolicyOrigin.MCP_REMOTE, PolicyOrigin.AUTOMATION_TASK, PolicyOrigin.PLUGIN_RUNTIME)) return true
-        return !hasExplicitLocalSocialSendIntent(request.explicitUserIntentText)
+        val normalizedAction = request.actionName.trim().lowercase()
+        val isGuiSocialAppAction = normalizedAction !in SOCIAL_SEND_TOOLS &&
+            normalizedAction != "connector_call" &&
+            request.targetPackage?.trim()?.lowercase() in SOCIAL_AND_MAIL_PACKAGES
+        return !hasExplicitLocalSocialSendIntent(
+            userText = request.explicitUserIntentText,
+            recipient = request.urlOrRecipient,
+            allowGuiAppWideSendIntent = isGuiSocialAppAction,
+        )
     }
 
     fun isSensitiveDataExternalEgress(request: PolicyRequest): Boolean {
@@ -263,12 +260,36 @@ object HardRedLineDetector {
         return false
     }
 
-    private fun hasExplicitLocalSocialSendIntent(userText: String): Boolean {
+    private fun hasExplicitLocalSocialSendIntent(
+        userText: String,
+        recipient: String?,
+        allowGuiAppWideSendIntent: Boolean = false,
+    ): Boolean {
         val normalized = userText.trim().lowercase()
         if (normalized.isEmpty()) return false
         if (SOCIAL_INTENT_NEGATION_PATTERNS.any { it.containsMatchIn(normalized) }) return false
-        return EXPLICIT_USER_SOCIAL_INTENT_MARKERS.any { normalized.contains(it) } ||
-            EXPLICIT_USER_SOCIAL_INTENT_WORD_REGEX.containsMatchIn(normalized)
+        val target = recipient?.trim()?.lowercase().orEmpty()
+        if (target.isNotEmpty()) {
+            val escapedTarget = Regex.escape(target)
+            val chinese = Regex(
+                "(?:给(?:微信|qq|短信|邮件)?$escapedTarget(?:发送|发消息|发微信|发qq|发短信|发邮件|发一条|发条|发个|回复|发)|" +
+                    "(?:发微信|发qq|发短信|发邮件|发送消息|发消息|发送|回复|发)给$escapedTarget(?:说|发送|发|[:：，,\\s]|$))",
+            )
+            val english = Regex(
+                "\\b(?:send|reply|text|message|dm|email)\\s+(?:a\\s+)?(?:(?:message|text|email|wechat)\\s+)?to\\s+$escapedTarget(?:\\s|[,:.!?]|$)",
+            )
+            return chinese.containsMatchIn(normalized) || english.containsMatchIn(normalized)
+        }
+        if (!allowGuiAppWideSendIntent) return false
+        val chineseGuiSend = Regex(
+            "(?:(?:发微信|发qq|发短信|发邮件|发消息|发送消息|发一条|发条|发个消息|发段消息|回复消息|发朋友圈|发动态|发帖|发微博|发评论)|" +
+                "(?:给|向|跟)[^，,。.;；!！?？\\n\\r]{1,20}(?:发送|发消息|发微信|发qq|发短信|发邮件|发一条|发条|发个|回复|发)|" +
+                "(?:微信|qq|短信|钉钉|飞书|电报|telegram|whatsapp)[^，,。.;；!！?？\\n\\r]{0,20}(?:发送|发消息|发一条|发条|发个|回复))",
+        )
+        val englishGuiSend = Regex(
+            "\\b(?:send|reply|post|publish|tweet|text|dm|message)\\s+(?:a\\s+|an\\s+|the\\s+|this\\s+)?(?:message|text|reply|email|wechat|post|comment|dm|to\\s+\\S+)",
+        )
+        return chineseGuiSend.containsMatchIn(normalized) || englishGuiSend.containsMatchIn(normalized)
     }
 
     private fun isExternalEgressAction(request: PolicyRequest): Boolean {

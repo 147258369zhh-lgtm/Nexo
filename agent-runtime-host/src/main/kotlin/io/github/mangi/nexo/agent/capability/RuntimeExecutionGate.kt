@@ -192,13 +192,14 @@ class RuntimeExecutionGate(
         }
         val protectedPackages = permissions.loadProtectedPackages()
             ?: permissions.protectedPackagesUnavailable.let { return CapabilityAuthorization.Denied(it.reasonCode, it.message) }
-        val resolvedTargetPackage = extractPackage(arguments)
-            ?: liveGui?.targetNodePackage
-            ?: liveGui?.foregroundPackage
-            ?: if (isMailSend) MAIL_POLICY_PACKAGE else null
-        val resolvedButtonLabel = extractButtonLabel(toolName, arguments)
-            ?: liveGui?.targetNodeLabel
-        val resolvedTarget = extractTarget(toolName, arguments, resolvedTargetPackage)
+        val isGui = toolName in GUI_INTERACTION_TOOLS
+        val packages = listOfNotNull(liveGui?.targetNodePackage, liveGui?.foregroundPackage)
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) } + declaredPackages(arguments)
+        val labels = listOfNotNull(liveGui?.targetNodeLabel?.trim()?.takeIf(String::isNotEmpty)) +
+            declaredButtonLabels(toolName, arguments)
+        val resolvedTargetPackage = packages.firstOrNull() ?: if (isMailSend) MAIL_POLICY_PACKAGE else null
+        val declaredTarget = extractTarget(toolName, arguments, resolvedTargetPackage)
+        val resolvedTarget = if (isGui) resolvedTargetPackage ?: declaredTarget else declaredTarget
         val resolvedExtraTags = buildSet {
             if (isMailSend) add("social_send")
             if (toolName == "project_git" && arguments.optString("action") in
@@ -223,8 +224,9 @@ class RuntimeExecutionGate(
             summary = descriptor.shortDescription.ifBlank { toolName },
             argumentsSummary = arguments.toString(),
             targetPackage = resolvedTargetPackage,
-            buttonOrControlLabel = resolvedButtonLabel,
-            urlOrRecipient = extractRecipient(arguments),
+            buttonOrControlLabel = labels.firstOrNull(),
+            // A send control identifies the action, never the conversation or its recipient.
+            urlOrRecipient = if (isGui) null else extractRecipient(arguments),
             protectedPackages = protectedPackages,
             explicitUserIntentText = request.prompt.ifBlank { session?.task.orEmpty() },
             isProtectedRoot = rootAvailable && rootIdentityTool && !explicitUserIdentity,
@@ -240,10 +242,14 @@ class RuntimeExecutionGate(
             } else null,
             extraTags = resolvedExtraTags,
         )
+        fun evaluate(request: PolicyRequest, mode: AgentPermissionMode): PolicyDecision =
+            if (isGui) evaluateGui(request, mode, packages + declaredTarget, labels)
+            else PolicyEngine.evaluate(request, mode)
+
         val policyDecision = if (delegatedNexoControl) {
             PolicyDecision.Allow("DELEGATED_TO_NEXO_CONTROL", "delegated")
         } else {
-            PolicyEngine.evaluate(policyRequest, permissionMode)
+            evaluate(policyRequest, permissionMode)
         }
         if (policyDecision is PolicyDecision.Deny) {
             return CapabilityAuthorization.Denied(policyDecision.reasonCode, policyDecision.message)
@@ -265,7 +271,7 @@ class RuntimeExecutionGate(
         workflow.denialAfterApproval()?.let { return it }
         val latestMode = permissions.effectiveMode(controller)
         if (!delegatedNexoControl && latestMode != permissionMode &&
-            PolicyEngine.evaluate(policyRequest, latestMode) is PolicyDecision.AskUser &&
+            evaluate(policyRequest, latestMode) is PolicyDecision.AskUser &&
             !requiresConfirmation
         ) {
             return authorize(
@@ -294,7 +300,7 @@ class RuntimeExecutionGate(
                 return CapabilityAuthorization.Denied(it.reasonCode, it.message)
             }
         if (currentPackages != protectedPackages) {
-            val latest = PolicyEngine.evaluate(policyRequest.copy(protectedPackages = currentPackages), latestMode)
+            val latest = evaluate(policyRequest.copy(protectedPackages = currentPackages), latestMode)
             if (latest is PolicyDecision.Deny) return CapabilityAuthorization.Denied(latest.reasonCode, latest.message)
             if (latest is PolicyDecision.AskUser && latest.redLine != null && latest.redLine != redLine) {
                 return CapabilityAuthorization.Denied("PROTECTED_PACKAGES_CHANGED", "受保护应用设置已变化，请重新确认操作")
@@ -435,17 +441,47 @@ class RuntimeExecutionGate(
         listOf("url", "to", "recipient", "email")
             .firstNotNullOfOrNull { key -> arguments.optString(key).trim().takeIf(String::isNotEmpty) }
 
-    private fun extractPackage(arguments: JSONObject): String? =
-        listOf("package", "packageName", "package_name", "app_package", "target_package")
-            .firstNotNullOfOrNull { key -> arguments.optString(key).trim().takeIf(String::isNotEmpty) }
+    // A foreground app and a control can belong to different windows. Keep the observed target
+    // for the prompt, but let any package/control pairing strengthen the same policy decision.
+    private fun evaluateGui(
+        request: PolicyRequest,
+        mode: AgentPermissionMode,
+        packages: List<String>,
+        labels: List<String>,
+    ): PolicyDecision {
+        val packageCandidates = packages.distinct().ifEmpty { listOf(null) }
+        val labelCandidates = labels.distinct().ifEmpty { listOf(null) }
+        var decision = PolicyEngine.evaluate(request, mode)
+        if (decision is PolicyDecision.Deny) return decision
+        for (pkg in packageCandidates) {
+            for (label in labelCandidates) {
+                if (pkg == request.targetPackage && label == request.buttonOrControlLabel) continue
+                val candidate = request.copy(targetPackage = pkg, buttonOrControlLabel = label)
+                val result = PolicyEngine.evaluate(candidate, mode)
+                if (result is PolicyDecision.Deny) return result
+                if (result is PolicyDecision.AskUser) {
+                    // A newly protected foreground package must also invalidate a social-only consent.
+                    if (result.redLine == HardRedLine.FINANCIAL_TRANSACTION) return result
+                    if (result.redLine != null && (decision as? PolicyDecision.AskUser)?.redLine == null) {
+                        decision = result
+                    }
+                }
+            }
+        }
+        return decision
+    }
 
-    private fun extractButtonLabel(toolName: String, arguments: JSONObject): String? {
+    private fun declaredPackages(arguments: JSONObject): List<String> =
+        listOf("package", "packageName", "package_name", "app_package", "target_package")
+            .mapNotNull { key -> arguments.optString(key).trim().takeIf(String::isNotEmpty) }
+
+    private fun declaredButtonLabels(toolName: String, arguments: JSONObject): List<String> {
         val keys = if (toolName in TEXT_INPUT_GUI_TOOLS) {
             listOf("button", "button_label", "label", "control_label", "target_text")
         } else {
             listOf("button", "button_label", "label", "control_label", "text", "target_text")
         }
-        return keys.firstNotNullOfOrNull { key -> arguments.optString(key).trim().takeIf(String::isNotEmpty) }
+        return keys.mapNotNull { key -> arguments.optString(key).trim().takeIf(String::isNotEmpty) }
     }
 
     private val ROOT_IDENTITY_TOOLS = setOf(

@@ -35,7 +35,7 @@ class WorkflowChecklist(private val runId: String) {
         receipt: (String, String) -> String?,
     ): PlanDocument {
         val action = when (val name = args.optString("action").trim().lowercase()) {
-            "set" -> "replace"
+            "set", "propose" -> "replace"
             "update_step" -> "progress"
             else -> name
         }
@@ -79,7 +79,11 @@ class WorkflowChecklist(private val runId: String) {
             })) error("CHECKLIST_ADOPT_REQUIRED")
         val rawSteps = args.getJSONArray("steps")
         val incomingSteps = WorkflowPlanJsonCodec.parsePlanSteps(rawSteps)
-        val stale = args.has("expected_revision") && args.optLong("expected_revision") != (old?.revision ?: 0L)
+        val revision = old?.revision ?: 0L
+        val expected = if (args.has("expected_revision")) args.getLong("expected_revision") else revision
+        // Only older revisions can be merged. A future revision belongs to a different history.
+        check(expected in 0L..revision) { "PLAN_REVISION_CONFLICT" }
+        val stale = expected < revision
         val recoverySteps = owned?.steps.orEmpty().filter { owned?.progress?.get(it.id)?.recoveryVerification == true }
         val steps = if (stale) {
             owned?.steps.orEmpty() +

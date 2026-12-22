@@ -54,6 +54,11 @@ object MemoryAutomaticExtractor {
         RegexOption.IGNORE_CASE,
     )
 
+    private val personalEvidence = Regex(
+        """我(?:叫|姓|的名字|平时|通常|一直|长期|习惯|喜欢|偏好|主要|主力机|从事|住在)|(?:平时|长期)(?:主要|使用|习惯)|\b(?:my name is|i (?:usually|prefer|work as|live in))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val ephemeralScopeEvidence = Regex(
         "这次|这回|本[次轮]|当前(?:会话|对话|会议|任务)|今天先|先这样|暂时|临时|仅限本[次轮]|本次评审|这场会议|" +
             "\\b(?:this (?:time|session|chat|meeting|turn)|for now|temporarily|only here)\\b",
@@ -80,13 +85,19 @@ object MemoryAutomaticExtractor {
         if (normLayer == "project" || normDomain == "project") {
             return boundProject ?: current?.takeUnless { it == "global" }
         }
-        if (resolved != "global" || current == null) return resolved
+        if ("global" !in keys || current == null || resolved.startsWith("project:")) return resolved
         if (normLayer in setOf("working", "task") || normDomain == "task") return current
         val hasBroad = broadScopeEvidence.containsMatchIn(evidence)
         if (ephemeralScopeEvidence.containsMatchIn(evidence) && !hasBroad) {
             return current
         }
         val explicitUserFact = normDomain == "user" || normLayer == "core"
+        val isConversation = current.startsWith("conversation:")
+        if (isConversation && (explicitUserFact ||
+                (normLayer == "long_term" && normDomain.isEmpty() && personalEvidence.containsMatchIn(evidence)))) {
+            return "global"
+        }
+        if (resolved != "global") return resolved
         if (boundProject != null && !explicitUserFact && !hasBroad) {
             return boundProject
         }
@@ -191,11 +202,24 @@ object MemoryAutomaticExtractor {
         return JSONObject(trimmed)
     }
 
-    private fun matchesEvidence(evidence: String, source: String): Boolean {
-        if (source.contains(evidence)) return true
+    internal fun matchesEvidence(evidence: String, source: String): Boolean {
         val normEvidence = normalizeForEvidence(evidence)
         if (normEvidence.length < 4) return false
         return normalizeForEvidence(source).contains(normEvidence)
+    }
+
+    // Check each summarized clause against one source turn, never across coalesced turns.
+    internal fun groundedSummary(content: String, turn: String): Boolean {
+        if (content in turn) return true
+        val source = normalizeForEvidence(turn)
+        val clauses = content.split(Regex("""[，。；,;\n]+""")).filter(String::isNotBlank)
+        return clauses.isNotEmpty() && clauses.all { clause ->
+            val fact = normalizeForEvidence(clause).removePrefix("用户").removePrefix("我")
+                .replace("偏好", "喜欢")
+            val original = source.replace("偏好", "喜欢")
+            fact.isNotEmpty() && (fact in original ||
+                (fact.length >= 5 && fact.windowed(2).count { it in original } * 3 >= (fact.length - 1) * 2))
+        }
     }
 
     private fun normalizeForEvidence(text: String): String = buildString(text.length) {

@@ -1253,6 +1253,7 @@ class AgentRuntimeWireTest {
     fun agentEventJsonCodecPreservesDoubleTpsAndRuntimeRunDaoChunksLargeInFlightEvent() = kotlinx.coroutines.runBlocking {
         val metricsEvent = AgentEvent.UsageReceived(
             round = 1,
+            generationTokensPerSecond = 45.0,
             usage = AgentTokenUsage(
                 localRuntime = LocalRuntimeMetrics(
                     backend = LocalRuntimeBackend.CPU,
@@ -1265,6 +1266,7 @@ class AgentRuntimeWireTest {
         )
         val decodedEvent = AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(metricsEvent)) as AgentEvent.UsageReceived
         assertEquals(24.75, decodedEvent.usage.localRuntime?.tokensPerSecond ?: 0.0, 0.0001)
+        assertEquals(45.0, decodedEvent.generationTokensPerSecond!!, 0.0001)
 
         val ctx = RuntimeEnvironment.getApplication()
         io.github.mangi.nexo.storage.DatabaseRegistry.deleteAllForTests(ctx)

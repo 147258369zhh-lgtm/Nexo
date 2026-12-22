@@ -74,7 +74,7 @@ object GeminiInteractionsClient {
                             retried = true
                             continue
                         }
-                        throw AgentModelFailure.http(response.code, errorBody, includeParameterDetails = true)
+                        throw AgentModelFailure.http(response.code, errorBody, includeParameterDetails = true, retryAfter = response.header("Retry-After"))
                     }
                     val previousAssistant = (messages.length() - 1 downTo 0).firstNotNullOfOrNull {
                         messages.optJSONObject(it)?.takeIf { message -> message.optString("role") == "assistant" }

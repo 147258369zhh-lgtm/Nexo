@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.agent.runtime.AgentBillingTokens
+import io.github.mangi.nexo.agent.runtime.AgentTokenUsage
 import io.github.mangi.nexo.agent.prompt.PromptProtocolCompat
 import io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection
 import io.github.mangi.nexo.data.model.ProviderAuthModes
@@ -24,6 +26,57 @@ class ModelTurnTest {
     private fun tool(name: String) = AgentToolSchema.function(
         name, "fixture", JSONObject().put("type", "object").put("properties", JSONObject()),
     )
+
+    @Test
+    fun speedPairsActualVisibleTokensWithTextTimeAndResetsOnRetry() {
+        var now = 0L
+        val window = GenerationWindow { now }
+        fun text() = window.observe(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, 1, "chunk"))
+        val usage = AgentTokenUsage(outputTokens = 80, reasoningTokens = 30, billingBasis = AgentBillingTokens.OPENAI)
+        window.observe(ProviderEvent.BlockDelta(AssistantBlockKind.THINKING, 0, "reasoning"))
+        now += 8_000_000_000L
+        text()
+        now += 2_000_000_000L
+        text()
+        now += 5_000_000_000L
+        window.observe(ProviderEvent.Usage(usage))
+        assertEquals(25.0, window.tokensPerSecond()!!, 0.001)
+        window.observe(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 700)))
+        assertEquals(25.0, window.tokensPerSecond()!!, 0.001)
+        window.observe(ProviderEvent.HostedToolStarted("s", "search"))
+        now += 4_000_000_000L
+        text()
+        assertEquals(null, window.tokensPerSecond())
+
+        window.observe(ProviderEvent.RequestStarted)
+        text()
+        now += 1_000_000_000L
+        text()
+        assertEquals(null, window.tokensPerSecond())
+        window.observe(ProviderEvent.Usage(usage.copy(billingBasis = AgentBillingTokens.GEMINI_INTERACTIONS)))
+        assertEquals(80.0, window.tokensPerSecond()!!, 0.001)
+    }
+
+    @Test
+    fun noSpeedForSingleBufferedToolOrIncomparableSamples() {
+        var now = 0L
+        val window = GenerationWindow { now }
+        val delta = ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, 0, "chunk")
+        window.observe(ProviderEvent.Usage(AgentTokenUsage(outputTokens = 60)))
+        window.observe(delta)
+        assertEquals(null, window.tokensPerSecond())
+        now += 50_000_000L
+        window.observe(delta)
+        assertEquals(null, window.tokensPerSecond())
+        now += 950_000_000L
+        window.observe(delta)
+        assertEquals(60.0, window.tokensPerSecond()!!, 0.001)
+        window.observe(ProviderEvent.Usage(AgentTokenUsage(reasoningTokens = 10)))
+        assertEquals(null, window.tokensPerSecond())
+        window.observe(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, 1, "arguments"))
+        window.observe(ProviderEvent.Usage(AgentTokenUsage(billingBasis = AgentBillingTokens.OPENAI)))
+        assertEquals(null, window.tokensPerSecond())
+    }
 
     @Test
     fun pendingSignedToolCallReusesItsOriginalCatalogueAndSkipsRefresh() {
@@ -105,6 +158,87 @@ class ModelTurnTest {
             messages.optJSONObject(it)?.optString(io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_KIND) ==
                 io.github.mangi.nexo.agent.prompt.PromptRefusalRecovery.PROMPT_KIND_REFUSAL_RECOVERY
         })
+    }
+
+    @Test fun outboundHistoryOnlyCompactsPastReceiptsAndRetainsBoundaryMetadata() {
+        val log = "line\n".repeat(1200)
+        val old = JSONObject().put("role", "tool").put("content", log)
+            .put("tool_call_id", "old").put("_nexo_boundary_sensitive", true)
+        val current = JSONObject(old.toString()).put("tool_call_id", "current")
+        val history = JSONArray().put(old).put(JSONObject().put("role", "user").put("content", "next"))
+            .put(current).put(JSONObject().put("role", "user").put("_nexo_observation", true))
+        val turn = ModelTurn(history, config, "session", ProviderRequestPurpose.CHAT, ResolvedPromptInjection(),
+            StringBuilder(), true, true, false, JSONArray(), null, { JSONArray() }, { it }, null)
+        val projected = turn.prepare(1) { items, _ -> items }.messages
+        assertTrue(projected.getJSONObject(0).getString("content").contains("引用=old"))
+        assertTrue(projected.getJSONObject(0).getBoolean("_nexo_boundary_sensitive"))
+        assertEquals("old", projected.getJSONObject(0).getString("tool_call_id"))
+        assertEquals(log, projected.getJSONObject(2).getString("content"))
+        assertEquals(log, old.getString("content"))
+    }
+
+    @Test
+    fun thinkingOnlyStopRecoversOnceAndReportsRepeatedEmptyStop() = runBlocking {
+        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "question"))
+        val turn = ModelTurn(messages, config, "session", ProviderRequestPurpose.CHAT, ResolvedPromptInjection(),
+            StringBuilder(), true, true, false, JSONArray(), null, { JSONArray() }, { it }, null)
+        var attempts = 0
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            runBlocking {
+                turn.complete(EndpointKind.CHAT_COMPLETIONS, {}, {}, { _, _ -> emptyList() }) {
+                    attempts++
+                    if (attempts == 1) turn.observe(ProviderEvent.Usage(AgentTokenUsage(reasoningTokens = 10)), {}, {}, {}, {})
+                    ModelRequestRetry.Result(attempts, ProviderResponse(JSONObject().put("finish_reason", "stop")))
+                }
+            }
+        }
+        assertEquals(2, attempts)
+        assertEquals("MODEL_THINKING_EMPTY", failure.code)
+        assertEquals(1, messages.length())
+    }
+
+    @Test
+    fun thinkingOnlyStopAcceptsRecoveredAnswer() = runBlocking {
+        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "question"))
+        val turn = ModelTurn(messages, config, "session", ProviderRequestPurpose.CHAT, ResolvedPromptInjection(),
+            StringBuilder(), true, true, false, JSONArray(), null, { JSONArray() }, { it }, null)
+        var attempts = 0
+        val reply = turn.complete(EndpointKind.CHAT_COMPLETIONS, {}, {}, { _, _ -> emptyList() }) {
+            attempts++
+            assertEquals(attempts == 2, turn.prepare(attempts) { items, _ -> items }.thinkingRecovery)
+            val message = JSONObject().put("finish_reason", "stop")
+            if (attempts == 1) message.put("reasoning_content", "thinking") else message.put("content", "answer")
+            ModelRequestRetry.Result(attempts, ProviderResponse(message))
+        }
+        assertEquals(2, attempts)
+        assertEquals("answer", reply.response.assistantMessage.getString("content"))
+        assertEquals(1, messages.length())
+    }
+
+    @Test
+    fun emptyThinkingEventsDoNotTriggerRecovery() = runBlocking {
+        for (event in listOf(
+            ProviderEvent.BlockStart(AssistantBlockKind.THINKING, 0),
+            ProviderEvent.BlockDelta(AssistantBlockKind.THINKING, 0, " "),
+            ProviderEvent.BlockEnd(AssistantBlockKind.THINKING, 0),
+        )) {
+            val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "question"))
+            val turn = ModelTurn(messages, config, "session", ProviderRequestPurpose.CHAT, ResolvedPromptInjection(),
+                StringBuilder(), true, true, false, JSONArray(), null, { JSONArray() }, { it }, null)
+            var attempts = 0
+            val failure = assertThrows(AgentModelFailure::class.java) {
+                runBlocking {
+                    turn.complete(EndpointKind.CHAT_COMPLETIONS, {}, {}, { _, _ -> emptyList() }) {
+                        attempts++
+                        turn.observe(event, {}, {}, {}, {})
+                        ModelRequestRetry.Result(attempts, ProviderResponse(JSONObject().put("finish_reason", "stop")))
+                    }
+                }
+            }
+            assertEquals("MODEL_EMPTY_RESPONSE", failure.code)
+            assertEquals(1, attempts)
+            assertEquals(1, messages.length())
+        }
     }
 
     @Test

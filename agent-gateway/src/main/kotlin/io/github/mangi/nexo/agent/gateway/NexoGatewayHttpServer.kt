@@ -6,6 +6,7 @@ import io.github.mangi.nexo.agent.gateway.GatewayHttpWire.readRequest
 import io.github.mangi.nexo.agent.gateway.GatewayHttpWire.sendJson
 import io.github.mangi.nexo.agent.gateway.allin.AllInProtocol
 import io.github.mangi.nexo.agent.model.ModelCallControl
+import io.github.mangi.nexo.agent.model.AgentModelContextBudgetPolicy
 import io.github.mangi.nexo.agent.model.ProviderEvent
 import io.github.mangi.nexo.agent.model.ProviderRequest
 import io.github.mangi.nexo.agent.model.ProviderResponse
@@ -51,6 +52,7 @@ class NexoGatewayHttpServer(
         { _, _, _, _, _ -> },
     private val onMetricsError: (Exception) -> Unit = {},
     parentJob: Job? = null,
+    private val heartbeatIntervalMs: Long = 15_000,
 ) : AutoCloseable {
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activeControllers = ConcurrentHashMap.newKeySet<ModelCallControl>()
@@ -145,7 +147,7 @@ class NexoGatewayHttpServer(
                 sendJson(socket, 200, JSONObject().put("object", "list").put("data", data))
             }
             request.method == "POST" && request.path in setOf(
-                "/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/images/generations",
+                "/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/v1/images/generations",
             ) -> {
                 if (request.headers["content-type"]?.substringBefore(';')?.trim()?.lowercase() != "application/json") {
                     return sendJson(socket, 415, error("unsupported_media_type", "Content-Type must be application/json"))
@@ -160,7 +162,7 @@ class NexoGatewayHttpServer(
                     }
                     val protocol = when (request.path) {
                         "/v1/responses" -> GatewayProtocol.RESPONSES
-                        "/v1/messages" -> GatewayProtocol.MESSAGES
+                        "/v1/messages", "/v1/messages/count_tokens" -> GatewayProtocol.MESSAGES
                         else -> GatewayProtocol.CHAT
                     }
                     val translated = when (protocol) {
@@ -176,15 +178,22 @@ class NexoGatewayHttpServer(
                     if (messages == null || messages.length() !in 1..512) {
                         throw GatewayRequestException(400, "invalid_request_error", "messages must contain 1 to 512 items")
                     }
+                    if (request.path == "/v1/messages/count_tokens") {
+                        val tools = payload.optJSONArray("tools")
+                        val estimate = AgentModelContextBudgetPolicy.estimateMessages(messages) +
+                            (tools?.let { AgentModelContextBudgetPolicy.estimateTextTokens(it.toString()) } ?: 0)
+                        sendJson(socket, 200, JSONObject().put("input_tokens", estimate.coerceAtLeast(1)))
+                        return
+                    }
                     val stream = payload.opt("stream") == true
                     val providerRequest = requestBuilder.build(payload, route)
                     val controller = createCallControl()
                     activeControllers += controller
                     val binding = controller.registerCancel { runCatching { socket.close() } }
                     try {
-                        if (stream) NexoGatewayStreaming { current, owner, onEvent ->
+                        if (stream) NexoGatewayStreaming({ current, owner, onEvent ->
                             executeProvider(route, protocol, current, owner, onEvent)
-                        }.serve(socket, payload, providerRequest, controller, protocol)
+                        }, heartbeatIntervalMs).serve(socket, payload, providerRequest, controller, protocol)
                         else complete(socket, payload, route, providerRequest, controller, protocol)
                     } finally {
                         binding.close()

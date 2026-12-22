@@ -78,8 +78,10 @@ class RuntimeWorkflowAdmission(
                     mode = canonicalRun.mode, runId = canonicalRun.runId.value, scope = scope,
                     reviewOnly = workflowReviewOnly,
                     resumeAllowed = recoveredInput != null || explicitWorkflowResume || approvalResume,
-                    requirePlanReview = workflowReviewOnly || (canonicalRun.mode == RunMode.PLAN &&
-                        !explicitWorkflowResume && !approvalResume && !safeInputReplay),
+                    requirePlanReview = requiresPlanReview(
+                        canonicalRun.mode, workflowReviewOnly, command != null,
+                        safeInputReplay, approvalResume,
+                    ),
                     allowAutoEscalation = autoEscalate,
                 ) { store.executionSnapshot(scope) }.also { policy ->
                     if (policy.mode in setOf(RunMode.PLAN, RunMode.GOAL) && safeInputReplay) {
@@ -163,3 +165,13 @@ class RuntimeWorkflowAdmission(
                 .takeIf { uiPayload != null || meetingId != null }
     }
 }
+
+// Recovery transfers the checkpoint, never consent. Only grantPlan may restore a previously adopted plan.
+internal fun requiresPlanReview(
+    mode: RunMode,
+    reviewOnly: Boolean,
+    hasVersionedCommand: Boolean,
+    safeInputReplay: Boolean,
+    approvalResume: Boolean,
+): Boolean = reviewOnly || (mode == RunMode.PLAN &&
+    (!hasVersionedCommand || safeInputReplay || approvalResume))

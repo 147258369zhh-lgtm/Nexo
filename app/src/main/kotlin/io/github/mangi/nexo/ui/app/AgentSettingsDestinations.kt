@@ -26,23 +26,23 @@ internal fun NavEntryBuilder.registerSettingsDestinations(
     onOpenArchivedConversation: (String) -> Unit,
     onOpenArchivedMeeting: (String) -> Unit,
 ) {
-    entry<AppRoute.Workspace>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Workspace>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.screens.terminal.FilesAndArchiveScreen(popRoute, onOpenArchivedConversation, onOpenArchivedMeeting)
         }
     }
-    entry<AppRoute.Projects>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Projects>(swipeDismiss = swipeDismiss, transition = transition) {
         // Old saved navigation routes now open the same folder, never a separate workspace owner.
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.screens.terminal.FilesAndArchiveScreen(popRoute, onOpenArchivedConversation, onOpenArchivedMeeting)
         }
     }
-    entry<AppRoute.Settings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Settings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SettingsScreen(context = context, onNavigate = pushRoute, onBack = popRoute)
         }
     }
-    entry<AppRoute.DigitalAssistantSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.DigitalAssistantSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SystemEnhanceScreen(
                 initialTab = 2,
@@ -57,24 +57,24 @@ internal fun NavEntryBuilder.registerSettingsDestinations(
             )
         }
     }
-    entry<AppRoute.SearchGestureSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SearchGestureSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.SearchGestureSettingsScreen(
                 onBack = popRoute, onNavigate = { pushRoute(it) },
             )
         }
     }
-    entry<AppRoute.CapabilitySettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.CapabilitySettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             CapabilitySettingsScreen(onBack = popRoute, onNavigate = pushRoute, initialTab = 0)
         }
     }
-    entry<AppRoute.SpeechSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SpeechSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             CapabilitySettingsScreen(onBack = popRoute, onNavigate = pushRoute, initialTab = 0)
         }
     }
-    entry<AppRoute.SpeechRecognition>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SpeechRecognition>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SpeechRecognitionScreen(
                 onBack = popRoute,
@@ -83,7 +83,7 @@ internal fun NavEntryBuilder.registerSettingsDestinations(
             )
         }
     }
-    entry<AppRoute.SpeechSynthesis>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SpeechSynthesis>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SpeechSynthesisScreen(
                 onBack = popRoute,
@@ -91,23 +91,23 @@ internal fun NavEntryBuilder.registerSettingsDestinations(
             )
         }
     }
-    entry<AppRoute.SpeechOss>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SpeechOss>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SpeechOssScreen(onBack = popRoute, onOpenConnections = { pushRoute(AppRoute.ServiceConnections("OSS")) })
         }
     }
-    entry<AppRoute.AppearanceSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.AppearanceSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             AppearanceSettingsScreen(onBack = popRoute,
                 onOpenMessageTypography = { pushRoute(AppRoute.MessageTypography) })
         }
     }
-    entry<AppRoute.MessageTypography>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.MessageTypography>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.MessageTypographyScreen(onBack = popRoute)
         }
     }
-    entry<AppRoute.LanguageAndGestures>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.LanguageAndGestures>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.LanguageAndGesturesScreen(onBack = popRoute, onNavigate = pushRoute)
         }

@@ -48,7 +48,10 @@ object OpenAiResponsesClient {
         onHttpError: (status: Int, body: String) -> Unit,
         onEvent: (ProviderEvent) -> Unit,
     ): ProviderResponse {
-        onEvent(ProviderEvent.ResponseHeaders(response.code))
+        onEvent(ProviderEvent.ResponseHeaders(
+            response.code,
+            localGatewayError = response.header("X-Nexo-Local-Error") == "1",
+        ))
         if (!response.isSuccessful) {
             val body = response.peekBody(16_384).string()
             if (ProviderBudgetOutputLimit.isParameterRejection(response.code, body)) {
@@ -63,10 +66,15 @@ object OpenAiResponsesClient {
             )
         }
         val contentType = response.header("Content-Type").orEmpty().lowercase()
-        val assistant = if (contentType.contains("application/json") || !streamRequested()) {
-            OpenAiResponsesDecoder.readNonStreaming(response.body.string(), checkActive, onEvent)
+        val json = contentType.contains("application/json")
+        val (isSse, body) = if (json) {
+            sniffSse(response.body.byteStream(), checkActive)
+        } else false to response.body.byteStream()
+        val assistant = if (!isSse && (json || !streamRequested())) {
+            val charset = response.body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+            OpenAiResponsesDecoder.readNonStreaming(body.readBytes().toString(charset), checkActive, onEvent)
         } else {
-            readStreaming(response.body.byteStream(), checkActive, onEvent)
+            readStreaming(body, checkActive, onEvent)
         }
         onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
         return ProviderResponse(assistant)

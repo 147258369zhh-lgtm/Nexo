@@ -58,13 +58,17 @@ class StartupIdleGateTest {
     }
 
     @Test fun asynchronousHeadlessWorkRunsAfterGraceAndSerializes() = runBlocking {
-        val g = StartupIdleGate({ System.nanoTime() / 1_000_000 }, quietMs = 0, headlessGraceMs = 50)
+        // Hold elapsed time at zero until the first admission check, even on a loaded test host.
+        val g = StartupIdleGate({ t }, quietMs = 0, headlessGraceMs = 50)
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val first = async(start = CoroutineStart.UNDISPATCHED) {
             g.runWhenIdle(false) { entered.complete(Unit); release.await() }
         }
         assertFalse(entered.isCompleted)
+        t = 49
+        assertEquals(1L, g.waitMs(false))
+        t = 50
         withTimeout(2_000) { entered.await() }
         val second = async(start = CoroutineStart.UNDISPATCHED) { g.runWhenIdle(false) { "second" } }
         assertFalse(second.isCompleted)

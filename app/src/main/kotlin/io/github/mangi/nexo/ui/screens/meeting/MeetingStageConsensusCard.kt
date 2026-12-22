@@ -1,7 +1,6 @@
 package io.github.mangi.nexo.ui.screens.meeting
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,7 +103,6 @@ internal fun MeetingStageConsensusCard(
                 elevated = true,
                 shadowElevation = themeTokens.elevation.cardShadow,
             )
-            .animateContentSize(animationSpec = NexoMotion.layoutSpring())
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

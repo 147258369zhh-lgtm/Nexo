@@ -81,7 +81,7 @@ object VertexGenerateContentClient {
                             retried = true
                             continue
                         }
-                        throw AgentModelFailure.http(response.code, errorBody)
+                        throw AgentModelFailure.http(response.code, errorBody, retryAfter = response.header("Retry-After"))
                     }
                     val assistant = VertexGenerateContentStream(
                         onEvent,

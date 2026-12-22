@@ -1,6 +1,10 @@
 package io.github.mangi.nexo.ui
 
 import android.app.Application
+import android.view.WindowManager
+import androidx.lifecycle.Lifecycle
+import io.github.mangi.nexo.agent.overlay.runtimeOverlayStage
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -25,6 +29,45 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class ComposeRuntimeOverlayViewFactoryTest {
+    @Test
+    fun independentWindowCanComposeBothChildrenAfterDetachAndRecreate() {
+        val app = RuntimeEnvironment.getApplication()
+        val owner = object : SavedStateRegistryOwner {
+            override val lifecycle = LifecycleRegistry(this)
+            val controller = SavedStateRegistryController.create(this)
+            override val savedStateRegistry = controller.savedStateRegistry
+        }
+        owner.controller.performRestore(null)
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        val wm = app.getSystemService(WindowManager::class.java)
+        repeat(2) {
+            val stage = runtimeOverlayStage(app, owner)
+            assertSame(owner, stage.findViewTreeLifecycleOwner())
+            assertSame(owner, stage.findViewTreeSavedStateRegistryOwner())
+            var composed = 0
+            repeat(2) {
+                stage.addView(ComposeView(app).apply {
+                    setContent { androidx.compose.runtime.SideEffect { composed++ } }
+                })
+            }
+            val params = WindowManager.LayoutParams().apply {
+                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                width = 300
+                height = 200
+            }
+            wm.addView(stage, params)
+            try {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                assertTrue(stage.isAttachedToWindow)
+                assertTrue(composed >= 2)
+            } finally {
+                wm.removeViewImmediate(stage)
+            }
+            assertTrue(!stage.isAttachedToWindow)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+    }
+
     @Test
     fun viewsUseTheWindowContextAndShareStateOwnersWithoutReadingRunBeforeComposition() {
         val context = RuntimeEnvironment.getApplication()

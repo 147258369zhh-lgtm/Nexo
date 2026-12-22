@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding

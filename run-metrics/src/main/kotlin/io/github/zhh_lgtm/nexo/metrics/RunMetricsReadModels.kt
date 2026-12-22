@@ -90,6 +90,7 @@ data class AgentRequestTimingSummary(
     val responseSamples: Long, val responseSumMs: Long,
     val firstTextSamples: Long, val firstTextSumMs: Long,
     val durationSamples: Long, val durationSumMs: Long,
+    val timedOutputTokens: Long, val outputWindowMs: Long,
 )
 
 data class MetricOverview(

@@ -13,6 +13,7 @@ data class UnresolvedUserInput(
     val itemId: String,
     val payloadRef: String,
     val createdAt: Long,
+    val rowId: Long = 0,
 )
 
 /** Event rows contain no user payloads; private checkpoint content has separate bounded rows. */
@@ -234,7 +235,7 @@ abstract class ExecutionLedger(
         db, checks, { findIn(db, it) }, { run, fact -> appendIn(db, run, fact, terminalReceipt = true) },
     )
 
-    fun reconcileAbandonedRuns(now: Long, liveRoots: Set<RunId>) =
+    open fun reconcileAbandonedRuns(now: Long, liveRoots: Set<RunId>) =
         transaction(writableDatabase) { db -> recovery(db).reconcileAbandonedRuns(now, liveRoots) }
 
     fun reconcileAbandonedToolEffects(now: Long, protectedIds: Set<String> = emptySet()): Int =
@@ -440,25 +441,28 @@ abstract class ExecutionLedger(
         buildList { while (rows.moveToNext()) add(readRun(rows)) }
     }
 
-    fun unresolvedUserInputs(limit: Int = 32): List<UnresolvedUserInput> = NexoRunLedgerSchema.rawQuery(
+    fun unresolvedUserInputs(limit: Int = 32, before: UnresolvedUserInput? = null): List<UnresolvedUserInput> = NexoRunLedgerSchema.rawQuery(
         readableDatabase,
-        """SELECT req.run_id, req.item_id, req.payload_ref, req.created_at
+        """SELECT req.run_id, req.item_id, req.payload_ref, req.created_at, req.rowid
             FROM execution_events req
             WHERE req.type='USER_INPUT_REQUIRED'
+              AND req.run_id IS NOT NULL AND req.run_id != ''
+              AND req.item_id IS NOT NULL AND TRIM(req.item_id) != ''
+              AND req.payload_ref IS NOT NULL AND TRIM(req.payload_ref) != ''
+              AND (? IS NULL OR req.created_at < ? OR (req.created_at = ? AND req.rowid < ?))
               AND NOT EXISTS (
                 SELECT 1 FROM execution_events resolved
                 WHERE resolved.run_id=req.run_id AND resolved.item_id=req.item_id
                   AND resolved.type='USER_INPUT_RESOLVED')
-            ORDER BY req.created_at DESC
+            ORDER BY req.created_at DESC, req.rowid DESC
             LIMIT ?""".trimIndent(),
-        arrayOf(limit.coerceIn(1, 128).toString()),
+        arrayOf(before?.createdAt?.toString(), before?.createdAt?.toString(),
+            before?.createdAt?.toString(), before?.rowId?.toString(), limit.coerceIn(1, 128).toString()),
     ).use { rows ->
         buildList {
             while (rows.moveToNext()) {
                 val runId = rows.getString(0); val itemId = rows.getString(1); val payloadRef = rows.getString(2)
-                if (!runId.isNullOrBlank() && !itemId.isNullOrBlank() && !payloadRef.isNullOrBlank()) {
-                    add(UnresolvedUserInput(runId, itemId, payloadRef, rows.getLong(3)))
-                }
+                add(UnresolvedUserInput(runId.orEmpty(), itemId.orEmpty(), payloadRef.orEmpty(), rows.getLong(3), rows.getLong(4)))
             }
         }
     }
@@ -552,8 +556,39 @@ abstract class ExecutionLedger(
     }
 
     /** Invoke off the main thread from the host's idle maintenance scheduler. */
-    fun pruneExpiredCheckpoints(now: Long = System.currentTimeMillis()): Int =
-        CheckpointRetention(checks).prune(writableDatabase, now)
+    fun pruneExpiredCheckpoints(
+        now: Long = System.currentTimeMillis(),
+        maxDatabaseBytes: Long = 128L * 1024 * 1024,
+    ): Int = CheckpointRetention(checks).prune(writableDatabase, now, maxDatabaseBytes)
+
+    /** A busy database is left for the next idle maintenance pass. */
+    fun checkpointWalIfIdle(): Boolean {
+        val db = writableDatabase
+        if (db.hasActiveLedgerWork()) return false
+        return db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
+            check(cursor.moveToFirst()) { "WAL_CHECKPOINT_NO_RESULT" }
+            cursor.getInt(0) == 0
+        }
+    }
+
+    /** Aggregate metadata only. Never read checkpoint bodies or expose the database path. */
+    fun storageUsage(): Map<String, Long> {
+        val db = readableDatabase
+        val (allocated, free) = db.ledgerPageBytes()
+        val wal = db.path?.let { java.io.File(it + "-wal").length() } ?: 0L
+        return db.query(
+            "SELECT COUNT(*),COALESCE(SUM(payload_chars),0) FROM execution_checkpoints",
+        ).use { row ->
+            check(row.moveToFirst()) { "MISSING_CHECKPOINT_STAT" }
+            mapOf(
+                "allocatedBytes" to allocated,
+                "freeBytes" to free,
+                "walBytes" to wal,
+                "checkpoints" to row.getLong(0),
+                "checkpointChars" to row.getLong(1),
+            )
+        }
+    }
 
     /** Archived data is intentionally separate from checkpoint(), which is used for recovery. */
     fun checkpointSummary(runId: RunId): String? = NexoRunLedgerSchema.rawQuery(

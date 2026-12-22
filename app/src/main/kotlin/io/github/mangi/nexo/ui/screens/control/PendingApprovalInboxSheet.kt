@@ -74,19 +74,21 @@ internal fun PendingApprovalInboxSheet() {
 
     val context = LocalContext.current.applicationContext
     val conversationId by PendingApprovalInboxService.sheetConversationId.collectAsStateWithLifecycle()
+    val approvalId by PendingApprovalInboxService.sheetApprovalId.collectAsStateWithLifecycle()
     val pendingFlow = remember(context, conversationId) {
         if (conversationId == null) PendingApprovalInboxService.observePending(context)
         else io.github.mangi.nexo.application.approval.observeConversationPendingDecisions(context, conversationId!!)
             .map { it.approvals }
     }
-    val items = androidx.compose.runtime.key(conversationId) {
+    val items = androidx.compose.runtime.key(conversationId, approvalId) {
         pendingFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+            .filter { approvalId == null || it.approvalId == approvalId }
     }
     val a2aApprovalRepository = remember(context) { A2AInboundApprovalRepository(context) }
     val a2aItems by remember(a2aApprovalRepository) {
         a2aApprovalRepository.observe().catch { emit(emptyList()) }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val visibleA2aItems = if (conversationId == null) a2aItems else emptyList()
+    val visibleA2aItems = if (conversationId == null && approvalId == null) a2aItems else emptyList()
     val scope = rememberCoroutineScope()
     var busyId by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }

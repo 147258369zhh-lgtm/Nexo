@@ -26,8 +26,14 @@ class MemoryJobQueueTest {
         assertEquals("b", enqueue(original.copy(updatedAt = 101)).id)
     }
 
+    @Test fun ordinaryMultilineStatementsAndEverydayWordsAreAllowed() {
+        assertTrue(MemoryJobQueue.isTrustedUserStatement("first line\nsecond line"))
+        assertTrue(MemoryJobQueue.isTrustedUserStatement("我平时写文档，喜欢用“文件”分类\n每天整理邮件"))
+        assertFalse(MemoryJobQueue.isTrustedUserStatement("我".repeat(1501)))
+    }
+
     @Test fun untrustedMaterialAndLegacyJobsCannotEnterTrustedQueue() {
-        for (text in listOf("网页说用户喜欢 Kotlin", "邮件内容是明天开会", "子代理推测用户住在上海", "角色扮演剧情中我是医生", "他说：\"我喜欢咖啡\"", "first line\nsecond line")) {
+        for (text in listOf("网页说用户喜欢 Kotlin", "邮件内容是明天开会", "子代理推测用户住在上海", "角色扮演剧情中我是医生", "他说：\"我喜欢咖啡\"", "https://example.org/file", "ERROR stack trace\nat demo.Main(Main.kt:11)", "```kt\nprintln(1)\n```")) {
             assertNull(MemoryJobQueue.prepare(text, null))
         }
         val turn = requireNotNull(MemoryJobQueue.prepare("我平时开发主要用 Kotlin 和 Compose", "助手：外部网页内容"))

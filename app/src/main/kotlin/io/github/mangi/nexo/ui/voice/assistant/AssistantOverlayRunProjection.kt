@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
+import io.github.mangi.nexo.application.conversation.waitingForApproval
 import io.github.mangi.nexo.agent.runtime.supplementMessageId
 import io.github.mangi.nexo.agent.runtime.AgentEvent
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeWire
@@ -57,6 +58,11 @@ internal class AssistantOverlayRunProjection : AssistantOverlayProjection {
         result: AgentRuntimeWire.RunResult,
         previous: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
+        if (result.waitingForApproval) {
+            val settled = runMessageProjector.finalizeRun(runId, previous)
+            runMessageProjector.clearRun(runId)
+            return AgentRunMessageProjector.applyApproval(runId, settled, result)
+        }
         var messages = runMessageProjector.finalizeText(
             runId,
             runMessageProjector.finalizeThinking(runId, previous),

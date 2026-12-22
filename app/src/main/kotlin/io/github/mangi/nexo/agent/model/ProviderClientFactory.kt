@@ -70,7 +70,6 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
         val group = group(runController, request)
         val accounts = mutableMapOf<ModelConfig, MagpieAttemptRouter>()
         var current: MagpieAttemptRouter? = null
-        var successfulRequest: ProviderRequest? = null
         val context = currentCoroutineContext()
         val response = ProviderClientFactory.gateway.execute(
             request, group, runController.isOnDeviceOnly,
@@ -87,12 +86,13 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
                 current = router
                 router.select(candidate)
             },
-            failedAccount = { current?.failed(it) },
+            failedAccount = { actual, failure -> current?.failed(actual, failure) },
+            releaseAccount = { current?.release() },
+            succeededAccount = { current?.succeeded(it) },
             onAttempt = { runController.onModelAttempt?.invoke(it) }, onEvent = onEvent,
         ) { actual, emit ->
-            metered(actual.config).completeSuspend(actual, runController, emit).also { successfulRequest = actual }
+            metered(actual.config).completeSuspend(actual, runController, emit)
         }
-        successfulRequest?.let { current?.succeeded(it) }
         return response
     }
 
@@ -102,7 +102,6 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
         val group = group(runController, request)
         val accounts = mutableMapOf<ModelConfig, MagpieAttemptRouter>()
         var current: MagpieAttemptRouter? = null
-        var successfulRequest: ProviderRequest? = null
         val response = ProviderClientFactory.gateway.execute(
             request, group, runController.isOnDeviceOnly,
             pool = { runController.preferredAlternates + NexoModelCatalog.cachedPool(request.config, requirements(request), group) },
@@ -112,12 +111,13 @@ internal class GatewayClient(val origin: ModelConfig) : SuspendingAgentProviderC
                 current = router
                 router.selectCached(candidate)
             },
-            failedAccount = { current?.failed(it) },
+            failedAccount = { actual, failure -> current?.failed(actual, failure) },
+            releaseAccount = { current?.release() },
+            succeededAccount = { current?.succeeded(it) },
             onAttempt = { runController.onModelAttempt?.invoke(it) }, onEvent = onEvent,
         ) { actual, emit ->
-            metered(actual.config).complete(actual, runController, emit).also { successfulRequest = actual }
+            metered(actual.config).complete(actual, runController, emit)
         }
-        successfulRequest?.let { current?.succeeded(it) }
         return response
     }
 }

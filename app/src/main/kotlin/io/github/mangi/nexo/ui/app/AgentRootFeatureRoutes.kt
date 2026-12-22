@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.nexo.agent.device.RootAccess
 import io.github.mangi.nexo.ui.ConversationArchiveSettingsScreen
 import io.github.mangi.nexo.ui.MeetingSettingsScreen
@@ -55,7 +56,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
     swipeDismiss: NavSwipeDirection?,
     transition: NavTransition,
 ) {
-    entry<AppRoute.ToolsAndDevices>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ToolsAndDevices>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             ToolsAndDevicesSettingsScreen(
                 onBack = controller::popRoute,
@@ -63,7 +64,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.WebToolsSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.WebToolsSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             WebToolsSettingsScreen(
                 onBack = controller::popRoute,
@@ -71,7 +72,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.CloudToolsSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.CloudToolsSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             CloudToolsSettingsScreen(
                 onBack = controller::popRoute,
@@ -79,12 +80,12 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.Subagents>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Subagents>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SubagentSettingsScreen(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.A2AAgents>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.A2AAgents>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             A2ASettingsScreen(
                 onBack = controller::popRoute,
@@ -92,14 +93,14 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.TailscaleNetwork>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.TailscaleNetwork>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.screens.network.TailscaleSettingsScreen(
                 onBack = controller::popRoute,
             )
         }
     }
-    entry<AppRoute.ProactiveAssistant>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ProactiveAssistant>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             io.github.mangi.nexo.ui.screens.tasks.ProactiveAssistantScreen(
                 onBack = controller::popRoute,
@@ -107,24 +108,24 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.SelfLearning>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SelfLearning>(swipeDismiss = swipeDismiss, transition = transition) {
         LaunchedEffect(controller.backStack.lastOrNull()) {
             if (controller.navigator.current() == AppRoute.SelfLearning) {
                 controller.navigator.replace(AppRoute.Memory)
             }
         }
     }
-    entry<AppRoute.PromptInjection>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.PromptInjection>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             PromptInjectionScreen(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.ApiConnectors>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ApiConnectors>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             ApiConnectorsScreen(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.ConnectorCenter>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ConnectorCenter>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             ConnectorCenterScreen(
                 onBack = controller::popRoute,
@@ -134,10 +135,13 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.Permissions>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Permissions>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
-            LaunchedEffect(Unit) {
-                permissionHealth.refreshPermissionHealth()
+            if (controller.backStack.lastOrNull() == AppRoute.Permissions) {
+                LifecycleResumeEffect(permissionHealth) {
+                    permissionHealth.startObserving()
+                    onPauseOrDispose { permissionHealth.stopObserving() }
+                }
             }
             PermissionHealthScreen(
                 state = permissionHealth.permissionHealthState,
@@ -173,7 +177,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.SystemEnhance>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SystemEnhance>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SystemEnhanceScreen(
                 onNavigate = { controller.pushRoute(it) },
@@ -187,7 +191,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.ConversationArchiveSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ConversationArchiveSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             ConversationArchiveSettingsScreen(
                 onBack = controller::popRoute,
@@ -196,12 +200,12 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.MeetingSettings>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.MeetingSettings>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             MeetingSettingsScreen(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.LinuxEnvironment>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.LinuxEnvironment>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LinuxEnvironmentScreen(
                 context = context,
@@ -210,7 +214,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.SharedFolders>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SharedFolders>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             SharedFoldersScreen(
                 context = context,
@@ -218,24 +222,24 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.LinuxFiles>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.LinuxFiles>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         LinuxFilesScreen(
             context = context,
             distribution = route.distribution,
             onBack = controller::popRoute,
         )
     }
-    entry<AppRoute.ServiceConnections>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.ServiceConnections>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             ServiceConnectionsScreen(route.section, onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.ExistingImageConnection>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ExistingImageConnection>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             OnlineImageSettingsPage(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.MagpieAccounts>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.MagpieAccounts>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             MagpieAccountsScreen(
                 onBack = controller::popRoute,
@@ -243,7 +247,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.ModelProviders>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.ModelProviders>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             ModelProviderListScreen(
                 onNavigate = { route -> controller.pushRoute(route) },
@@ -251,7 +255,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.LocalModels>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.LocalModels>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LocalModelsScreen(
                 onBack = controller::popRoute,
@@ -262,7 +266,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.CommunityCatalog>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.CommunityCatalog>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             CommunityCatalogScreen(
                 store = communityCatalogStore,
@@ -271,7 +275,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.CommunityCatalogProvider>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.CommunityCatalogProvider>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             CommunityCatalogProviderScreen(
                 catalogId = route.catalogId,
@@ -283,7 +287,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.McpServers>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.McpServers>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             McpServersScreen(
                 onNavigate = { route -> controller.pushRoute(route) },
@@ -291,7 +295,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.McpServerDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.McpServerDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             McpServerDetailScreen(
                 serverId = route.serverId,
@@ -300,12 +304,12 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.McpCatalog>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.McpCatalog>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             McpCatalogScreen(serverId = route.serverId, onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.AgentMetrics>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.AgentMetrics>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             AgentMetricsScreen(
                 onBack = controller::popRoute,
@@ -314,7 +318,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.AgentTokenPricing>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.AgentTokenPricing>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             AgentTokenPricingScreen(
                 onBack = controller::popRoute,
@@ -324,12 +328,12 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.AgentTokenPriceEditor>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.AgentTokenPriceEditor>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             AgentTokenPriceEditorScreen(route.providerId, route.modelId, onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.AgentMetricDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.AgentMetricDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             AgentMetricDetailScreen(
                 recordId = route.recordId,
@@ -340,7 +344,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.ModelProviderDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.ModelProviderDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             ModelProviderDetailScreen(
                 providerId = route.providerId,
@@ -348,7 +352,7 @@ internal fun NavEntryBuilder.registerFeatureAndProviderDestinations(
             )
         }
     }
-    entry<AppRoute.ModelProviderNew>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.ModelProviderNew>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             ModelProviderDetailScreen(
                 newType = route.providerType,

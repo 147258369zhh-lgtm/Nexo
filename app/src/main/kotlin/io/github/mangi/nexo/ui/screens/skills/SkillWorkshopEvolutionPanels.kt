@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 
@@ -245,7 +245,7 @@ internal fun WorkshopMenu(label: String, enabled: Boolean, items: List<DropdownI
 
 @Composable
 internal fun WorkshopProgress() {
-    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { InfiniteProgressIndicator() }
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NexoPageLoadingIndicator() }
 }
 
 internal fun workshopDateLabel(timestamp: Long): String = DateFormat.getDateInstance().format(Date(timestamp))

@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -104,14 +105,16 @@ internal fun AgentAppRoot(
             MeetingRepository.room(appContext, roomId)
         } ?: flowOf<MeetingRoomEntity?>(null)
     }
-    val activeMeetingRoom by activeMeetingRoomFlow.collectAsStateWithLifecycle(initialValue = null)
-    val selectedChatId by remember(agentState) {
+    val activeMeetingRoom = androidx.compose.runtime.key(controller.activeMeetingRoomId) {
+        activeMeetingRoomFlow.collectAsStateWithLifecycle(initialValue = null)
+    }
+    val selectedChatId = remember(agentState) {
         derivedStateOf(structuralEqualityPolicy()) { agentState.conversationPaneState.selectedConversationId }
     }
     val chatStreaming by remember(agentState) {
         derivedStateOf(structuralEqualityPolicy()) { agentState.homeState.isStreaming }
     }
-    val chatCharacter by remember(agentState) {
+    val chatCharacter = remember(agentState) {
         derivedStateOf(structuralEqualityPolicy()) { agentState.homeState.roleplayChatUi() }
     }
 
@@ -127,8 +130,7 @@ internal fun AgentAppRoot(
     AgentRootLifecycleEffects(
         controller = controller,
         agentState = agentState,
-        permissionHealth = permissionHealth,
-        activeMeetingRoom = activeMeetingRoom,
+        activeMeetingRoom = activeMeetingRoom.value,
         chatStreaming = chatStreaming,
         assistantConversationKey = assistantConversationKey,
         requestedConversationId = requestedConversationId,
@@ -168,6 +170,7 @@ internal fun AgentAppRoot(
     NexoMotionHost {
         NexoGlassWindowHost {
             val decisionDock = remember { RunInputDockState() }
+            val inputFields = rememberSaveableStateHolder()
             CompositionLocalProvider(
                 LocalRunInputDock provides decisionDock,
                 LocalPlugin2Navigator provides pushRoute,
@@ -239,12 +242,16 @@ internal fun AgentAppRoot(
                     characterStore = characterStore,
                     uiScope = uiScope,
                 )
-                NexoAppControlConfirmationHost()
+                NexoAppControlConfirmationHost(
+                    isHome = backStack.lastOrNull() == AppRoute.Home && controller.activeMeetingRoomId == null,
+                    selectedChatId = selectedChatId.value,
+                )
                 AgentRootRunInputHost(
                     backStack = backStack,
-                    selectedChatId = selectedChatId,
+                    selectedChatId = selectedChatId.value,
                     activeMeetingRoomId = controller.activeMeetingRoomId,
                     agentState = agentState,
+                    fields = inputFields,
                 )
             }
         }
@@ -257,6 +264,7 @@ private fun AgentRootRunInputHost(
     selectedChatId: String?,
     activeMeetingRoomId: String?,
     agentState: AgentAppState,
+    fields: androidx.compose.runtime.saveable.SaveableStateHolder,
 ) {
     val isHome by remember(backStack) {
         derivedStateOf { backStack.lastOrNull() == AppRoute.Home }
@@ -265,5 +273,6 @@ private fun AgentRootRunInputHost(
         onRecoveredAnswer = { request, answer -> agentState.resumeRecoveredRunInput(request, answer) },
         conversationId = selectedChatId.takeIf { isHome },
         meetingRoomId = activeMeetingRoomId.takeIf { isHome },
+        fields = fields,
     )
 }

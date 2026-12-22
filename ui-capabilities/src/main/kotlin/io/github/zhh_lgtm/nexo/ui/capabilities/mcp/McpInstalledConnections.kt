@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -247,7 +247,7 @@ fun McpWorkshopRow(
                 }
             }
             if (trailingStatus) chrome.StatusPill(text = status.first, tone = status.second)
-            if (working) InfiniteProgressIndicator(size = 18.dp)
+            if (working) NexoPageLoadingIndicator(size = 18.dp)
             else Icon(NexoIcons.MirroredKeyboardArrowRight, contentDescription = null, modifier = Modifier.size(19.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }

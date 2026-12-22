@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.screens.memory
 
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import kotlinx.coroutines.CancellationException
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -31,7 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -64,9 +66,10 @@ import io.github.zhh_lgtm.nexo.memory.MemoryGraphNode
 import io.github.zhh_lgtm.nexo.memory.MemoryGraphNodeKind
 import io.github.zhh_lgtm.nexo.memory.MemoryGraphSnapshot
 import io.github.zhh_lgtm.nexo.memory.MemoryTier
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoFrameEffect
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.exp
@@ -189,6 +192,14 @@ private class ObsidianGraphSimulation {
         targetZoom = zoomTo.coerceIn(0.28f, 4.2f)
         targetPanX = panXTo
         targetPanY = panYTo
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            zoom = targetZoom
+            panX = targetPanX
+            panY = targetPanY
+            hasTarget = false
+            active = false
+            return
+        }
         hasTarget = true
         active = true
     }
@@ -318,7 +329,7 @@ internal fun MemoryGraphScreen(
     onBack: () -> Unit,
     onOpenEntry: (String) -> Unit,
     onOpenKnowledgeDocument: (String) -> Unit,
-    initialFilter: GraphFilter = GraphFilter.ALL,
+    mode: GraphMode,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -332,8 +343,8 @@ internal fun MemoryGraphScreen(
     var loading by remember { mutableStateOf(true) }
     var rebuilding by remember { mutableStateOf(false) }
 
-    var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
-    val documents = filter == GraphFilter.DOCUMENTS
+    var filter by rememberSaveable(mode) { mutableStateOf(GraphFilter.ALL) }
+    val documents = mode == GraphMode.KNOWLEDGE
     var documentSnapshot by remember(documents) { mutableStateOf<MemoryGraphSnapshot?>(null) }
     var documentRevision by remember { mutableIntStateOf(0) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -349,19 +360,26 @@ internal fun MemoryGraphScreen(
 
     val sim = remember(documents) { ObsidianGraphSimulation() }
 
-    LaunchedEffect(context, documents, documentRevision) {
-        if (documents) MemoryGraphReads.observeKnowledgeGraph(context).collect { documentSnapshot = it }
-    }
-
-    LaunchedEffect(context, names) {
-        loading = true
-        runCatching {
-            val graph = MemoryGraphReads.loadGraph(context, names)
-            val suggestions = MemoryGraphReads.loadSkillSuggestions(context)
-            snapshot = graph
-            skillSuggestions = suggestions
+    LaunchedEffect(context, if (documents) null else names, mode, documentRevision) {
+        try {
+            mode.loadGraph(
+                loadMemory = {
+                    loading = true
+                    snapshot = MemoryGraphReads.loadGraph(context, names)
+                    skillSuggestions = MemoryGraphReads.loadSkillSuggestions(context)
+                },
+                loadKnowledge = {
+                    MemoryGraphReads.observeKnowledgeGraph(context).collect { documentSnapshot = it }
+                },
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (documents && documentSnapshot == null) documentSnapshot = MemoryGraphSnapshot(emptyList(), emptyList(), emptyMap())
+            NexoNotice.show(context, "图谱读取失败，请重试", NexoNotice.SHORT)
+        } finally {
+            loading = false
         }
-        loading = false
     }
 
     EntryBackHandler {
@@ -389,7 +407,7 @@ internal fun MemoryGraphScreen(
             else -> rawGraph.edges
         }
         val baseSeedIds = when (filter) {
-            GraphFilter.ALL, GraphFilter.DOCUMENTS -> rawGraph.nodes.map { it.id }.toSet()
+            GraphFilter.ALL -> rawGraph.nodes.map { it.id }.toSet()
             GraphFilter.CORE -> rawGraph.nodes.filter {
                 it.kind == MemoryGraphNodeKind.CORE || it.tier == MemoryTier.L0_CORE || it.domain == MemoryDomain.USER
             }.map { it.id }.toSet()
@@ -504,19 +522,9 @@ internal fun MemoryGraphScreen(
         }
     }
 
-    // 120fps physics & momentum frame loop — automatically sleeps at 0% CPU when settled
-    LaunchedEffect(sim, sim.active, elasticPhysics) {
-        if (!sim.active) return@LaunchedEffect
-        var lastNs = withFrameNanos { it }
-        while (sim.active) {
-            withFrameNanos { nowNs ->
-                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.034f)
-                lastNs = nowNs
-                if (!sim.step(dt, elasticPhysics)) {
-                    sim.active = false
-                }
-            }
-        }
+    NexoFrameEffect(running = sim.active) { deltaNanos ->
+        val dt = (deltaNanos / 1_000_000_000f).coerceIn(0.001f, 0.034f)
+        sim.active = sim.step(dt, elasticPhysics)
     }
 
     val spotlightSet = remember(selectedNodeId, visibleEdges, hopDepth) {
@@ -566,11 +574,16 @@ internal fun MemoryGraphScreen(
         if (rebuilding) return
         rebuilding = true
         scope.launch {
-            runCatching {
+            try {
                 snapshot = MemoryGraphReads.rebuildGraph(context, names)
                 skillSuggestions = MemoryGraphReads.loadSkillSuggestions(context)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                NexoNotice.show(context, "图谱重建失败，请重试", NexoNotice.SHORT)
+            } finally {
+                rebuilding = false
             }
-            rebuilding = false
         }
     }
 
@@ -963,12 +976,13 @@ internal fun MemoryGraphScreen(
 
         if (graphLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                InfiniteProgressIndicator(size = 28.dp)
+                NexoPageLoadingIndicator(size = 28.dp)
             }
         }
 
         MemoryGraphTopHud(
             state = GraphHudState(
+                mode = mode,
                 visibleNodeCount = visibleNodes.size,
                 visibleEdgeCount = visibleEdges.size,
                 filter = filter,
@@ -984,14 +998,7 @@ internal fun MemoryGraphScreen(
             ),
             glass = glass,
             onBack = onBack,
-            onSelectFilter = {
-                if ((it == GraphFilter.DOCUMENTS) != documents) {
-                    selectedNodeId = null
-                    localOnly = false
-                    searchQuery = ""
-                }
-                filter = it
-            },
+            onSelectFilter = { filter = it },
             onOpenSearch = { searchOpen = true },
             onCloseSearch = { searchOpen = false; searchQuery = "" },
             onSearchQueryChange = { next ->

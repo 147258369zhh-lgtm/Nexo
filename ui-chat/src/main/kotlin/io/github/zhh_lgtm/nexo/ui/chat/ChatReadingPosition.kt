@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,26 @@ class ChatReadingPosition(
     val bottomItemIndex: Int,
 ) {
     val isAtBottom: Boolean get() = isAtBottomState.value
+}
+
+/** Blocks expensive motion through a user drag, its fling, and a short settling interval. */
+@Composable
+fun rememberUserScrollMotionActive(scrollState: LazyListState): State<Boolean> {
+    val active = remember(scrollState) { mutableStateOf(false) }
+    LaunchedEffect(scrollState) {
+        scrollState.interactionSource.interactions.collectLatest { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> active.value = true
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    delay(180)
+                    snapshotFlow { scrollState.isScrollInProgress }.first { !it }
+                    delay(180)
+                    active.value = false
+                }
+            }
+        }
+    }
+    return active
 }
 
 @Composable
@@ -189,35 +210,12 @@ fun rememberChatReadingPosition(
         Channel<BottomFollowDecision>(Channel.CONFLATED)
     }
 
-    LaunchedEffect(scrollState) {
-        snapshotFlow {
-            InitialBottomRequestInput(
-                bottomItemIndex = currentBottomItemIndex,
-                anchored = currentDisplayAnchored,
-                userControlling = userDraggingState.value || userFlingActiveState.value,
-                streaming = currentDisplayStreaming,
-                follow = currentDisplayFollow,
-            )
-        }
-            .distinctUntilChanged()
-            .collect { input ->
-                if (input.follow && shouldRequestInitialBottom(
-                        isStreaming = input.streaming,
-                        keepBottomAnchored = input.anchored,
-                        isUserDragging = input.userControlling,
-                    )
-                ) {
-                    scrollState.requestScrollToItem(input.bottomItemIndex)
-                }
-            }
-    }
-
     // 流式输出及渲染收尾期间发布最新的跟底距离。历史消息中的步骤/思考展开同样会改变
     // 列表高度，但那是用户主动查看内容，不能被误判成尾部文字增长。
     LaunchedEffect(scrollState) {
         snapshotFlow {
             if (!isBottomFollowActive()) {
-                BottomFollowLayout(false, 0, null, 0, null)
+                BottomFollowLayout(false, 0, null, 0, 0, null, null)
             } else {
                 val layoutInfo = scrollState.layoutInfo
                 val sentinel = layoutInfo.visibleItemsInfo.firstOrNull { item ->
@@ -230,7 +228,9 @@ fun rememberChatReadingPosition(
                     // 输入器高度属于滚动内容的 bottom inset，而不是滚动容器高度。
                     // 跟底目标应是 afterContentPadding 之前的正文边界。
                     viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding,
+                    viewportSize = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset,
                     lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                    lastVisibleOffset = layoutInfo.visibleItemsInfo.lastOrNull()?.offset,
                 )
             }
         }
@@ -241,6 +241,7 @@ fun rememberChatReadingPosition(
                     bottomItemIndex = layout.bottomItemIndex,
                     sentinelBottom = layout.sentinelBottom,
                     viewportEnd = layout.viewportEnd,
+                    viewportSize = layout.viewportSize,
                     lastVisibleIndex = layout.lastVisibleIndex,
                 )
                 bottomFollowDecisions.trySend(decision)
@@ -251,16 +252,14 @@ fun rememberChatReadingPosition(
     // 不取消并重启动画，因此速度连续；用户开始拖动或惯性滑动后，enabled=false 会立即停止跟随。
     LaunchedEffect(scrollState, bottomFollowDecisions) {
         var remainingDistancePx = 0f
-        var requestIndex: Int? = null
         var previousFrameNanos = 0L
 
         fun accept(decision: BottomFollowDecision) {
             remainingDistancePx = decision.scrollByPx.toFloat()
-            requestIndex = decision.requestIndex
         }
 
         while (currentCoroutineContext().isActive) {
-            if (remainingDistancePx <= 0f && requestIndex == null) {
+            if (remainingDistancePx <= 0f) {
                 accept(bottomFollowDecisions.receive())
                 previousFrameNanos = 0L
             }
@@ -271,16 +270,9 @@ fun rememberChatReadingPosition(
 
             if (!isBottomFollowActive()) {
                 remainingDistancePx = 0f
-                requestIndex = null
                 continue
             }
 
-            requestIndex?.let { targetIndex ->
-                scrollState.requestScrollToItem(targetIndex)
-                requestIndex = null
-                remainingDistancePx = 0f
-                return@let
-            }
             if (remainingDistancePx <= 0f) continue
 
             val frameNanos = withFrameNanos { it }
@@ -295,7 +287,7 @@ fun rememberChatReadingPosition(
                 val latest = bottomFollowDecisions.tryReceive().getOrNull() ?: break
                 accept(latest)
             }
-            if (!isBottomFollowActive() || requestIndex != null || remainingDistancePx <= 0f) continue
+            if (!isBottomFollowActive() || remainingDistancePx <= 0f) continue
 
             val step = smoothBottomFollowStep(
                 distancePx = remainingDistancePx,
@@ -339,14 +331,6 @@ private data class BottomSettlingInput(
     val follow: Boolean,
 )
 
-private data class InitialBottomRequestInput(
-    val bottomItemIndex: Int,
-    val anchored: Boolean,
-    val userControlling: Boolean,
-    val streaming: Boolean,
-    val follow: Boolean,
-)
-
 private const val BOTTOM_SETTLE_TIMEOUT_MS = 450L
 
 private data class BottomFollowLayout(
@@ -354,12 +338,13 @@ private data class BottomFollowLayout(
     val bottomItemIndex: Int,
     val sentinelBottom: Int?,
     val viewportEnd: Int,
+    val viewportSize: Int,
     val lastVisibleIndex: Int?,
+    val lastVisibleOffset: Int?,
 )
 
 internal data class BottomFollowDecision(
     val scrollByPx: Int = 0,
-    val requestIndex: Int? = null,
 )
 
 internal fun resolveBottomFollowDecision(
@@ -367,6 +352,7 @@ internal fun resolveBottomFollowDecision(
     bottomItemIndex: Int,
     sentinelBottom: Int?,
     viewportEnd: Int,
+    viewportSize: Int,
     lastVisibleIndex: Int?,
 ): BottomFollowDecision {
     if (!enabled) return BottomFollowDecision()
@@ -375,7 +361,7 @@ internal fun resolveBottomFollowDecision(
         overflow != null && overflow > 0 -> BottomFollowDecision(scrollByPx = overflow)
         sentinelBottom == null &&
             lastVisibleIndex != null &&
-            lastVisibleIndex < bottomItemIndex -> BottomFollowDecision(requestIndex = bottomItemIndex)
+            lastVisibleIndex < bottomItemIndex -> BottomFollowDecision(scrollByPx = viewportSize.coerceAtLeast(0))
         else -> BottomFollowDecision()
     }
 }
@@ -416,9 +402,3 @@ internal fun resolveBottomFollowEnabled(
     isUserDragging: Boolean,
     isBottomSettling: Boolean = false,
 ): Boolean = (isStreaming || isBottomSettling) && keepBottomAnchored && !isUserDragging
-
-internal fun shouldRequestInitialBottom(
-    isStreaming: Boolean,
-    keepBottomAnchored: Boolean,
-    isUserDragging: Boolean,
-): Boolean = isStreaming && keepBottomAnchored && !isUserDragging

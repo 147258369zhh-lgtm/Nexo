@@ -137,7 +137,7 @@ internal class DeviceStateMutations(
         }
     } else {
         val result = executeRoot("dumpsys bluetooth_manager")
-        if (result.ok) bluetoothState(result.stdout) else null
+        if (result.ok && !result.truncated) bluetoothState(result.stdout) else null
     }
 
     private fun mutation(

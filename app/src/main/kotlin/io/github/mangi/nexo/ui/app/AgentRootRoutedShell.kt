@@ -1,8 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
-import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
-import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +39,6 @@ internal fun AgentRootRoutedShell(
     homeGesturesEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    ReportNexoMotionBlock(LocalNavTransitionScope.current?.isRunning == true)
     val context = LocalContext.current
     val resources = LocalResources.current
     val characterId = if (route is AppRoute.Home && controller.activeMeetingRoomId == null && chatCharacter != null) {
@@ -64,13 +61,8 @@ internal fun AgentRootRoutedShell(
             onDismissConversationPane = { controller.conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
             onCreateProjectConversation = { projectId ->
-                uiScope.launch {
-                    try {
-                        val id = agentState.createProjectConversation(context.applicationContext, projectId)
-                        controller.selectConversation(id)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) { NexoNotice.show(context, "新建项目会话失败：" + (failure.message ?: "请重试")) }
-                }
+                val id = agentState.createProjectConversation(context.applicationContext, projectId)
+                controller.selectConversation(id)
             },
             onConversationPaneModeChange = { showMeetings, meetingRoomId ->
                 controller.selectHomeMode(showMeetings, meetingRoomId, closePane = false)
@@ -82,6 +74,9 @@ internal fun AgentRootRoutedShell(
                 )
             },
             onOpenBrowser = controller::openConversationBrowser,
+            onOpenProject = if (route == AppRoute.Home && controller.activeMeetingRoomId == null) {
+                rememberProjectLauncher(agentState, controller)
+            } else null,
             onSelectConversation = controller::selectConversation,
             onConversationTogglePin = { conversation ->
                 agentState.toggleConversationPin(conversation.id)

@@ -444,6 +444,36 @@ class ModelCatalogStoreSyncTest {
         }
     }
 
+    @Test
+    fun retryRestartsCollectorAfterCatalogSourceFailure() = runBlocking {
+        val harness = TestHarness(initialProviders = emptyList())
+        var attempts = 0
+        val store = ModelCatalogStore(
+            providersFlow = kotlinx.coroutines.flow.flow {
+                attempts++
+                if (attempts == 1) throw java.io.IOException("Temporary storage failure")
+                emit(listOf(provider("p1", "Fixture", models = listOf(model("m1", "wire", "Model")))))
+            },
+            candidateSettingsFlow = harness.candidates,
+            roleSettingsFlow = harness.roles,
+            legacySettingsFlow = harness.legacy,
+            writer = harness.writer,
+            scope = this,
+            configBuilder = { _, _ -> error("Unexpected config") },
+        )
+        try {
+            val failed = withTimeout(2_000) { store.snapshot.first { it.loadState == CatalogLoadState.FAILED } }
+            assertTrue(failed.providers.isEmpty())
+            store.retryLoad()
+            val loaded = withTimeout(2_000) { store.snapshot.first { it.loadState == CatalogLoadState.LOADED } }
+            assertEquals(listOf("p1"), loaded.providers.map { it.id })
+            assertEquals(2, attempts)
+        } finally {
+            store.close()
+            harness.close()
+        }
+    }
+
     private fun provider(
         id: String,
         name: String,

@@ -312,34 +312,57 @@ class LocalFileToolBackend(
         if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
             throw FileToolException("DESTINATION_EXISTS", "目标位置已有同名文件或文件夹")
         }
-        var entries = 0L
-        var bytes = 0L
-        Files.walkFileTree(from, object : SimpleFileVisitor<Path>() {
-            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                checkActive()
-                entries++
-                if (entries > MAX_COPY_ENTRIES) throw FileToolException("COPY_LIMIT", "复制的文件数量超过限制")
-                val target = to.resolve(from.relativize(dir))
-                Files.createDirectory(target)
-                return FileVisitResult.CONTINUE
-            }
+        val staging = Files.createTempDirectory(to.parent, ".nexo-copy-")
+        val stagedTarget = staging.resolve("content")
+        try {
+            var entries = 0L
+            var bytes = 0L
+            Files.walkFileTree(from, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
+                    entries++
+                    if (entries > MAX_COPY_ENTRIES) throw FileToolException("COPY_LIMIT", "复制的文件数量超过限制")
+                    val target = stagedTarget.resolve(from.relativize(dir))
+                    Files.createDirectory(target)
+                    return FileVisitResult.CONTINUE
+                }
 
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                checkActive()
-                entries++
-                bytes += attrs.size()
-                if (entries > MAX_COPY_ENTRIES || bytes > MAX_COPY_BYTES) {
-                    throw FileToolException("COPY_LIMIT", "复制的文件数量或总大小超过限制")
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
+                    entries++
+                    bytes += attrs.size()
+                    if (entries > MAX_COPY_ENTRIES || bytes > MAX_COPY_BYTES) {
+                        throw FileToolException("COPY_LIMIT", "复制的文件数量或总大小超过限制")
+                    }
+                    if (attrs.isSymbolicLink) {
+                        throw FileToolException("SYMLINK_UNSUPPORTED", "为避免越过工作区边界，不复制符号链接")
+                    }
+                    if (!attrs.isRegularFile) throw FileToolException("UNSUPPORTED_FILE_TYPE", "不支持复制特殊文件")
+                    Files.copy(file, stagedTarget.resolve(from.relativize(file)), StandardCopyOption.COPY_ATTRIBUTES)
+                    return FileVisitResult.CONTINUE
                 }
-                if (attrs.isSymbolicLink) {
-                    throw FileToolException("SYMLINK_UNSUPPORTED", "为避免越过工作区边界，不复制符号链接")
-                }
-                if (!attrs.isRegularFile) throw FileToolException("UNSUPPORTED_FILE_TYPE", "不支持复制特殊文件")
-                Files.copy(file, to.resolve(from.relativize(file)), StandardCopyOption.COPY_ATTRIBUTES)
-                return FileVisitResult.CONTINUE
+            })
+            checkActive()
+            try {
+                Files.move(stagedTarget, to)
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                throw FileToolException("DESTINATION_EXISTS", "目标位置已有同名文件或文件夹")
             }
-        })
-        metadata(to)
+            metadata(to)
+        } finally {
+            Files.walkFileTree(staging, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    Files.delete(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    Files.delete(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
+        }
     }
 
     override fun move(source: String, destination: String): FileToolStat = synchronized(writeLock) {

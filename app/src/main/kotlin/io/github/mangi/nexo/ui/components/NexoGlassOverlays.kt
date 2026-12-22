@@ -1,5 +1,8 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoGlassBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -73,11 +76,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 /** 当前树下方是否具备同窗口 MiuixPopupHost（供二/三级弹窗与下拉菜单自动升级为同窗光学浮层）。 */
 internal val LocalNexoOverlayHostAvailable = compositionLocalOf { false }
 
-/**
- * Only readers need to recompose when the first/last overlay toggles capture. A static local
- * invalidates the whole conversation tree at both ends of opening an attachment popup.
- */
-internal val LocalNexoRootBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 /** 标记是否处于独立 OS Dialog 窗口内部，避免子弹窗错误注册到底层 Activity 的 RootStates。 */
 internal val LocalNexoInDialogWindow = compositionLocalOf { false }
@@ -440,7 +438,8 @@ internal fun NexoGlassPopupSurface(
                 modifier = Modifier.matchParentSize(),
                 backdrop = backdrop,
                 cornerRadius = scaledRadius,
-                selected = true,
+                selected = false,
+                frostedDialog = true,
                 refract = true,
                 intensity = (0.92f * dialogOp).coerceIn(0.18f, 1.45f),
                 scaleCorner = false,
@@ -527,7 +526,8 @@ internal fun NexoGlassSheetSurface(
                 modifier = Modifier.matchParentSize(),
                 backdrop = backdrop,
                 cornerRadius = scaledRadius,
-                selected = true,
+                selected = false,
+                frostedDialog = true,
                 refract = true,
                 intensity = (0.94f * dialogOp).coerceIn(0.18f, 1.45f),
                 scaleCorner = false,

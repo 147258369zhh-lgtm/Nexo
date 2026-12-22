@@ -122,7 +122,7 @@ internal fun AppearanceLivePreviewStage(
             themeTokens.border.hairlineColor.copy(alpha = (themeTokens.border.hairlineColor.alpha * 1.8f).coerceIn(0.08f, 0.45f))
         }
         val sectionGap = (5.5f * appearance.cardSpacingScale.coerceIn(0.6f, 1.6f)).coerceIn(3.5f, 9f).dp
-        val sampleGlassBackdrop = themeTokens.isGlass && io.github.mangi.nexo.ui.components.rememberGlassRenderPolicy().sampleBackdrop
+        val sampleGlassBackdrop = themeTokens.isGlass && io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy().sampleBackdrop
         val previewBackdrop = if (sampleGlassBackdrop) rememberLayerBackdrop() else null
         val showDialogFocusPreview = !compact && (
             lastAdjustedHint.contains("弹窗") || lastAdjustedHint.contains("遮罩") || lastAdjustedHint.contains("切边")
@@ -172,7 +172,7 @@ internal fun AppearanceLivePreviewStage(
             }
 
             CompositionLocalProvider(
-                io.github.mangi.nexo.ui.components.LocalNexoBackdrop provides previewBackdrop,
+                io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop provides previewBackdrop,
             ) {
                 Column(
                     modifier = Modifier
@@ -236,7 +236,7 @@ internal fun AppearanceLivePreviewStage(
                                 .clip(dlgShape),
                         ) {
                             if (themeTokens.isGlass) {
-                                io.github.mangi.nexo.ui.components.NexoGlassBackdrop(
+                                io.github.zhh_lgtm.nexo.ui.foundation.NexoGlassBackdrop(
                                     modifier = Modifier.matchParentSize(),
                                     backdrop = previewBackdrop,
                                     cornerRadius = dlgCorner,
@@ -479,7 +479,7 @@ private fun MiniChatLivePreviewBody(
                 }
                 if (appearance.chatShowReplyMetrics) {
                     NexoSingleLineText(
-                        text = "1.2s · 48 tok/s",
+                        text = "48.0 tok/s",
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.SansSerif,

@@ -49,7 +49,13 @@ class RelayCompatibilityTest {
             attempts += current
             if (attempts.size == 1) response() else response("ok")
         }
-        assertEquals(listOf(request, request.copy(isEmptyCompletionReplay = true)), attempts)
+        assertEquals(2, attempts.size)
+        assertNotNull(attempts[0].onGatewayRetry)
+        assertNotNull(attempts[0].onModelSwitch)
+        assertNotNull(attempts[1].onGatewayRetry)
+        assertNotNull(attempts[1].onModelSwitch)
+        val wireRequests = attempts.map { it.copy(onGatewayRetry = null, onModelSwitch = null) }
+        assertEquals(listOf(request, request.copy(isEmptyCompletionReplay = true)), wireRequests)
         assertEquals("ok", result.response.assistantMessage.getString("content"))
         assertEquals(2, result.round)
     }

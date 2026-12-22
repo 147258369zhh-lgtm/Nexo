@@ -1,48 +1,11 @@
 package io.github.mangi.nexo.ui.screens.control
 
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.verticalScroll
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmation
 import io.github.mangi.nexo.agent.control.NexoAppControlConfirmationRequest
-import io.github.mangi.nexo.ui.components.NexoDialogActionSpec
-import io.github.mangi.nexo.ui.components.NexoDialogActionStack
-import io.github.mangi.nexo.ui.components.NexoEqualButtonRow
-import io.github.mangi.nexo.ui.components.NexoIconTile
-import io.github.mangi.nexo.ui.components.NexoIconTone
-import io.github.mangi.nexo.ui.components.NexoPetAvatarBadge
-import io.github.mangi.nexo.ui.components.NexoPetMood
-import io.github.mangi.nexo.ui.components.NexoPetPreferencesBridge
-import io.github.mangi.nexo.ui.components.NexoStatusPill
-import io.github.mangi.nexo.ui.components.NexoStatusTone
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoDialogKind
-import io.github.mangi.nexo.ui.components.smoothShape
-import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val INTERNAL_DEBUG_PARAM_KEYS: Set<String> = setOf(
     "host_id",
@@ -81,201 +44,44 @@ private val PREFERRED_TARGET_KEYS: List<String> = listOf(
 private val UUID_REGEX = Regex("""^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$""")
 private val EPOCH_MILLIS_REGEX = Regex("""^\d{13}$""")
 
+internal fun canPresentApproval(
+    owner: String?, runId: String, selected: String?, home: Boolean, foreground: Boolean,
+): Boolean = foreground && if (owner == null) runId.isBlank() else home && owner == selected
+
 @Composable
-internal fun NexoAppControlConfirmationHost() {
-    // Mount durable Pending Approval Inbox sheet alongside live confirmation host (0 edits to AgentAppRoot).
-    PendingApprovalInboxSheet()
-
-    val pending by NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
-    val pendingCount by NexoAppControlConfirmation.pendingCount.collectAsStateWithLifecycle()
-    val request = pending ?: return
-    val redLine = request.redLine
-    val isRedLine = redLine != null
-    val isHighRisk = isRedLine || request.parameters.any {
-        it.first == "effect" && it.second in setOf("HIGH_RISK", "DESTRUCTIVE")
+internal fun NexoAppControlConfirmationHost(isHome: Boolean, selectedChatId: String?) {
+    val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground = state == androidx.lifecycle.Lifecycle.State.RESUMED
+    val inbox = io.github.mangi.nexo.application.approval.PendingApprovalInboxService
+    val scope by inbox.sheetConversationId.collectAsStateWithLifecycle()
+    if (foreground && (scope == null || (isHome && scope == selectedChatId))) {
+        key(scope) { PendingApprovalInboxSheet() }
     }
-
-    NexoFloatingDialog(
-        onDismissRequest = { NexoAppControlConfirmation.dismiss(request.id) },
-        kind = NexoDialogKind.Approval,
-    ) {
-        val scheme = MiuixTheme.colorScheme
-        val dark = scheme.surface.luminance() < 0.42f
-        val detailsScroll = remember(request.id) { ScrollState(0) }
-        val cardContent = remember(request.id) { buildConfirmationSummary(request) }
-        val bannerAccent = when {
-            isRedLine -> scheme.error
-            isHighRisk -> NexoIconTone.RISK.accent
-            else -> scheme.primary
+    val pending by NexoAppControlConfirmation.pending.collectAsStateWithLifecycle()
+    val request = pending ?: return
+    val owner = request.conversationId
+    if (!canPresentApproval(owner, request.runId, selectedChatId, isHome, foreground)) {
+        if (request.runId.isNotBlank()) LaunchedEffect(request.id) {
+            NexoAppControlConfirmation.deferToInbox(request.id)
         }
-        val bannerShape = remember { smoothShape(15.dp) }
-        val detailShape = remember { smoothShape(15.dp) }
-
-        Column(Modifier.heightIn(max = 540.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(detailsScroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Semantic risk header banner: single tonal surface with icon tile, badges & concise title
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(bannerShape)
-                        .background(bannerAccent.copy(alpha = if (dark) 0.14f else 0.085f), bannerShape)
-                        .border(0.6.dp, bannerAccent.copy(alpha = if (dark) 0.28f else 0.18f), bannerShape)
-                        .padding(horizontal = 13.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (NexoPetPreferencesBridge.current().showInDialogs) {
-                        NexoPetAvatarBadge(
-                            mood = if (isRedLine) NexoPetMood.ERROR else NexoPetMood.APPROVAL,
-                            size = 46.dp,
-                            contentDescription = null,
-                            accentOverride = bannerAccent,
-                        )
-                    } else {
-                        NexoIconTile(
-                            icon = if (isHighRisk) NexoIcons.WarningAmber else NexoIcons.GppMaybe,
-                            tone = if (isHighRisk) NexoIconTone.RISK else NexoIconTone.AUTOMATION,
-                            accentColor = bannerAccent,
-                            size = 40.dp,
-                            glyphSize = 21.dp,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = request.title,
-                            style = MiuixTheme.textStyles.body1.copy(
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = scheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            when {
-                                redLine != null -> NexoStatusPill(
-                                    text = "红线 · ${redLine.displayLabel}",
-                                    tone = NexoStatusTone.Danger,
-                                )
-                                isHighRisk -> NexoStatusPill(
-                                    text = "高风险操作",
-                                    tone = NexoStatusTone.Warning,
-                                )
-                                else -> NexoStatusPill(
-                                    text = "需要确认",
-                                    tone = NexoStatusTone.Neutral,
-                                )
-                            }
-                            if (pendingCount > 1) {
-                                NexoStatusPill(
-                                    text = "1/$pendingCount 待审批",
-                                    tone = NexoStatusTone.Neutral,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Clean grouped detail surface with aligned key/value rows
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(detailShape)
-                        .background(scheme.onSurface.copy(alpha = if (dark) 0.06f else 0.042f), detailShape)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    ConfirmationDetailRow("发起方", cardContent.who)
-                    NexoHairlineDivider()
-                    ConfirmationDetailRow("操作说明", cardContent.what)
-                    NexoHairlineDivider()
-                    ConfirmationDetailRow("目标对象", cardContent.target)
-                    if (cardContent.extraDetails.isNotEmpty()) {
-                        cardContent.extraDetails.forEach { (label, value) ->
-                            NexoHairlineDivider()
-                            ConfirmationDetailRow(label = label, value = value)
-                        }
-                    }
-                }
-
-                if (isRedLine) {
-                    val noticeShape = remember { smoothShape(11.dp) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(noticeShape)
-                            .background(scheme.error.copy(alpha = if (dark) 0.12f else 0.075f), noticeShape)
-                            .padding(horizontal = 11.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = NexoIcons.Info,
-                            contentDescription = null,
-                            tint = scheme.error,
-                            modifier = Modifier.padding(top = 1.dp),
-                        )
-                        Text(
-                            text = "红线操作仅本次生效，不提供“本次任务允许”或自动学习。",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = scheme.error,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            val approveAction = NexoDialogActionSpec(
-                text = "批准本次",
-                onClick = { NexoAppControlConfirmation.approve(request.id) },
-                primary = !isRedLine,
-                destructive = isRedLine,
-            )
-            val secondaryActions = buildList {
-                if (request.allowForThisRunOption && !isRedLine) {
-                    add(
-                        NexoDialogActionSpec(
-                            text = "本次任务允许",
-                            onClick = { NexoAppControlConfirmation.approveForRun(request.id) },
-                        ),
-                    )
-                }
-                if (request.runId.isNotBlank()) {
-                    add(
-                        NexoDialogActionSpec(
-                            text = "稍后处理",
-                            onClick = { NexoAppControlConfirmation.deferToInbox(request.id) },
-                        ),
-                    )
-                }
-            }
-            if (secondaryActions.isNotEmpty()) {
-                NexoDialogActionStack(
-                    primary = approveAction,
-                    secondaryPair = secondaryActions,
-                    dismissText = "拒绝",
-                    onDismiss = { NexoAppControlConfirmation.reject(request.id) },
-                )
-            } else {
-                NexoEqualButtonRow(
-                    actions = listOf(
-                        NexoDialogActionSpec(
-                            text = "拒绝",
-                            onClick = { NexoAppControlConfirmation.reject(request.id) },
-                        ),
-                        approveAction,
-                    ),
-                )
-            }
-        }
+        return
+    }
+    key(owner, request.id) {
+        val content = remember(request) { buildConfirmationSummary(request) }
+        val redLine = request.redLine
+        val highRisk = request.parameters.any { it.first == "effect" && it.second in setOf("HIGH_RISK", "DESTRUCTIVE") }
+        io.github.zhh_lgtm.nexo.ui.chat.LiveApprovalDialog(
+            title = request.title,
+            warning = redLine?.let { "红线 · ${it.displayLabel}" } ?: "高风险操作".takeIf { highRisk },
+            redLine = redLine != null,
+            details = listOf("发起方" to content.who, "操作说明" to content.what, "目标对象" to content.target) + content.extraDetails,
+            onDismiss = { NexoAppControlConfirmation.dismiss(request.id) },
+            approve = { NexoAppControlConfirmation.approve(request.id) },
+            approveRun = if (!request.allowForThisRunOption || redLine != null) null
+                else ({ NexoAppControlConfirmation.approveForRun(request.id) }),
+            later = if (request.runId.isBlank()) null else ({ NexoAppControlConfirmation.deferToInbox(request.id) }),
+            deny = { NexoAppControlConfirmation.reject(request.id) },
+        )
     }
 }
 
@@ -333,31 +139,6 @@ private fun isDebugNoiseValue(value: String): Boolean {
     if (UUID_REGEX.matches(value)) return true
     if (EPOCH_MILLIS_REGEX.matches(value)) return true
     return false
-}
-
-@Composable
-private fun ConfirmationDetailRow(label: String, value: String) {
-    val scheme = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        NexoSingleLineText(
-            text = label,
-            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
-            color = scheme.onSurfaceVariantSummary,
-            modifier = Modifier.weight(0.30f),
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-            color = scheme.onSurface,
-            modifier = Modifier.weight(0.70f),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 private fun String.confirmationFieldLabel(): String = when (this) {

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.application.conversation.approvalNotice
 import io.github.mangi.nexo.agent.runtime.RecordedToolOutcome
 import io.github.mangi.nexo.agent.runtime.RunEventReplay
 import io.github.mangi.nexo.agent.runtime.RunMessageTiming
@@ -29,7 +30,6 @@ import io.github.mangi.nexo.ui.model.SystemNoticeMessageUi
 import io.github.mangi.nexo.ui.model.ThinkingMessageUi
 import io.github.mangi.nexo.ui.model.TailOverlayList
 import io.github.mangi.nexo.ui.model.ToolActivityMessageUi
-import io.github.mangi.nexo.ui.model.TokenUsageUi
 import io.github.mangi.nexo.ui.model.ToolActivityStatusUi
 import io.github.mangi.nexo.ui.model.UserMessageUi
 import io.github.mangi.nexo.data.repository.NexoContentParts
@@ -103,15 +103,17 @@ internal class AgentRunMessageProjector(
             AgentEvent.AssistantBlockKind.TOOL_CALL -> messages
         }
         is AgentEvent.SearchSuggestions -> attachSearchSuggestions(runId, event, messages)
-        is AgentEvent.UsageReceived -> attachUsage(runId, event.round, event.usage.toUi(), messages)
-        is AgentEvent.ToolStarted ->
+        is AgentEvent.UsageReceived -> attachUsage(runId, event, messages)
+        is AgentEvent.ToolStarted -> {
             startTool(runId, event, finalizeTextRound(runId, event.round, finalizeThinkingRound(runId, event.round, messages)))
+        }
         is AgentEvent.ToolFinished -> finishTool(runId, event, messages)
         is AgentEvent.SubagentProgress -> updateSubagentProgress(runId, event, messages)
         is AgentEvent.SubagentQueued -> updateSubagentQueue(runId, event, messages)
         is AgentEvent.SubagentAdmitted -> updateSubagentAdmitted(runId, event, messages)
-        is AgentEvent.HostedToolStarted ->
+        is AgentEvent.HostedToolStarted -> {
             startHostedTool(runId, event, finalizeTextRound(runId, event.round, finalizeThinkingRound(runId, event.round, messages)))
+        }
         is AgentEvent.HostedToolFinished -> finishHostedTool(runId, event, messages)
         is AgentEvent.ContextCompaction -> {
             val id = "assistant-$runId-compaction-${event.operationId}"
@@ -190,17 +192,24 @@ internal class AgentRunMessageProjector(
      */
     private fun attachUsage(
         runId: String,
-        round: Int,
-        usage: TokenUsageUi,
+        event: AgentEvent.UsageReceived,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
+        val usage = event.usage
         if (usage.isEmpty) return messages
         val targetIndex = messages.indexOfLast { message ->
-            message is AgentMessageUi && isAssistantMessageForRound(message.id, runId, round)
+            message is AgentMessageUi && isAssistantMessageForRound(message.id, runId, event.round)
         }
         if (targetIndex < 0) return messages
         return messages.mapIndexed { index, message ->
-            if (index == targetIndex && message is AgentMessageUi) message.copy(usage = usage) else message
+            if (index == targetIndex && message is AgentMessageUi) {
+                message.copy(
+                    usage = usage.toUi(),
+                    tokensPerSec = usage.localRuntime?.tokensPerSecond?.takeIf { it.isFinite() && it > 0 }
+                        ?: event.generationTokensPerSecond?.takeIf { it.isFinite() && it > 0 }
+                        ?: message.tokensPerSec?.takeIf { usage.outputTokens == null && usage.reasoningTokens == null },
+                )
+            } else message
         }
     }
 
@@ -263,12 +272,12 @@ internal class AgentRunMessageProjector(
         event: AgentEvent.AssistantBlockStart,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> = transitionVisibleBlock(
-        runId = runId,
-        round = event.round,
-        kind = event.kind,
-        index = event.index,
-        messages = messages,
-    )
+            runId = runId,
+            round = event.round,
+            kind = event.kind,
+            index = event.index,
+            messages = messages,
+        )
 
     fun appendTextDelta(
         runId: String,
@@ -825,6 +834,25 @@ internal class AgentRunMessageProjector(
                 } else message
             }
 
+        fun applyApproval(
+            runId: String,
+            messages: List<AgentChatMessageUi>,
+            result: AgentRuntimeWire.RunResult,
+        ): List<AgentChatMessageUi> {
+            val notice = result.approvalNotice(runId)
+            val settled = finishAccessibilityWaiting(runId, messages).mapNotNull { message ->
+                when {
+                    message.id == notice.id -> null
+                    !isAssistantMessageForRun(message.id, runId) -> message
+                    message is SystemNoticeMessageUi && message.code == SystemNoticeCode.RuntimeFailed -> null
+                    message is AgentMessageUi && message.content.isBlank() && message.contentParts.isEmpty() -> null
+                    message is AgentMessageUi && message.isStreaming -> message.copy(isStreaming = false)
+                    else -> message
+                }
+            }
+            return settled + notice
+        }
+
         fun applyResult(
             runId: String,
             messages: List<AgentChatMessageUi>,
@@ -836,8 +864,8 @@ internal class AgentRunMessageProjector(
             // runtime-failure notice. A successful answer supersedes that stale notice.
             val visibleMessages = finishAccessibilityWaiting(runId, messages).filterNot { message ->
                 message is SystemNoticeMessageUi &&
-                    message.code == SystemNoticeCode.RuntimeFailed &&
-                    isAssistantMessageForRun(message.id, runId)
+                    (message.id == "assistant-$runId-approval" || message.code == SystemNoticeCode.RuntimeFailed &&
+                        isAssistantMessageForRun(message.id, runId))
             }
             val targetIndex = resultTargetIndex(runId, visibleMessages)
             if (targetIndex < 0) {

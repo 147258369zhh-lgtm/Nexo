@@ -4,11 +4,9 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.platform.LocalDensity
@@ -79,30 +77,36 @@ private fun Modifier.dialogDrag(onDismissRequest: () -> Unit): Modifier {
 fun NexoFloatingDialog(
     onDismissRequest: () -> Unit,
     kind: NexoDialogKind = NexoDialogKind.Confirm,
+    cornerRadius: Dp? = null,
+    contentPadding: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ReportNexoMotionBlock(true)
     Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        NexoMotionHost {
-            val tokens = LocalNexoThemeTokens.current
-            val shape = RoundedCornerShape(tokens.radius.sheet)
-            val large = kind == NexoDialogKind.Briefing
-            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-                Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = onDismissRequest))
-                val extent = when (kind) {
-                    NexoDialogKind.Briefing -> Modifier.fillMaxSize(.94f)
-                    NexoDialogKind.Confirm -> Modifier.widthIn(max = 420.dp).fillMaxWidth(.95f)
-                    else -> Modifier.widthIn(max = 590.dp).fillMaxWidth(.95f)
+        ApplyDialogWindowGlassBlur()
+        CompositionLocalProvider(LocalNexoBackdrop provides null) {
+            NexoMotionHost {
+                val tokens = LocalNexoThemeTokens.current
+                val large = kind == NexoDialogKind.Briefing
+                Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = onDismissRequest))
+                    val extent = when (kind) {
+                        NexoDialogKind.Briefing -> Modifier.widthIn(max = 560.dp).fillMaxWidth(.92f).fillMaxHeight(.76f)
+                        NexoDialogKind.Question -> if (contentPadding == null) Modifier.widthIn(max = 590.dp).fillMaxWidth(.95f)
+                            else Modifier.padding(horizontal = 13.dp).widthIn(max = 590.dp).fillMaxWidth()
+                        NexoDialogKind.Confirm -> if (contentPadding == null) Modifier.widthIn(max = 420.dp).fillMaxWidth(.95f)
+                            else Modifier.padding(horizontal = 13.dp).widthIn(max = 420.dp).fillMaxWidth()
+                        else -> Modifier.widthIn(max = 590.dp).fillMaxWidth(.95f)
+                    }
+                    NexoFrostedSurface(
+                        cornerRadius = cornerRadius ?: tokens.radius.sheet,
+                        modifier = Modifier.padding(vertical = if (large) 16.dp else 8.dp).then(extent)
+                            .dialogDrag(onDismissRequest),
+                    ) {
+                        Column(Modifier.padding(horizontal = contentPadding ?: 14.dp, vertical = contentPadding ?: 12.dp), content = content)
+                    }
+                    NexoNoticeHost()
                 }
-                Column(
-                    modifier = Modifier.padding(vertical = if (large) 0.dp else 8.dp).then(extent)
-                        .dialogDrag(onDismissRequest).clip(shape)
-                        .background(if (tokens.isGlass) tokens.surface.overlay else tokens.surface.cardElevated)
-                        .border(tokens.border.hairlineWidth, tokens.border.hairlineColor, shape)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    content = content,
-                )
-                NexoNoticeHost()
             }
         }
     }

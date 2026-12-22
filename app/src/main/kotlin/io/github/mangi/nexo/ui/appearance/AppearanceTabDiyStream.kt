@@ -229,7 +229,7 @@ private fun DiyChatStreamSection(
             keyPoints = listOf(90f, 100f, 110f),
         )
         SwitchPreference(
-            title = "显示回复耗时与 tok/s 速率",
+            title = "显示生成速度（tok/s）",
             checked = appearance.chatShowReplyMetrics,
             onCheckedChange = { enabled ->
                 callbacks.update("回复耗时/速率 → ${if (enabled) "显示" else "隐藏"}") {

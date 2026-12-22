@@ -17,6 +17,7 @@ sealed interface ProviderEvent {
         val upstreamAccount: String? = null,
         val upstreamModel: String? = null,
         val routeFallback: String? = null,
+        val localGatewayError: Boolean = false,
     ) : ProviderEvent
 
     data class BlockStart(

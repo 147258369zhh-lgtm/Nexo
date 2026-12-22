@@ -45,7 +45,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -162,7 +162,7 @@ internal fun BackupProgressBanner(context: Context, progress: NexoBackupProgress
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            InfiniteProgressIndicator(size = 22.dp)
+            NexoPageLoadingIndicator(size = 22.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 NexoSingleLineText(
                     backupPhaseLabel(progress.phase),
@@ -201,7 +201,7 @@ internal fun BackupActionTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             ) {
-                if (busy) InfiniteProgressIndicator(size = 14.dp)
+                if (busy) NexoPageLoadingIndicator(size = 14.dp)
                 NexoSingleLineText(
                     caption,
                     style = MiuixTheme.textStyles.footnote2,

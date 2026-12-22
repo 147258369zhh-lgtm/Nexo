@@ -48,6 +48,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -287,14 +288,26 @@ class NexoControlsUnificationTest {
     @Test
     fun cookieAuthorizationAndMeetingActionsFitNarrowWindows() {
         for (skin in listOf(AppearanceSkin.CLASSIC, AppearanceSkin.LIQUID_GLASS)) {
+            val selections = mutableListOf<Boolean>()
             renderInTheme(AppearanceSettings(skin = skin, blurEnabled = false), capture = "login-$skin",
                 inspect = { nodes ->
                     val save = findClickableButtonBounds(nodes, "完成并保存凭证")
                     val desktop = findClickableButtonBounds(nodes, "桌面版")
-                    val blind = findClickableButtonBounds(nodes, "多模型平行盲出方案对比模式")
+                    val task = findClickableButtonBounds(nodes, "任务分工")
+                    val blind = findClickableButtonBounds(nodes, "平行盲出对比")
                     assertTrue(save.right <= 288 * 3f && save.height >= 48 * 3f)
-                    assertTrue(desktop.right <= save.left && desktop.bottom <= blind.top)
+                    assertTrue(desktop.right <= save.left && desktop.bottom <= task.top)
+                    assertTrue(task.left >= 0 && task.height >= 48 * 3f)
                     assertTrue(blind.right <= 288 * 3f && blind.height >= 48 * 3f)
+                    assertTrue(task.right <= blind.left && task.width == blind.width)
+                    for (label in listOf("任务分工", "平行盲出对比")) {
+                        val node = nodes.first { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == label } }
+                        val clickable = generateSequence(node) { it.parent }
+                            .first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+                        assertEquals(label == "平行盲出对比", clickable.config.getOrNull(SemanticsProperties.Selected))
+                        assertEquals(androidx.compose.ui.semantics.Role.RadioButton, clickable.config.getOrNull(SemanticsProperties.Role))
+                        assertTrue(requireNotNull(clickable.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
+                    }
                 }) {
                 Column(Modifier.width(288.dp).background(MiuixTheme.colorScheme.background)) {
                     io.github.zhh_lgtm.nexo.ui.providers.CookieLoginToolbar(
@@ -302,9 +315,10 @@ class NexoControlsUnificationTest {
                             "网页会话登录".repeat(8), "仅保存 example.com 的登录凭证", true, true, false, 45,
                         ), false, {}, {}, {}, {}, {},
                     )
-                    io.github.zhh_lgtm.nexo.ui.chat.MeetingModeSelector(true, true) {}
+                    io.github.zhh_lgtm.nexo.ui.chat.MeetingModeSelector(true, true) { selections += it }
                 }
             }
+            assertEquals(listOf(false, true), selections)
         }
     }
 
@@ -345,21 +359,52 @@ class NexoControlsUnificationTest {
 
     @Test fun legacyWindowShowsLoginFeedback() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        // Match the native rendering harness below. The default window recomposer can be
+        // waiting on a Choreographer frame even after the Robolectric looper has idled.
+        val clock = BroadcastFrameClock()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + clock)
+        val recomposer = Recomposer(scope.coroutineContext)
+        var attached: ComposeView? = null
         try {
+            scope.launch { recomposer.runRecomposeAndApplyChanges() }
             val activity = controller.get()
             activity.setContentView(View(activity))
             activity.attachNexoNotices()
-            controller.windowFocusChanged(true)
+            val container = activity.findViewById<ViewGroup>(android.R.id.content)
+            val host = container.getChildAt(container.childCount - 1) as ComposeView
+            attached = host
+            host.setParentCompositionContext(recomposer)
+            val decor = activity.window.decorView
+            // ComposeViewContext observes ViewTreeObserver. Robolectric's decor callback alone
+            // does not deliver the separate observer event normally sent by ViewRootImpl.
+            fun visibleWithFocus(focused: Boolean): Boolean {
+                controller.windowFocusChanged(focused)
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
+                    decor.viewTreeObserver, "dispatchOnWindowFocusChange",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType!!, focused),
+                )
+                val root = requireNotNull(findRoot(host))
+                repeat(12) {
+                    Snapshot.sendApplyNotifications()
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                    clock.sendFrame(SystemClock.uptimeMillis() * 1_000_000L)
+                    root.measureAndLayoutForTest()
+                }
+                assertEquals("尚未检测到登录信息", NexoNotice.latestText)
+                val nodes = mutableListOf<SemanticsNode>()
+                collectNodes(root.semanticsOwner.unmergedRootSemanticsNode, nodes)
+                return nodes.any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "尚未检测到登录信息" }
+                }
+            }
             NexoNotice.show(activity, "尚未检测到登录信息")
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
-            val root = requireNotNull(findRoot(activity.window.decorView))
-            root.measureAndLayoutForTest()
-            val nodes = mutableListOf<SemanticsNode>()
-            collectNodes(root.semanticsOwner.unmergedRootSemanticsNode, nodes)
-            assertTrue(nodes.any { node ->
-                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "尚未检测到登录信息" }
-            })
+            assertTrue("Focused private notice", visibleWithFocus(true))
+            assertFalse("Hide on focus loss", visibleWithFocus(false))
+            assertTrue("Restore before expiry", visibleWithFocus(true))
         } finally {
+            attached?.disposeComposition()
+            recomposer.cancel()
+            scope.cancel()
             controller.pause().stop().destroy()
         }
     }

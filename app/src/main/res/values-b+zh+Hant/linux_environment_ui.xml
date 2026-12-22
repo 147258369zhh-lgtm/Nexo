@@ -6,7 +6,7 @@
     <string name="linux_environment_tools_ready">基礎工具已就绪，可按需安裝擴充工具</string>
     <string name="linux_environment_shared_folders_summary">把 Android 目錄掛載到 Linux 環境</string>
     <string name="linux_distribution_ubuntu">Ubuntu 24.04 LTS</string>
-    <string name="linux_distribution_ubuntu_summary">推薦：Ubuntu 24.04 LTS (Noble) 單一共用底座（Chroot/PRoot 瞬切互通），預配完整來源、C.UTF-8、uv、Node.js 與 nexo CLI</string>
+    <string name="linux_distribution_ubuntu_summary">推薦：Ubuntu 24.04 LTS (Noble)，預配常用 CLI 工具</string>
     <string name="linux_ubuntu_already_ready">Ubuntu 24.04 LTS 環境已經就緒</string>
     <string name="linux_ubuntu_base_install_complete">Ubuntu %1$s 基礎底座安裝完成</string>
     <string name="linux_ubuntu_install_complete">Ubuntu %1$s 基礎工具與執行環境已就緒</string>

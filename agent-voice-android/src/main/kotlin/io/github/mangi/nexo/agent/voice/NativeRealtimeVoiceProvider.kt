@@ -119,6 +119,7 @@ private class NativeRealtimeSession(
     private val sendMutex = kotlinx.coroutines.sync.Mutex()
     private var activityStarted = false
     private var hasInputAudio = false
+    private val serverVad = config.metadata["nexo_native_call_server_vad"] == "true"
 
     suspend fun start() {
         reader = owner.launch(Dispatchers.IO) {
@@ -145,16 +146,19 @@ private class NativeRealtimeSession(
                 JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", config.voiceId))))
             val setup = JSONObject().put("model", if (model.startsWith("models/")) model else "models/$model")
                 .put("generationConfig", generation)
-                .put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", JSONObject().put("disabled", true)))
-                .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject())
+                .put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", JSONObject()
+                    .put("disabled", !serverVad)))
+            if (!serverVad) setup.put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject())
             if (config.systemInstruction.isNotBlank()) setup.put("systemInstruction", JSONObject().put("parts",
                 JSONArray().put(JSONObject().put("text", config.systemInstruction))))
             JSONObject().put("setup", setup)
         }
         NativeRealtimeVoiceProvider.Service.OPENAI_REALTIME -> {
             val input = JSONObject().put("format", JSONObject().put("type", "audio/pcm").put("rate", 24_000))
-                .put("turn_detection", JSONObject.NULL)
-                .put("transcription", JSONObject().put("model", "gpt-4o-mini-transcribe"))
+                .put("turn_detection", if (serverVad)
+                    JSONObject().put("type", "server_vad").put("create_response", true).put("interrupt_response", true)
+                else JSONObject.NULL)
+            if (!serverVad) input.put("transcription", JSONObject().put("model", "gpt-4o-mini-transcribe"))
             val output = JSONObject().put("format", JSONObject().put("type", "audio/pcm").put("rate", 24_000))
             if (config.voiceId.isNotBlank()) output.put("voice", config.voiceId)
             val session = JSONObject().put("type", "realtime").put("output_modalities", JSONArray().put("audio"))
@@ -172,7 +176,7 @@ private class NativeRealtimeSession(
             check(!closed.get())
             val audio = Base64.getEncoder().encodeToString(pcmChunk)
             if (service == NativeRealtimeVoiceProvider.Service.GEMINI_LIVE) {
-                if (!activityStarted) {
+                if (!serverVad && !activityStarted) {
                     socket.text(JSONObject().put("realtimeInput", JSONObject().put("activityStart", JSONObject())).toString())
                     activityStarted = true
                 }
@@ -188,7 +192,7 @@ private class NativeRealtimeSession(
         try {
             check(!closed.get())
             if (service == NativeRealtimeVoiceProvider.Service.GEMINI_LIVE) {
-                if (activityStarted) {
+                if (!serverVad && activityStarted) {
                     socket.text(JSONObject().put("realtimeInput", JSONObject().put("activityEnd", JSONObject())).toString())
                     activityStarted = false
                 }
@@ -206,7 +210,7 @@ private class NativeRealtimeSession(
         try {
             check(!closed.get())
             if (service == NativeRealtimeVoiceProvider.Service.GEMINI_LIVE) {
-                if (!activityStarted) {
+                if (!serverVad && !activityStarted) {
                     socket.text(JSONObject().put("realtimeInput", JSONObject().put("activityStart", JSONObject())).toString())
                     activityStarted = true
                 }
@@ -235,6 +239,7 @@ private class NativeRealtimeSession(
             }
             if (message.has("error")) fail()
         } else when (message.optString("type")) {
+            "input_audio_buffer.speech_started" -> if (serverVad) queue.send(RealtimeVoiceEvent.BargeInCancelled())
             "session.updated" -> { ready.complete(Unit); queue.send(RealtimeVoiceEvent.SessionReady) }
             "response.output_audio.delta" -> queue.send(RealtimeVoiceEvent.AudioOut(Base64.getDecoder().decode(message.getString("delta")), 24_000))
             "conversation.item.input_audio_transcription.delta" -> queue.send(RealtimeVoiceEvent.TranscriptDelta(message.optString("delta")))

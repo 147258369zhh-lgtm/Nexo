@@ -170,6 +170,8 @@ internal fun VirtualDisplayStageSection(
         snapshot.canTryInput, snapshot.width, snapshot.height, paused) {
         if (paused) VirtualDisplayGestureTarget.from(snapshot) else null
     }
+    val canMove = snapshot.active && snapshot.lease != null && !snapshot.materializingToMain &&
+        snapshot.packageName.isNotBlank() && snapshot.failureReason !in setOf("HANDOFF_UNCONFIRMED", "LAUNCH_UNCONFIRMED")
     io.github.zhh_lgtm.nexo.ui.automation.VirtualDisplayPanel(
         expanded = expandedPreview,
         warning = snapshot.needsIntervention,
@@ -195,31 +197,26 @@ internal fun VirtualDisplayStageSection(
         onDragBy = onDragBy,
         onDragEnd = onDragEnd,
         modifier = modifier,
+        draggable = !snapshot.userControlling,
+        collapseLabel = stringResource(R.string.overlay_virtual_collapse),
+        moveLabel = stringResource(R.string.vd_move_to_main),
+        onCollapse = if (expandedPreview) onTogglePreview else onCollapse,
+        onMove = onMove,
+        canMove = canMove,
         additionalControls = {
             sessions.takeIf { it.size > 1 }?.forEachIndexed { index, item ->
-                StagePillButton(
+                io.github.zhh_lgtm.nexo.ui.automation.PanelAction(
                     item.appName.ifBlank { stringResource(R.string.vd_display_number, index + 1) },
-                    item.sessionId == snapshot.sessionId, accent,
-                    enabled = !snapshot.materializingToMain && item.sessionId != snapshot.sessionId,
-                    fullWidth = true, onClick = { onSelectSession(item.sessionId) },
+                    !snapshot.materializingToMain && item.sessionId != snapshot.sessionId,
+                    { onSelectSession(item.sessionId) }, Modifier.fillMaxWidth(),
                 )
             }
             if (snapshot.ownerRunId.isNotBlank() && (snapshot.lifecycle == VirtualDisplayLifecycle.FAILED ||
                     snapshot.failureReason in setOf("NO_FIRST_FRAME", "NO_TARGET_WINDOW", "LAUNCH_REJECTED"))) {
-                StagePillButton(stringResource(R.string.vd_retry), false, accent,
-                    enabled = !takeoverPending, fullWidth = true, onClick = onRetry)
+                io.github.zhh_lgtm.nexo.ui.automation.PanelAction(stringResource(R.string.vd_retry), !takeoverPending, onRetry, Modifier.fillMaxWidth())
             }
-            StagePillButton(stringResource(R.string.vd_move_to_main), false, accent,
-                enabled = snapshot.active && snapshot.lease != null && !snapshot.materializingToMain &&
-                    snapshot.packageName.isNotBlank() && snapshot.failureReason !in setOf("HANDOFF_UNCONFIRMED", "LAUNCH_UNCONFIRMED"),
-                fullWidth = true, onClick = onMove)
             if (onSupplement != null) {
-                StagePillButton(stringResource(R.string.overlay_supplement), false, accent,
-                    fullWidth = true, onClick = onSupplement)
-            }
-            if (onCollapse != null) {
-                StagePillButton(stringResource(R.string.overlay_virtual_collapse), false, accent,
-                    fullWidth = true, onClick = onCollapse)
+                io.github.zhh_lgtm.nexo.ui.automation.PanelAction(stringResource(R.string.overlay_supplement), true, onSupplement, Modifier.fillMaxWidth())
             }
         },
     ) {
@@ -322,51 +319,6 @@ private fun VirtualDisplayPicture(
             }
 
         }
-    }
-}
-
-@Composable
-private fun StagePillButton(
-    label: String,
-    highlighted: Boolean,
-    accent: Color,
-    enabled: Boolean = true,
-    fullWidth: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.42f
-    val interaction = remember { MutableInteractionSource() }
-    val textColor = if (highlighted) {
-        accent
-    } else {
-        colors.onSurface
-    }
-    Box(
-        modifier = Modifier
-            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(32.dp)
-            .nexoPressScale(interaction, enabled = enabled, pressedScale = 0.95f, label = "stage-pill-$label")
-            .clip(smoothShape(10.dp))
-            .background(
-                if (highlighted) accent.copy(alpha = if (dark) 0.20f else 0.12f)
-                else colors.onSurface.copy(alpha = if (dark) 0.08f else 0.055f),
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = if (fullWidth) Alignment.CenterStart else Alignment.Center,
-    ) {
-        NexoSingleLineText(
-            text = label,
-            color = if (enabled) textColor else textColor.copy(alpha = 0.48f),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-        )
     }
 }
 

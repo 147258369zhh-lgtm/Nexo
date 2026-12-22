@@ -48,7 +48,10 @@ class AgentModelFailureRetryAfterTest {
         assertTrue(unavailable.retryable)
         assertEquals(1_000L, unavailable.retryAfterMs)
         assertNull(AgentModelFailure.http(503, "{}", retryAfter = "invalid").retryAfterMs)
-        assertNull(AgentModelFailure.http(502, "{}", retryAfter = "1").retryAfterMs)
+        for (status in listOf(500, 502, 504, 529, 599)) {
+            assertEquals(1_000L, AgentModelFailure.http(status, "{}", retryAfter = "1").retryAfterMs)
+        }
+        assertNull(AgentModelFailure.http(408, "{}", retryAfter = "1").retryAfterMs)
         val permanent = AgentModelFailure.http(503, """{"error":{"code":"insufficient_quota"}}""", retryAfter = "1")
         assertFalse(permanent.retryable)
         assertNull(permanent.retryAfterMs)

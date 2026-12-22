@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.zhh_lgtm.nexo.ui.chat.HomeTopBarLayout
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -9,22 +10,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -68,6 +65,7 @@ import io.github.mangi.nexo.ui.components.LocalHomeWallpaperHostedInShell
 import io.github.mangi.nexo.ui.components.NexoMotion
 import io.github.mangi.nexo.ui.components.MiuixBackButton
 import io.github.mangi.nexo.ui.components.RoleplayChatUi
+import io.github.mangi.nexo.ui.components.HeaderBackdropRegion
 import io.github.mangi.nexo.ui.components.TopBarBackdrop
 import io.github.mangi.nexo.ui.components.NexoGlassIconButton
 import io.github.mangi.nexo.ui.components.NexoSculptedIcon
@@ -120,11 +118,12 @@ internal fun AgentAppShell(
     onOpenConversationPane: () -> Unit,
     onDismissConversationPane: () -> Unit,
     onSearchConversations: (String) -> Unit,
-    onCreateProjectConversation: (String) -> Unit,
+    onCreateProjectConversation: suspend (String) -> Unit,
     onConversationPaneModeChange: (showMeetings: Boolean, meetingRoomId: String?) -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenBranches: () -> Unit = {},
+    onOpenProject: (() -> Unit)? = null,
     onSelectConversation: (String) -> Unit,
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
@@ -202,7 +201,7 @@ internal fun AgentAppShell(
             }
             CompositionLocalProvider(
                 LocalHomeWallpaperHostedInShell provides hasActiveHomeWallpaper,
-                io.github.mangi.nexo.ui.components.LocalNexoBackdrop provides if (isHomeStage) backdrop else io.github.mangi.nexo.ui.components.LocalNexoBackdrop.current,
+                io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop provides if (isHomeStage) backdrop else io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop.current,
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -212,11 +211,11 @@ internal fun AgentAppShell(
                     ),
                     topBar = {
                         if (currentRoute !is AppRoute.Settings) {
-                            TopBarBackdrop(
-                                backdrop = backdrop,
-                                transparentWallpaperMode = hasActiveHomeWallpaper,
-                            ) {
-                                Box {
+                            HeaderBackdropRegion(backdrop, isHomeStage) { barBackdrop ->
+                                TopBarBackdrop(
+                                    backdrop = barBackdrop,
+                                    transparentWallpaperMode = hasActiveHomeWallpaper,
+                                ) {
                                     AgentTopBar(
                                         route = currentRoute,
                                         scrollBehavior = scrollBehavior,
@@ -227,25 +226,19 @@ internal fun AgentAppShell(
                                         onOpenTerminal = onOpenTerminal,
                                         onOpenBrowser = onOpenBrowser,
                                         onOpenBranches = onOpenBranches,
+                                        onOpenProject = onOpenProject,
                                         homeTitle = homeTitle,
                                         homeCharacter = homeCharacter,
                                         onOpenCharacter = onOpenCharacter,
                                         onDetachCharacter = onDetachCharacter,
-                                    )
-                                    if (currentRoute is AppRoute.Home) {
-                                        Box(
-                                            modifier = Modifier
-                                                .matchParentSize()
-                                                .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
+                                        homeMode = {
                                             HomeModeSwitch(
                                                 showMeetings = showMeetingsByDefault,
                                                 overWallpaper = hasActiveHomeWallpaper,
                                                 onSelect = { onConversationPaneModeChange(it, null) },
                                             )
-                                        }
-                                    }
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -338,15 +331,19 @@ private fun AgentTopBar(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenBranches: () -> Unit,
+    onOpenProject: (() -> Unit)?,
     homeTitle: String?,
     homeCharacter: RoleplayChatUi?,
     onOpenCharacter: () -> Unit,
     onDetachCharacter: (() -> Unit)?,
+    homeMode: @Composable () -> Unit,
 ) {
-    val isHome = route is AppRoute.Home
-    val navigationIcon: @Composable () -> Unit = {
-        if (isHome) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    if (route is AppRoute.Home) {
+        HomeTopBarLayout(
+            modifier = Modifier
+                .background(color)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            navigation = {
                 NexoGlassIconButton(
                     onClick = onOpenConversationPane,
                     modifier = Modifier.wallpaperTopBarPillBacking(overWallpaper),
@@ -367,55 +364,29 @@ private fun AgentTopBar(
                         onClick = onOpenCharacter,
                     )
                 }
-            }
-        } else {
-            MiuixBackButton(onClick = onBack)
-        }
-    }
-    val actions: @Composable RowScope.() -> Unit = {
-        if (isHome) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            },
+            mode = homeMode,
+            actions = {
                 TopBarOverflowMenu(
                     overWallpaper = overWallpaper,
                     onDetachCharacter = onDetachCharacter,
                     onOpenTerminal = onOpenTerminal,
                     onOpenBrowser = onOpenBrowser,
                     onOpenBranches = onOpenBranches,
+                    onOpenProject = onOpenProject,
                 )
-            }
-        }
+            },
+        )
+        return
     }
-
-    // 首页聊天舞台采用紧凑 48dp 顶栏让内容更靠上；终端使用紧凑标题，其余二级页使用可折叠大标题。
-    val topBarTitle = if (isHome) "" else titleForRoute(route)
-    if (isHome) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(color)
-                .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
-                .height(48.dp)
-                .padding(horizontal = 12.dp),
-        ) {
-            Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                navigationIcon()
-            }
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
-        }
-    } else if (route is AppRoute.Terminal) {
+    val navigationIcon: @Composable () -> Unit = { MiuixBackButton(onClick = onBack) }
+    val topBarTitle = titleForRoute(route)
+    if (route is AppRoute.Terminal) {
         SmallTopAppBar(
             title = topBarTitle,
             color = color,
             scrollBehavior = scrollBehavior,
             navigationIcon = navigationIcon,
-            actions = actions,
         )
     } else {
         AdaptiveTopAppBar(
@@ -423,14 +394,13 @@ private fun AgentTopBar(
             color = color,
             scrollBehavior = scrollBehavior,
             navigationIcon = navigationIcon,
-            actions = actions,
         )
     }
 }
 
 /**
- * 首页主舞台的模式切换固定在顶栏正中，采用 iOS 27 流体滑动玻璃胶囊与弹簧手感，
- * 无论处于经典或清透液晶皮肤都保持统一的 38dp 精致高度。
+ * 首页主舞台的模式切换优先居中，采用 iOS 27 流体滑动玻璃胶囊与弹簧手感，
+ * 无论处于经典或清透液晶皮肤都保持统一的 34dp 高度。
  */
 @Composable
 private fun HomeModeSwitch(
@@ -594,6 +564,7 @@ private fun TopBarOverflowMenu(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenBranches: () -> Unit,
+    onOpenProject: (() -> Unit)?,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var menuMounted by remember { mutableStateOf(false) }
@@ -640,6 +611,7 @@ private fun TopBarOverflowMenu(
                     hasSpeechPlayback,
                     autoReadEnabled,
                     onDetachCharacter != null,
+                    onOpenProject != null,
                 ) {
                     listOf(
                         DropdownItem(
@@ -672,7 +644,14 @@ private fun TopBarOverflowMenu(
                                 )
                             },
                         ),
-                    ) + (if (hasSpeechPlayback) {
+                    ) + (if (onOpenProject != null) listOf(
+                        DropdownItem(
+                            text = "项目管理",
+                            icon = { modifier ->
+                                Icon(NexoIcons.OutlineFolder, contentDescription = null, modifier = modifier.size(TopBarMenuIconSize))
+                            },
+                        ),
+                    ) else emptyList()) + (if (hasSpeechPlayback) {
                         listOf(
                             DropdownItem(
                                 text = autoReadText,
@@ -708,8 +687,9 @@ private fun TopBarOverflowMenu(
                                     index == 0 -> onOpenTerminal()
                                     index == 1 -> onOpenBrowser()
                                     index == 2 -> onOpenBranches()
+                                    index == 3 && onOpenProject != null -> onOpenProject()
                                     onDetachCharacter != null && index == menuItems.lastIndex -> onDetachCharacter()
-                                    hasSpeechPlayback && index == 3 -> speechSettings?.let { current ->
+                                    hasSpeechPlayback -> speechSettings?.let { current ->
                                         scope.launch {
                                             SpeechSettingsRepository.save(current.copy(chatAutoSpeak = !current.chatAutoSpeak))
                                         }
@@ -775,6 +755,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Memory -> stringResource(R.string.route_memory)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)
     is AppRoute.Workspace -> stringResource(R.string.capability_workspace)
+    is AppRoute.ProjectWorkbench -> "项目管理"
     is AppRoute.Projects -> stringResource(R.string.capability_workspace)
     is AppRoute.SharedFolders -> stringResource(R.string.route_shared_folders)
     is AppRoute.LinuxFiles -> stringResource(R.string.route_linux_files)

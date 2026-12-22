@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.voice
 
+import io.github.mangi.nexo.application.conversation.waitingForApproval
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -692,8 +693,12 @@ internal open class NexoAssistantOverlayService : Service(), LifecycleOwner, Sav
                         AgentConversationCodec.durableUserMessage(normalized, runImages) + result.transcript
                 }
                 uiState = uiState.copy(
-                    phase = if (result.ok) NexoVoicePhase.READY else NexoVoicePhase.ERROR,
-                    status = if (result.ok) NexoVoiceStatus.Completed else NexoVoiceStatus.Failed(result.error),
+                    phase = if (result.ok || result.waitingForApproval) NexoVoicePhase.READY else NexoVoicePhase.ERROR,
+                    status = when {
+                        result.waitingForApproval -> NexoVoiceStatus.ApprovalWaiting
+                        result.ok -> NexoVoiceStatus.Completed
+                        else -> NexoVoiceStatus.Failed(result.error)
+                    },
                     messages = overlayProjection.finishRun(runId, result, uiState.messages),
                 )
                 val interactive = getSystemService(PowerManager::class.java).isInteractive

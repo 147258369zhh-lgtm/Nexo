@@ -1,7 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
-import android.content.Intent
-import android.net.Uri
+import io.github.mangi.nexo.ui.screens.browser.AgentBrowserActivity
+import io.github.mangi.nexo.fork.projects.projectFile
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import io.github.mangi.nexo.agent.terminal.*
@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ProjectTerminalHost(conversationId: String) {
+internal fun ProjectTerminalHost(conversationId: String, projectId: String, directory: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var controller by remember(conversationId) { mutableStateOf<UserTerminalController?>(null) }
@@ -36,7 +36,8 @@ internal fun ProjectTerminalHost(conversationId: String) {
                     io.github.mangi.nexo.config.Prefs.localAgentPreferences(),
                 ).terminalTools) { "请先开启终端工具权限" }
                 val workspace = checkNotNull(ProjectRepository.workspaceForConversation(context.applicationContext, conversationId)) { "项目不存在" }
-                workspace.ensurePrepared()
+                check(workspace.binding.projectId == projectId) { "项目关联已变更" }
+                check(workspace.projectFile(directory).isDirectory) { "目录不可用" }
                 workspace.binding.hostPath
             }
             val environment = TerminalEnvironment.UBUNTU
@@ -48,7 +49,7 @@ internal fun ProjectTerminalHost(conversationId: String) {
             val acquired = if (identity == "user") TerminalSessionLease.acquire(context) { id -> terminal.stopSession(id) } else null
             if (identity == "user") checkNotNull(acquired) { "无法启动终端前台服务" }
             lease = acquired
-            val opened = withContext(Dispatchers.IO) { terminal.openSession(environment, cwd = "/workspace", identity = identity, linuxRootfsPathOverride = rootfs, linuxBackendOverride = backend) }
+            val opened = withContext(Dispatchers.IO) { terminal.openSession(environment, cwd = if (directory.isBlank()) "/workspace" else "/workspace/$directory", identity = identity, linuxRootfsPathOverride = rootfs, linuxBackendOverride = backend) }
             when (opened) {
                 is UserTerminalController.OpenResult.Failed -> { acquired?.release(); lease = null; error = opened.message }
                 is UserTerminalController.OpenResult.Ready -> {
@@ -86,5 +87,5 @@ internal fun ProjectTerminalHost(conversationId: String) {
         }
     }, onInput = { input -> session?.let { id -> scope.launch(Dispatchers.IO) { controller?.writeInput(id, input + "\n") } } },
         onStop = { session?.let { id -> scope.launch(Dispatchers.IO) { controller?.stopSession(id) }; session = null; error = "终端已停止" } },
-        onOpen = { port -> try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port"))) } catch (failure: Exception) { error = failure.localizedMessage ?: "无法打开预览" } })
+        onOpen = { port -> try { context.startActivity(AgentBrowserActivity.createIntent(context, "project-$projectId", "http://127.0.0.1:$port")) } catch (failure: Exception) { error = failure.localizedMessage ?: "无法打开预览" } })
 }

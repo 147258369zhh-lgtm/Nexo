@@ -171,7 +171,8 @@ internal object RoleplayConversationReducer {
         val targetMatches = expectedTarget == null || target == expectedTarget
         val edited = if (result.ok && result.content.isNotBlank() && target != null && targetMatches) edit(state, target, result.content) else null
         val base = edited ?: state
-        val messages = if (edited != null) base.messages else base.messages + SystemNoticeMessageUi(
+        val messages = if (result.waitingForApproval) base.messages + result.approvalNotice(runId)
+        else if (edited != null) base.messages else base.messages + SystemNoticeMessageUi(
             id = "rewrite-result-$runId", code = SystemNoticeCode.RuntimeFailed,
             detail = result.error ?: "重新生成未完成，已保留原回复。",
         )

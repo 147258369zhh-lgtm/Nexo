@@ -508,6 +508,9 @@ class MemoryLearningPresentationTest {
             activity.onBackPressedDispatcher.onBackPressed()
             advance()
         }
+        fun editableTexts(): List<String> = allNodes().mapNotNull {
+            it.config.getOrNull(SemanticsProperties.EditableText)?.text
+        }
         fun editFirstTextField(value: String) {
             val action = allNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsActions.SetText)?.action }
                 ?: error("Missing text field")

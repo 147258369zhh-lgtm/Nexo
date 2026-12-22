@@ -50,6 +50,7 @@ object AgentEventBundleCodec {
                 event.tokensBefore?.let { putInt("tokens_before", it) }
                 event.tokensAfter?.let { putInt("tokens_after", it) }
                 putString("reason_code", event.reasonCode)
+                putString("diagnostic_code", event.diagnosticCode)
                 if (event.summary.isNotBlank()) putString("compaction_summary", event.summary)
             }
             is AgentEvent.ModelRetryScheduled -> {
@@ -123,6 +124,7 @@ object AgentEventBundleCodec {
                 putString(KEY_TYPE, "usage_received")
                 putInt("round", event.round)
                 putTokenUsage(event.usage)
+                event.generationTokensPerSecond?.let { putDouble("generation_tps", it) }
             }
             is AgentEvent.UserSupplementReceived -> {
                 putString(KEY_TYPE, "user_supplement_received")
@@ -252,6 +254,7 @@ object AgentEventBundleCodec {
             tokensAfter = bundle.optionalInt("tokens_after"),
             reasonCode = bundle.getString("reason_code").orEmpty(),
             summary = bundle.getString("compaction_summary").orEmpty(),
+            diagnosticCode = bundle.getString("diagnostic_code").orEmpty(),
         )
         "model_retry_scheduled" -> AgentEvent.ModelRetryScheduled(
             round = bundle.getInt("round"),
@@ -313,6 +316,7 @@ object AgentEventBundleCodec {
         "usage_received" -> AgentEvent.UsageReceived(
             round = bundle.getInt("round"),
             usage = bundle.getTokenUsage(),
+            generationTokensPerSecond = bundle.optionalDouble("generation_tps"),
         )
         "user_supplement_received" -> AgentEvent.UserSupplementReceived(
             index = bundle.getInt("index"),

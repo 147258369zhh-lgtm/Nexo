@@ -51,6 +51,7 @@ object OpenAiChatCompletionsClient {
         onEvent(
             ProviderEvent.ResponseHeaders(
                 httpCode = response.code,
+                localGatewayError = response.header("X-Nexo-Local-Error") == "1",
                 upstreamProvider = response.header("X-Nexo-Upstream-Provider")?.trim()?.takeIf { it.isNotBlank() }
                     ?: response.header("X-Magpie-Provider")?.trim()?.takeIf { it.isNotBlank() },
                 upstreamAccount = response.header("X-Nexo-Upstream-Account")?.trim()?.takeIf { it.isNotBlank() },
@@ -73,13 +74,18 @@ object OpenAiChatCompletionsClient {
             )
         }
         val contentType = response.header("Content-Type").orEmpty().lowercase()
-        val assistant = if (contentType.contains("application/json") || !payload.optBoolean("stream", true)) {
+        val streamRequested = payload.optBoolean("stream", true)
+        val (isSse, body) = if (streamRequested && contentType.contains("application/json")) {
+            sniffSse(response.body.byteStream(), checkActive)
+        } else false to response.body.byteStream()
+        val assistant = if (!isSse && (contentType.contains("application/json") || !streamRequested)) {
+            val charset = response.body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
             OpenAiChatCompletionsDecoder.readNonStreaming(
-                response.body.string(), existingToolCallIds, onEvent, audioFormat(payload),
+                body.readBytes().toString(charset), existingToolCallIds, onEvent, audioFormat(payload),
             )
         } else {
             OpenAiChatCompletionsDecoder.readStreaming(
-                response.body.byteStream(), checkActive, existingToolCallIds, onEvent, audioFormat(payload),
+                body, checkActive, existingToolCallIds, onEvent, audioFormat(payload),
             )
         }
         onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))

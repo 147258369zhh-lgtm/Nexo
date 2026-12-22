@@ -66,11 +66,7 @@ object LinuxBackendSwitchManager {
         val targetStatus = targetInstaller.status()
         if (targetStatus.state == DebianEnvironmentState.READY) {
             LinuxOfflinePackageStore.harvestFromRootfs(appContext, effectiveDist, targetRootfs)
-            val sharedHint = if (sourceRootfs.canonicalPath == targetRootfs.canonicalPath) {
-                "已瞬切至 ${targetBackend.wireName}，继续共享同一 Ubuntu 24.04 系统与所有已装工具"
-            } else {
-                "已切换到 ${targetBackend.wireName}，并保留原有系统配置与已安装工具"
-            }
+            val sharedHint = backendSwitchMessage(targetBackend)
             LinuxEnvironmentSettingsRepository.selectBackend(effectiveDist, targetBackend)
             return@withContext LinuxBackendSwitchResult.Switched(
                 backend = targetBackend,
@@ -185,4 +181,9 @@ object LinuxBackendSwitchManager {
         profileIds.forEach(::visit)
         return result.toList()
     }
+}
+
+internal fun backendSwitchMessage(backend: LinuxExecutionBackend) = when (backend) {
+    LinuxExecutionBackend.PROOT -> "已切换至 PRoot"
+    LinuxExecutionBackend.CHROOT -> "已切换至 Root Chroot"
 }

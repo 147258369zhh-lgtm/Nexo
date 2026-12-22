@@ -9,6 +9,100 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectGitWorkbenchTest {
+    @Test fun branchCreationAndIdentityUseAuthorizedArguments() = runBlocking {
+        val commands = mutableListOf<ProjectCommand>()
+        val effects = mutableListOf<Pair<ProjectGitEffect, String>>()
+        val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+            commands.add(command)
+            ProjectCommandResult(0, "", "")
+        }, ProjectGitAuthorization { effect, operation -> effects.add(effect to operation) },
+            "/tmp/nexo-askpass", { null }, { "Alice" to "alice@example.com" })
+        git.createBranch("feature/example")
+        git.commit("message")
+        assertEquals(2, commands.size)
+        assertEquals(listOf(ProjectGitEffect.LOCAL_WRITE to "create_branch", ProjectGitEffect.LOCAL_WRITE to "commit"), effects)
+        assertTrue(commands[0].arguments.containsAll(listOf("switch", "-c", "feature/example")))
+        assertTrue(commands[1].arguments.containsAll(listOf("user.name=Alice", "user.email=alice@example.com")))
+    }
+
+    @Test fun commitUsesCompleteLocalIdentity() = runBlocking {
+        val commands = mutableListOf<ProjectCommand>()
+        val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+            commands.add(command)
+            when (command.arguments.last()) {
+                "user.name" -> ProjectCommandResult(0, "Local User\n", "")
+                "user.email" -> ProjectCommandResult(0, "local@example.com\n", "")
+                else -> ProjectCommandResult(0, "", "")
+            }
+        }, ProjectGitAuthorization { _, _ -> }, "/tmp/nexo-askpass", { null })
+        git.commit("message")
+        assertEquals(3, commands.size)
+        assertEquals(listOf("config", "--local", "--no-includes", "--get", "user.name"), commands[0].arguments.takeLast(5))
+        assertEquals(listOf("config", "--local", "--no-includes", "--get", "user.email"), commands[1].arguments.takeLast(5))
+        assertTrue(commands[2].arguments.containsAll(listOf("user.name=Local User", "user.email=local@example.com")))
+    }
+
+    @Test fun commitFallsBackForMissingIncompleteOrInvalidLocalIdentity() = runBlocking {
+        val cases = listOf(
+            ProjectCommandResult(1, "", "") to ProjectCommandResult(1, "", ""),
+            ProjectCommandResult(0, "Local User\n", "") to ProjectCommandResult(1, "", ""),
+            ProjectCommandResult(1, "", "") to ProjectCommandResult(0, "local@example.com\n", ""),
+            ProjectCommandResult(0, "Local\u0001User\n", "") to ProjectCommandResult(0, "local@example.com\n", ""),
+            ProjectCommandResult(0, "Local User\n", "") to ProjectCommandResult(0, "invalid email\n", ""),
+        )
+        for ((name, email) in cases) {
+            val commands = mutableListOf<ProjectCommand>()
+            val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+                commands.add(command)
+                when (command.arguments.last()) {
+                    "user.name" -> name
+                    "user.email" -> email
+                    else -> ProjectCommandResult(0, "", "")
+                }
+            }, ProjectGitAuthorization { _, _ -> }, "/tmp/nexo-askpass", { null })
+            git.commit("message")
+            assertTrue(commands.last().arguments.containsAll(listOf("user.name=Nexo", "user.email=agent@nexo.invalid")))
+        }
+    }
+
+    @Test fun commitFailsWhenLocalIdentityReadFails() = runBlocking {
+        for (failingKey in listOf("user.name", "user.email")) {
+            val commands = mutableListOf<ProjectCommand>()
+            val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+                commands.add(command)
+                if (command.arguments.last() == failingKey) ProjectCommandResult(2, "", "config failure")
+                else ProjectCommandResult(0, "Local User\n", "")
+            }, ProjectGitAuthorization { _, _ -> }, "/tmp/nexo-askpass", { null })
+            try {
+                git.commit("message")
+                throw AssertionError("configuration error accepted")
+            } catch (error: IllegalStateException) {
+                assertTrue(error.message.orEmpty().contains("config failure"))
+            }
+            assertFalse(commands.any { it.arguments.contains("commit") })
+        }
+    }
+
+    @Test fun missingGhFallsBackWithSeparateTitleAndBody() = runBlocking {
+        val git = ProjectGitWorkbench("/workspace", ProjectCommandRunner { command ->
+            when {
+                command.executable == "gh" -> ProjectCommandResult(127, "", "missing")
+                command.arguments.contains("get-url") -> ProjectCommandResult(0, "https://github.com/owner/repo.git", "")
+                command.arguments.contains("--show-current") -> ProjectCommandResult(0, "feature", "")
+                else -> ProjectCommandResult(0, "", "")
+            }
+        }, ProjectGitAuthorization { _, _ -> }, "/tmp/nexo-askpass", { "secret" },
+            pullRequestFallback = { origin, branch, title, body, token ->
+                assertEquals("https://github.com/owner/repo.git", origin)
+                assertEquals("feature", branch)
+                assertEquals("title", title)
+                assertEquals("body", body)
+                assertEquals("secret", token)
+                ProjectCommandResult(0, "created", "")
+            })
+        assertEquals("created", git.createPullRequest("title", "body").stdout)
+    }
+
     @Test fun realRepositorySnapshotRestorePreservesIndex() = runBlocking {
         val temporaryRoot = Files.createTempDirectory("nexo-git-test-")
         val directory = Files.createDirectory(temporaryRoot.resolve("repository"))

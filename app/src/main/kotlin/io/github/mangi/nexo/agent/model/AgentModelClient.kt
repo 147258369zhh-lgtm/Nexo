@@ -218,11 +218,23 @@ internal object AgentModelClient {
                 restoreTools = false
                 lazyToolCatalog?.restoreUsedTools(projectedHistory)
             }
-            val oversized = ModelToolPublication.exceedsToolLimit(fullTools, offeredExtras)
+            val matches = lazyToolCatalog?.matchMcp(prompt, capabilities).orEmpty()
+            // Signed providers freeze the first declaration set. Count only tools this
+            // run may actually publish before switching them to compact discovery.
+            val signedSelection = if (!defaultDiscovery && !embedded && !runController.isOnDeviceOnly &&
+                useLazyDiscovery && !cliOptIn
+            ) {
+                val offered = JSONArray()
+                for (schemas in listOf(fullTools, offeredExtras)) {
+                    for (index in 0 until schemas.length()) offered.put(schemas.getJSONObject(index))
+                }
+                lazyToolCatalog.authorizedSchemas(offered, capabilities, matches + promptInjection.recommendedTools)
+            } else null
+            val oversized = if (signedSelection == null) ModelToolPublication.exceedsToolLimit(fullTools, offeredExtras)
+                else ModelToolPublication.exceedsToolLimit(signedSelection, JSONArray())
             val discover = useLazyDiscovery && lazyToolCatalog.enabled() &&
                 (defaultDiscovery || oversized || cliOptIn)
             val compact = oversized || (!embedded && config.knownContextWindow?.let { it <= 8192 } == true)
-            val matches = lazyToolCatalog?.matchMcp(prompt, capabilities).orEmpty()
             val cliFirst = discover && FreeHandTools.cliFirst(config, cliOptIn, cliOptIn && executionContext?.linuxReady == true)
             val recommendations = promptInjection.recommendedTools + matches +
                 (if (FreeHandTools.strong(config) && !embedded) setOf(FreeHandTools.COMPACT) else emptySet()) +
@@ -238,7 +250,8 @@ internal object AgentModelClient {
                     { schemas ->
                         val compactIds = if (compact && catalog.enabled())
                             catalog.initialSelection(recommendations, true) + catalog.activeToolIds(capabilities) else null
-                        catalog.authorizedSchemas(schemas, capabilities, recommendations.toSet(), compactIds)
+                        if (signedSelection != null && compactIds == null) signedSelection
+                        else catalog.authorizedSchemas(schemas, capabilities, recommendations.toSet(), compactIds)
                     }
                 },
                 appendDiscovery = lazyToolCatalog?.let { it::appendDiscoverySchemas },

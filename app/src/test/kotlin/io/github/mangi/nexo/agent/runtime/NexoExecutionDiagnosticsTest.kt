@@ -78,6 +78,38 @@ class NexoExecutionDiagnosticsTest {
     }
 
     @Test
+    fun archivedCheckpointIsNeitherCorruptNorVerifiedAndMalformedSummaryIsRejected() {
+        NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
+            val request = RunRequest(RunId("archived"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))
+            val recorder = NexoExecutionRecorder(store, request)
+            recorder.start()
+            recorder.prepareInput(emptyList(), "PRIVATE_INPUT", 0)
+            recorder.saveCheckpoint(listOf(ConversationMessage("assistant", "PRIVATE_ANSWER")), null)
+            recorder.finish(AgentRuntimeWire.RunResult("archived", true, "done"), false)
+            val now = System.currentTimeMillis()
+            repeat(100) { index ->
+                store.writableDatabase.execSQL(
+                    "INSERT INTO execution_runs(run_id,request_json,admitted_request_json,state,created_at,updated_at) " +
+                        "VALUES(?, '{}', '{}', 'SUCCEEDED', ?, ?)",
+                    arrayOf<Any?>("new-$index", now + index + 1, now + index + 1),
+                )
+            }
+            assertEquals(1, store.pruneExpiredCheckpoints(now + 15L * 24 * 60 * 60 * 1000))
+            fun inspect() = NexoExecutionDiagnostics.inspect(store, store.find(request.runId)!!, null)
+            val result = inspect()
+            assertEquals("archived", result.getString("checkpointVerification"))
+            assertFalse(result.getJSONArray("issues").toString().contains("CHECKPOINT_INVALID"))
+            assertFalse(result.getJSONObject("checkpoint").getBoolean("digestVerified"))
+            assertFalse(result.getBoolean("complete"))
+            assertFalse(result.toString().contains("PRIVATE_"))
+            store.writableDatabase.execSQL("UPDATE execution_checkpoint_summaries SET summary_json='broken'")
+            val broken = inspect()
+            assertEquals("invalid_content", broken.getString("checkpointVerification"))
+            assertTrue(broken.getJSONArray("issues").toString().contains("CHECKPOINT_INVALID"))
+        }
+    }
+
+    @Test
     fun comparisonUsesActualStoredEventsAndPrivateCheckpointWithoutLeakingContent() {
         NexoExecutionStore(RuntimeEnvironment.getApplication()).use { store ->
             val request = RunRequest(RunId("diagnostic-run"), RunSource.CHAT, RunMode.CHAT, HostId("native-android"))

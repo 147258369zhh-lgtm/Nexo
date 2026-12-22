@@ -91,6 +91,10 @@ class ModelCatalogCoordinator(
     val snapshot: StateFlow<ModelCatalogSnapshot>
         get() = store.snapshot
 
+    fun retryLoad() {
+        store.retryLoad()
+    }
+
     suspend fun ensureLoadedSnapshot(): ModelCatalogSnapshot {
         overrideStore()?.let { return it.ensureLoaded() }
         val active = store

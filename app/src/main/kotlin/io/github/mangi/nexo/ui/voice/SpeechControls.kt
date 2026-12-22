@@ -11,11 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,14 +46,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,7 +110,6 @@ import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -178,12 +171,15 @@ internal fun rememberSpeechInput(onPreview: (String) -> Unit = {}, onResult: (St
 }
 
 @Composable
-internal fun rememberSpeechPermission(onGranted: () -> Unit): () -> Unit {
+internal fun rememberSpeechPermission(onDenied: () -> Unit = {}, onGranted: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val deniedMessage = stringResource(R.string.speech_mic_permission)
     val action by rememberUpdatedState(onGranted)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) action() else NexoNotice.show(context, deniedMessage, NexoNotice.SHORT)
+        if (granted) action() else {
+            onDenied()
+            NexoNotice.show(context, deniedMessage, NexoNotice.SHORT)
+        }
     }
     return {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -303,7 +299,7 @@ internal fun SpeechInputFeedback(controller: SpeechInputController, showActiveOv
                 decorFitsSystemWindows = false,
             ),
         ) {
-            io.github.mangi.nexo.ui.components.ApplyDialogWindowGlassBlur()
+            io.github.zhh_lgtm.nexo.ui.foundation.ApplyDialogWindowGlassBlur()
             VoiceInputOverlay(
                 preview = state.preview.ifBlank { state.progress },
                 level = { controller.state.value.level },
@@ -576,46 +572,6 @@ private fun VoiceOverlayAction(
         )
     }
 }
-
-/**
- * 录音电平波形。录音端约 5 次/秒上报 RMS，这里逐帧做包络插值：上升快、回落慢，
- * 说话时跳动跟手，停顿时平滑收回。电平与包络只在绘制阶段读取，帧循环不触发重组。
- */
-@Composable
-private fun SpeechLevelBars(level: () -> Float) {
-    val color = MiuixTheme.colorScheme.primary
-    val envelope = remember { FloatArray(LEVEL_BAR_WEIGHTS.size) }
-    var frame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) withFrameNanos { frame = it }
-    }
-    Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
-        frame
-        // RMS 与听感近似对数关系，开方后小声说话也能看到明显起伏。
-        val input = sqrt(level().coerceIn(0f, 1f))
-        val barWidth = 2.5.dp.toPx()
-        val gap = (size.width - barWidth * envelope.size) / (envelope.size - 1)
-        val minHeight = barWidth
-        envelope.indices.forEach { index ->
-            val jitter = 1f + (Random.nextFloat() * 2f - 1f) * LEVEL_BAR_JITTER
-            val target = (input * LEVEL_BAR_WEIGHTS[index] * jitter).coerceIn(0f, 1f)
-            val current = envelope[index]
-            envelope[index] = current + (target - current) * if (target > current) LEVEL_ATTACK else LEVEL_RELEASE
-            val height = minHeight + (size.height - minHeight) * envelope[index]
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(index * (barWidth + gap), (size.height - height) / 2f),
-                size = Size(barWidth, height),
-                cornerRadius = CornerRadius(barWidth / 2f),
-            )
-        }
-    }
-}
-
-private val LEVEL_BAR_WEIGHTS = floatArrayOf(0.5f, 0.8f, 1f, 0.75f, 0.55f)
-private const val LEVEL_ATTACK = 0.4f
-private const val LEVEL_RELEASE = 0.15f
-private const val LEVEL_BAR_JITTER = 0.04f
 
 @Composable
 private fun SpeechFeedbackAction(text: String, primary: Boolean = false, onClick: () -> Unit) {

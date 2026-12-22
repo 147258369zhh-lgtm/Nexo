@@ -408,7 +408,9 @@
         "从 Eta 迁移",
         "支持 Nexo / Eta 加密包",
         "支持导入旧版 Eta 加密迁移包",
-        "备份 恢复 换机 迁移 加密 自动备份 eta saf backup restore migration"
+        "备份 恢复 备份恢复 换机 迁移 导入 导出 加密 自动备份 eta saf backup restore migration",
+        "合并导入 Eta 的模型、会话、角色与记忆，完整保留 Nexo 现有的会话、模型与配置，不覆盖已有数据，无需重启。",
+        "完整包已校验。此迁移会合并导入逻辑备份中的模型配置、会话、角色与记忆，Eta 私有应用文件不会覆盖 Nexo 数据。"
       ]
     },
     {
@@ -420,6 +422,107 @@
       "value_sha256s": [
         "3c2c1d39d7a13ebcc44061fdf49e9b4b1640797c7baf800af209ee94d4a6e89e",
         "3f4f95a91c93b9120c407f9902793738e3622a46a766859fdd55c2d0ded71203"
+      ]
+    },
+    {
+      "id": "legacy-export-format",
+      "kind": "dex",
+      "entry": "classes*.dex",
+      "source": "backup-store/src/main/kotlin/io/github/mangi/nexo/data/repository/{BackupInput,EtaBackupReader}.kt",
+      "reason": "Detect the documented logical JSON and archive formats only when reading a user-selected legacy backup.",
+      "values": [
+        "\"format\"\\s*:\\s*\"eta-backup\"",
+        "eta-backup",
+        "eta-backup.json",
+        "eta-full-backup",
+        "eta_read_logical_snapshot",
+        "eta_convert_logical_snapshot"
+      ]
+    },
+    {
+      "id": "legacy-export-validation",
+      "kind": "dex",
+      "entry": "classes*.dex",
+      "source": "backup-store/src/main/kotlin/io/github/mangi/nexo/data/repository/EtaBackupReader.kt",
+      "reason": "Report invalid legacy archive content and password requirements during explicit migration. Only the exact reader diagnostics are covered.",
+      "values": [
+        "Eta 备份尾部无效",
+        "Eta 备份缺少格式标识",
+        "Eta 备份缺少版本",
+        "Eta 备份逻辑数据超过 512 MiB 限制",
+        "Eta 完整迁移包元数据路径冲突",
+        "Eta 完整迁移包分区哈希校验失败",
+        "Eta 完整迁移包分区无效",
+        "Eta 完整迁移包分区清单不一致",
+        "Eta 完整迁移包分区清单无效",
+        "Eta 完整迁移包包含清单外文件",
+        "Eta 完整迁移包包含重复条目",
+        "Eta 完整迁移包包含重复目录",
+        "Eta 完整迁移包文件校验失败",
+        "Eta 完整迁移包条目过多",
+        "Eta 完整迁移包根目录状态不一致",
+        "Eta 完整迁移包清单含重复文件",
+        "Eta 完整迁移包清单无效",
+        "Eta 完整迁移包清单根目录无效",
+        "Eta 完整迁移包清单计数不一致",
+        "Eta 完整迁移包的加密状态与清单不一致",
+        "Eta 完整迁移包目录权限无效",
+        "Eta 完整迁移包目录清单不一致",
+        "Eta 完整迁移包缺少文件",
+        "Eta 完整迁移包缺少清单",
+        "Eta 完整迁移包缺少逻辑备份",
+        "Eta 完整迁移包解压后超过大小限制",
+        "Eta 完整迁移包路径无效",
+        "Eta 完整迁移包链接无效",
+        "Eta 完整迁移包链接越界",
+        "Eta 提供商记录无效",
+        "Eta 提供商配置无效",
+        "Eta 目录条目包含数据",
+        "Eta 逻辑备份 JSON 无效",
+        "不支持的 Eta 备份格式：",
+        "不支持的 Eta 备份版本：",
+        "不支持的 Eta 完整迁移包版本",
+        "无法识别 Eta 备份内容",
+        "此 Eta 备份已加密，请输入备份密码"
+      ]
+    },
+    {
+      "id": "legacy-export-serializers",
+      "kind": "dex",
+      "entry": "classes*.dex",
+      "source": "backup-store/src/main/kotlin/io/github/mangi/nexo/data/repository/EtaBackupReader.kt",
+      "reason": "Kotlin serialization descriptors for the six nested types in the imported archive manifest.",
+      "values": [
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveDirectory",
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveEntry",
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveLink",
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveManifest",
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveRoot",
+        "io.github.mangi.nexo.data.repository.EtaBackupReader.ArchiveSection"
+      ]
+    },
+    {
+      "id": "legacy-import-gateway",
+      "kind": "dex",
+      "entry": "classes*.dex",
+      "source": "app/src/main/kotlin/io/github/mangi/nexo/ui/app/{AgentAppState,ComposerAndStreamGateways,ConversationSearchArchiveStore}.kt",
+      "reason": "Kotlin method name and suspend signature for importing the selected legacy backup.",
+      "values": [
+        "importEtaBackup",
+        "importEtaBackup(Ljava/io/InputStream;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;"
+      ]
+    },
+    {
+      "id": "upstream-credits-and-import-source",
+      "kind": "dex",
+      "entry": "classes*.dex",
+      "source": "app/src/main/kotlin/io/github/mangi/nexo/ui/AcknowledgementsWall.kt and backup-store/src/main/kotlin/io/github/mangi/nexo/data/repository/EtaBackupReader.kt",
+      "reason": "Credit the two upstream projects. The standalone upstream name is also the source label of a legacy backup.",
+      "values": [
+        "Eta",
+        "Mangi-11/Eta",
+        "Eta-por",
+        "Oo0520/Eta-por"
       ]
     }
   ]

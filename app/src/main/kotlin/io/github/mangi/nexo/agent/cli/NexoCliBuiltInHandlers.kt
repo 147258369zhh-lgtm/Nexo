@@ -77,7 +77,10 @@ internal object NexoCliBuiltInHandlers {
             })
         }
         if (registry.resolve("notify") == null) {
-            registry.register(NotifyCliBridgeHandler { title, body -> postLocalNotification(app, title, body) })
+            registry.register(NotifyCliBridgeHandler(listNotifications = { request ->
+                registry.resolve("personal")?.handle(request.copy(namespace = "personal", action = "notifications"))
+                    ?: CliBridgeResponse.error("NOTIFICATION_HISTORY_UNAVAILABLE", "Notification history is unavailable")
+            }) { title, body -> postLocalNotification(app, title, body) })
         }
         // 仅当 Stage 5B 的 Plugin2CliBridgeHandler 尚未注册时挂载兜底提示，绝不覆盖 5B 处理器。
         if (registry.resolve("plugin") == null) {

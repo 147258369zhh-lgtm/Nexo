@@ -43,7 +43,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
@@ -407,7 +407,7 @@ internal fun WebToolsLoadingState(failure: String?) {
                 .padding(vertical = 48.dp),
             contentAlignment = Alignment.Center,
         ) {
-            InfiniteProgressIndicator(size = 24.dp)
+            NexoPageLoadingIndicator(size = 24.dp)
         }
     }
 }

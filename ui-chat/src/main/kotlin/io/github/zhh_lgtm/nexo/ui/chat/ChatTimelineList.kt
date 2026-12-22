@@ -58,6 +58,7 @@ fun <T : Any> ChatTimelineList(
     workProcessItem: @Composable (AgentTimelineEntry.WorkProcess<T>, Modifier) -> Unit,
     scrollEndFeedback: @Composable Modifier.() -> Modifier = { this },
     overscroll: @Composable Modifier.() -> Modifier = { this },
+    entryFooter: @Composable (String?) -> Unit = {},
 ) {
     LazyColumn(
         state = scrollState,
@@ -92,8 +93,10 @@ fun <T : Any> ChatTimelineList(
                 is AgentTimelineEntry.Message -> messageItem(entry.message, itemModifier)
                 is AgentTimelineEntry.WorkProcess -> workProcessItem(entry, itemModifier)
             }
+            entryFooter(entry.key)
         }
         item(key = ChatBottomSentinelKey, contentType = ChatBottomSentinelKey) {
+            if (entries.isEmpty()) entryFooter(null)
             Spacer(Modifier.fillMaxWidth().height(1.dp))
         }
     }

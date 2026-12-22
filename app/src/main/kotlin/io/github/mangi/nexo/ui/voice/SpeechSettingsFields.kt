@@ -29,7 +29,7 @@ import io.github.mangi.nexo.ui.components.StatusSuccess
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoTextField as TextField
@@ -91,7 +91,7 @@ internal fun SpeechLoadingState(failure: String?) {
             modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
             contentAlignment = Alignment.Center,
         ) {
-            InfiniteProgressIndicator(size = 24.dp)
+            NexoPageLoadingIndicator(size = 24.dp)
         }
     }
 }

@@ -51,10 +51,16 @@ internal fun PermissionHealthCard(state: PermissionHealthUiState, onOpen: (Strin
             PermissionStatusUi.Warning -> R.string.permission_status_warning
             PermissionStatusUi.Disabled -> R.string.permission_status_disabled
         })
-        SystemHealthRow(id, title, status, item.summary)
+        SystemHealthRow(
+            id = id,
+            title = title,
+            status = status,
+            detail = item.summary,
+            healthy = item.status == PermissionStatusUi.Available,
+        )
     }
     NexoSettingsSectionTitle("系统权限健康体检")
     NexoSettingsGroup {
-        SystemHealthPanel(if (rows.isEmpty()) "正在检查系统权限…" else state.channelSummary(), rows, onOpen)
+        SystemHealthPanel("", rows, onOpen)
     }
 }

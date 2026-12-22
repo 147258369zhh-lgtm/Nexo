@@ -135,12 +135,36 @@ class MemoryVectorAndBreenoUiTest {
             )
         }.use { panel ->
             panel.await { panel.texts().containsAll(listOf("记忆与知识库", "记忆", "个人长期记忆")) }
+            assertTrue(panel.texts().containsAll(listOf("本地知识库", "知识库图谱")))
             panel.scrollUntil("Skill 进化与版本")
             assertTrue("Skill 进化与版本" in panel.texts())
-            panel.scrollUntil("本地向量语义索引")
-            panel.await { "本地向量召回" in panel.texts() && "补全向量索引" in panel.texts() }
+            val label = "本地向量索引已启用 · 点击了解"
+            // The compact row is composed with the memory group. Its Room query runs on
+            // Dispatchers.IO and can finish after the virtual scroll clock reaches the end.
+            panel.await { label in panel.texts() }
+            panel.scrollUntil(label, requireVisible = true)
+            assertFalse("补全向量索引" in panel.texts())
+            panel.click(label)
+            panel.await { panel.texts().any { "test-embedding-v1" in it && "已索引" in it } && "补全向量索引" in panel.texts() }
+            panel.scrollUntil("本地模型", requireVisible = true)
             panel.click("本地模型")
             assertTrue(openedLocalModels)
+        }
+    }
+
+    @Test
+    fun keywordFallbackIsCompactAndDetailsCanBeClosed() {
+        MemoryLearningPresentationTest.Panel {
+            AgentMemoryScreen(state = AgentMemoryUiState(isLoading = false), onAction = {})
+        }.use { panel ->
+            val label = "关键词检索模式 · 点击了解"
+            panel.await { "本地知识库" in panel.texts() && label in panel.texts() }
+            panel.scrollUntil(label, requireVisible = true)
+            assertFalse("本地模型" in panel.texts())
+            panel.click(label)
+            panel.await { "未配置端侧 Embedding 模型，当前使用关键词检索" in panel.texts() }
+            panel.click(label)
+            panel.await { "本地模型" !in panel.texts() }
         }
     }
 

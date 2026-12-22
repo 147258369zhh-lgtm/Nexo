@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.zhh_lgtm.nexo.run.RunStopSignal
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,7 +56,7 @@ class AgentContextSummarizer(
                     successful = true
                     return summary
                 } catch (failure: Throwable) {
-                    if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                    if (AgentContextCompactor.isAbortFailure(failure)) throw failure
                     checkActive()
                     val retryable = (failure as? AgentModelFailure)?.retryable == true ||
                         failure is java.io.IOException
@@ -78,7 +77,9 @@ class AgentContextSummarizer(
             throw invalidSummary()
         }
         val rawSummary = response.assistantMessage.optString("content").trim()
-        if (rawSummary.isBlank() || rawSummary == "null") throw invalidSummary()
+        if (rawSummary.isBlank() || rawSummary == "null") {
+            throw AgentModelFailure("CONTEXT_SUMMARY_EMPTY", false, "模型摘要为空，原始上下文已保留。")
+        }
         val usableStopReason = response.stopReason in setOf(AssistantStopReason.END_TURN, AssistantStopReason.UNKNOWN)
         if (usableStopReason) {
             return trimToSummaryLimit(rawSummary, maxSummaryChars) ?: throw invalidSummary()

@@ -71,6 +71,21 @@ class SessionBranchStoreTest {
     }
 
     @Test
+    fun projectBindingPublishesOnlyTheSelectedDraft() = runBlocking {
+        val persister = FakePersister()
+        val store = createStore(persister, FakeSessionBranchStorage())
+        store.createConversation()
+        val first = requireNotNull(store.selectedConversationId)
+        assertFalse(first in store.publishedConversations)
+        store.persistForProject(first)
+        assertTrue(first in persister.enqueuedSnapshots.last().conversationsById)
+        store.createConversation()
+        val next = requireNotNull(store.selectedConversationId)
+        assertTrue(runCatching { store.persistForProject(first) }.exceptionOrNull() is IllegalStateException)
+        assertFalse(next in store.publishedConversations)
+    }
+
+    @Test
     fun skillOnlyDraftIsDurableBeforeTheFirstMessage() {
         val persister = FakePersister()
         val store = createStore(persister, FakeSessionBranchStorage())

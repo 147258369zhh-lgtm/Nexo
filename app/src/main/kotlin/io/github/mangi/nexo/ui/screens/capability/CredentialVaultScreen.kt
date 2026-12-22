@@ -82,6 +82,11 @@ internal fun CredentialVaultScreen(
     var entries by remember { mutableStateOf<List<CredentialVaultEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var showGithub by remember { mutableStateOf(false) }
+    if (showGithub) io.github.mangi.nexo.ui.components.GitHubLoginHost(null, { showGithub = false }) {
+        showGithub = false
+        reloadKey++
+    }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackError by remember { mutableStateOf(false) }
     var showWebLoginDialog by remember { mutableStateOf(false) }
@@ -166,6 +171,13 @@ internal fun CredentialVaultScreen(
         item("vault_quick_actions") {
             NexoSettingsSmallTitle("获取与添加凭证")
             NexoSettingsGroup {
+                DetailListRow(
+                    title = "登录 / 绑定 GitHub 账号",
+                    icon = NexoIcons.VpnKey,
+                    tone = NexoIconTone.DATA,
+                    onClick = { showGithub = true },
+                )
+                CapabilityDivider()
                 DetailListRow(
                     title = "网页登录获取凭证",
                     subtitle = "支持手机验证码、微信扫码及网页登录，自动加密保存会话",

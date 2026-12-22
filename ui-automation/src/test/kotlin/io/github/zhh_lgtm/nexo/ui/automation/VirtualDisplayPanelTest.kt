@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -39,7 +40,23 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 @Config(sdk = [36], application = Application::class, qualifiers = "w560dp-h800dp-xhdpi")
 class VirtualDisplayPanelTest {
     @Test
-    fun controlsAreCollapsedAndWarningTracksState() {
+    fun controlTextMeetsContrastOnItsSurface() {
+        val contrast = (VirtualDisplayControlText.luminance() + 0.05f) /
+            (VirtualDisplayControlSurface.luminance() + 0.05f)
+        assertTrue(contrast >= 4.5f)
+    }
+
+    @Test
+    fun controlsAreCollapsedAndWarningTracksStateInLightTheme() {
+        verifyControls(ColorSchemeMode.Light)
+    }
+
+    @Test
+    fun controlsAreCollapsedAndWarningTracksStateInDarkTheme() {
+        verifyControls(ColorSchemeMode.Dark)
+    }
+
+    private fun verifyControls(mode: ColorSchemeMode) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val clock = BroadcastFrameClock()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + clock)
@@ -51,14 +68,17 @@ class VirtualDisplayPanelTest {
         try {
             scope.launch { recomposer.runRecomposeAndApplyChanges() }
             view.setParentCompositionContext(recomposer)
-            val theme = ThemeController(colorSchemeMode = ColorSchemeMode.Light)
+            val theme = ThemeController(colorSchemeMode = mode)
             view.setContent {
                 MiuixTheme(controller = theme) {
                     VirtualDisplayPanel(
                         expanded, warning, "warning", "pause", "stop", "takeover", "return", "controls",
                         true, true, { actions += "pause" }, { actions += "stop" },
                         { actions += "takeover" }, { actions += "return" }, { _, _ -> }, {},
-                        Modifier.fillMaxSize(), picture = {},
+                        Modifier.fillMaxSize(),
+                        collapseLabel = "collapse", moveLabel = "move",
+                        onCollapse = { actions += "collapse" }, onMove = { actions += "move" },
+                        picture = {},
                     )
                 }
             }
@@ -90,9 +110,11 @@ class VirtualDisplayPanelTest {
             assertTrue(text("pause").isEmpty())
             assertEquals(1, description("warning").size)
             click(description("controls").single())
+            click(text("collapse").single())
+            click(text("move").single())
             click(text("pause").single())
             click(text("takeover").single())
-            assertEquals(listOf("pause", "takeover"), actions)
+            assertEquals(listOf("collapse", "move", "pause", "takeover"), actions)
             warning = false
             expanded = true
             pump()
@@ -100,7 +122,9 @@ class VirtualDisplayPanelTest {
             assertTrue(description("controls").isEmpty())
             click(text("return").single())
             click(text("stop").single())
-            assertEquals(listOf("pause", "takeover", "return", "stop"), actions)
+            click(text("collapse").single())
+            click(text("move").single())
+            assertEquals(listOf("collapse", "move", "pause", "takeover", "return", "stop", "collapse", "move"), actions)
         } finally {
             view.disposeComposition()
             recomposer.cancel()

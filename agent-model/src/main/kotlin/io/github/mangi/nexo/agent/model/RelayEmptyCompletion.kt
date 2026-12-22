@@ -30,6 +30,17 @@ object RelayEmptyCompletion {
         else -> false
     }
 
+    fun deferToThinkingRecovery(
+        purpose: ProviderRequestPurpose,
+        response: ProviderResponse,
+        thinkingRecovery: Boolean,
+        observedThinking: Boolean,
+    ): Boolean {
+        val reasoning = response.assistantMessage.optString("reasoning_content")
+        return purpose == ProviderRequestPurpose.CHAT && response.stopReason == AssistantStopReason.END_TURN &&
+            (thinkingRecovery || observedThinking || (reasoning.isNotBlank() && reasoning != "null"))
+    }
+
     fun isEmpty(response: ProviderResponse): Boolean {
         if (response.stopReason != AssistantStopReason.END_TURN) return false
         val message = response.assistantMessage

@@ -31,7 +31,7 @@ import io.github.mangi.nexo.ui.components.StatusSuccess
 import io.github.mangi.nexo.ui.components.nexoFieldSurface
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -139,7 +139,7 @@ private fun DaemonTaskRow(
                     .padding(10.dp),
             ) {
                 if (logs == null) {
-                    InfiniteProgressIndicator(size = 14.dp)
+                    NexoPageLoadingIndicator(size = 14.dp)
                 } else {
                     Text(
                         text = logs.orEmpty(),

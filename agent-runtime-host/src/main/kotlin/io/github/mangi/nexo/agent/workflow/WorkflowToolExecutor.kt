@@ -92,7 +92,7 @@ object WorkflowToolExecutor {
             }
         }
         try {
-            if (policy?.mode == RunMode.GOAL && tool == "goal_manage" && action == "create") {
+            if (!coordinated && policy?.mode == RunMode.GOAL && tool == "goal_manage" && action == "create") {
                 check(arguments.optJSONArray("completion_criteria").stringList().isNotEmpty()) { "GOAL_ACCEPTANCE_CRITERIA_REQUIRED" }
             }
             if (mutation) {
@@ -168,7 +168,16 @@ object WorkflowToolExecutor {
             val operationId = UUID.randomUUID().toString()
             if (mutation) controller!!.recordWorkflowChange(RunWorkflowChange(operationId, RunEventType.WORKFLOW_UPDATE_STARTED, tool))
             val result = when (tool) {
-                "goal_manage" -> if (increase != null) store.increaseBudget(increase) else store.goalManage(scope, arguments, approval, policy)
+                "goal_manage" -> when {
+                    increase != null -> store.increaseBudget(increase)
+                    // Only the coordinator may start a newly created goal directly.
+                    action == "create" -> store.goalManage(
+                        scope, JSONObject(arguments.toString()).put(
+                            "start_immediately", coordinated && arguments.optBoolean("start_immediately", false),
+                        ), approval, policy,
+                    )
+                    else -> store.goalManage(scope, arguments, approval, policy)
+                }
                 "plan_manage" -> if (policy != null && policy.mode in setOf(RunMode.CHAT, RunMode.PLAN, RunMode.GOAL)) {
                     store.checklistManage(scope, arguments, policy, proposal)
                 } else {

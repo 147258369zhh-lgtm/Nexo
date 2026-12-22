@@ -8,26 +8,52 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
+/** A suspended run keeps its own data but does not starve unrelated completed runs. */
+internal fun SupportSQLiteDatabase.hasActiveLedgerWork(): Boolean = query(
+    """
+    SELECT 1 FROM execution_runs WHERE state NOT IN (
+        'SUCCEEDED','FAILED','CANCELLED','INTERRUPTED',
+        'WAITING_USER','WAITING_AUTH','WAITING_FOR_APPROVAL','WAITING_EVENT','PAUSED'
+    ) LIMIT 1
+    """.trimIndent(),
+).use { it.moveToFirst() }
+
+internal fun SupportSQLiteDatabase.ledgerPageBytes(): Pair<Long, Long> {
+    fun readPageValue(pragma: String) = query(pragma).use {
+        check(it.moveToFirst()) { "MISSING_LEDGER_PAGE_STAT" }
+        it.getLong(0)
+    }
+    val pageSize = readPageValue("PRAGMA page_size")
+    val allocated = readPageValue("PRAGMA page_count") * pageSize
+    val free = readPageValue("PRAGMA freelist_count") * pageSize
+    return allocated to free
+}
+
 /** Called from a background idle scheduler. One transaction protects eligibility and replacement. */
 internal class CheckpointRetention(private val checks: ExecutionFactChecks) {
-    fun prune(db: SupportSQLiteDatabase, now: Long): Int = synchronized(lock) {
+    fun prune(db: SupportSQLiteDatabase, now: Long, maxDatabaseBytes: Long): Int = synchronized(lock) {
         require(now >= 0)
+        require(maxDatabaseBytes > 0)
         val count = NexoRunLedgerSchema.inTransaction(db) {
-            val busy = db.query("SELECT 1 FROM execution_runs WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED','INTERRUPTED') LIMIT 1")
-                .use { it.moveToFirst() }
-            if (busy) return@inTransaction 0
+            if (db.hasActiveLedgerWork()) return@inTransaction 0
+            val (allocated, free) = db.ledgerPageBytes()
+            val retention = if (allocated - free > maxDatabaseBytes) {
+                PRESSURE_RETENTION_MS
+            } else {
+                RETENTION_MS
+            }
             val candidates = NexoRunLedgerSchema.rawQuery(db, """
                 SELECT c.run_id FROM execution_checkpoints c JOIN execution_runs r ON r.run_id=c.run_id
                 WHERE r.state IN ('SUCCEEDED','FAILED','CANCELLED') AND r.updated_at < ?
                   AND c.run_id NOT IN (SELECT run_id FROM execution_runs ORDER BY created_at DESC, run_id DESC LIMIT 100)
                 ORDER BY r.updated_at, r.run_id
-            """.trimIndent(), arrayOf(now - RETENTION_MS)).use { rows ->
+            """.trimIndent(), arrayOf(now - retention)).use { rows ->
                 buildList { while (rows.moveToNext()) add(rows.getString(0)) }
             }
             var pruned = 0
             for (candidate in candidates) {
                 if (pruneOne(db, candidate)) pruned++
-                if (pruned == 20) break
+                if (pruned == 1) break
             }
             pruned
         }
@@ -98,5 +124,6 @@ internal class CheckpointRetention(private val checks: ExecutionFactChecks) {
     companion object {
         private val lock = Any()
         private const val RETENTION_MS = 14L * 24 * 60 * 60 * 1000
+        private const val PRESSURE_RETENTION_MS = 24L * 60 * 60 * 1000
     }
 }

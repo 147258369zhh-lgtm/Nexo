@@ -15,6 +15,13 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,6 +48,24 @@ class VerifiedFileDeliveryTest {
         assertEquals(receipt.getLong("bytes"), file.length())
         assertEquals(receipt.getString("sha256"), VerifiedFileDelivery.digest(file.toPath()))
         return file
+    }
+
+    @Test fun verifiedOutputAppearsInAlreadyOpenSessionPanel() = runBlocking(Dispatchers.IO) {
+        val chat = "live-output"
+        val ready = CompletableDeferred<Unit>()
+        val received = async {
+            withTimeout(10_000) {
+                SubjectFilesRepository.observeFiles(context, "conversation", chat)
+                    .onEach { if (it.isEmpty()) ready.complete(Unit) }
+                    .first { entries -> entries.any { !it.input && it.readable } }
+            }
+        }
+        withTimeout(10_000) { ready.await() }
+        val source = File(root, "visible.txt").apply { writeText("visible without relaunch") }
+        val receipt = register(source, owner(chat = chat))
+        assertEquals(source.readText(), read(receipt).readText())
+        assertEquals(receipt.getString("artifact_id"), received.await().single().artifact.id)
+        assertTrue(SubjectFilesRepository.files(context, "conversation", "unrelated").isEmpty())
     }
 
     @Test fun knownPathPastDepthLimitIsDeliveredAndSameVersionDeduplicatesEvenOnArchiveFailure() {

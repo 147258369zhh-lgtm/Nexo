@@ -428,6 +428,7 @@ internal class AndroidSearchArchiveGateway(
             SystemNoticeCode.AccessibilityWaiting -> R.string.accessibility_wait_title
             SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
             SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
+            SystemNoticeCode.ApprovalWaiting -> R.string.system_notice_approval_waiting
             SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
         },
     )
@@ -459,6 +460,7 @@ internal class AndroidSearchArchiveGateway(
             },
             noticeRuntimeFailed = noticeText(SystemNoticeCode.RuntimeFailed),
             noticeInterrupted = noticeText(SystemNoticeCode.Interrupted),
+            noticeApprovalWaiting = noticeText(SystemNoticeCode.ApprovalWaiting),
         )
 
     override suspend fun exportBackup(

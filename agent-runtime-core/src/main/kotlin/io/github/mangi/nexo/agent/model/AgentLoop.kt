@@ -77,6 +77,7 @@ class AgentLoop<C>(
     private val accumulatedReasoning = StringBuilder()
     private val sensitiveToolCallIds = linkedSetOf<String>()
     private val toolBatchLock = Any()
+    private val toolFailureCircuit = ToolFailureCircuit()
     private var pendingToolImageMessage: JSONObject? = null
     private val modelRound = RunModelRound()
     private val context = createAgentContextSession(
@@ -105,7 +106,13 @@ class AgentLoop<C>(
                 embeddedModel = embeddedModel, operationId = operationId),
         ) {
             // Recheck after any subagent admission wait, immediately before dispatch.
-            if (steeringPending()) deferredForSteering(call) else toolExecutor.execute(call)
+            if (steeringPending()) deferredForSteering(call)
+            else toolFailureCircuit.execute(
+                call.name,
+                parallel = call.name == AgentSubagentToolCatalog.TOOL_NAME || toolBatchSlot(call.name).parallelRead,
+            ) {
+                if (steeringPending()) deferredForSteering(call) else toolExecutor.execute(call)
+            }
         }
     }
 
@@ -143,6 +150,9 @@ class AgentLoop<C>(
     suspend fun run(): Result {
         val workflow = runController.workflowPolicy?.takeIf { policy ->
             purpose.allowsTools && runController.executionIdentity?.runId?.value.let { it == null || it == policy.runId }
+        }
+        if (workflow?.isBlocked() == true) {
+            workflow.finalNote?.takeIf(String::isNotBlank)?.let { return Result(it, "", emptySet()) }
         }
         return AgentTurnDriver.run(
             initialRound = initialRound,
@@ -285,21 +295,33 @@ class AgentLoop<C>(
         )
         availableToolNames = turn.toolNames
         publishTranscript()
+        var latestRound = initialRound
+        var firstRequest = true
         val reply = turn.complete(
             endpoint = provider.capabilities.endpoint,
             compact = { context.compact(tools = it) },
             throwIfCancelled = runController::throwIfCancelled,
             captureModelMedia = { round, files -> captureModelMedia(round, files.toToolFiles()) },
         ) {
+            if (!firstRequest) {
+                runController.reserveModelRetry()
+                latestRound++
+            }
+            firstRequest = false
+            var contextAttemptStarted = false
             val completion = modelRound.complete(
-                initialRound = initialRound,
+                initialRound = latestRound,
                 allowsContextRecovery = purpose.allowsTools,
                 prepare = {
-                    turn.prepare(initialRound) { source, compose ->
+                    turn.prepare(latestRound) { source, compose ->
                         projectRoleMessages?.invoke(source, compose) ?: source
                     }
                 },
-                attempt = { round, request, observations -> requestAttempt(turn, round, request, observations) },
+                attempt = { round, request, observations ->
+                    latestRound = if (contextAttemptStarted) maxOf(round, latestRound + 1) else round
+                    contextAttemptStarted = true
+                    requestAttempt(turn, latestRound, request, observations) { latestRound = it }
+                },
                 isContextOverflow = { AgentModelFailure.transport(it)?.code == "CONTEXT_OVERFLOW" },
                 discardAttemptReasoning = turn::discardAttemptReasoning,
                 compact = { context.compact(force = true, tools = turn.tools) },
@@ -331,6 +353,7 @@ class AgentLoop<C>(
         round: Int,
         request: ProviderRequest,
         observations: RunModelRound.Observations,
+        onRound: (Int) -> Unit,
     ): ModelRequestRetry.Result = modelRetry.complete(
         initialRound = round,
         request = request,
@@ -338,6 +361,7 @@ class AgentLoop<C>(
         controller = runController,
         onEvent = { event ->
             if (event is AgentEvent.RoundStarted) {
+                onRound(event.round)
                 budgetGuard.checkRound(event.round)
                 observations.attemptStarted()
             }
@@ -354,11 +378,15 @@ class AgentLoop<C>(
                 hostedResult = runController.dataBoundary::recordHostedResult,
                 inputTokens = observations::observeInputTokens,
             )
-            if (publish) event.toAgentEvent(attemptRound)?.let(onEvent)
+            if (publish) event.toAgentEvent(attemptRound)?.let { mapped ->
+                if (mapped is AgentEvent.UsageReceived) {
+                    onEvent(mapped.copy(generationTokensPerSecond = turn.generationTokensPerSecond()))
+                } else onEvent(mapped)
+            }
         },
         discardAttemptReasoning = turn::discardAttemptReasoning,
         recordAttempt = runController::recordModelAttempt,
-    ).also { ModelReplyValidation.checkResponse(purpose, it.response) }
+    )
 
     private fun acceptAssistant(reply: AgentTurnDriver.Reply<ModelTurn.Reply, AgentToolProtocol.ToolCall>) {
         val round = reply.round

@@ -80,6 +80,7 @@ type NexoCNRecordInfo struct {
 
 // nexoCNReplyHeaders are forwarded by Magpie's PassedReplyHeaders from CN transports back to Nexo.
 var nexoCNReplyHeaders = []string{
+	"X-Nexo-Local-Error",
 	"Retry-After",
 	"X-Nexo-Upstream-Provider",
 	"X-Nexo-Upstream-Account",
@@ -589,7 +590,7 @@ func cnErrorResponse(status int, message string, code ...string) *http.Response 
 	return &http.Response{
 		StatusCode: status,
 		Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
-		Header:     http.Header{"Content-Type": {"application/json; charset=utf-8"}},
+		Header:     http.Header{"Content-Type": {"application/json; charset=utf-8"}, "X-Nexo-Local-Error": {"1"}},
 		Body:       io.NopCloser(bytes.NewReader(raw)),
 	}
 }

@@ -67,7 +67,7 @@ import io.github.zhh_lgtm.nexo.ui.capabilities.mcp.McpWorkshopRow
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
@@ -206,7 +206,7 @@ internal fun McpWorkshopPresetCatalog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                InfiniteProgressIndicator(size = 18.dp)
+                NexoPageLoadingIndicator(size = 18.dp)
                 Text(if (transferRunning) "正在处理 MCP 配置…" else "正在读取连接目录…", style = MiuixTheme.textStyles.body2)
             }
         }

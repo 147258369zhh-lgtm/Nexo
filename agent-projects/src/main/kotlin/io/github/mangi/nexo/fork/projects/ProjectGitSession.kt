@@ -22,6 +22,8 @@ class ProjectGitSession(
     private val runner: ProjectCommandRunner,
     private val token: suspend () -> String?,
     private val enabled: () -> Boolean,
+    private val identity: suspend () -> Pair<String, String>? = { null },
+    private val pullRequestFallback: suspend (String, String, String, String, String) -> ProjectCommandResult = { _, _, _, _, _ -> ProjectCommandResult(127, "", "GitHub API unavailable") },
 ) {
     private val prefs = context.getSharedPreferences("project_git_snapshots", Context.MODE_PRIVATE)
     private val key = workspace.binding.id
@@ -168,6 +170,7 @@ class ProjectGitSession(
                 "init" -> git.initialize()
                 "clone" -> git.clone(args.getString("url"))
                 "checkout" -> git.checkout(args.getString("branch"))
+                "create_branch" -> git.createBranch(args.getString("branch"))
                 "stage" -> git.stage()
                 "commit" -> git.commit(args.optString("message").ifBlank { "Update project files" })
                 "restore_snapshot" -> git.restore(args.optString("snapshot_id").ifBlank { checkNotNull(prior) })
@@ -200,7 +203,7 @@ class ProjectGitSession(
             check(action == operation && enabled())
             if (operation == "restore_snapshot") check(effect == ProjectGitEffect.RESTORE)
             workspace.ensurePrepared()
-        }, "/tmp/nexo-askpass-" + java.util.UUID.randomUUID(), token)
+        }, "/tmp/nexo-askpass-" + java.util.UUID.randomUUID(), token, identity, pullRequestFallback)
     }
 
     companion object {

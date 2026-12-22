@@ -5,7 +5,14 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.mangi.nexo.ui.app.SettingsNavTransition
+import io.github.mangi.nexo.ui.app.nexoPageEntry
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
@@ -20,6 +27,7 @@ import java.time.Duration
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.platform.ComposeView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -90,9 +98,34 @@ class AgentNavigationRestorationTest {
         }
     }
 
+    @Test
+    fun coveredHomePausesUiCollectorsAndResumesWithRememberedState() {
+        val activity = Robolectric.buildActivity(NavigationActivity::class.java).setup().visible()
+        try {
+            val page = activity.get()
+            page.compose()
+            val remembered = page.homeToken
+            assertEquals(Lifecycle.State.RESUMED, page.homeOwner.lifecycle.currentState)
+            val navigator = AgentNavigator(page.backStack)
+            navigator.push(AppRoute.Settings)
+            page.compose()
+            assertEquals(Lifecycle.State.CREATED, page.homeOwner.lifecycle.currentState)
+            assertEquals(Lifecycle.State.RESUMED, page.settingsOwner.lifecycle.currentState)
+            navigator.pop()
+            page.compose()
+            assertEquals(Lifecycle.State.RESUMED, page.homeOwner.lifecycle.currentState)
+            assertSame(remembered, page.homeToken)
+        } finally {
+            activity.pause().stop().destroy()
+        }
+    }
+
     class NavigationActivity : ComponentActivity() {
         val localVisible = mutableStateOf(false)
         lateinit var backStack: NavBackStack
+        lateinit var homeToken: Any
+        lateinit var homeOwner: LifecycleOwner
+        lateinit var settingsOwner: LifecycleOwner
         private lateinit var composeView: ComposeView
         private val clock = BroadcastFrameClock()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + clock)
@@ -107,15 +140,31 @@ class AgentNavigationRestorationTest {
             setContentView(composeView)
             composeView.setContent {
                 backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
-                NavDisplay(backStack = backStack, onBack = { AgentNavigator(backStack).pop() }) {
-                    entry<AppRoute.Home> { Box {} }
-                    entry<AppRoute.Settings> { Box {} }
-                    entry<AppRoute.ModelProviderDetail> {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { AgentNavigator(backStack).pop() },
+                    transition = SettingsNavTransition,
+                ) {
+                    nexoPageEntry<AppRoute.Home> {
+                        val owner = LocalLifecycleOwner.current
+                        val token = remember { Any() }
+                        SideEffect {
+                            homeOwner = owner
+                            homeToken = token
+                        }
+                        Box {}
+                    }
+                    nexoPageEntry<AppRoute.Settings> {
+                        val owner = LocalLifecycleOwner.current
+                        SideEffect { settingsOwner = owner }
+                        Box {}
+                    }
+                    nexoPageEntry<AppRoute.ModelProviderDetail> {
                         EntryBackHandler(enabled = localVisible.value) { localVisible.value = false }
                         Box {}
                     }
-                    entry<AppRoute.MeetingRooms> { Box {} }
-                    entry<AppRoute.MeetingRoom> { Box {} }
+                    nexoPageEntry<AppRoute.MeetingRooms> { Box {} }
+                    nexoPageEntry<AppRoute.MeetingRoom> { Box {} }
                 }
             }
         }

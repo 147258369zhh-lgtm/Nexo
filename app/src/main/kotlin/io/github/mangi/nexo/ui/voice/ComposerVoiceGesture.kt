@@ -32,7 +32,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.ContextCompat
 import io.github.mangi.nexo.agent.voice.ComposerVoiceCapture
-import io.github.mangi.nexo.ui.components.LocalNexoBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import io.github.mangi.nexo.ui.components.LocalNexoRootBackdrop
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import top.yukonga.miuix.kmp.basic.Text

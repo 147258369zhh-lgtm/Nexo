@@ -52,7 +52,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -354,6 +353,13 @@ internal fun AgentChatInputBar(
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
+    val decisions = LocalConversationDecisions.current
+    LaunchedEffect(decisions, decisions?.focusPlan) {
+        if (decisions?.focusPlan == true) {
+            decisions.focusPlan = false
+            focusRequester.requestFocus()
+        }
+    }
     val draftEditor = rememberConversationEditor(initialText = if (isEditingMessage) "" else input)
     val draftStatus by draftEditor.status.collectAsStateWithLifecycle()
     val displayedMode = if (isEditingMessage) workflowMode else draftEditor.preset?.mode ?: workflowMode
@@ -673,35 +679,14 @@ internal fun AgentChatInputBar(
             ConversationComposerSurface {
                 val character = LocalRoleplayChat.current
                 val presetEnabled = !isEditingMessage && LocalConversationSubject.current != null
-                if (presetEnabled) SelectedPromptPreset(draftEditor)
-                Box(Modifier.fillMaxWidth()) {
-                ConversationTextEditor(
-                    state = textFieldState,
-                    onUserEdit = {
-                        // IME edits take over the visible transcript; do not mutate the field
-                        // recursively from inside its InputTransformation.
-                        if (dictation.state.value.active || voicePanelOpen) {
-                            speechInsertion.detach()
-                            dictation.cancel()
-                            voicePanelOpen = false
-                        }
-                        if (!isEditingMessage) draftEditor.onUserEdit()
-                    },
-                    onPasteAttachments = if (isEditingMessage) null else handlePasteAttachments,
-                    placeholder = when {
-                        character != null && isStreaming -> stringResource(R.string.chat_character_typing, character.characterName)
-                        character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
-                        isStreaming -> stringResource(R.string.chat_nexo_working)
-                        else -> stringResource(R.string.chat_input_hint)
-                    },
-                    focusRequester = focusRequester,
-                    modifier = Modifier.fillMaxWidth().padding(end = if (presetEnabled) ComposerActionButtonSize else 0.dp),
-                )
+                var showPromptPresetSheet by remember { mutableStateOf(false) }
                 if (presetEnabled) {
-                    PromptPresetButton(
-                        modifier = Modifier.align(Alignment.TopEnd),
+                    SelectedPromptPreset(draftEditor)
+                    PromptPresetPickerSheet(
+                        show = showPromptPresetSheet,
                         enabled = draftReady && !isStreaming && !isCompacting,
                         selected = draftEditor.preset,
+                        onDismiss = { showPromptPresetSheet = false },
                         onChoose = { template ->
                             draftEditor.selectPreset(io.github.mangi.nexo.data.repository.DraftPreset(
                                 template.id, template.name, template.updatedAt, template.preset.mode,
@@ -709,13 +694,34 @@ internal fun AgentChatInputBar(
                         },
                     )
                 }
+                Box(Modifier.fillMaxWidth()) {
+                    ConversationTextEditor(
+                        state = textFieldState,
+                        onUserEdit = {
+                            // IME edits take over the visible transcript; do not mutate the field
+                            // recursively from inside its InputTransformation.
+                            if (dictation.state.value.active || voicePanelOpen) {
+                                speechInsertion.detach()
+                                dictation.cancel()
+                                voicePanelOpen = false
+                            }
+                            if (!isEditingMessage) draftEditor.onUserEdit()
+                        },
+                        onPasteAttachments = if (isEditingMessage) null else handlePasteAttachments,
+                        placeholder = when {
+                            character != null && isStreaming -> stringResource(R.string.chat_character_typing, character.characterName)
+                            character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
+                            isStreaming -> stringResource(R.string.chat_nexo_working)
+                            else -> stringResource(R.string.chat_input_hint)
+                        },
+                        focusRequester = focusRequester,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ComposerActionGap),
-                ) {
+                ComposerActionRow(
+                    gap = ComposerActionGap,
+                    secondary = {
                         if (isEditingMessage) {
                             NexoGlassIconButton(
                                 onClick = onCancelMessageEdit,
@@ -778,6 +784,10 @@ internal fun AgentChatInputBar(
                                 onRetrySkillChoices = onRetrySkillChoices,
                                 onOpenMcp = onOpenMcp,
                                 onOpenTools = onOpenTools,
+                                onOpenPromptPresets = if (presetEnabled) ({
+                                    keyboard?.hide()
+                                    showPromptPresetSheet = true
+                                }) else null,
                                 directMediaContent = if (onDirectMedia != null) ({ close ->
                                     val subject = LocalConversationSubject.current
                                     val canQuery = draftReady && !isEditingMessage && !isCompacting && !isStreaming
@@ -832,99 +842,99 @@ internal fun AgentChatInputBar(
                             }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        if (showContextUsage) {
-                            AgentContextUsageButton(
-                                usage = contextUsage,
-                                popupAnchorTopPx = 0,
-                                popupMaxHeight = ListPopupDefaults.MinPopupHeight,
-                                anchorTopPxProvider = popupAnchorTopProvider,
-                                maxHeightProvider = thinkingPopupMaxHeightProvider,
-                                isCompacting = isCompacting,
-                                onCompact = onCompactContext,
-                                onConfigure = onConfigureContextBudget,
-                                canCompact = canCompactContext && !isStreaming,
-                            )
-
-                        }
-
-                        if (recognitionEnabled) {
-                            SpeechDictationButton(dictation, enabled = !isCompacting && draftReady && holdVoice.capture == null && voiceDelivery?.isActive != true,
-                                onStart = startDictation, onFinish = finishDictation)
-                        }
-
-                        AgentModelPickerButton(
-                            state = modelPickerState,
-                            isStreaming = isStreaming,
-                            onModelSelected = onModelSelected,
+                    },
+                ) {
+                    if (showContextUsage) {
+                        AgentContextUsageButton(
+                            usage = contextUsage,
+                            popupAnchorTopPx = 0,
+                            popupMaxHeight = ListPopupDefaults.MinPopupHeight,
+                            anchorTopPxProvider = popupAnchorTopProvider,
+                            maxHeightProvider = thinkingPopupMaxHeightProvider,
+                            isCompacting = isCompacting,
+                            onCompact = onCompactContext,
+                            onConfigure = onConfigureContextBudget,
+                            canCompact = canCompactContext && !isStreaming,
                         )
 
-                        val showStreamingSend = isStreaming && !isCompacting && canSend
-                        val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
-                            if (canSend) {
-                                voicePanelOpen = false
-                                speechInsertion.detach()
-                                dictation.cancel()
-                                val submitted = if (isEditingMessage) null else draftEditor.snapshot()
-                                val submittedText = textFieldState.text.toString()
-                                onSubmitWithReceipt(submittedText, interrupt) { accepted ->
-                                    if (accepted) {
-                                        if (submitted != null) draftEditor.clearSubmitted(submitted)
-                                        else if (textFieldState.text.toString() == submittedText) textFieldState.clearText()
-                                    }
+                    }
+
+                    if (recognitionEnabled) {
+                        SpeechDictationButton(dictation, enabled = !isCompacting && draftReady && holdVoice.capture == null && voiceDelivery?.isActive != true,
+                            onStart = startDictation, onFinish = finishDictation)
+                    }
+
+                    AgentModelPickerButton(
+                        state = modelPickerState,
+                        isStreaming = isStreaming,
+                        onModelSelected = onModelSelected,
+                    )
+
+                    val showStreamingSend = isStreaming && !isCompacting && canSend
+                    val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
+                        if (canSend) {
+                            voicePanelOpen = false
+                            speechInsertion.detach()
+                            dictation.cancel()
+                            val submitted = if (isEditingMessage) null else draftEditor.snapshot()
+                            val submittedText = textFieldState.text.toString()
+                            onSubmitWithReceipt(submittedText, interrupt) { accepted ->
+                                if (accepted) {
+                                    if (submitted != null) draftEditor.clearSubmitted(submitted)
+                                    else if (textFieldState.text.toString() == submittedText) textFieldState.clearText()
                                 }
                             }
                         }
+                    }
 
-                        AnimatedVisibility(
-                            visible = showStreamingSend,
-                            enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f) + expandHorizontally(tween(160)),
-                            exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.78f) + shrinkHorizontally(tween(140)),
-                        ) {
-                            ComposerStopButton(
-                                onClick = onStop,
-                                contentDescription = stringResource(R.string.chat_stop),
-                            )
-                        }
-                        var showSubmitChoices by remember { mutableStateOf(false) }
-                        LaunchedEffect(showStreamingSend) { if (!showStreamingSend) showSubmitChoices = false }
-                        val showPrimaryStop = isStreaming && !showStreamingSend
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            ComposerSendButton(
-                                canSend = canSend,
-                                isStreaming = isStreaming,
-                                showPrimaryStop = showPrimaryStop,
-                                sendContentDescription = when {
-                                    isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
-                                    showStreamingSend -> stringResource(R.string.chat_queue_send)
-                                    else -> stringResource(R.string.chat_send)
-                                },
-                                stopContentDescription = stopAccessibilityLabel,
-                                onClick = {
-                                    when {
-                                        showPrimaryStop -> onStop()
-                                        showStreamingSend -> showSubmitChoices = true
-                                        else -> submitCurrentDraft(false)
-                                    }
-                                },
-                                onLongClick = if (showStreamingSend) {
-                                    {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        showSubmitChoices = true
-                                    }
-                                } else null,
-                            )
-                            StreamingSubmitChoicesPopup(
-                                show = showStreamingSend && showSubmitChoices,
-                                anchorTopPxProvider = popupAnchorTopProvider,
-                                onDismiss = { showSubmitChoices = false },
-                                onSubmit = { interrupt ->
-                                    showSubmitChoices = false
-                                    submitCurrentDraft(interrupt)
-                                },
-                            )
-                        }
+                    AnimatedVisibility(
+                        visible = showStreamingSend,
+                        enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f) + expandHorizontally(tween(160)),
+                        exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.78f) + shrinkHorizontally(tween(140)),
+                    ) {
+                        ComposerStopButton(
+                            onClick = onStop,
+                            contentDescription = stringResource(R.string.chat_stop),
+                        )
+                    }
+                    var showSubmitChoices by remember { mutableStateOf(false) }
+                    LaunchedEffect(showStreamingSend) { if (!showStreamingSend) showSubmitChoices = false }
+                    val showPrimaryStop = isStreaming && !showStreamingSend
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        ComposerSendButton(
+                            canSend = canSend,
+                            isStreaming = isStreaming,
+                            showPrimaryStop = showPrimaryStop,
+                            sendContentDescription = when {
+                                isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
+                                showStreamingSend -> stringResource(R.string.chat_queue_send)
+                                else -> stringResource(R.string.chat_send)
+                            },
+                            stopContentDescription = stopAccessibilityLabel,
+                            onClick = {
+                                when {
+                                    showPrimaryStop -> onStop()
+                                    showStreamingSend -> showSubmitChoices = true
+                                    else -> submitCurrentDraft(false)
+                                }
+                            },
+                            onLongClick = if (showStreamingSend) {
+                                {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showSubmitChoices = true
+                                }
+                            } else null,
+                        )
+                        StreamingSubmitChoicesPopup(
+                            show = showStreamingSend && showSubmitChoices,
+                            anchorTopPxProvider = popupAnchorTopProvider,
+                            onDismiss = { showSubmitChoices = false },
+                            onSubmit = { interrupt ->
+                                showSubmitChoices = false
+                                submitCurrentDraft(interrupt)
+                            },
+                        )
+                    }
                 }
             }
         }

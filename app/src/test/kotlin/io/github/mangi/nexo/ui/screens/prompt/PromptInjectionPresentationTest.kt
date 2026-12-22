@@ -85,10 +85,13 @@ class PromptInjectionPresentationTest {
             name = "全局测试",
             blocks = listOf(PromptBlock(title = "规则", content = "保持简洁", order = 10)),
         )
-        PromptInjectionStore.replace(PromptInjectionConfig(templates = listOf(template)))
+        assertTrue(PromptInjectionStore.replace(PromptInjectionConfig(templates = listOf(template))))
 
-        val store = PromptInjectionUiStore(context).also { it.refresh() }
+        // The screen starts its own refresh. Preloading the store can expose a stale
+        // template before that refresh finishes and race the subsequent binding.
+        val store = PromptInjectionUiStore(context)
         Panel(dark = false, fontScale = 1.3f) { PromptInjectionScreen(storeOverride = store) {} }.use { panel ->
+            panel.await { !store.loading && store.template(template.id) != null }
             panel.scrollUntil("全局测试")
             panel.await { panel.texts().contains("全局测试") }
             panel.click("作用域")
@@ -98,6 +101,7 @@ class PromptInjectionPresentationTest {
             panel.await { panel.texts().contains("选择模板") }
             panel.click("全局测试")
             panel.await { panel.texts().contains("当前已绑定 1 个范围") }
+            assertTrue(PromptInjectionStore.binding(PromptTarget.GLOBAL)?.templateId == template.id)
             assertFalse(panel.texts().contains("暂无可选范围"))
         }
     }

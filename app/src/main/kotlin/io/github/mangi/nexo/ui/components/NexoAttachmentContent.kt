@@ -203,6 +203,11 @@ private object VideoFrames {
 private fun NexoPlayableAttachment(source: NexoAttachmentSource, video: Boolean, modifier: Modifier, durationMs: Long?, width: Int?, height: Int?) {
     val context = LocalContext.current
     val playback = rememberNexoMediaPlayback(source.uri, durationMs)
+    LaunchedEffect(source.uri, video, playback) {
+        if (!video && playback.duration <= 0) {
+            AudioDurations.load(context, source)?.let(playback::setPrefetchedDuration)
+        }
+    }
     val scope = rememberCoroutineScope()
     val hostView = LocalView.current
     var visible by remember(source.uri) { mutableStateOf(false) }

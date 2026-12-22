@@ -26,6 +26,18 @@ class ChatTimelineTest {
         assertEquals(emptySet<String>(), complete.streamingMessageIds)
     }
 
+    @Test
+    fun concurrentStreamingChangesReuseStructureAndKeys() {
+        val first = Message("first", ChatTimelineMessageKind.ASSISTANT, true)
+        val second = Message("second", ChatTimelineMessageKind.THINKING, true)
+        val third = Message("third", ChatTimelineMessageKind.ASSISTANT, true)
+        val initial = projectChatTimeline(listOf(first, second, third), emptyMap(), null, Fields)
+        val updated = projectChatTimeline(listOf(first.copy(), second.copy(), third.copy()), emptyMap(), initial, Fields)
+        assertSame(initial.structure, updated.structure)
+        assertEquals(initial.entries.map { it.key }, updated.entries.map { it.key })
+        assertEquals(setOf("first", "second", "third"), updated.streamingMessageIds)
+    }
+
     private data class Message(val id: String, val kind: ChatTimelineMessageKind, val streaming: Boolean = false)
 
     private object Fields : ChatTimelineMessageFields<Message> {

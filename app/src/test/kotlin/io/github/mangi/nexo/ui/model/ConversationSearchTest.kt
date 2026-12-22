@@ -17,6 +17,7 @@ class ConversationSearchTest {
             SystemNoticeCode.ContextCompaction -> "上下文压缩"
             SystemNoticeCode.ModelRetry -> "Retrying"
             SystemNoticeCode.RuntimeFailed -> "Runtime failed"
+            SystemNoticeCode.ApprovalWaiting -> "Waiting for approval"
             SystemNoticeCode.Interrupted -> "Interrupted"
         }
     }

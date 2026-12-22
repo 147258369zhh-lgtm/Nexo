@@ -29,12 +29,10 @@ object WorkflowInstructions {
                 planReviewStage -> {
                     append("当前处于【计划模式 · 只读规划期】。")
                     if (toolsSupported) {
-                        append("你可以自由使用所有只读工具（文件读取、搜索、网络、设备状态、只读子任务以及浏览器的只读查询动作）充分调研；禁止执行任何写入或副作用操作。")
-                        append("建议用 plan_manage(action=\"set\", steps=[...]) 把拆解好的清晰步骤同步到界面计划卡，并在正文给出完整中文方案（范围、步骤、风险与验证方式）。")
+                        append("可使用只读工具调研，禁止执行任何写入或副作用操作。")
                         append(DECISION)
-                    } else {
-                        append("请在正文给出完整清晰的中文实施方案（范围、步骤、风险与验证方式）。")
                     }
+                    append("只读调研后，调用 plan_manage(action=\"propose\", title=..., summary=..., steps=[{title, verification}]) 提交待审阅计划。每个步骤给出具体核验方式。需要澄清、解释或拒绝时正常回复。")
                     append("提交方案后即可自然结束，等待用户确认后再动手执行。")
                     return@buildString
                 }
@@ -64,7 +62,7 @@ object WorkflowInstructions {
                 }
                 checkpoint?.let { appendCheckpoint(this, it) }
                 if (toolsSupported) {
-                    appendLine("用 plan_manage(action=\"set\"/\"update_step\") 维护步骤进度；所有条件核验完成后调用 goal_manage(action=\"finish\", summary=\"...\") 结案；确遇客观不可解阻塞时调用 goal_manage(action=\"pause\", reason=\"...\") 并清晰说明已尝试的路径与卡点。")
+                    appendLine("用 plan_manage(action=\"set\"/\"update_step\") 维护步骤进度；所有条件核验完成后调用 goal_manage(action=\"finish\", summary=\"...\", criteria_evidence=[{criterion: 验收条件原文, evidence: [工具回执编号]}]) 结案；确遇客观不可解阻塞时调用 goal_manage(action=\"pause\", reason=\"...\") 并清晰说明已尝试的路径与卡点。")
                 }
             }
             RunMode.CHAT -> {

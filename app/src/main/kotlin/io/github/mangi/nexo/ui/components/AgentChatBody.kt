@@ -1,7 +1,10 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
+import io.github.zhh_lgtm.nexo.ui.chat.rememberUserScrollMotionActive
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +43,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -78,15 +79,12 @@ import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 
 /**
  * 聊天主体：消息流 + 底部输入框。
@@ -170,7 +168,7 @@ internal fun AgentChatBody(
 ) {
     val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = messages.size + if (hasEarlierMessages) 1 else 0)
     ObserveStartupScrollActivity(scrollState)
-    ReportNexoMotionBlock(scrollState.isScrollInProgress)
+    ReportNexoMotionBlock(rememberUserScrollMotionActive(scrollState).value)
     val keyboard = LocalSoftwareKeyboardController.current
     // Browser frames carry image/viewport state, which must not invalidate the whole chat.
     val browserSession = LocalAgentBrowserSession.current
@@ -245,7 +243,7 @@ internal fun AgentChatBody(
             Row(Modifier.fillMaxSize()) {
             AgentChatScaffold(
             visibleMessages = visibleMessages,
-            hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
+            hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages || hasConversationCards(),
             scrollState = scrollState,
             input = input,
             modelPickerState = modelPickerState,
@@ -418,20 +416,16 @@ private fun AgentChatScaffold(
     modifier: Modifier = Modifier,
 ) {
     val glassSkin = LocalNexoDesignTokens.current.skin.isGlass
-    val appearance = io.github.mangi.nexo.ui.app.LocalAppearanceSettings.current
-    val hasActiveWallpaper = LocalHomeWallpaperHostedInShell.current || hasActiveChatWallpaper(appearance)
     val frostEnabled = glassSkin && rememberGlassRenderPolicy().sampleBackdrop
-    val messageBackdrop: LayerBackdrop? = if (frostEnabled) rememberLayerBackdrop() else null
+    val region = rememberBottomBackdropRegion(frostEnabled)
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+    io.github.zhh_lgtm.nexo.ui.chat.ConversationScaffold(
+        modifier = modifier,
         bottomBar = {
             Column {
                 browserStage()
                 AgentChatBottomBar(
-                    messageBackdrop = messageBackdrop.takeIf { frostEnabled },
+                    messageBackdrop = region?.sample,
                     input = input,
                     modelPickerState = modelPickerState,
                     isCompacting = isCompacting,
@@ -487,19 +481,16 @@ private fun AgentChatScaffold(
                 )
             }
         },
-    ) { innerPadding ->
-        val bottomPadding = innerPadding.calculateBottomPadding()
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .then(if (frostEnabled && messageBackdrop != null) Modifier.layerBackdrop(messageBackdrop) else Modifier)
-                .then(if (glassSkin && !hasActiveWallpaper) Modifier.nexoPageAtmosphere() else Modifier),
-        ) {
+    ) { bottomPadding ->
+        BottomBackdropContent(region, bottomPadding) {
             ChatWallpaperLayer(isConversationEmpty = !hasMessages, active = !pauseEmptyStage, modifier = Modifier.matchParentSize())
             if (!hasMessages) {
                 EmptyChatState(active = !pauseEmptyStage, modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding))
             } else {
                 AgentConversationMessages(
                     visibleMessages = visibleMessages,
+                    isRunPaused = isRunPaused,
+                    onToggleRunPause = onToggleRunPause,
                     scrollState = scrollState,
                     isStreaming = isStreaming,
                     bottomInset = bottomPadding,
@@ -542,6 +533,8 @@ internal fun AgentConversationMessages(
     keepBottomAnchored: Boolean,
     onBottomAnchorChanged: (Boolean) -> Unit,
     assistantOverlay: Boolean = false,
+    isRunPaused: Boolean = false,
+    onToggleRunPause: (() -> Unit)? = null,
     onSuggestionClick: (String) -> Unit = {},
     onRunTraceClick: () -> Unit = {},
     onOpenPermissions: (() -> Unit)? = null,
@@ -623,6 +616,9 @@ internal fun AgentConversationMessages(
     )
     val projection = timeline.projection
     val timelineEntries = projection.entries
+    val cards = if (!assistantOverlay && historyPreview == null && editTargetMessageId == null) {
+        rememberDecisionCards(timelineEntries, displayStreaming, isRunPaused, onToggleRunPause)
+    } else null
     val activeWorkProcessKey = timeline.activeWorkProcessKey
     val finalResultMessageIds = timeline.finalResultMessageIds
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
@@ -710,6 +706,7 @@ internal fun AgentConversationMessages(
                 bottomInset = bottomInset,
                 scrollEndFeedback = { scrollEndHaptic() },
                 overscroll = { overScrollVertical() },
+                entryFooter = { key -> cards?.Render(key) },
                 historyBoundary = if (displayEarlier) ({
                     AgentHistoryLoadStatus(
                         state = historyLoadState,
@@ -718,6 +715,7 @@ internal fun AgentConversationMessages(
                     )
                 }) else null,
                 messageItem = { message, itemModifier ->
+                    if (message.id == cards?.replacedId) return@ChatTimelineList
                     val canCreateTask = if (!assistantOverlay && message is UserMessageUi) {
                         remember(message.content) {
                             io.github.mangi.nexo.agent.model.AgentFileReferencePromptCodec.parse(message.content).request.isNotBlank()
@@ -908,29 +906,16 @@ private fun AgentChatBottomBar(
                 .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         ) {
             CompositionLocalProvider(LocalNexoBackdrop provides messageBackdrop) {
-                io.github.mangi.nexo.ui.screens.control.PendingRunDecisionChip(
-                    io.github.mangi.nexo.ui.screens.control.LocalRunInputChatId.current,
-                )
-                workflowSnapshot?.let { snapshot ->
-                    val continueWorkflow = LocalWorkflowContinuation.current
-                    NexoWorkflowStatusCard(
-                        snapshot = snapshot,
-                        selectedMode = workflowMode,
-                        running = isStreaming,
-                        isPaused = isRunPaused,
-                        onTogglePause = onToggleRunPause,
-                        onResumeGoal = {
-                            io.github.mangi.nexo.agent.runtime.WorkflowCommand.from(snapshot,
-                                io.github.zhh_lgtm.nexo.kernel.api.RunMode.GOAL)?.let(continueWorkflow)
-                        },
-                        onResumeChecklist = {
-                            io.github.mangi.nexo.agent.runtime.WorkflowCommand.from(snapshot,
-                                io.github.zhh_lgtm.nexo.kernel.api.RunMode.PLAN)?.let(continueWorkflow)
-                        },
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
+                val decisions = LocalConversationDecisions.current
+                if (isStreaming && !isRunPaused && decisions != null && decisions.items.isEmpty() &&
+                    decisions.snapshot?.checklist == null && decisions.snapshot?.goal == null &&
+                    workflowSnapshot?.checklist == null && workflowSnapshot?.goal == null
+                ) {
+                    io.github.zhh_lgtm.nexo.ui.chat.WorkflowPreparation(workflowMode, onToggleRunPause)
                 }
-                if (isStreaming && isRunPaused && workflowSnapshot == null) {
+                ConversationWorkflowHost(isStreaming, isRunPaused, onToggleRunPause, onWorkflowModeChange, onStop)
+                if (isStreaming && isRunPaused && workflowSnapshot == null && decisions?.items.isNullOrEmpty() &&
+                    decisions?.snapshot?.goal == null && decisions?.snapshot?.checklist == null) {
                     NexoPausedRunBanner(onResume = onToggleRunPause, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {

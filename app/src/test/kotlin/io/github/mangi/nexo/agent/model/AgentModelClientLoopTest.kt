@@ -68,6 +68,36 @@ class AgentModelClientLoopTest {
         assertTrue(provider.requests.isEmpty())
     }
 
+    @Test fun thinkingRecoveryConsumesOneRoundAndKeepsItsPromptOutOfHistory() {
+        for (limit in listOf(1, 2)) {
+            val provider = ScriptedProvider(
+                assistant(finishReason = "stop", reasoning = "thinking"),
+                assistant(content = "完成", finishReason = "stop"),
+            )
+            val messages = JSONArray().put(AgentConversationCodec.userTextMessage("start"))
+            val loop = AgentLoop(
+                config = modelConfig(),
+                messages = messages,
+                tools = JSONArray(),
+                provider = provider,
+                toolExecutor = AgentToolProtocol.ToolExecutor { error("unexpected tool") },
+                runController = AgentRunController(),
+                traceFormatter = AgentTraceFormatter(), onEvent = {},
+                modelRetry = AgentModelRetry(waitBeforeRetry = { _, _ -> }),
+                budgetGuard = AgentRunBudgetGuard(RunBudget(hardRounds = limit)),
+            )
+            if (limit == 1) {
+                val failure = assertThrows(AgentModelFailure::class.java) { runBlocking { loop.run() } }
+                assertEquals("RUN_BUDGET_EXCEEDED_ROUNDS", failure.code)
+            } else {
+                assertEquals("完成", runBlocking { loop.run() }.content)
+                assertTrue(provider.requests[1].toString().contains("直接输出最终结论"))
+            }
+            assertEquals(limit, provider.requests.size)
+            assertFalse(messages.toString().contains("直接输出最终结论"))
+        }
+    }
+
     @Test fun retriesConsumeTheSameRoundBudget() {
         val provider = ScriptedProvider((1..5).map { { _, _ ->
             throw AgentModelFailure("HTTP_503", true, "fixture service unavailable")
@@ -633,7 +663,7 @@ class AgentModelClientLoopTest {
         val stored = AgentConversationCodec.encodeTranscriptForStorage(transcript)
         assertFalse(stored.contains(screenshot))
         val history = AgentConversationCodec.decodeTranscript(stored)
-        assertEquals(setOf("WEB_CONTENT"), history.single { it.role == "tool" }.dataOrigins)
+        assertEquals(setOf("WEB_CONTENT", "BROWSER"), history.single { it.role == "tool" }.dataOrigins)
     }
 
     @Test fun hostedToolReceiptsCarryWebOriginForSubsequentActions() = runBlocking {

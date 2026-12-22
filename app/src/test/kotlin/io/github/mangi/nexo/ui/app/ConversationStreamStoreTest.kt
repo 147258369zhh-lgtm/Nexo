@@ -35,6 +35,20 @@ class ConversationStreamStoreTest {
     }
 
     @Test
+    fun suspendedApprovalDoesNotOfferManualRetryOrShowTheFailureDetail() = runBlocking {
+        val fixture = Fixture()
+        assertTrue(fixture.store.runStore.register("run-1", "c1"))
+        fixture.store.applyRunResult("run-1", AgentRuntimeWire.RunResult("run-1", false, "", "internal detail",
+            failureCode = "WAITING_FOR_APPROVAL"))
+        val notice = fixture.conversations.getValue("c1").messages.last() as SystemNoticeMessageUi
+        assertEquals(SystemNoticeCode.ApprovalWaiting, notice.code)
+        assertNull(notice.detail)
+        assertFalse(io.github.mangi.nexo.application.conversation.ManualRetryReview.retryable(notice.code))
+        assertEquals(RetryReview.CHANGED, fixture.store.retryFailedMessage(notice.id))
+        assertTrue(fixture.launchedRuns.isEmpty())
+    }
+
+    @Test
     fun failureBeforeHandoffCanRetryWithoutInventingAnExecutionReceipt() = runBlocking {
         val user = UserMessageUi("user-run-1", "整理今日待办")
         val row = ConversationMessage("user", user.content, messageId = user.id, historyRunId = "run-1")

@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class WorkflowToolExecutorTest {
-    @Test fun weakModelPlanArrayReachesRecordedDraftDuringReadOnlyReview() = runBlocking {
+    @Test fun weakModelPlanArrayIsRejectedDuringReadOnlyReview() = runBlocking {
         NexoExecutionStore(context).use { ledger ->
             val controller = AgentRunController()
             val run = request().copy(mode = RunMode.PLAN, source = RunSource.CHAT)
@@ -41,9 +41,9 @@ class WorkflowToolExecutorTest {
                         .put("arguments", JSONArray().put("Inspect the source")))))
                 val call = AgentToolProtocol.parseToolCalls(message, preserveInvalidShape = true).single()
                 val draft = JSONObject(RunToolArguments.normalizeWorkflowToolCall(call).argumentsJson)
-                assertTrue(invoke(controller, call.name, draft).getBoolean("ok"))
-                assertEquals("Inspect the source", state.executionSnapshot(scope).checklist?.steps?.single()?.title)
-                assertEquals(EffectClass.HIGH_RISK, state.executionSnapshot(scope).checklist?.steps?.single()?.effectClass)
+                val rejected = invoke(controller, call.name, draft)
+                assertEquals("PLAN_STRUCTURED_PROPOSAL_REQUIRED", rejected.getString("code"))
+                assertNull(state.executionSnapshot(scope).checklist)
                 assertFalse(policy.allows("write_file", EffectClass.REVERSIBLE_WRITE, JSONObject()))
                 assertFalse(policy.allows("plan_manage", EffectClass.REVERSIBLE_WRITE, draft, child = true))
                 recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "draft"), false)
@@ -82,7 +82,8 @@ class WorkflowToolExecutorTest {
             .put("title", title).put("verification", "inspect real result").put("reversible", true)))
 
     private suspend fun preparedGoal(controller: AgentRunController): String {
-        val goal = invoke(controller, "goal_manage", JSONObject().put("action", "create").put("objective", "PRIVATE_OBJECTIVE"))
+        val goal = invoke(controller, "goal_manage", JSONObject().put("action", "create").put("objective", "PRIVATE_OBJECTIVE")
+            .put("completion_criteria", JSONArray().put("Fixture verified")))
         assertTrue(goal.toString(), goal.getBoolean("ok"))
         val id = goal.getJSONObject("goal").getString("goal_id")
         assertTrue(invoke(controller, "goal_manage", transition(id, "start_planning")).getBoolean("ok"))
@@ -90,7 +91,7 @@ class WorkflowToolExecutorTest {
         return id
     }
 
-    @Test fun autoGoalFromOrdinaryChatStartsThroughApprovalAndVerifiesWithoutManualReceiptIds() = runBlocking {
+    @Test fun autoGoalFromOrdinaryChatStartsThroughApprovalAndRequiresCriterionEvidence() = runBlocking {
         NexoExecutionStore(context).use { ledger ->
             val controller = AgentRunController()
             val recorder = NexoExecutionRecorder(ledger, request().copy(mode = RunMode.CHAT, source = RunSource.CHAT))
@@ -124,6 +125,9 @@ class WorkflowToolExecutorTest {
                 assertEquals("GOAL_EVIDENCE_REQUIRED", invoke(controller, "goal_manage", complete).getString("code"))
                 policy.observe(io.github.mangi.nexo.agent.runtime.AgentEvent.ToolFinished(1, "checked", "read_file",
                     "File opened", 0, 0, success = true))
+                val receipt = requireNotNull(policy.receiptLabel("checked"))
+                complete.put("criteria_evidence", JSONArray().put(JSONObject().put("criterion", "File readable")
+                    .put("evidence", JSONArray().put(receipt))))
                 val done = invoke(controller, "goal_manage", complete)
                 assertTrue(done.toString(), done.getBoolean("ok"))
                 assertEquals(GoalState.COMPLETED, state.executionSnapshot(scope).goal?.state)
@@ -137,6 +141,9 @@ class WorkflowToolExecutorTest {
             val controller = AgentRunController()
             val recorder = NexoExecutionRecorder(store, request())
             recorder.bindController(controller); recorder.start()
+            val state = GoalPlanNotepadStore.get(context)
+            val policy = WorkflowRunPolicy(RunMode.GOAL, "workflow-run", scope, false) { state.executionSnapshot(scope) }
+            controller.workflowPolicy = policy
             try {
                 val id = preparedGoal(controller)
                 suspend fun approveTransition(value: String) {
@@ -152,8 +159,14 @@ class WorkflowToolExecutorTest {
                     } finally { execution.cancelAndJoin() }
                 }
                 approveTransition("start_running")
+                assertTrue(invoke(controller, "plan_manage", JSONObject().put("action", "progress")
+                    .put("step_id", "inspect").put("status", "done")).getBoolean("ok"))
                 assertTrue(invoke(controller, "goal_manage", transition(id, "start_verification")).getBoolean("ok"))
-                val completed = withTimeout(3_000) { invoke(controller, "goal_manage", transition(id, "complete")) }
+                policy.observe(AgentEvent.ToolFinished(1, "checked", "read_file", "Fixture checked", 0, 0, success = true))
+                val complete = transition(id, "complete").put("criteria_evidence", JSONArray().put(
+                    JSONObject().put("criterion", "Fixture verified")
+                        .put("evidence", JSONArray().put(requireNotNull(policy.receiptLabel("checked"))))))
+                val completed = withTimeout(3_000) { invoke(controller, "goal_manage", complete) }
                 assertTrue(completed.toString(), completed.getBoolean("ok"))
                 assertTrue(completed.getString("execution_reference").startsWith("nexo-workflow://"))
                 assertNull(NexoAppControlConfirmation.pending.value)
@@ -161,7 +174,7 @@ class WorkflowToolExecutorTest {
 
                 val lateWrite = invoke(controller, "plan_manage", plan(1))
                 assertEquals("WORKFLOW_TERMINAL_SIDE_EFFECT_DENIED", lateWrite.getString("code"))
-                assertEquals(1L, GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.revision)
+                assertEquals(2L, GoalPlanNotepadStore.get(context).executionSnapshot(scope).plan?.revision)
                 assertTrue(WorkflowToolExecutor.execute(context, scope, "plan_manage", JSONObject().put("action", "status")).getBoolean("ok"))
 
                 // A fresh controller has no in-process latch; the persisted COMPLETED goal still stops writes.
@@ -178,9 +191,11 @@ class WorkflowToolExecutorTest {
                     System.currentTimeMillis() + 60_000, workflowScopeId = scope))
                 val events = store.timeline(request().runId)
                 assertEquals(5, events.count { it.event.type == RunEventType.GOAL_UPDATED })
-                assertEquals(1, events.count { it.event.type == RunEventType.PLAN_UPDATED })
+                assertEquals(2, events.count { it.event.type == RunEventType.PLAN_UPDATED })
                 assertFalse(events.toString().contains("PRIVATE_OBJECTIVE"))
-                assertNotNull(store.items(request().runId).single { it.kind == ItemKind.PLAN_REVISION }.payloadRef)
+                val planItems = store.items(request().runId).filter { it.kind == ItemKind.PLAN_REVISION }
+                assertTrue(planItems.isNotEmpty())
+                assertTrue(planItems.all { it.payloadRef != null })
                 recorder.finish(AgentRuntimeWire.RunResult("workflow-run", true, "done"), false)
             } finally { controller.cancel() }
         }
@@ -211,7 +226,7 @@ class WorkflowToolExecutorTest {
             val id = preparedGoal(controller)
             val direct = GoalPlanNotepadStore.get(context).goalManage(scope, transition(id, "complete"))
             assertFalse(direct.getBoolean("ok"))
-            assertTrue(direct.getString("message"), direct.getString("message").contains("WAITING_PLAN_APPROVAL"))
+            assertEquals("GOAL_EXECUTION_CHANGED", direct.getString("code"))
             val unchanged = GoalPlanNotepadStore.get(context).executionSnapshot(scope).goal
             assertEquals(GoalState.WAITING_PLAN_APPROVAL, unchanged?.state)
             assertNull(unchanged?.completionNote)

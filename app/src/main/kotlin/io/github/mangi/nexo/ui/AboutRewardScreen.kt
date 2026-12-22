@@ -57,7 +57,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
+import io.github.zhh_lgtm.nexo.ui.settings.AboutRuntimeDialog
 import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.BuildConfig
 import io.github.mangi.nexo.R
@@ -83,7 +83,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.cos
@@ -124,6 +123,9 @@ internal fun AboutRouteScreen(onBack: () -> Unit) {
                         snapshot.targetSdkInt,
                     ),
                 )
+            }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                android.util.Log.w("NexoAbout", "Runtime details unavailable", error)
             }.getOrNull()
         }
     }
@@ -213,13 +215,16 @@ internal fun AboutRewardScreen(
     if (handleSystemBack) {
         EntryBackHandler(onBack = onBack)
     }
+    var showRuntimeDetails by remember { mutableStateOf(false) }
     MiuixScaffoldPage(title = stringResource(R.string.ui_about_bed172), onBack = onBack) {
         item(key = "about_details") {
             NexoSettingsGroup {
-                BasicComponent(
+                NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_version_title),
                     summary = version,
                     startAction = { NexoIconTile(NexoIcons.Info, accentColor = Color(0xFF3478F6)) },
+                    enabled = runtimeInfo != null,
+                    onClick = { showRuntimeDetails = true },
                 )
                 NexoSettingsArrowPreference(
                     title = stringResource(R.string.ui_about_update_title),
@@ -251,40 +256,6 @@ internal fun AboutRewardScreen(
                 )
             }
         }
-        runtimeInfo?.let { runtime ->
-            item(key = "about_runtime_environment") {
-                NexoSettingsSectionTitle(stringResource(R.string.compat_environment_title))
-                NexoSettingsGroup {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        NexoSingleLineText(
-                            text = runtime.androidVersion,
-                            style = MiuixTheme.textStyles.headline1,
-                        )
-                        NexoSingleLineText(
-                            text = runtime.device,
-                            style = MiuixTheme.textStyles.body2,
-                        )
-                        NexoSingleLineText(
-                            text = runtime.mode,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = runtime.systemBuild,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
         item(key = "about_reward") {
             NexoSettingsSectionTitle(stringResource(R.string.about_reward_title))
             RewardCard()
@@ -294,6 +265,19 @@ internal fun AboutRewardScreen(
                 NexoSettingsSectionTitle("调试诊断")
                 DebugDiagnosticsCard()
             }
+        }
+    }
+    if (showRuntimeDetails) {
+        runtimeInfo?.let { runtime ->
+            AboutRuntimeDialog(
+                title = stringResource(R.string.ui_about_version_title),
+                version = version,
+                androidVersion = runtime.androidVersion,
+                device = runtime.device,
+                mode = runtime.mode,
+                systemBuild = runtime.systemBuild,
+                onDismiss = { showRuntimeDetails = false },
+            )
         }
     }
 }

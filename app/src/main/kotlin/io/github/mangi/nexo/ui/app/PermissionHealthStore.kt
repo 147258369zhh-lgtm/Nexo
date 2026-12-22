@@ -37,7 +37,7 @@ internal class PermissionHealthStore(
 
     private var wirelessAdbBusy = false
     private var wirelessAdbMessage = ""
-    private val monitor = permissionHealthMonitor(
+    private val monitorDelegate = lazy { permissionHealthMonitor(
         appContext, scope,
         project = { snapshot ->
             snapshot.buildPermissionHealthState(appContext).copy(
@@ -45,11 +45,16 @@ internal class PermissionHealthStore(
             )
         },
         publish = { permissionHealthState = it },
-    )
+    ) }
+    private val monitor by monitorDelegate
 
-    init { monitor.observe() }
+    fun startObserving() = monitor.observe()
 
-    fun refreshPermissionHealth() = monitor.refresh()
+    fun stopObserving() = monitor.stopObserving()
+
+    fun refreshPermissionHealth() {
+        if (monitorDelegate.isInitialized()) monitor.refresh()
+    }
 
     fun pairWirelessAdb(code: String) {
         if (wirelessAdbBusy) return

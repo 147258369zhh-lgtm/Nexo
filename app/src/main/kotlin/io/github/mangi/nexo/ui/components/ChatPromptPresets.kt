@@ -53,20 +53,14 @@ internal fun SelectedPromptPreset(editor: ConversationEditorState) {
 }
 
 @Composable
-internal fun PromptPresetButton(
+internal fun PromptPresetPickerSheet(
+    show: Boolean,
     enabled: Boolean,
     selected: DraftPreset?,
+    onDismiss: () -> Unit,
     onChoose: (PromptTemplate) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    var open by remember { mutableStateOf(false) }
-    NexoGlassIconButton(modifier = modifier, enabled = enabled, size = ComposerActionButtonSize,
-        selected = selected != null, elevated = false, onClick = { keyboard?.hide(); open = true }) {
-        NexoSculptedIcon(NexoIcons.Add, "添加会话模板", size = ComposerActionGlyphSize,
-            tint = if (selected != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
-    }
-    if (!open) return
+    if (!show) return
     var templates by remember { mutableStateOf<List<PromptTemplate>?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -78,7 +72,7 @@ internal fun PromptPresetButton(
             failed = true
         }
     }
-    NexoWindowBottomSheet(show = open, title = "会话模板", onDismissRequest = { open = false }) {
+    NexoWindowBottomSheet(show = show, title = "会话模板", onDismissRequest = onDismiss) {
         val colors = MiuixTheme.colorScheme
         val available = templates.orEmpty()
         if (available.isEmpty()) {
@@ -100,7 +94,7 @@ internal fun PromptPresetButton(
                     }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                         .background(if (active) colors.primary.copy(alpha = .08f) else colors.onSurface.copy(alpha = .04f))
-                        .clickable(enabled = enabled && missing == 0) { onChoose(template); open = false }
+                        .clickable(enabled = enabled && missing == 0) { onChoose(template); onDismiss() }
                         .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(template.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -196,6 +196,9 @@ sealed interface AppRoute : NavKey {
     data object Projects : AppRoute
 
     @Serializable
+    data class ProjectWorkbench(val conversationId: String, val projectId: String) : AppRoute
+
+    @Serializable
     @SerialName("io.github.mangi.nexo.ui.navigation.AppRoute.LinuxFiles")
     data class LinuxFiles(val distribution: String) : AppRoute
 

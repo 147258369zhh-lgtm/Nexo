@@ -42,6 +42,35 @@ class SharedProviderCredentialsTest {
         }
     }
 
+    @Test fun realtimeCredentialsRequireOfficialEnabledApiKeyAccounts() {
+        val openAi = OpenAiCompatibleProviderSetting(id = "openai", name = "OpenAI", apiKey = " oa-key ",
+            baseUrl = "https://api.openai.com/v1", sourceType = ProviderSourceTypes.OPENAI)
+        assertEquals(ProviderSourceTypes.OPENAI, SharedProviderCredentials.realtimeSource(openAi))
+        assertEquals("oa-key", SharedProviderCredentials.realtimeKey(openAi, ProviderSourceTypes.OPENAI))
+        assertEquals(ProviderSourceTypes.GEMINI, SharedProviderCredentials.realtimeSource(gemini))
+        assertEquals("studio-key", SharedProviderCredentials.realtimeKey(gemini, ProviderSourceTypes.GEMINI))
+        assertNull(SharedProviderCredentials.realtimeKey(openAi, ProviderSourceTypes.GEMINI))
+        assertNull(SharedProviderCredentials.realtimeKey(openAi.copy(apiKey = "oa*k*y"), ProviderSourceTypes.OPENAI))
+
+        assertEquals(ProviderSourceTypes.OPENAI, SharedProviderCredentials.realtimeSource(openAi.copy(apiKey = "")))
+        listOf("", " \t ", "key\nvalue", "token\n", "k ey").forEach {
+            assertNull(SharedProviderCredentials.realtimeKey(openAi.copy(apiKey = it), ProviderSourceTypes.OPENAI))
+        }
+        val invalid = listOf(
+            openAi.copy(isEnabled = false), openAi.copy(authMode = ProviderAuthModes.OPENAI_CHATGPT),
+            openAi.copy(baseUrl = "https://api.openai.com.evil/v1"), openAi.copy(baseUrl = "http://api.openai.com/v1"),
+            openAi.copy(baseUrl = "https://api.openai.com:444/v1"), openAi.copy(baseUrl = "https://api.openai.com/v1?x=1"),
+            openAi.copy(baseUrl = "https://user@api.openai.com/v1"), openAi.copy(baseUrl = "https://api.openai.com/v1#frag"),
+        )
+        invalid.forEach {
+            assertNull(it.baseUrl + it.authMode, SharedProviderCredentials.realtimeSource(it))
+            assertNull(SharedProviderCredentials.realtimeKey(it, ProviderSourceTypes.OPENAI))
+        }
+        assertNull(SharedProviderCredentials.realtimeSource(gemini.copy(geminiEndpointMode = GeminiEndpointMode.VERTEX_STANDARD)))
+        assertNull(SharedProviderCredentials.realtimeSource(gemini.copy(baseUrl = "https://generativelanguage.googleapis.com/proxy")))
+        assertNull(SharedProviderCredentials.realtimeSource(bailian))
+    }
+
     @Test fun disabledOAuthAndAmbiguousAccountsDoNotSupplyCredentials() {
         val target = "https://api.deepseek.com/v1"
         assertNull(SharedProviderCredentials.deepSeek(target, listOf(deepSeek.copy(isEnabled = false))))

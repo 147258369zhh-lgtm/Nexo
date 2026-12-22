@@ -20,6 +20,7 @@ internal data class TestPromptModel(
     override val subagentTools: Boolean = false,
     override val usesHostedWebSearch: Boolean = false,
     override val hostedWebSearchToolName: String = "web_search",
+    val embeddedLocal: Boolean = false,
 ) : PromptModel {
-    override fun isEmbeddedLocalTextModel() = false
+    override fun isEmbeddedLocalTextModel() = embeddedLocal
 }

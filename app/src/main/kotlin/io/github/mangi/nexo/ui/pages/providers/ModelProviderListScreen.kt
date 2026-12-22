@@ -79,6 +79,9 @@ import io.github.zhh_lgtm.nexo.metrics.AgentCandidateReliabilityStats
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import io.github.zhh_lgtm.nexo.ui.providers.ProviderListRow
 import io.github.zhh_lgtm.nexo.ui.providers.ProviderListStatusTone
+import io.github.zhh_lgtm.nexo.ui.providers.PublicChannelEntry
+import io.github.zhh_lgtm.nexo.ui.providers.PublicChannelConfirmation
+import io.github.mangi.nexo.data.provider.PublicModelChannels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -145,6 +148,7 @@ internal fun ModelProviderListScreen(
     val mediaSettings by remember { CloudToolsSettingsRepository.settingsFlow() }
         .collectAsStateWithLifecycle(initialValue = null)
     var providerToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
+    var publicChannelToAdd by remember { mutableStateOf<String?>(null) }
     var showDeleteUnavailableDialog by remember { mutableStateOf(false) }
     var deletingUnavailable by remember { mutableStateOf(false) }
     var batchProbeJob by remember { mutableStateOf<Job?>(null) }
@@ -475,7 +479,7 @@ internal fun ModelProviderListScreen(
                     )
                     ProviderRuntimeSwitch(
                         title = "会话子智能体",
-                        summary = "长会话与复杂任务积极新建子智能体分担，优先从模型备用池选模",
+                        summary = "长会话自动分担",
                         prefKey = Prefs.Keys.AGENT_SUBAGENT_ENABLED,
                     )
                 }
@@ -629,6 +633,16 @@ internal fun ModelProviderListScreen(
             }
             item(key = "create_section") {
                 ProviderSection(title = stringResource(R.string.ui_add_new_provider_74df54)) {
+                    listOf(PublicModelChannels.OPENCODE, PublicModelChannels.KILO).forEach { id ->
+                        if (fullProviders.none { it.id == id }) {
+                            val preset = PublicModelChannels.preset(id)
+                            PublicChannelEntry(preset.name, if (id == PublicModelChannels.KILO)
+                                "上游声明可能记录提示词用于服务改进，请勿发送敏感信息" else "公共免密服务，请勿发送敏感信息") {
+                                publicChannelToAdd = id
+                            }
+                            NexoHairlineDivider(startInset = 60.dp, endInset = 16.dp)
+                        }
+                    }
                     ProviderActionRow(
                         title = "从 models.dev 添加",
                         leadingIcon = {
@@ -753,6 +767,34 @@ internal fun ModelProviderListScreen(
         }
     }
 
+    publicChannelToAdd?.let { id ->
+        PublicChannelConfirmation(PublicModelChannels.preset(id).name,
+            onDismiss = { publicChannelToAdd = null },
+            onConfirm = {
+                publicChannelToAdd = null
+                scope.launch {
+                    try {
+                        val provider = PublicModelChannels.preset(id)
+                        io.github.mangi.nexo.data.repository.ProviderSettingsService(context).save(provider)
+                        RuntimeConfigRepository.syncToRemotePreferences(NexoApp.serviceInstance)
+                        try {
+                            val catalog = io.github.mangi.nexo.data.repository.RemoteModelFetcher.fetchCatalog(provider).getOrThrow()
+                            io.github.mangi.nexo.data.repository.ModelRepository.addDiscoveredCatalog(catalog)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            NexoNotice.show(context, failure.message ?: "模型目录拉取失败，请重试", NexoNotice.LONG)
+                        }
+                        onNavigate(AppRoute.ModelProviderDetail(id))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        NexoNotice.show(context, failure.message ?: "添加失败", NexoNotice.LONG)
+                    }
+                }
+            },
+        )
+    }
     if (providerToDelete != null) {
         OverlayDialog(
             show = true,

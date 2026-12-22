@@ -8,11 +8,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +26,6 @@ import io.github.mangi.nexo.agent.accessibility.RootAccessibilityRecovery
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 internal data class DeviceCapabilitiesUi(
     val root: RootAccessState,
@@ -43,7 +40,6 @@ internal data class DeviceCapabilitiesUi(
 @Composable
 internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
     val root by RootAccess.state.collectAsStateWithLifecycle()
     val recovery by RootAccessibilityRecovery.state.collectAsStateWithLifecycle()
     var xposedConnected by remember { mutableStateOf(NexoApp.serviceInstance != null) }
@@ -55,8 +51,11 @@ internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
     }
     LaunchedEffect(context, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // observeChanges emits once on every subscription, including after resume.
+            var initial = true
             AgentAccessibilityHealth.observeChanges(context).collect {
-                settingsRuntime.refresh(context)
+                settingsRuntime.refresh(context, maxAgeMillis = if (initial) 2_000L else 0L)
+                initial = false
             }
         }
     }
@@ -66,18 +65,9 @@ internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
                 xposedConnected = service != null
             }
         }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                // Activity-level resume already refreshes Root. Returning between settings
-                // entries must not start another su probe and fan out capability recompositions.
-                scope.launch { settingsRuntime.refresh(context, maxAgeMillis = 2_000L) }
-            }
-        }
         NexoApp.addServiceStateListener(listener, notifyImmediately = true)
-        owner.lifecycle.addObserver(observer)
         onDispose {
             NexoApp.removeServiceStateListener(listener)
-            owner.lifecycle.removeObserver(observer)
         }
     }
     return DeviceCapabilitiesUi(root, xposedConnected, tools.copy(

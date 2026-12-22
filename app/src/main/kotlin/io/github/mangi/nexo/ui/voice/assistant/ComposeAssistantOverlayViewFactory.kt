@@ -1,6 +1,10 @@
 package io.github.mangi.nexo.ui.voice.assistant
 
 import android.content.Context
+import android.content.Intent
+import io.github.mangi.nexo.application.approval.PendingApprovalInboxService
+import io.github.mangi.nexo.core.NexoUiContract
+import io.github.mangi.nexo.ui.components.LocalVoiceApproval
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +51,18 @@ internal object ComposeAssistantOverlayViewFactory : AssistantOverlayViewFactory
                     // 无法在该画布绘制，因此浮窗统一使用 Miuix 的圆角回退路径。
                     CompositionLocalProvider(
                         LocalSquircleEnabled provides false,
+                        LocalVoiceApproval provides { approvalId: String ->
+                            try {
+                                context.startActivity(NexoUiContract.launchIntent(context)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                                PendingApprovalInboxService.openSheet(approvalId = approvalId)
+                                callbacks.onClose()
+                            } catch (failure: android.content.ActivityNotFoundException) {
+                                android.util.Log.w("NexoVoice", "Cannot open approval inbox", failure)
+                            } catch (failure: SecurityException) {
+                                android.util.Log.w("NexoVoice", "Cannot open approval inbox", failure)
+                            }
+                        },
                         LocalSpeechPlayback provides playback,
                         LocalSpeechPlaybackEnabled provides current.playbackEnabled,
                     ) {

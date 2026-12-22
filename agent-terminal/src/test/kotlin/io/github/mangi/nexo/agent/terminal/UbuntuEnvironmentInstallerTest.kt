@@ -100,6 +100,22 @@ class UbuntuEnvironmentInstallerTest {
     }
 
     @Test
+    fun automaticCliRefreshSkipsMissingCustomAndCurrentScripts() {
+        val root = temporaryFolder.newFolder("cli-rootfs")
+        val target = File(root, "usr/local/bin/nexo")
+        assertFalse(NexoCliScriptDeployer.upgradeBundledScript(root))
+        assertFalse(target.exists())
+        target.parentFile!!.mkdirs()
+        val custom = "#!/bin/sh\n# nexo-cli-version=5\necho custom\n".padEnd(12_987)
+        target.writeText(custom)
+        assertFalse(NexoCliScriptDeployer.upgradeBundledScript(root))
+        assertEquals(custom, target.readText())
+        target.writeText(NexoCliScriptDeployer.renderPosixScript())
+        assertTrue(NexoCliScriptDeployer.isUpToDate(root))
+        assertFalse(NexoCliScriptDeployer.upgradeBundledScript(root))
+    }
+
+    @Test
     fun nexoAptAndNexoCliScriptsUseUtf8AndPassPosixShSyntaxCheck() {
         val aptScript = UbuntuEnvironmentInstaller.aptMirrorScript()
         assertTrue(aptScript.contains("LANG=C.UTF-8 LC_ALL=C.UTF-8"))
@@ -114,6 +130,8 @@ class UbuntuEnvironmentInstallerTest {
         assertTrue(cliScript.contains("NEXO_CLI_URL"))
         assertTrue(cliScript.contains("NEXO_CLI_TOKEN"))
         assertTrue(cliScript.contains("X-Nexo-Exit-Code"))
+        assertTrue(cliScript.contains("namespace == \"notify\" and tok.strip().lower() == \"list\""))
+        assertTrue(cliScript.contains("notify::list)"))
 
         val sh = runCatching { ProcessBuilder("sh", "-c", "exit 0").start().waitFor() == 0 }.getOrDefault(false)
         if (sh) {

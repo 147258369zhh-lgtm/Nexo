@@ -378,34 +378,39 @@ object PromptSystemAssembler {
         // sufficient room for conversation history and response tokens.
         var remaining = (contextWindow * 0.24).toInt().coerceIn(480, 2_200)
         val sections = StringBuilder()
+        var omittedInstructions = false
 
         fun addSection(title: String, value: String, maxChars: Int) {
-            if (value.isBlank() || remaining <= 0) return
-            val budget = minOf(maxChars, remaining)
-            val bounded = compactText(value, budget)
+            if (value.isBlank()) return
+            val overhead = (if (title.isNotBlank()) title.length + 1 else 0) +
+                (if (sections.isNotEmpty()) 2 else 0)
+            val budget = minOf(maxChars, (remaining - overhead).coerceAtLeast(0))
+            val paragraphs = value.trim().split(Regex("\\n\\s*\\n"))
+            val bounded = StringBuilder()
+            for (paragraph in paragraphs) {
+                val separator = if (bounded.isNotEmpty()) "\n\n" else ""
+                if (bounded.length + separator.length + paragraph.length > budget) break
+                bounded.append(separator).append(paragraph)
+            }
+            if (bounded.toString() != value.trim()) omittedInstructions = true
             if (bounded.isBlank()) return
             if (sections.isNotEmpty()) sections.append("\n\n")
             if (title.isNotBlank()) sections.append(title).append('\n')
             sections.append(bounded)
-            remaining -= (if (title.isNotBlank()) title.length + 1 else 0) + bounded.length + 2
+            remaining -= overhead + bounded.length
         }
 
         val reservedContext = (if (roleplayContext != null) 300 else 0) +
             (if (memoryContext.enabled && promptInjection.composition == null) 400 else 0)
+        val identity = "你是 Nexo，运行在手机本地的 AI 助手。使用用户语言直接、准确回答；未提供工具时勿声称已调用工具。"
         if (promptInjection.systemTopText.isNotBlank()) {
             addSection(
                 if (promptInjection.rawModeActive) "" else "系统最前置",
                 promptInjection.systemTopText,
-                maxChars = minOf(1_200, (remaining - reservedContext).coerceAtLeast(0)),
+                maxChars = minOf(1_200, (remaining - reservedContext - identity.length - 5).coerceAtLeast(0)),
             )
         }
-        if (!promptInjection.rawModeActive || config.supportsTools) {
-            addSection(
-                "身份",
-                "你是 Nexo，运行在手机本地的 AI 助手。使用用户语言直接、准确回答；未提供工具时勿声称已调用工具。",
-                maxChars = 180,
-            )
-        }
+        addSection("身份", identity, maxChars = 180)
         if (roleplayContext == null) addSection("用户配置", config.systemPrompt, maxChars = minOf(1_400, (remaining - reservedContext).coerceAtLeast(0)))
         addSection(
             if (promptInjection.rawModeActive) "" else "提示词模板",
@@ -432,6 +437,11 @@ object PromptSystemAssembler {
             maxChars = minOf(800, remaining),
         )
 
+        if (omittedInstructions) {
+            java.util.logging.Logger.getLogger("NexoLocalPrompt")
+                .warning("本地模型提示词超出预算，已按完整段落省略部分内容")
+        }
+
         if (sections.isNotEmpty()) {
             val content = sections.toString()
             val breeno = memoryContext.enabled && promptInjection.composition == null &&
@@ -452,7 +462,9 @@ object PromptSystemAssembler {
         val result = StringBuilder()
         fun add(label: String, value: String, quota: Int) {
             if (value.isBlank() || result.length >= maxChars || quota <= 0) return
-            val available = minOf(quota, maxChars - result.length)
+            val overhead = label.length + 1 + if (result.isEmpty()) 0 else 1
+            val available = minOf(quota, maxChars - result.length - overhead)
+            if (available <= 0) return
             val bounded = compactText(value, available)
             if (bounded.isBlank()) return
             if (result.isNotEmpty()) result.append('\n')

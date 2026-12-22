@@ -75,7 +75,7 @@ class AgentModelFailure(
             return AgentModelFailure(
                 code = "HTTP_$status",
                 retryable = status in transientStatus && !permanent,
-                retryAfterMs = if (status in setOf(429, 503) && !permanent) parseRetryAfterMillis(retryAfter) else null,
+                retryAfterMs = if ((status == 429 || status in 500..599) && !permanent) parseRetryAfterMillis(retryAfter) else null,
                 message = if (permanent) "模型接口额度或计费受限（HTTP $status），请检查服务商账户。"
                 else when (status) {
                     400 -> "模型请求参数无效（HTTP 400），请检查模型配置。"

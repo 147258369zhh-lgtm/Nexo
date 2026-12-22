@@ -359,13 +359,15 @@ class AgentConversationStoreTest {
             code = SystemNoticeCode.RuntimeFailed,
             detail = "upstream timeout",
         )
+        val approval = SystemNoticeMessageUi("assistant-run-2-approval", SystemNoticeCode.ApprovalWaiting,
+            approvalId = "approval-2")
         runBlocking {
             AgentConversationStore.save(
                 context = context,
                 selectedConversationId = "conv-notice",
                 conversationsById = mapOf(
                     "conv-notice" to AgentChatHomeUiState(
-                        messages = listOf(notice),
+                        messages = listOf(notice, approval),
                         input = "",
                         isStreaming = false,
                         thinkingEnabled = false,
@@ -379,8 +381,8 @@ class AgentConversationStoreTest {
         val snapshot = kotlinx.coroutines.runBlocking { AgentConversationStore.loadForUi(context) }
         assertEquals("", snapshot.titles.getValue("conv-notice"))
         assertEquals(
-            notice,
-            snapshot.conversationsById.getValue("conv-notice").messages.single(),
+            listOf(notice, approval),
+            snapshot.conversationsById.getValue("conv-notice").messages,
         )
     }
 

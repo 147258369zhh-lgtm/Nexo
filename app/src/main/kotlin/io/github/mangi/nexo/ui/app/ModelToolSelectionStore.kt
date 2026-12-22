@@ -79,6 +79,8 @@ internal class ModelToolSelectionStore(
 ) {
     private var providers: List<ProviderSetting> = emptyList()
     private var defaultPickerState = AgentModelPickerUiState()
+    private var syncedModelId: String? = null
+    private var selectionInitialized = false
     private var currentReasoningCapabilities: ModelReasoningCapabilities? = null
     private var observeJob: Job? = null
 
@@ -134,6 +136,7 @@ internal class ModelToolSelectionStore(
     ) {
         providers = nextProviders
         defaultPickerState = nextDefaultPicker
+        selectionInitialized = false
         refreshConversationModel()
     }
 
@@ -167,9 +170,18 @@ internal class ModelToolSelectionStore(
     }
 
     fun syncFromActiveConversation(state: AgentChatHomeUiState) {
+        // Streaming deltas also reach this path. Re-resolve the model only when its binding or catalog changes.
+        val previous = _selectionState.value
+        val effectiveId = if (selectionInitialized && syncedModelId == state.modelId) {
+            previous.effectiveModelId
+        } else {
+            effectiveModelId(state)
+        }
+        syncedModelId = state.modelId
+        selectionInitialized = true
         _selectionState.value = ModelToolSelectionUiState(
             providers = providers,
-            effectiveModelId = effectiveModelId(state),
+            effectiveModelId = effectiveId,
             reasoningCapabilities = currentReasoningCapabilities,
             thinkingEnabled = state.thinkingEnabled,
             reasoningEffort = state.reasoningEffort,

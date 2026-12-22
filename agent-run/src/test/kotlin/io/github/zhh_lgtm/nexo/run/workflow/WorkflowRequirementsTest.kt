@@ -20,7 +20,7 @@ class WorkflowRequirementsTest {
         )
 
         val oversized = (1..101).joinToString("\n") { "$it. 条件$it" }
-        assertEquals(listOf(oversized), WorkflowRequirements.criteria(oversized))
+        assertTrue(WorkflowRequirements.criteria(oversized).isEmpty())
     }
 
     @Test
@@ -69,6 +69,51 @@ class WorkflowRequirementsTest {
         assertEquals(2, reviewedProjection.length())
         assertEquals("先梳理边界", reviewedProjection.getJSONObject(0).getString("title"))
         assertEquals("核对实际结果", reviewedProjection.getJSONObject(1).getString("verification"))
+    }
+
+    @Test
+    fun onlyStructuredActionablePlansBecomeReviewable() {
+        assertEquals(null, WorkflowRequirements.structuredPlan("1. 无法处理该请求\n2. 建议了解风险"))
+        assertEquals(null, WorkflowRequirements.structuredPlan("{\"type\":\"executable_plan\",\"steps\":[{\"title\":\"分析报告\"}]}"))
+        val valid = "## 可执行计划\n1. 整理报告\n核验：汇总文件包含全部报告"
+        assertEquals(1, WorkflowRequirements.structuredPlan(valid)?.length())
+    }
+
+    @Test
+    fun reviewedActionsAndSavedStepsUseTheSameValidation() {
+        fun assertReview(expected: Boolean, title: String, verification: String) {
+            val body = "## 可执行计划\n1. $title\n核验：$verification"
+            val plan = PlanDocument(
+                planId = PlanId("review"), goalId = null, revision = 0,
+                steps = listOf(PlanStep("s1", title, description = "", verification = verification, reversible = true)),
+                reviewOnly = true,
+            )
+            assertEquals(title, expected, WorkflowRequirements.structuredPlan(body) != null)
+            assertEquals(title, expected, WorkflowRequirements.isExecutableReview(plan))
+        }
+        assertReview(true, "检查风险", "列出所有高风险依赖")
+        assertReview(true, "补充不支持的格式说明", "说明文档已列出限制")
+        assertReview(false, "执行已审阅的方案", "模块测试通过")
+        assertReview(false, "无法执行此请求", "模块测试通过")
+        assertReview(false, "建议先了解风险", "模块测试通过")
+        assertReview(false, "检查风险", "核对实际结果。")
+        assertReview(false, "检查风险", "核对执行结果")
+    }
+
+    @Test
+    fun eachActionRequiresExactlyOneVerification() {
+        val body = "## 可执行计划\n1. 检查风险\n核验：列出风险清单"
+        assertEquals(null, WorkflowRequirements.structuredPlan("$body\n核验：清单包含风险等级"))
+        assertEquals(null, WorkflowRequirements.structuredPlan(body.replace("1.", "核验：孤立核验\n1.")))
+    }
+
+    @Test
+    fun naturalMarkdownPlansAreExtracted() {
+        val markdown = "下面是建议。\n### 实施方案\n1. 检查报告\n- **核验**：列出所有报告\n2. 整理结果\n验收：汇总内容完整"
+        val steps = checkNotNull(WorkflowRequirements.structuredPlan(markdown))
+        assertEquals(2, steps.length())
+        assertEquals("列出所有报告", steps.getJSONObject(0).getString("verification"))
+        assertEquals(2, WorkflowRequirements.structuredPlan("1. 检查报告\n2. 整理结果")?.length())
     }
 
     @Test

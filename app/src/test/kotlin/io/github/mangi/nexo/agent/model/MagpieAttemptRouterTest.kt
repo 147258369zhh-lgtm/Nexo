@@ -28,10 +28,10 @@ class MagpieAttemptRouterTest {
         val first = router.select(input)!!
         assertEquals("workbuddy/model", first.config.model)
         assertEquals("workbuddy/a", first.config.customHeaders.last().value)
-        router.failed(first)
+        router.failed(first, AgentModelFailure.http(429, ""))
         val second = router.select(input)!!
         assertEquals("workbuddy/b", second.config.customHeaders.last().value)
-        router.failed(second)
+        router.failed(second, AgentModelFailure.http(429, ""))
         assertNull(router.select(input))
     }
 
@@ -40,7 +40,7 @@ class MagpieAttemptRouterTest {
         val router = MagpieAttemptRouter(accounts = { error("must not query") })
         val input = request("workbuddy@alias/model")
         assertSame(input, router.select(input))
-        router.failed(input)
+        router.failed(input, AgentModelFailure.http(403, ""))
         assertNull(router.select(input))
         val headerInput = request().let { it.copy(config = it.config.copy(customHeaders = listOf(CustomHeader("X-Nexo-Account", "workbuddy/alias")))) }
         val headerRouter = MagpieAttemptRouter(accounts = { error("must not query") })
@@ -62,7 +62,7 @@ class MagpieAttemptRouterTest {
         val nextRouter = MagpieAttemptRouter(accounts = { entries.reversed() }, now = { 2000L })
         val next = nextRouter.select(input)!!
         assertEquals(first.config.customHeaders.last().value, next.config.customHeaders.last().value)
-        nextRouter.failed(next)
+        nextRouter.failed(next, AgentModelFailure.http(429, ""))
         val after = MagpieAttemptRouter(accounts = { entries }, now = { 2000L }).select(input)!!
         assertEquals("workbuddy/sticky-b", after.config.customHeaders.last().value)
     }
@@ -72,7 +72,7 @@ class MagpieAttemptRouterTest {
         val input = request(session = "cached-cooldown")
         val router = MagpieAttemptRouter(accounts = { error("unexpected network call") }, now = { 5000L }, cachedAccounts = { entries })
         val first = router.selectCached(input)!!
-        router.failed(first)
+        router.failed(first, AgentModelFailure.http(429, ""))
         val next = MagpieAttemptRouter(now = { 5000L }, cachedAccounts = { entries })
         assertNull(next.selectCached(input))
         val unknown = MagpieAttemptRouter(now = { 5000L }, cachedAccounts = { null })
@@ -84,7 +84,7 @@ class MagpieAttemptRouterTest {
         val pin = "shared-identity"
         val work = MagpieAttemptRouter(now = { 6000L }, cachedAccounts = { listOf(account(pin)) })
         val first = work.selectCached(request(session = "platform-cooldown"))!!
-        work.failed(first)
+        work.failed(first, AgentModelFailure.http(429, ""))
         val qoder = MagpieAttemptRouter(now = { 6000L }, cachedAccounts = { listOf(account(pin, "qoder")) })
         assertEquals(pin, qoder.selectCached(request("qoder/model", "platform-cooldown"))!!.config.customHeaders.last().value)
     }
@@ -96,7 +96,7 @@ class MagpieAttemptRouterTest {
         val input = request(session = "routing-order")
         val first = router.select(input)!!
         assertEquals("workbuddy/order-b", first.config.customHeaders.last().value)
-        router.failed(first)
+        router.failed(first, AgentModelFailure.http(429, ""))
         assertEquals("workbuddy/order-a", router.select(input)!!.config.customHeaders.last().value)
     }
 
@@ -131,4 +131,24 @@ class MagpieAttemptRouterTest {
         org.junit.Assert.assertNotEquals(first.config.customHeaders.last().value, reversed.config.customHeaders.last().value)
     }
 
+
+    @Test fun explicitAliasAndBothHeadersShareTheSamePassiveDeadline() = runBlocking {
+        var time = 1_000_000L
+        fun route() = MagpieAttemptRouter(accounts = { error("no probes") }, now = { time })
+        val input = request("explicit@account/model")
+        val first = route()
+        assertSame(input, first.select(input))
+        first.failed(input, AgentModelFailure.http(529, "", retryAfter = "11"))
+        first.release()
+        for (header in listOf("X-Nexo-Account", "X-Magpie-Account")) {
+            val normal = request("explicit/model")
+            val pinned = normal.copy(config = normal.config.copy(customHeaders = listOf(CustomHeader(header, "explicit/account"))))
+            assertNull(route().selectCached(pinned))
+        }
+        time += 11_000L
+        val next = route()
+        assertSame(input, next.select(input))
+        next.succeeded(input)
+        next.release()
+    }
 }

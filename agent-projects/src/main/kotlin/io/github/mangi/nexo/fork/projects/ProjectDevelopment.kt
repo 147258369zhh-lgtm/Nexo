@@ -45,22 +45,28 @@ fun ProjectWorkspace.projectFile(path: String): File {
     return current.canonicalFile.also { require(it.toPath().startsWith(root.toPath())) }
 }
 
-fun ProjectWorkspace.entries(path: String): List<Pair<String, Boolean>> {
+fun ProjectWorkspace.entries(path: String): List<Pair<String, Boolean>> =
+    entriesWithSize(path).map { (path, directory, _) -> path to directory }
+
+fun ProjectWorkspace.entriesWithSize(path: String): List<Triple<String, Boolean, Long?>> {
     val folder = projectFile(path)
     val root = File(binding.hostPath)
     return checkNotNull(folder.listFiles()) { "无法读取目录" }
         .filter { !it.name.equals(".git", true) && !Files.isSymbolicLink(it.toPath()) }
         .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
-        .map { it.relativeTo(root).invariantSeparatorsPath to it.isDirectory }
+        .map {
+            val directory = it.isDirectory
+            Triple(it.relativeTo(root).invariantSeparatorsPath, directory, if (directory) null else it.length())
+        }
 }
 
-suspend fun ProjectGitSession.perform(action: String, value: String = ""): String {
+suspend fun ProjectGitSession.perform(action: String, value: String = "", body: String = ""): String {
     val args = JSONObject().put("action", action)
     when (action) {
-        "checkout" -> args.put("branch", value)
+        "checkout", "create_branch" -> args.put("branch", value)
         "clone" -> args.put("url", ProjectDevelopment.github(value).rootDisplayName)
         "commit" -> args.put("message", value)
-        "create_pull_request" -> args.put("title", value).put("body", "")
+        "create_pull_request" -> args.put("title", value).put("body", body)
         "restore_snapshot" -> args.put("snapshot_id", value)
     }
     val result = JSONObject(execute(args))

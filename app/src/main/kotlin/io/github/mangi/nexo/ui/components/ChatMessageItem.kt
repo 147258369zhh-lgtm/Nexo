@@ -243,7 +243,9 @@ internal fun ChatMessageItem(
                 onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
                 modifier = contentModifier,
             )
-            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.AccessibilityWaiting) {
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ApprovalWaiting) {
+                ApprovalWaitingHost(message, contentModifier)
+            } else if (message.code == SystemNoticeCode.AccessibilityWaiting) {
                 AccessibilityWaitCard(message, onOpenPermissions, onStopWaiting, contentModifier)
             } else if (message.code == SystemNoticeCode.ContextCompaction) {
                 ContextCompactionMarker(message = message, modifier = contentModifier)
@@ -264,6 +266,7 @@ internal fun ChatMessageItem(
                                         SystemNoticeCode.AccessibilityWaiting -> R.string.accessibility_wait_title
                                         SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
                                         SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
+                                        SystemNoticeCode.ApprovalWaiting -> R.string.system_notice_approval_waiting
                                         SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
                                     },
                                 ),

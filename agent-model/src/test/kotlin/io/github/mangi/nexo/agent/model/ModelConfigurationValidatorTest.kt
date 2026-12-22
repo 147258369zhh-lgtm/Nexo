@@ -28,6 +28,13 @@ class ModelConfigurationValidatorTest {
         }
     }
 
+    @Test fun kiloKeylessRequiresExactIdentityAndEndpoint() {
+        val kilo = Config(providerId = "public-kilo", baseUrl = "https://api.kilo.ai/api/gateway", apiKey = "")
+        ModelConfigurationValidator.validate(kilo)
+        assertThrows(IllegalArgumentException::class.java) { ModelConfigurationValidator.validate(kilo.copy(providerId = "other")) }
+        assertThrows(IllegalArgumentException::class.java) { ModelConfigurationValidator.validate(kilo.copy(baseUrl = "https://evil.invalid")) }
+    }
+
     @Test fun accountAuthRequiresProviderIdentityAndForbidsApiKeys() {
         ModelConfigurationValidator.validate(Config(apiKey = "", apiKeyAuthentication = false, accountAuthentication = true))
         val missing = assertThrows(IllegalArgumentException::class.java) {

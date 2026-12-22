@@ -121,11 +121,18 @@ class Plugin2InstallTransactionTest {
             File(dir, "plugin.json").writeText("""
                 {"manifestVersion":1,"id":"$pluginId","name":"Settings fixture","version":"1.0.0",
                  "contributes":{"screens":[{"id":"settings", "target":"settings",
-                  "title":"Fixture", "file":"settings.json"}]}}
+                  "title":"Fixture", "file":"settings.json"},
+                  {"id":"chat", "target":"chat", "title":"Chat", "file":"settings.json"}]}}
             """.trimIndent())
             File(dir, "settings.json").writeText("""{"v":1,"root":{"type":"column","children":[]}}""")
         }
-        fun selected() = Plugin2Store.cachedSettingsTakeover(app)!!.entry?.plugin?.id
+        fun selected(): String? {
+            val snapshot = Plugin2Store.cachedSettingsTakeover(app)!!
+            val chat = snapshot.activeScreen(Plugin2ScreenTargets.CHAT)
+            assertEquals(store.activeScreen(Plugin2ScreenTargets.CHAT)?.plugin?.id, chat?.plugin?.id)
+            assertEquals(snapshot.entry?.plugin?.id, chat?.plugin?.id)
+            return snapshot.entry?.plugin?.id
+        }
 
         assertNull(Plugin2Store.awaitSettingsTakeover(app).entry)
         val first = store.installFromDirectory(sourceFor("fixture.settings_first"))

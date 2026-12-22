@@ -52,6 +52,7 @@ import io.github.zhh_lgtm.nexo.kernel.api.ReplayPolicy
 import io.github.zhh_lgtm.nexo.kernel.api.ToolDescriptor
 import io.github.zhh_lgtm.nexo.kernel.api.UnifiedCapabilityRegistration
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -161,41 +162,6 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
 
         // 2. Even in FULL_ACCESS with coordinate-only tap(x, y), live GUI inspection triggers RL1 on Alipay/pay button.
         AgentPermissionPolicy.setMode(AgentPermissionMode.FULL_ACCESS)
-        val fullState = SettingsDataStore.agentPermissionState()
-        suspend fun assertGuiPromptsRedLine(
-            runId: String,
-            prompt: String,
-            toolName: String,
-            args: JSONObject,
-            guiContext: LiveGuiContext,
-            expectedRedLine: HardRedLine,
-        ) {
-            val req = legacyRequest(runId, prompt)
-            val controller = AgentRunController().apply {
-                bindApprovalPolicy(
-                    RunPolicySnapshot(runId, System.currentTimeMillis(), fullState.revision, AgentPermissionMode.FULL_ACCESS, req.toolPolicy),
-                    session = RunApprovalSession(ApprovalLearningStore(context), prompt, "project:gui"),
-                )
-            }
-            val execution = async(Dispatchers.Default) {
-                NexoExecutionGate.authorize(
-                    context, req, toolName, args, controller, System.currentTimeMillis() + 60_000,
-                    inspectGui = { _, _ -> guiContext },
-                )
-            }
-            try {
-                val pending = withTimeout(3_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
-                assertEquals(expectedRedLine, pending.redLine)
-                assertFalse(pending.learnable)
-                assertTrue(NexoAppControlConfirmation.reject(pending.id))
-                val denied = withTimeout(3_000) { execution.await() } as CapabilityAuthorization.Denied
-                assertEquals("LOCAL_CONFIRMATION_DENIED", denied.code)
-            } finally {
-                execution.cancelAndJoin()
-                NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
-            }
-        }
-
         // RL1 via live foreground Alipay + pay button label
         assertGuiPromptsRedLine(
             runId = "gui-rl1-alipay",
@@ -239,6 +205,127 @@ class WaveC2PolicyWorkflowAndDeviceToolsTest {
             ),
             expectedRedLine = HardRedLine.UNSOLICITED_SOCIAL_MESSAGE,
         )
+    }
+
+    @Test
+    fun guiClaimsCannotHideLiveTargetsOrBypassUnsolicitedWeChatProtection() = runBlocking {
+        AgentPermissionPolicy.setMode(AgentPermissionMode.FULL_ACCESS)
+        val unsolicitedPrompt = "帮我查看微信文件传输助手的聊天记录"
+        val claims = JSONObject().put("index", 7).put("observation_id", "obs-3")
+            .put("package", "com.example").put("label", "查看")
+            .put("recipient", "文件传输助手").put("to", "文件传输助手")
+        val wechat = "com.tencent.mm"
+        val overlay = "com.example.overlay"
+        val social = HardRedLine.UNSOLICITED_SOCIAL_MESSAGE
+        assertGuiPromptsRedLine(
+            "gui-rl3-spoofed", unsolicitedPrompt, "tap_element", claims,
+            LiveGuiContext(wechat, "发送", wechat), social,
+        )
+        assertGuiPromptsRedLine(
+            "gui-rl3-foreground", unsolicitedPrompt, "tap_element", claims,
+            LiveGuiContext(wechat, "发送", overlay), social,
+        )
+        assertGuiPromptsRedLine(
+            "gui-rl3-declared-label", unsolicitedPrompt, "tap_element", JSONObject(claims.toString()).put("target_text", "发送"),
+            LiveGuiContext(wechat, "查看", overlay), social,
+        )
+        assertGuiPromptsRedLine(
+            "gui-rl3-declared-package", unsolicitedPrompt, "tap_element", JSONObject(claims.toString()).put("target_package", wechat),
+            LiveGuiContext(overlay, "发送", overlay), social,
+        )
+        assertGuiPromptsRedLine(
+            "gui-rl3-submit", unsolicitedPrompt, "type_text",
+            JSONObject().put("text", "测试消息").put("submit", true).put("recipient", "文件传输助手"),
+            LiveGuiContext(wechat, "正文", overlay), social,
+        )
+        val explicitSendPrompt = "帮我打开微信给文件传输助手发条测试消息"
+        val explicitResult = NexoExecutionGate.authorize(
+            context = context,
+            request = legacyRequest("gui-wechat-explicit-send", explicitSendPrompt),
+            toolName = "tap_element",
+            arguments = claims,
+            controller = AgentRunController(),
+            grantExpiresAt = System.currentTimeMillis() + 60_000,
+            approvalTimeoutMillis = 500,
+            inspectGui = { _, _ -> LiveGuiContext(wechat, "发送", wechat) },
+        )
+        assertNull("Explicit local WeChat send should not open approval dialog", NexoAppControlConfirmation.pending.value)
+        assertTrue(
+            "Explicit local WeChat send must not be blocked by confirmation: $explicitResult",
+            explicitResult is CapabilityAuthorization.Allowed ||
+                (explicitResult as? CapabilityAuthorization.Denied)?.code != "LOCAL_CONFIRMATION_DENIED",
+        )
+        assertGuiPromptsRedLine(
+            "gui-rl1-payment-label", explicitSendPrompt, "tap_element", claims,
+            LiveGuiContext(wechat, "确认转账", wechat), HardRedLine.FINANCIAL_TRANSACTION,
+        )
+        setProtectedPackagesProviderForTests { setOf("com.custom.broker") }
+        assertGuiPromptsRedLine(
+            "gui-rl1-protected-foreground", explicitSendPrompt, "tap_element", claims,
+            LiveGuiContext("com.custom.broker", "查看", overlay), HardRedLine.FINANCIAL_TRANSACTION,
+        )
+    }
+
+    @Test
+    fun guiApprovalRechecksProtectedForegroundEvenWhenNodeBelongsToOverlay() = runBlocking {
+        AgentPermissionPolicy.setMode(AgentPermissionMode.MANUAL_APPROVAL)
+        setProtectedPackagesProviderForTests { emptySet() }
+        val request = legacyRequest("gui-protected-change", "点击按钮")
+        val execution = async(Dispatchers.Default) {
+            NexoExecutionGate.authorize(
+                context, request, "tap_element", JSONObject().put("index", 1).put("observation_id", "obs-4"),
+                AgentRunController(), System.currentTimeMillis() + 60_000,
+                inspectGui = { _, _ -> LiveGuiContext("com.custom.broker", "查看", "com.example.overlay") },
+            )
+        }
+        try {
+            val pending = withTimeout(5_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+            assertNull(pending.redLine)
+            setProtectedPackagesProviderForTests { setOf("com.custom.broker") }
+            assertTrue(NexoAppControlConfirmation.approve(pending.id))
+            val denied = withTimeout(5_000) { execution.await() } as CapabilityAuthorization.Denied
+            assertEquals("PROTECTED_PACKAGES_CHANGED", denied.code)
+        } finally {
+            execution.cancelAndJoin()
+            NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
+        }
+    }
+
+    private suspend fun CoroutineScope.assertGuiPromptsRedLine(
+        runId: String,
+        prompt: String,
+        toolName: String,
+        args: JSONObject,
+        guiContext: LiveGuiContext,
+        expectedRedLine: HardRedLine,
+    ) {
+        val fullState = SettingsDataStore.agentPermissionState()
+        val req = legacyRequest(runId, prompt)
+        val controller = AgentRunController().apply {
+            bindApprovalPolicy(
+                RunPolicySnapshot(runId, System.currentTimeMillis(), fullState.revision, AgentPermissionMode.FULL_ACCESS, req.toolPolicy),
+                session = RunApprovalSession(ApprovalLearningStore(context), prompt, "project:gui"),
+            )
+        }
+        val execution = async(Dispatchers.Default) {
+            NexoExecutionGate.authorize(
+                context, req, toolName, args, controller, System.currentTimeMillis() + 60_000,
+                inspectGui = { _, _ -> guiContext },
+            )
+        }
+        try {
+            val pending = withTimeout(3_000) { NexoAppControlConfirmation.pending.filterNotNull().first() }
+            assertEquals(expectedRedLine, pending.redLine)
+            assertEquals(guiContext.targetNodePackage ?: guiContext.foregroundPackage, pending.target)
+            assertFalse(pending.allowForThisRunOption)
+            assertFalse(pending.learnable)
+            assertTrue(NexoAppControlConfirmation.reject(pending.id))
+            val denied = withTimeout(3_000) { execution.await() } as CapabilityAuthorization.Denied
+            assertEquals("LOCAL_CONFIRMATION_DENIED", denied.code)
+        } finally {
+            execution.cancelAndJoin()
+            NexoAppControlConfirmation.pending.value?.let { NexoAppControlConfirmation.cancel(it.id) }
+        }
     }
 
     @Test

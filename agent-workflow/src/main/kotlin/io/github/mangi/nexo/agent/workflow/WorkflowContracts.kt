@@ -47,6 +47,7 @@ interface WorkflowToolReadOnlyPolicy {
 }
 
 interface WorkflowPolicyCoordinator {
+    val originalRequest: String
     fun instruction(): String
     suspend fun onGoalCreated(): JSONObject
     val finalNote: String? get() = null

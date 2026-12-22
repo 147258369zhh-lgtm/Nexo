@@ -9,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalTextToolProtocolTest {
+    @Test fun projectedHistoryIsIndependentAndReasoningDoesNotBecomeAnAction() {
+        val original = JSONArray().put(JSONObject().put("role", "user").put("content", "第一句"))
+            .put(JSONObject().put("role", "user").put("content", "第二句"))
+        val before = original.toString()
+        val (projected, _) = LocalTextToolProtocol.projectMessages(original, JSONArray(), 4096)
+        assertEquals(1, projected.length())
+        projected.getJSONObject(0).put("content", "替换")
+        assertEquals(before, original.toString())
+        val decoded = LocalTextToolProtocol.decode("A<think>一</think>B<thought>二</thought>C<think>三", emptySet())
+        assertEquals("ABC", decoded.visibleText)
+        assertEquals("一二三", decoded.reasoningText)
+    }
+
     @Test
     fun `projection publishes tools and hides marker fragments from streaming text`() {
         val source = JSONArray()
@@ -74,11 +87,11 @@ class LocalTextToolProtocolTest {
             }
             assertEquals("LOCAL_TOOL_PROTOCOL_UNSUPPORTED_LEGACY_FORMAT", failure.code)
         }
-        assertEquals("web_search", LocalTextToolProtocol.decode(fenced, setOf("web_search")).calls.single().name)
+        assertTrue(LocalTextToolProtocol.decode(fenced, setOf("web_search")).calls.isEmpty())
     }
 
     @Test
-    fun commonChatTemplateWrappersAndFencedJsonAreExecutable() {
+    fun commonChatTemplateWrapperIsExecutableAndFencedJsonRemainsVisible() {
         val wrapped = LocalTextToolProtocol.decode(
             "<function_call>{\"name\":\"web_search\",\"arguments\":{\"query\":\"Nexo\"}}</function_call>",
             setOf("web_search"),
@@ -89,9 +102,8 @@ class LocalTextToolProtocolTest {
             "我来查询。\n```json\n{\"name\":\"web_search\",\"arguments\":{\"query\":\"Android 17\"}}\n```",
             setOf("web_search"),
         )
-        assertEquals("我来查询。", fenced.visibleText)
-        assertEquals("web_search", fenced.calls.single().name)
-        assertEquals("Android 17", JSONObject(fenced.calls.single().argumentsJson).getString("query"))
+        assertTrue(fenced.visibleText.contains("Android 17"))
+        assertTrue(fenced.calls.isEmpty())
     }
 
     @Test
@@ -259,6 +271,31 @@ class LocalTextToolProtocolTest {
         assertEquals("user", projected.getJSONObject(0).getString("role"))
         assertEquals("assistant", projected.getJSONObject(1).getString("role"))
         assertEquals("user", projected.getJSONObject(2).getString("role"))
+    }
+
+    @Test
+    fun `reasoning and fenced examples cannot execute tool calls`() {
+        val call = "<nexo_tool_call>{\"name\":\"web_search\",\"arguments\":{}}</nexo_tool_call>"
+        val decoded = LocalTextToolProtocol.decode("A<think>$call</think>B\n```json\n$call\n```", setOf("web_search"))
+        assertEquals(call, decoded.reasoningText)
+        assertTrue(decoded.visibleText.startsWith("AB"))
+        assertTrue(decoded.visibleText.contains(call))
+        assertTrue(decoded.calls.isEmpty())
+        assertEquals(call, LocalTextToolProtocol.assistantMessage(decoded, "stop").getString("reasoning_content"))
+        val unfinished = LocalTextToolProtocol.decode("answer<thought>$call", setOf("web_search"))
+        assertEquals("answer", unfinished.visibleText)
+        assertEquals(call, unfinished.reasoningText)
+        assertTrue(unfinished.calls.isEmpty())
+    }
+
+    @Test
+    fun `bootstrap ignores explanations translations and permission questions`() {
+        val tools = JSONArray().put(tool("get_current_context", "时间"))
+            .put(tool("web_search", "搜索")).put(tool("launch_app", "应用"))
+        for (input in listOf("请翻译“现在几点”成英文", "请解释搜索引擎的工作原理，不需要联网", "如何打开应用通知权限")) {
+            val messages = JSONArray().put(JSONObject().put("role", "user").put("content", input))
+            assertEquals(input, null, LocalTextToolProtocol.bootstrapCall(messages, tools))
+        }
     }
 
     private fun tool(name: String, description: String): JSONObject = JSONObject()

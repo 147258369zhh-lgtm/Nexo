@@ -1,8 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
-import io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock
-import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
 import android.content.Context
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -16,12 +14,9 @@ import androidx.compose.foundation.layout.padding
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mangi.nexo.fork.projects.ProjectRepository
-import io.github.mangi.nexo.fork.projects.ProjectDevelopment
-import io.github.mangi.nexo.fork.projects.gitForConversation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,49 +47,48 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
 
+internal data class HomeConversationSelection(val conversationKey: String?, val decisionOwner: String?)
+
+internal fun homeConversationSelection(selected: State<String?>, meetingId: String?): HomeConversationSelection {
+    val id = selected.value?.takeIf(String::isNotBlank)
+    return HomeConversationSelection(id, id.takeIf { meetingId == null })
+}
+
 internal fun NavEntryBuilder.registerHomeDestination(
     controller: AgentRootController,
     agentState: AgentAppState,
-    activeMeetingRoom: MeetingRoomEntity?,
-    selectedChatId: String?,
-    chatCharacter: RoleplayChatUi?,
+    activeMeetingRoom: State<MeetingRoomEntity?>,
+    selectedChatId: State<String?>,
+    chatCharacter: State<RoleplayChatUi?>,
     exportLaunchers: AgentRootExportLaunchers,
     requestExecutionNotifications: () -> Unit,
     uiScope: CoroutineScope,
 ) {
     // 首页拥有自己的中央模式切换与右侧详情手势，导航返回滑动不能参与竞争。
-    entry<AppRoute.Home>() {
-        val transition = LocalNavTransitionScope.current
-        ReportNexoMotionBlock(transition?.isRunning == true)
+    nexoPageEntry<AppRoute.Home> {
         val context = LocalContext.current
         val insightMeetingRoomId = controller.activeMeetingRoomId.orEmpty()
-        val insightConversationId = selectedChatId.orEmpty()
+        // NavDisplay caches the registrar. Read the owner only inside the composed entry.
+        val selection = homeConversationSelection(selectedChatId, controller.activeMeetingRoomId)
+        val insightConversationId = selection.conversationKey.orEmpty()
         var insightArtifactPreview by remember(insightConversationId, insightMeetingRoomId) {
             mutableStateOf<String?>(null)
         }
         insightArtifactPreview?.let { id ->
             SubjectArtifactPreview(id) { insightArtifactPreview = null }
         }
-        val projects by remember(context) { ProjectRepository.projects(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
-        val bindings by remember(context) { ProjectRepository.conversationBindings(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
-        val projectId = bindings.firstOrNull { it.subjectId == insightConversationId }?.projectId
-        val project = projects.firstOrNull { it.id == projectId && it.archivedAt == null }
         val homeGestureAppearance = LocalAppearanceSettings.current.normalized()
         val homeModeSwipeEnabled = homeGestureAppearance.homeModeSwipeEnabled
-        var projectOpenRequest by remember(insightConversationId) { androidx.compose.runtime.mutableIntStateOf(0) }
         ConversationInsightsPaneScaffold(
             subjectKey = if (insightMeetingRoomId.isNotBlank()) "meeting:$insightMeetingRoomId" else "chat:$insightConversationId",
             enabled = controller.backStack.lastOrNull() == AppRoute.Home && !controller.conversationPaneOpen,
-            openRequest = projectOpenRequest,
             topDeadZoneFraction = if (homeModeSwipeEnabled) {
                 HomeSwipeGesturePolicy.LOWER_ZONE_START_FRACTION
             } else {
                 HomeSwipeGesturePolicy.INSIGHTS_NO_MODE_SWITCH_TOP_FRACTION
             },
             paneContent = { dismiss ->
-                if (project != null && insightMeetingRoomId.isBlank()) {
-                    ProjectWorkbenchHost(insightConversationId, project, agentState.modelPickerState.selectedModel?.id, dismiss) { insightArtifactPreview = it }
-                } else ConversationInsightsScreen(
+                ConversationInsightsScreen(
                     conversationId = insightConversationId,
                     meetingRoomId = insightMeetingRoomId,
                     onBack = dismiss,
@@ -187,12 +181,17 @@ internal fun NavEntryBuilder.registerHomeDestination(
                         }
                     },
             ) {
+                io.github.mangi.nexo.ui.components.ConversationDecisionProvider(
+                    selection.decisionOwner,
+                    visible = !controller.conversationPaneOpen && !insightPaneActive &&
+                        controller.backStack.lastOrNull() == AppRoute.Home,
+                ) {
                 AgentRootRoutedShell(
                     route = AppRoute.Home,
                     controller = controller,
                     agentState = agentState,
-                    activeMeetingRoom = activeMeetingRoom,
-                    chatCharacter = chatCharacter,
+                    activeMeetingRoom = activeMeetingRoom.value?.takeIf { it.id == controller.activeMeetingRoomId },
+                    chatCharacter = chatCharacter.value,
                     exportLaunchers = exportLaunchers,
                     uiScope = uiScope,
                     homeGesturesEnabled = !insightPaneActive,
@@ -214,26 +213,10 @@ internal fun NavEntryBuilder.registerHomeDestination(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Column(Modifier.fillMaxSize()) {
-                            if (project != null) {
-                                var summary by remember(insightConversationId, project.id) { mutableStateOf("读取中…") }
-                                LaunchedEffect(project.id, insightConversationId, agentState.homeState.isStreaming, insightPaneActive) {
-                                    if (!insightPaneActive && !agentState.homeState.isStreaming) {
-                                        summary = try {
-                                            val git = checkNotNull(ProjectRepository.gitForConversation(context, insightConversationId))
-                                            ProjectDevelopment.statusLabel(git.viewStatus().first)
-                                        } catch (cancelled: CancellationException) { throw cancelled }
-                                        catch (_: Exception) { "Git 待检查" }
-                                    }
-                                }
-                                NexoSingleLineText("${project.name} · $summary", Modifier.fillMaxWidth().height(28.dp)
-                                    .clickable { projectOpenRequest++ }.padding(horizontal = 12.dp), active = true,
-                                    style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.footnote1)
-                            }
                         AgentHomeScreen(
                             state = agentState.homeState,
                             modelPickerState = agentState.modelPickerState,
-                            conversationKey = selectedChatId,
+                            conversationKey = selection.conversationKey,
                             onNewConversation = controller::createConversation,
                             onOpenMcp = { controller.pushRoute(AppRoute.McpServers) },
                             onOpenTools = { controller.pushRoute(AppRoute.Tools) },
@@ -273,8 +256,8 @@ internal fun NavEntryBuilder.registerHomeDestination(
                                 insightPaneActive ||
                                 controller.backStack.lastOrNull() != AppRoute.Home,
                         )
-                        }
                     }
+                }
                 }
             }
         }

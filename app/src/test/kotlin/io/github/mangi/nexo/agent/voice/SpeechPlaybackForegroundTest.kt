@@ -1,11 +1,13 @@
 package io.github.mangi.nexo.agent.voice
 
 import android.app.Application
+import android.content.ComponentName
 import android.media.AudioManager
 import android.os.Looper
 import io.github.mangi.nexo.data.model.SpeechCredentials
 import io.github.mangi.nexo.data.model.SpeechSettings
 import io.github.mangi.nexo.data.model.TtsProvider
+import io.github.mangi.nexo.storage.NexoMetricsDatabase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +16,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -52,7 +55,21 @@ class SpeechPlaybackForegroundTest {
         },
     )
 
-    @After fun close() { playback.stop(); scope.cancel() }
+    @Before
+    fun isolateMetricsService() {
+        // Robolectric has no remote Room service and otherwise posts a null ComponentName.
+        shadowOf(context).declareComponentUnbindable(
+            ComponentName(context, "androidx.room.MultiInstanceInvalidationService"),
+        )
+    }
+
+    @After
+    fun close() {
+        playback.stop()
+        scope.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        NexoMetricsDatabase.closeForTests(context)
+    }
 
     private fun idleUntil(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 3_000_000_000

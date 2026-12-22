@@ -104,9 +104,8 @@ class StructuredMemoryTools<E : MemoryRetrievalEntry>(
 
     private val memoryRequest = Regex("记住|记下来|记一下|帮我记|记到|保存|留着|更正|改成|更新|以后|今后|下次|remember|save|record|correct|from now on|next time|update", RegexOption.IGNORE_CASE)
 
-    // Allow only a change of grammatical person and polite particles in response preferences.
     private fun groundedContent(turn: String, content: String): Boolean {
-        if (turn.contains(content)) return true
+        if (MemoryAutomaticExtractor.groundedSummary(content, turn)) return true
         fun preference(text: String) = text.trim().trimEnd('。', '！', '吧', '.')
             .removePrefix("用户希望").removePrefix("我希望").removePrefix("以后")
             .replace(Regex("^(答复|回复|回答)请"), "$1")
@@ -116,7 +115,6 @@ class StructuredMemoryTools<E : MemoryRetrievalEntry>(
     }
 
     private fun matchesHumanEvidence(quote: String, humanTurn: String): Boolean {
-        if (humanTurn.contains(quote)) return true
         val normQuote = normalizeEvidence(quote)
         if (normQuote.length < 2) return false
         return normalizeEvidence(humanTurn).contains(normQuote)

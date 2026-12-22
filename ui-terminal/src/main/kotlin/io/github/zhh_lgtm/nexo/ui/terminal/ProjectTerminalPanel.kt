@@ -1,6 +1,7 @@
 package io.github.zhh_lgtm.nexo.ui.terminal
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -19,6 +20,17 @@ fun ProjectTerminalPanel(output: String, cwd: String, busy: Boolean, error: Stri
     val colors = MiuixTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(8.dp)) {
         NexoSingleLineText(if (connected) cwd else if (error == null) "正在启动 Ubuntu…" else "Ubuntu 未连接", style = MiuixTheme.textStyles.footnote2)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("git status", "ls -la").forEach { quick ->
+                Text(quick, Modifier.clickable(enabled = connected && !busy) { onCommand(quick) }
+                    .heightIn(min = 44.dp).padding(10.dp),
+                    style = MiuixTheme.textStyles.footnote1, color = if (connected && !busy) colors.primary else colors.onSurfaceVariantSummary)
+            }
+            detectedPort?.let { found ->
+                Text("预览 $found", Modifier.clickable { onOpen(found) }.heightIn(min = 44.dp).padding(10.dp),
+                    style = MiuixTheme.textStyles.footnote1, color = colors.primary)
+            }
+        }
         error?.let { Text(it, color = colors.error) }
         Text(output, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 320.dp).verticalScroll(rememberScrollState()), style = MiuixTheme.textStyles.footnote2)
         BasicTextField(command, { command = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp),

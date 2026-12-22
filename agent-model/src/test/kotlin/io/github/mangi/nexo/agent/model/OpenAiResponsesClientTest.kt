@@ -87,6 +87,10 @@ class OpenAiResponsesClientTest {
             OpenAiResponsesClient.consume(it, { error("content type selects JSON") }, {},
                 { _, _ -> error("unexpected HTTP failure") }, jsonEvents::add)
         }
+        val mislabeled = response(200, "application/json", ": keepalive\n\ndata: $event\n\n").use {
+            OpenAiResponsesClient.consume(it, { true }, {}, { _, _ -> error("unexpected HTTP failure") }, {})
+        }
+        assertEquals(json.assistantMessage.toString(), mislabeled.assistantMessage.toString())
         assertEquals(json.assistantMessage.toString(), sse.assistantMessage.toString())
         assertEquals("Answer", sse.assistantMessage.getString("content"))
         assertEquals(AssistantStopReason.END_TURN, sse.stopReason)

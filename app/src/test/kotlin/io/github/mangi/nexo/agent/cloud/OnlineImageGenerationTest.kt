@@ -7,6 +7,11 @@ import io.github.mangi.nexo.data.repository.CatalogCredentials
 import io.github.mangi.nexo.data.repository.RemoteModelFetcher
 import io.github.mangi.nexo.data.repository.reconcileRemoteModels
 import java.util.Base64
+import io.github.zhh_lgtm.nexo.kernel.api.HostId
+import io.github.zhh_lgtm.nexo.kernel.api.RunId
+import io.github.zhh_lgtm.nexo.kernel.api.RunMode
+import io.github.zhh_lgtm.nexo.kernel.api.RunRequest
+import io.github.zhh_lgtm.nexo.kernel.api.RunSource
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -28,6 +33,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class, shadows = [CloudAtomicFileRenameShadow::class])
 class OnlineImageGenerationTest {
+    private fun mediaController() = AgentRunController().apply {
+        bindExecutionIdentity(RunRequest(RunId("run-${UUID.randomUUID()}"), RunSource.CHAT,
+            RunMode.CHAT, HostId("local")))
+    }
+
     @Test fun relayAliasUsesExplicitEditCapabilityDespiteChatOptions() {
         val alias = Model("image", "relay-image-alias", "Alias", outputModalities = listOf("image"),
             supportsImageEditing = true, customHeaders = listOf(io.github.mangi.nexo.data.model.CustomHeader("X-Chat-Only", "fixture")))
@@ -85,7 +95,7 @@ class OnlineImageGenerationTest {
         val provider = OpenAiCompatibleProviderSetting(id = "configured", name = "OpenAI", baseUrl = "https://api.openai.com/v1",
             sourceType = ProviderSourceTypes.OPENAI, apiKey = "fixture", models = listOf(image))
         val config = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true), CloudToolsCredentials(), listOf(provider))
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> error("No output") }, "no-fallback-${UUID.randomUUID()}")
         val result = CloudMediaTools.executeConfigured(context, JSONObject().put("operation", "image_generate")
             .put("provider_id", "missing").put("prompt", "tree").put("request_id", "request-${UUID.randomUUID()}"), config)
@@ -94,7 +104,7 @@ class OnlineImageGenerationTest {
 
     @Test fun unknownExplicitModelNeverFallsBackToAnotherPaidRoute() = runBlocking {
         val runtime = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true), CloudToolsCredentials())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> error("No output") }, "no-fallback-${UUID.randomUUID()}")
         val result = CloudMediaTools.executeConfigured(context, JSONObject().put("operation", "image_generate")
             .put("model", "missing-image").put("prompt", "tree").put("request_id", "request-${UUID.randomUUID()}"), runtime)
@@ -109,7 +119,7 @@ class OnlineImageGenerationTest {
         val runtime = CloudToolsRuntimeConfig(CloudToolsSettings(enabled = true, onlineImage = online),
             CloudToolsCredentials(onlineImageApiKey = "legacy-key"), listOf(provider))
         assertEquals("cloud_configuration_invalid", CloudToolAvailability.unavailableCode("cloud_media", "image_generate", runtime))
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> error("No output") }, "no-fallback-${UUID.randomUUID()}")
         val result = CloudMediaTools.executeConfigured(context, JSONObject().put("operation", "image_generate")
             .put("prompt", "tree").put("request_id", "request-${UUID.randomUUID()}"), runtime)
@@ -175,7 +185,7 @@ class OnlineImageGenerationTest {
         assertEquals("chat-vision", imported.single { it.isChatModel() }.modelId)
         val withModels = provider.copy(models = imported)
         val before = CloudToolsRuntimeConfig(CloudToolsSettings(), CloudToolsCredentials(), listOf(withModels))
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { name, mime, bytes ->
                 assertTrue(name.endsWith(".png"))
                 assertEquals("image/png", mime)
@@ -213,7 +223,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> JSONObject().put("ok", true).put("artifact_id", "manual-image") }, "manual-${UUID.randomUUID()}")
         val result = CloudMediaTools.executeConfigured(context, JSONObject().put("operation", "image_generate")
             .put("provider_id", "custom").put("model", "custom-image").put("prompt", "tree")
@@ -250,7 +260,7 @@ class OnlineImageGenerationTest {
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
                     .body(body.toResponseBody("application/json".toMediaType())).build()
             }.build())
-            val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+            val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
                 { _, mime, bytes -> saves.incrementAndGet(); assertEquals("image/png", mime); assertArrayEquals(png, bytes)
                     JSONObject().put("ok", true).put("artifact_id", "gemini-artifact") }, "gemini-${UUID.randomUUID()}")
             val result = CloudMediaTools.executeConfigured(context, JSONObject().put("operation", "image_generate")
@@ -285,7 +295,7 @@ class OnlineImageGenerationTest {
                 .body(body.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
         val saves = AtomicInteger()
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, mime, bytes -> saves.incrementAndGet(); assertEquals("image/png", mime); assertArrayEquals(png, bytes)
                 JSONObject().put("ok", true).put("artifact_id", "vertex-artifact") }, "vertex-${UUID.randomUUID()}")
         val args = JSONObject().put("operation", "image_generate").put("prompt", "tree")
@@ -315,7 +325,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> JSONObject().put("ok", true).put("artifact_id", "grok-image-receipt") }, "xai-${UUID.randomUUID()}")
         val args = JSONObject().put("operation", "image_generate").put("provider_id", "xai").put("model", "grok-image")
             .put("prompt", "tree").put("size", "auto").put("request_id", "request-${UUID.randomUUID()}")
@@ -378,7 +388,7 @@ class OnlineImageGenerationTest {
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                     .body(png.toResponseBody("image/png".toMediaType())).build()
             }.build())
-            val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+            val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
                 { _, _, _ -> JSONObject().put("artifact_id", "image-result") }, "fixture-${UUID.randomUUID()}")
             val args = JSONObject().put("operation", "image_generate").put("request_id", "request-fixture-generation")
                 .put("provider_id", backend).put("model", model.modelId).put("prompt", "a tree").put("size", "1024*1024")
@@ -401,7 +411,7 @@ class OnlineImageGenerationTest {
             if (reference != "authorized-artifact") throw CloudApiException("cloud_input_unreadable")
             return CloudInputFile("image.png", "image/png", png.size.toLong()) { png.inputStream() }
         }
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), ::input,
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), ::input,
             { _, _, _ -> JSONObject().put("artifact_id", "edited-image") }, "edit-${UUID.randomUUID()}")
         var posts = 0
         val transport = CloudApiTransport(OkHttpClient.Builder().addInterceptor { chain ->
@@ -464,7 +474,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { reference ->
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { reference ->
             if (reference != "admitted") throw CloudApiException("cloud_input_unreadable")
             CloudInputFile("image.png", "image/png", png.size.toLong()) { png.inputStream() }
         }, { _, mime, bytes ->
@@ -542,7 +552,7 @@ class OnlineImageGenerationTest {
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                     .body(png.toResponseBody("image/png".toMediaType())).build()
             }.build())
-            val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { reference ->
+            val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { reference ->
                 if (reference != "admitted") throw CloudApiException("cloud_input_unreadable")
                 CloudInputFile("image.png", "image/png", png.size.toLong()) { png.inputStream() }
             }, { _, _, _ -> JSONObject().put("artifact_id", "edit-result") }, "fixture-${UUID.randomUUID()}")
@@ -591,7 +601,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(),
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(),
             { error("No input") }, { _, mime, bytes ->
                 saves.incrementAndGet(); assertEquals("image/png", mime); assertArrayEquals(png, bytes)
                 JSONObject().put("ok", true).put("artifact_id", "fixture-artifact").put("mime_type", mime)
@@ -612,7 +622,7 @@ class OnlineImageGenerationTest {
         val transport = CloudApiTransport(OkHttpClient.Builder().addInterceptor {
             calls.incrementAndGet(); throw java.io.IOException("fixture timeout")
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> error("No output") }, "unknown-image-${UUID.randomUUID()}")
         val args = JSONObject().put("operation", "image_generate").put("prompt", "a tree").put("request_id", "request-${UUID.randomUUID()}")
         assertTrue(CloudMediaTools.executeConfigured(context, args, config, transport).getBoolean("outcome_unknown"))
@@ -627,7 +637,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body("{}".toResponseBody("text/html".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> error("No output") }, "content-type-${UUID.randomUUID()}")
         val args = JSONObject().put("operation", "image_generate").put("prompt", "a tree").put("request_id", "request-${UUID.randomUUID()}")
         assertEquals("invalid_json_content_type", CloudMediaTools.executeConfigured(context, args, config, transport).getString("error"))
@@ -658,7 +668,7 @@ class OnlineImageGenerationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
                 .body(json.toString().toResponseBody("application/json".toMediaType())).build()
         }.build())
-        val context = CloudToolContext(RuntimeEnvironment.getApplication(), AgentRunController(), { error("No input") },
+        val context = CloudToolContext(RuntimeEnvironment.getApplication(), mediaController(), { error("No input") },
             { _, _, _ -> JSONObject().put("ok", true).put("artifact_id", "generated") }, "binding-${UUID.randomUUID()}")
         fun args() = JSONObject().put("operation", "image_generate").put("prompt", "tree").put("request_id", "req-${UUID.randomUUID()}")
         assertTrue(CloudMediaTools.executeConfigured(context, args(), runtime, transport).optBoolean("ok"))

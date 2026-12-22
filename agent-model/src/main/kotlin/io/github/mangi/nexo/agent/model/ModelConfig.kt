@@ -10,6 +10,7 @@ import io.github.mangi.nexo.data.model.ProviderTypes
 import io.github.mangi.nexo.data.model.ReasoningEffort
 import io.github.mangi.nexo.data.model.isDedicatedOpenAiImageModel
 import io.github.mangi.nexo.data.provider.GeminiModelCapabilities
+import io.github.mangi.nexo.data.provider.PublicModelChannels
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -111,7 +112,16 @@ data class ModelConfig(
     override val knownContextWindow: Int?
         get() = contextWindow?.takeIf { it > 0 }
 
-    fun validate() = ModelConfigurationValidator.validate(this)
+    fun validate() {
+        if (PublicModelChannels.isPublic(providerId)) {
+            val preset = PublicModelChannels.preset(providerId)
+            require(providerType == ProviderTypes.OPENAI_COMPATIBLE && openAiEndpointMode == preset.endpointMode &&
+                baseUrl == preset.baseUrl && apiKey == preset.apiKey && authMode == preset.authMode &&
+                !allowInsecureHttp && customHeaders.isEmpty() && customBody.isEmpty() && extraBodyJson.isBlank()
+            ) { "公共渠道仅允许使用预设地址、认证和请求参数" }
+        }
+        ModelConfigurationValidator.validate(this)
+    }
 
     companion object {
         private val embeddedTextProviders = setOf(

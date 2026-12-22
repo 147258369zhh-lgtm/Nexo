@@ -30,6 +30,7 @@ object ModelRequestRetry {
         onProviderEvent: (Int, ProviderEvent) -> Unit,
         discardAttemptReasoning: () -> Unit,
         reserveRetry: () -> Unit = {},
+        thinkingRecovery: Boolean = false,
         completeAttempt: suspend (AttemptOptions, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): Result {
         var round = initialRound
@@ -45,6 +46,7 @@ object ModelRequestRetry {
             var explicitlyFiltered = false
             var transportRequests = 0
             var httpCode: Int? = null
+            var observedThinking = false
             try {
                 val options = AttemptOptions(adaptiveThinking, replayedEmpty, { round }) {
                     throwIfCancelled()
@@ -60,6 +62,11 @@ object ModelRequestRetry {
                     onRoundStarted(++round)
                 }
                 val response = completeAttempt(options) { event ->
+                    if (event == ProviderEvent.RequestStarted) observedThinking = false
+                    if ((event is ProviderEvent.BlockDelta && event.kind == AssistantBlockKind.THINKING && event.delta.isNotBlank()) ||
+                        (event is ProviderEvent.BlockEnd && event.kind == AssistantBlockKind.THINKING && event.content.isNotBlank()) ||
+                        (event is ProviderEvent.Usage && (event.usage.reasoningTokens ?: 0) > 0)
+                    ) observedThinking = true
                     if (event is ProviderEvent.HostedToolStarted || event is ProviderEvent.HostedToolFinished) {
                         hostedToolStarted = true
                     }
@@ -90,7 +97,8 @@ object ModelRequestRetry {
                     }
                 }
                 if (httpCode == 200 && useRelayEmptyCompletionHandling() &&
-                    RelayEmptyCompletion.isEmpty(response)
+                    RelayEmptyCompletion.isEmpty(response) &&
+                    !RelayEmptyCompletion.deferToThinkingRecovery(purpose, response, thinkingRecovery, observedThinking)
                 ) {
                     throw AgentModelFailure(
                         "MODEL_EMPTY_RESPONSE",

@@ -15,12 +15,30 @@ import java.nio.file.Files
 internal object ProjectGitAccounts {
     private const val STORE = "project_github_vault_bindings"
 
+    fun currentId(context: Context, projectId: String): String? =
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(projectId, null)
+            ?.split('\n', limit = 2)?.getOrNull(1)
+
+    fun isCurrent(context: Context, projectId: String, id: String, revision: String): Boolean =
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(projectId, null) == "$revision\n$id"
+
+    fun available(context: Context, vault: CredentialVaultRepository = CredentialVaultRepository(context)) =
+        vault.findByHost("github.com").filter { entry ->
+            entry.host == "github.com" && entry.kind == io.github.mangi.nexo.data.repository.CredentialVaultKind.API_TOKEN &&
+                runCatching {
+                    val revision = vault.revision(entry.id) ?: return@runCatching false
+                    vault.resolveRequestHeadersForUrl("https://github.com", entry.id, revision)
+                        .entries.singleOrNull { it.key.equals("Authorization", true) }?.value
+                        ?.let { it.startsWith("Bearer ", true) && it.length > 7 } == true
+                }.getOrDefault(false)
+        }
+
     fun bind(context: Context, projectId: String, entryId: String?, vault: CredentialVaultRepository = CredentialVaultRepository(context)) {
         val edit = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
         if (entryId == null) {
             edit.remove(projectId)
         } else {
-            require(vault.findById(entryId)?.host == "github.com") { "GITHUB_CREDENTIAL_REQUIRED" }
+            require(vault.findById(entryId)?.let { it.host == "github.com" && it.kind == io.github.mangi.nexo.data.repository.CredentialVaultKind.API_TOKEN } == true) { "GITHUB_CREDENTIAL_REQUIRED" }
             val revision = requireNotNull(vault.revision(entryId))
             val headers = vault.resolveRequestHeadersForUrl("https://github.com", entryId, revision)
             val authorization = headers.entries.singleOrNull { it.key.equals("Authorization", true) }?.value
@@ -56,7 +74,12 @@ internal fun runProjectGit(context: Context, workspace: ProjectWorkspace, enable
             isolateFromHostStorage = true, requireRootless = true, timeoutMs = 120_000L, maxOutputBytes = 96 * 1024,
         ))
         ProjectCommandResult(if (result.timedOut) 124 else result.exitCode, result.stdout, result.stderr)
-    }, { ProjectGitAccounts.token(context, workspace.binding.projectId) }, enabled)
+    }, { ProjectGitAccounts.token(context, workspace.binding.projectId) }, enabled,
+        identity = { GitHubLoginService(context).identity(workspace.binding.projectId) },
+        pullRequestFallback = { origin, branch, title, body, token ->
+            GitHubLoginService(context).createPullRequest(origin, branch, title, body, token)
+        },
+    )
 }
 
 internal fun projectGitCommand(command: ProjectCommand, host: String): List<String> {
@@ -70,10 +93,21 @@ internal fun projectGitCommand(command: ProjectCommand, host: String): List<Stri
     require(!Files.isSymbolicLink(git.toPath()) && !Files.isSymbolicLink(config.toPath()))
     if (git.exists()) {
         require(config.isFile && config.length() in 1..65536 && File(git, "commondir").exists().not())
+        var userSection = false
         config.forEachLine { raw ->
             val line = raw.trim().lowercase()
-            require(line.isEmpty() || line.startsWith('#') || line in setOf("[core]", "[remote \"origin\"]") ||
-                line.matches(Regex("""\[branch "[a-z0-9._/-]+"\]""")) ||
+            if (line.isEmpty() || line.startsWith('#')) return@forEachLine
+            if (line.startsWith('[')) {
+                userSection = line == "[user]"
+                require(userSection || line in setOf("[core]", "[remote \"origin\"]") ||
+                    line.matches(Regex("""\[branch "[a-z0-9._/-]+"\]""")))
+                return@forEachLine
+            }
+            if (userSection) {
+                require(line.matches(Regex("""(name|email)\s*=\s*[^\\]+""")) && '\u0000' !in line)
+                return@forEachLine
+            }
+            require(
                 line.matches(Regex("""(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|remote|merge|fetch)\s*=\s*[^\\]+""")) ||
                 line.matches(Regex("""url\s*=\s*https://github[.]com/[a-z0-9_.-]+/[a-z0-9_.-]+""")))
         }

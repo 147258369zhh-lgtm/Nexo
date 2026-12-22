@@ -5,6 +5,11 @@ import io.github.mangi.nexo.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.nexo.agent.terminal.TerminalEnvironment
 import io.github.mangi.nexo.agent.terminal.shellQuote
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
 
 /**
  * 生成并部署 Ubuntu 内的 `/usr/local/bin/nexo` POSIX 包装脚本。
@@ -13,7 +18,12 @@ import java.io.File
  */
 object NexoCliScriptDeployer {
     const val GUEST_CLI_PATH: String = "/usr/local/bin/nexo"
-    const val SCRIPT_VERSION: String = "5"
+    const val SCRIPT_VERSION: String = "7"
+    // Exact POSIX payload bundled in 2026122104. Never identify a managed file by its comment alone.
+    private const val STOCK_V5_BYTES = 12_987L
+    private const val STOCK_V5_SHA256 = "e6ed64e21683bb33c4df278c6b74ae181408222f2fff44b28c7000dcba9cca8c"
+    private const val STOCK_V6_BYTES = 16_219L
+    private const val STOCK_V6_SHA256 = "a47767cf103ceea1ad30146a32bbbc38a83a899c4864c2f6f8a5cbc0378a2fe2"
     private const val VERSION_TAG: String = "# nexo-cli-version=$SCRIPT_VERSION"
 
     fun renderPosixScript(): String = """
@@ -63,6 +73,7 @@ examples:
   nexo schedule list [--active-only]
   nexo browser inspect | open | tabs | click | type | scroll | screenshot | readable | text | console | network | wait | close
   nexo artifact list | get | route | register
+  nexo notify list [--query q] [--limit 20]
   nexo notify <title> <body>
   nexo plugin list | reload | inspect | audit | invoke
   nexo app list [query] | launch <package_or_query>
@@ -81,6 +92,7 @@ if [ -z "${'$'}{NEXO_CLI_URL:-}" ] || [ -z "${'$'}{NEXO_CLI_TOKEN:-}" ]; then
 fi
 
 if command -v python3 >/dev/null 2>&1; then
+  exec 3<&0
   exec python3 - "${'$'}@" <<'NEXO_CLI_PY'
 import json
 import os
@@ -116,6 +128,9 @@ positional = []
 json_output = True
 
 NO_ACTION_NS = {"capabilities", "notify", "embed", "share"}
+BOOLEAN_FLAGS = {"local", "cloud", "intent", "active-only", "active_only", "ready-only", "ready_only",
+                 "trusted", "submit", "annotate", "full-page", "full_page", "errors-only", "errors_only",
+                 "include-bodies", "include_bodies", "include-archived", "include_archived"}
 KNOWN_ACTIONS = {
     "llm": {"complete", "models"},
     "embed": {"text", "compute"},
@@ -164,6 +179,9 @@ while i < len(rest):
             k, v = key.split("=", 1)
             kv[k] = v
             i += 1
+        elif key in BOOLEAN_FLAGS:
+            kv[key] = "true"
+            i += 1
         elif i + 1 < len(rest) and not (rest[i + 1].startswith("--") and len(rest[i + 1]) > 2):
             kv[key] = rest[i + 1]
             i += 2
@@ -177,6 +195,9 @@ while i < len(rest):
             positional.append(tok)
         else:
             action = cand
+        i += 1
+    elif action is None and namespace == "notify" and tok.strip().lower() == "list":
+        action = "list"
         i += 1
     elif action is None and namespace == "embed" and tok.strip().lower() in KNOWN_ACTIONS["embed"]:
         action = tok.strip().lower()
@@ -226,10 +247,14 @@ wants_stdin = "-" in positional or (
     and not positional
     and not any(k in kv for k in ("prompt", "text", "content", "file", "path"))
 )
-if wants_stdin and not sys.stdin.isatty():
-    piped = sys.stdin.read(1572864)
+if wants_stdin and not os.isatty(3):
+    with os.fdopen(3, "rb") as original_stdin:
+        piped = original_stdin.read(1572865)
+    if len(piped) > 1572864:
+        print(json.dumps({"ok": False, "exit_code": 1, "error_code": "CLI_STDIN_TOO_LARGE", "message": "stdin exceeds 1572864 bytes"}))
+        sys.exit(1)
     if piped:
-        kv["stdin"] = piped
+        kv["stdin"] = piped.decode("utf-8", errors="replace")
     positional = [p for p in positional if p != "-"]
 
 default_timeout = 30
@@ -294,10 +319,18 @@ if ! command -v curl >/dev/null 2>&1; then
 fi
 
 nexo_json_escape() {
-  printf '%s' "${'$'}1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '
+  printf '%s' "${'$'}1" | LC_ALL=C od -An -v -tu1 | LC_ALL=C awk '{
+    for (i = 1; i <= NF; i++) {
+      n = ${'$'}i + 0
+      if (n == 34) printf "%c%c", 92, 34
+      else if (n == 92) printf "%c%c", 92, 92
+      else if (n < 32) printf "%c%c%04x", 92, 117, n
+      else printf "%c", n
+    }
+  }'
 }
 
-nexo_timeout=""
+nexo_timeout="${'$'}{NEXO_CLI_TIMEOUT:-}"
 if [ "${'$'}{1:-}" = "--timeout" ] && [ "${'$'}#" -ge 2 ]; then
   nexo_timeout="${'$'}2"
   shift 2
@@ -311,9 +344,13 @@ shift
 nexo_act=""
 nexo_kv=""
 nexo_pos=""
+nexo_json_output=true
+nexo_stdin_requested=false
+nexo_has_input_arg=false
 while [ "${'$'}#" -gt 0 ]; do
   case "${'$'}1" in
-    --json|--text) shift ;;
+    --json) nexo_json_output=true; shift ;;
+    --text) nexo_json_output=false; shift ;;
     --timeout)
       if [ "${'$'}#" -ge 2 ]; then nexo_timeout="${'$'}2"; shift 2; else shift; fi
       ;;
@@ -321,16 +358,28 @@ while [ "${'$'}#" -gt 0 ]; do
       nexo_timeout="${'$'}{1#--timeout=}"
       shift
       ;;
+    --local|--cloud|--intent|--active-only|--active_only|--ready-only|--ready_only|--trusted|--submit|--annotate|--full-page|--full_page|--errors-only|--errors_only|--include-bodies|--include_bodies|--include-archived|--include_archived)
+      nexo_k=${'$'}{1#--}
+      [ -z "${'$'}nexo_kv" ] || nexo_kv="${'$'}nexo_kv,"
+      nexo_kv="${'$'}nexo_kv\"$(nexo_json_escape "${'$'}nexo_k")\":\"true\""
+      shift
+      ;;
+    -)
+      nexo_stdin_requested=true
+      shift
+      ;;
     --*=*)
       nexo_k=${'$'}{1#--}
       nexo_v=${'$'}{nexo_k#*=}
       nexo_k=${'$'}{nexo_k%%=*}
+      case "${'$'}nexo_k" in prompt|text|content|file|path) nexo_has_input_arg=true ;; esac
       [ -z "${'$'}nexo_kv" ] || nexo_kv="${'$'}nexo_kv,"
       nexo_kv="${'$'}nexo_kv\"$(nexo_json_escape "${'$'}nexo_k")\":\"$(nexo_json_escape "${'$'}nexo_v")\""
       shift
       ;;
     --*)
       nexo_k=${'$'}{1#--}
+      case "${'$'}nexo_k" in prompt|text|content|file|path) nexo_has_input_arg=true ;; esac
       shift
       if [ "${'$'}#" -gt 0 ]; then
         case "${'$'}1" in
@@ -344,6 +393,10 @@ while [ "${'$'}#" -gt 0 ]; do
       nexo_kv="${'$'}nexo_kv\"$(nexo_json_escape "${'$'}nexo_k")\":\"$(nexo_json_escape "${'$'}nexo_v")\""
       ;;
     *)
+      case "${'$'}nexo_ns:${'$'}nexo_act:${'$'}1" in
+        llm::complete|llm::models|embed::text|embed::compute|notify::list) nexo_act="${'$'}1"; shift; continue ;;
+        llm::*) nexo_act=complete ;;
+      esac
       if [ -z "${'$'}nexo_act" ] && [ "${'$'}nexo_ns" != "capabilities" ] && [ "${'$'}nexo_ns" != "notify" ] && [ "${'$'}nexo_ns" != "embed" ] && [ "${'$'}nexo_ns" != "share" ]; then
         nexo_act="${'$'}1"
       else
@@ -372,6 +425,23 @@ if [ -z "${'$'}nexo_act" ]; then
   esac
 fi
 
+nexo_tmp_dir=$(mktemp -d "${'$'}{TMPDIR:-/tmp}/nexo-cli.XXXXXX") || exit 1
+trap 'rm -rf "${'$'}nexo_tmp_dir"' EXIT HUP INT TERM
+nexo_tmp_hdr="${'$'}nexo_tmp_dir/headers"
+nexo_tmp_out="${'$'}nexo_tmp_dir/output"
+nexo_tmp_body="${'$'}nexo_tmp_dir/body"
+nexo_tmp_stdin="${'$'}nexo_tmp_dir/stdin"
+if [ "${'$'}nexo_stdin_requested" = true ] || { [ -z "${'$'}nexo_pos" ] && [ "${'$'}nexo_has_input_arg" = false ] && case "${'$'}nexo_ns:${'$'}nexo_act" in llm:complete|embed:text|embed:compute|clipboard:set|memory:append|share:send|note:create|workflow:note-append) true ;; *) false ;; esac; }; then
+  if [ ! -t 0 ]; then
+    head -c 1572865 > "${'$'}nexo_tmp_stdin" || exit 1
+    nexo_size=$(wc -c < "${'$'}nexo_tmp_stdin")
+    if [ "${'$'}nexo_size" -gt 1572864 ]; then
+      printf '{"ok":false,"exit_code":1,"error_code":"CLI_STDIN_TOO_LARGE","message":"stdin exceeds 1572864 bytes"}\n'
+      exit 1
+    fi
+  fi
+fi
+
 case "${'$'}nexo_timeout" in
   ''|*[!0-9]*)
     case "${'$'}nexo_ns" in
@@ -381,32 +451,82 @@ case "${'$'}nexo_timeout" in
     esac
     ;;
 esac
+nexo_timeout=$(printf '%s' "${'$'}nexo_timeout" | awk '{ n = ${'$'}0 + 0; if (n < 1) n = 1; if (n > 600) n = 600; printf "%.0f", n }')
 
-nexo_body="{\"namespace\":\"$(nexo_json_escape "${'$'}nexo_ns")\",\"action\":\"$(nexo_json_escape "${'$'}nexo_act")\",\"args\":{${'$'}nexo_kv},\"positional\":[${'$'}nexo_pos],\"json_output\":true,\"timeout_sec\":${'$'}nexo_timeout}"
-nexo_tmp_hdr=$(mktemp /tmp/nexo-cli-hdr.XXXXXX)
-nexo_tmp_out=$(mktemp /tmp/nexo-cli-out.XXXXXX)
-trap 'rm -f "${'$'}nexo_tmp_hdr" "${'$'}nexo_tmp_out"' EXIT
+printf '{"namespace":"%s","action":"%s","args":{%s' "$(nexo_json_escape "${'$'}nexo_ns")" "$(nexo_json_escape "${'$'}nexo_act")" "${'$'}nexo_kv" > "${'$'}nexo_tmp_body"
+if [ -s "${'$'}nexo_tmp_stdin" ]; then
+  [ -z "${'$'}nexo_kv" ] || printf ',' >> "${'$'}nexo_tmp_body"
+  printf '"stdin":"' >> "${'$'}nexo_tmp_body"
+  LC_ALL=C od -An -v -tu1 "${'$'}nexo_tmp_stdin" | LC_ALL=C awk '{
+    for (i = 1; i <= NF; i++) {
+      n = ${'$'}i + 0
+      if (n == 34) printf "%c%c", 92, 34
+      else if (n == 92) printf "%c%c", 92, 92
+      else if (n < 32) printf "%c%c%04x", 92, 117, n
+      else printf "%c", n
+    }
+  }' >> "${'$'}nexo_tmp_body"
+  printf '"' >> "${'$'}nexo_tmp_body"
+fi
+printf '},"positional":[%s],"json_output":%s,"timeout_sec":%s}' "${'$'}nexo_pos" "${'$'}nexo_json_output" "${'$'}nexo_timeout" >> "${'$'}nexo_tmp_body"
 printf 'Authorization: Bearer %s\n' "${'$'}NEXO_CLI_TOKEN" | curl -sS --max-time "$((nexo_timeout + 5))" -D "${'$'}nexo_tmp_hdr" -o "${'$'}nexo_tmp_out" \
   -H "Content-Type: application/json" \
   -H @- \
   -H "X-Nexo-Timeout-Sec: ${'$'}nexo_timeout" \
-  -X POST --data "${'$'}nexo_body" "${'$'}{NEXO_CLI_URL%/}/v1/invoke" || {
+  -X POST --data-binary "@${'$'}nexo_tmp_body" "${'$'}{NEXO_CLI_URL%/}/v1/invoke" || {
     printf '{"ok":false,"exit_code":1,"error_code":"CLI_BRIDGE_IO","message":"curl request failed"}\n'
     exit 1
   }
 cat "${'$'}nexo_tmp_out"
 printf '\n'
-nexo_code=$(awk 'BEGIN{IGNORECASE=1} /^X-Nexo-Exit-Code:/ {gsub("\r",""); print $2; exit}' "${'$'}nexo_tmp_hdr")
+nexo_code=$(awk 'tolower($1) == "x-nexo-exit-code:" {gsub("\r",""); print $2; exit}' "${'$'}nexo_tmp_hdr")
 case "${'$'}nexo_code" in
   ''|*[!0-9]*) exit 1 ;;
   *) exit "${'$'}nexo_code" ;;
 esac
 """.trimIndent() + "\n"
 
+    /** Upgrade only the previous stock script. No root fallback, writes to custom files, or partial copies. */
+    @Synchronized
+    internal fun upgradeBundledScript(rootfs: File): Boolean = runCatching {
+        val target = File(rootfs, GUEST_CLI_PATH.removePrefix("/")).absoluteFile
+        if (target.length() != STOCK_V5_BYTES && target.length() != STOCK_V6_BYTES) return false
+        val bin = requireNotNull(target.parentFile)
+        if (target.canonicalFile != target || !isStockScript(target)) return false
+        val tmp = File.createTempFile(".nexo-cli-", ".tmp", bin)
+        try {
+            tmp.writeText(renderPosixScript())
+            if (!tmp.setReadable(true, false) || !tmp.setExecutable(true, false)) return false
+            if (target.canonicalFile != target || !isStockScript(target)) return false
+            Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            true
+        } finally {
+            tmp.delete()
+        }
+    }.getOrDefault(false)
+
+    private fun isStockScript(target: File): Boolean {
+        val path = target.toPath()
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) return false
+        val size = Files.size(path)
+        if (size != STOCK_V5_BYTES && size != STOCK_V6_BYTES) return false
+        val bytes = ByteArray(size.toInt())
+        java.io.DataInputStream(Files.newInputStream(path, NOFOLLOW_LINKS)).use {
+            it.readFully(bytes)
+            if (it.read() != -1) return false
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) } in setOf(STOCK_V5_SHA256, STOCK_V6_SHA256)
+    }
+
     fun isUpToDate(rootfs: File): Boolean {
         val target = File(rootfs, GUEST_CLI_PATH.removePrefix("/"))
         if (!target.isFile) return false
-        return runCatching { target.readText().contains(VERSION_TAG) }.getOrDefault(false)
+        return runCatching {
+            target.length() <= 128 * 1024 && target.bufferedReader().use {
+                it.readLine() == "#!/bin/sh" && it.readLine() == VERSION_TAG
+            }
+        }.getOrDefault(false)
     }
 
     fun deployDirectly(rootfs: File): Boolean = runCatching {

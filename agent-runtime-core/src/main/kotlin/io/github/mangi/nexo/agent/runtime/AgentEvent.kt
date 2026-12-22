@@ -38,6 +38,7 @@ sealed interface AgentEvent {
         val tokensAfter: Int? = null,
         val reasonCode: String = "",
         val summary: String = "",
+        val diagnosticCode: String = "",
     ) : AgentEvent {
         val displayMessage: String get() = when (phase) {
             PHASE_STARTED -> RUNNING_DETAIL
@@ -51,7 +52,7 @@ sealed interface AgentEvent {
             else -> "上下文压缩失败，原始上下文已保留。"
         }
         override fun toLogLine(): String =
-            "context_compaction phase=${phase.toSafeLogToken()}, before=$tokensBefore, after=$tokensAfter, code=${reasonCode.toSafeLogToken()}"
+            "context_compaction phase=${phase.toSafeLogToken()}, before=$tokensBefore, after=$tokensAfter, code=${reasonCode.toSafeLogToken()}, diagnostic=${diagnosticCode.toSafeLogToken()}"
 
         override fun toString(): String = toLogLine()
 
@@ -197,7 +198,8 @@ sealed interface AgentEvent {
 
     data class UsageReceived(
         val round: Int,
-        val usage: AgentTokenUsage
+        val usage: AgentTokenUsage,
+        val generationTokensPerSecond: Double? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "usage_received round=$round, ctx=${usage.contextTokens}, in=${usage.inputTokens}, out=${usage.outputTokens}, reasoning=${usage.reasoningTokens}, cache=${usage.cachedTokens}"

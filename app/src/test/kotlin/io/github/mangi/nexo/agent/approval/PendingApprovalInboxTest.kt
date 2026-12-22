@@ -30,6 +30,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import io.github.mangi.nexo.application.approval.ApprovalRunOwner
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -39,6 +40,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class PendingApprovalInboxTest {
+    @Test fun nestedResumesAndChildApprovalsFollowParentWithoutLeakingOtherSessions() = runBlocking {
+        val owner = io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalSessionId("A")
+        val other = io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalSessionId("B")
+        val canonical = io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalRunId("非标准").value
+        val records = mapOf(
+            canonical to ApprovalRunOwner(owner),
+            "child" to ApprovalRunOwner(other, "非标准-resume-1-resume-2"),
+            "child-resume-foreign" to ApprovalRunOwner(other),
+            "loop" to ApprovalRunOwner(null, "loop"),
+        )
+        val items = listOf("child", "非标准", "child-resume-1", "child-resume-foreign", "loop").map { pending(it, it) }
+        val actual = io.github.mangi.nexo.application.approval.ownedApprovals(items, "A") { records[it] }
+        assertEquals(items.take(3), actual)
+    }
+
+    @Test fun approvalIndexSharesLookupsAndRetainsParentAndResumeOwnership() = runBlocking {
+        val owner = io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalSessionId("A")
+        val other = io.github.mangi.nexo.agent.runtime.NexoRunMapper.canonicalSessionId("B")
+        val records = mapOf(
+            "root" to ApprovalRunOwner(owner),
+            "child" to ApprovalRunOwner(other, "root"),
+        )
+        val items = listOf("child", "child-resume-1", "root", "missing").map { pending(it, it) }
+        val calls = mutableMapOf<String, Int>()
+        val index = io.github.mangi.nexo.application.approval.indexApprovalsBySession(items) { id ->
+            calls[id] = (calls[id] ?: 0) + 1
+            records[id]
+        }
+        assertEquals(items.take(3), index[owner])
+        assertTrue(other !in index)
+        assertTrue(calls.values.all { it == 1 })
+    }
+
     @Test fun switchingAndReopeningConversationNeverShowsOrphansOrAnotherApproval() = runBlocking {
         val a = pending("a", "run-a")
         val b = pending("b", "run-b")

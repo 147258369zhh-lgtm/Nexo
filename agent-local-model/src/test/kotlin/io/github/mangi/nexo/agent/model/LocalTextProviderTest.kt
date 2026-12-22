@@ -49,4 +49,33 @@ class LocalTextProviderTest {
         }
         assertFalse(events.any { it is ProviderEvent.Completed })
     }
+    @Test fun streamEndsEachBlockOnceAndKeepsThinkingOutOfToolCalls() {
+        val events = mutableListOf<ProviderEvent>()
+        val bridge = LocalModelEventStreamBridge(setOf("search"), events::add, nowMs = { 1L })
+        val raw = " Before <think>secret tool text</think> after "
+        raw.chunked(3).forEach(bridge::accept)
+        bridge.finishWithDecoded(LocalTextToolProtocol.decode(raw, setOf("search")))
+        val ends = events.filterIsInstance<ProviderEvent.BlockEnd>()
+        assertEquals(ends.size, ends.map { it.index }.distinct().size)
+        assertEquals("secret tool text", ends.single { it.kind == AssistantBlockKind.THINKING }.content)
+        assertFalse(ends.any { it.kind == AssistantBlockKind.TOOL_CALL })
+        assertEquals("Before  after", ends.filter { it.kind == AssistantBlockKind.TEXT }.joinToString("") { it.content })
+    }
+
+    @Test fun lengthLimitedThinkingProducesReadableCompletion() = runBlocking {
+        val provider = object : LocalTextProvider<SimpleModelCallControl>(LocalEngineKind.GGUF_TEXT, "fixture", "empty") {
+            override fun elapsedRealtime() = 0L
+            override suspend fun completeSummary(request: ProviderRequest, runController: SimpleModelCallControl, onEvent: (ProviderEvent) -> Unit) =
+                completeSuspend(request, runController, onEvent)
+            override suspend fun infer(request: ProviderRequest, messages: JSONArray, runController: SimpleModelCallControl, onDelta: (String) -> Unit): LocalRuntimeCompletion {
+                onDelta("<think>reasoning")
+                return LocalRuntimeCompletion("<think>reasoning", 3, finishReason = "length")
+            }
+        }
+        val events = mutableListOf<ProviderEvent>()
+        val result = provider.completeSuspend(request, SimpleModelCallControl(), events::add)
+        assertTrue(result.assistantMessage.getString("content").contains("输出长度限制"))
+        assertTrue(events.filterIsInstance<ProviderEvent.BlockEnd>().any { it.kind == AssistantBlockKind.THINKING && it.content == "reasoning" })
+    }
+
 }

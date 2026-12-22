@@ -199,7 +199,7 @@ open class WorkflowStoreEngine(
                     sessionId = SessionId(scopeId),
                     objective = objective,
                     constraints = arguments.optJSONArray("constraints").stringList(),
-                    completionCriteria = criteria.ifEmpty { listOf(objective) },
+                    completionCriteria = criteria,
                     state = if (startImmediately) GoalState.RUNNING else GoalState.DRAFT,
                     budget = parseBudget(arguments),
                     executionRunId = if (startImmediately) policy.runId else null,
@@ -240,8 +240,7 @@ open class WorkflowStoreEngine(
                 val missing = arguments.optJSONArray("missing_items").stringList()
                 check(policy != null && policy.scope == scopeId && policy.ownsActiveGoal(goal)) { "GOAL_EXECUTION_CHANGED" }
                 check(goal.state in activeExecutionStates) { "GOAL_NOT_RUNNING" }
-                val refs = policy.completionReferences(goal, emptyList())
-                check(refs != null && (goal.state != GoalState.VERIFYING || refs.isNotEmpty())) { "GOAL_EVIDENCE_REQUIRED" }
+                val refs = verifiedCriteriaEvidence(goal, current.plan, policy, arguments)
                 val note = GoalCompletionNote(
                     coreCriteriaVerified = true,
                     missingNoncriticalItems = missing,
@@ -309,12 +308,13 @@ open class WorkflowStoreEngine(
                 }
                 val documented = if (transition == GoalTransition.Complete) {
                     val note = WorkflowToolMutationRules.parseCompletionNote(arguments)
-                    val committed = if (policy?.mode == RunMode.GOAL) {
-                        check(policy.scope == scopeId) { "WORKFLOW_SCOPE_REQUIRED" }
-                        val refs = policy.completionReferences(goal, note.evidence)
-                        check(!refs.isNullOrEmpty()) { "GOAL_EVIDENCE_REQUIRED" }
-                        note.copy(evidence = refs)
-                    } else note
+                    check(policy != null && policy.mode == RunMode.GOAL && policy.scope == scopeId) {
+                        "GOAL_EXECUTION_CHANGED"
+                    }
+                    // Editing returns the goal to draft and invalidates all evidence for the previous revision.
+                    check(policy.ownsActiveGoal(goal)) { "GOAL_EVIDENCE_REQUIRED" }
+                    val refs = verifiedCriteriaEvidence(goal, current.plan, policy, arguments)
+                    val committed = note.copy(evidence = refs)
                     goal.copy(completionNote = committed)
                 } else goal
                 if (transition in approvalTransitions) {
@@ -330,6 +330,28 @@ open class WorkflowStoreEngine(
             else -> error("UNKNOWN_GOAL_ACTION")
         }
     }.getOrElse { failure -> failureJson(failure) }
+
+    private fun verifiedCriteriaEvidence(
+        goal: GoalSpec,
+        plan: PlanDocument?,
+        policy: WorkflowRunPolicyEngine,
+        arguments: JSONObject,
+    ): List<String> {
+        val entries = arguments.optJSONArray("criteria_evidence") ?: error("GOAL_EVIDENCE_REQUIRED")
+        check(goal.completionCriteria.isNotEmpty() && entries.length() == goal.completionCriteria.size) {
+            "GOAL_EVIDENCE_REQUIRED"
+        }
+        check(plan?.steps?.all { plan.progress[it.id]?.state == PlanStepState.DONE } != false) { "GOAL_STEPS_INCOMPLETE" }
+        return goal.completionCriteria.mapIndexed { index, criterion ->
+            val entry = entries.optJSONObject(index) ?: error("GOAL_EVIDENCE_REQUIRED")
+            check(entry.optString("criterion") == criterion) { "GOAL_EVIDENCE_REQUIRED" }
+            val ids = entry.optJSONArray("evidence").stringList()
+            check(ids.isNotEmpty()) { "GOAL_EVIDENCE_REQUIRED" }
+            val verified = policy.completionReferences(goal, ids)
+            check(!verified.isNullOrEmpty()) { "GOAL_EVIDENCE_REQUIRED" }
+            "$criterion: ${verified.joinToString(", ")}"
+        }
+    }
 
     @Synchronized
     fun increaseBudget(approval: GoalBudgetIncreaseApproval): JSONObject {
@@ -413,15 +435,36 @@ open class WorkflowStoreEngine(
             check(goal != null && !owner.reviewOnly && !WorkflowStateEngine.isTerminal(goal.state)) { "GOAL_REQUIRED" }
             check(old == null || (old.goalId == goal.goalId && old.planId == goal.planId)) { "GOAL_SCOPE_MISMATCH" }
         }
+        if (owner.isPlanReviewStage() && action in setOf("set", "replace")) {
+            check(reviewedProposal != null && io.github.zhh_lgtm.nexo.run.workflow.WorkflowRequirements.structuredPlan(reviewedProposal.text) != null) {
+                "PLAN_STRUCTURED_PROPOSAL_REQUIRED"
+            }
+        }
+        check(action != "propose" || owner.isPlanReviewStage()) { "PLAN_PROPOSAL_REVIEW_REQUIRED" }
+        val proposalText = if (action == "propose") buildString {
+            appendLine(args.optString("title").ifBlank { "可执行计划" })
+            args.optString("summary").takeIf(String::isNotBlank)?.let { appendLine(it) }
+            val steps = args.getJSONArray("steps")
+            for (index in 0 until steps.length()) {
+                val step = steps.getJSONObject(index)
+                appendLine("${index + 1}. ${step.optString("title")}")
+                appendLine("核验：${step.optString("verification")}")
+            }
+        }.trim() else reviewedProposal?.text
         val next = owner.checklist.apply(
             old, args, owner.mode,
             review = owner.isPlanReviewStage(),
             canAdopt = !owner.reviewOnly && owner.resumeAllowed,
             goalId = if (goalMode) goal?.goalId else null,
             verifyLegacyGoal = goalMode && owner.mustVerifyLegacyGoal(goal),
-            proposal = reviewedProposal?.text,
-            request = reviewedProposal?.request,
+            proposal = proposalText,
+            request = reviewedProposal?.request ?: if (action == "propose") owner.originalRequest else null,
         ) { id, step -> owner.evidenceRef(id, step, goal) }
+        if (action == "propose") {
+            check(io.github.zhh_lgtm.nexo.run.workflow.WorkflowRequirements.isExecutableReview(next)) {
+                "PLAN_STRUCTURED_PROPOSAL_REQUIRED"
+            }
+        }
         if (next == old) return@runCatching checklistResult(current, old)
         val now = System.currentTimeMillis()
         val saved = if (goalMode) current.copy(plan = next, goal = goal?.copy(planId = next.planId), updatedAt = now)
@@ -456,35 +499,17 @@ open class WorkflowStoreEngine(
         val goal = current.goal ?: error("GOAL_NOT_FOUND")
         check(goal.state !in terminalGoalStates) { "GOAL_ALREADY_TERMINAL" }
         check(goal.state != GoalState.BUDGET_PAUSED) { "WORKFLOW_GOAL_BUDGET_PAUSED" }
-        val updated = goal.copy(state = GoalState.RUNNING, executionRunId = owner.runId)
+        val updated = goal.copy(
+            state = GoalState.RUNNING, executionRunId = owner.runId,
+            completionCriteria = goal.completionCriteria.ifEmpty { listOf(goal.objective) },
+        )
         write(scopeId, current.copy(goal = updated, updatedAt = System.currentTimeMillis()))
         owner.activateGoal(updated.goalId, updated.revision)
         stateJson(snapshot(scopeId)).put("ok", true)
     }.getOrElse { failure -> failureJson(failure) }
 
-    @Synchronized
-    fun completeGoalDirectly(scopeId: String, owner: WorkflowRunPolicyEngine, summary: String): Boolean {
-        val current = executionSnapshot(scopeId)
-        val goal = current.goal ?: return false
-        if (scopeId != owner.scope || goal.state !in activeExecutionStates || !owner.ownsActiveGoal(goal)) return false
-        if (current.plan?.steps?.any { current.plan?.progress?.get(it.id)?.state != PlanStepState.DONE } == true) return false
-        val refs = owner.completionReferences(goal, emptyList()) ?: return false
-        if (goal.state == GoalState.VERIFYING && refs.isEmpty()) return false
-        val note = GoalCompletionNote(
-            coreCriteriaVerified = true,
-            missingNoncriticalItems = emptyList(),
-            impact = summary.take(4_000),
-            evidence = refs,
-        )
-        write(
-            scopeId,
-            current.copy(
-                goal = goal.copy(state = GoalState.COMPLETED, completionNote = note, executionRunId = owner.runId),
-                updatedAt = System.currentTimeMillis(),
-            ),
-        )
-        return true
-    }
+    /** Prose cannot establish the evidence required for goal completion. */
+    fun completeGoalDirectly(scopeId: String, owner: WorkflowRunPolicyEngine, summary: String): Boolean = false
 
     @Synchronized
     fun pauseGoalDirectly(scopeId: String, owner: WorkflowRunPolicyEngine, @Suppress("UNUSED_PARAMETER") detail: String) {
@@ -508,6 +533,7 @@ open class WorkflowStoreEngine(
         val current = executionSnapshot(owner.scope)
         val goalMode = owner.mode == RunMode.GOAL
         val plan = (if (goalMode) current.plan else current.checklist) ?: return
+        if (!goalMode && plan.reviewOnly && owner.requirePlanReview) return
         check(plan.executionRunId == originalRunId) { "WORKFLOW_INPUT_CHECKPOINT_CHANGED" }
         val updated = WorkflowStepRecovery.resumeInput(plan, owner.runId)
         val now = System.currentTimeMillis()
@@ -576,6 +602,15 @@ open class WorkflowStoreEngine(
             if (updated != plan) write(owner.scope, current.copy(checklist = updated, updatedAt = now))
         }
         owner.refreshVisibility()
+    }
+
+    @Synchronized
+    fun discardChecklist(scopeId: String, planId: String, revision: Long): Boolean {
+        val current = executionSnapshot(scopeId)
+        val plan = current.checklist ?: return false
+        if (plan.planId.value != planId || plan.revision != revision) return false
+        write(scopeId, current.copy(checklist = null, updatedAt = System.currentTimeMillis()))
+        return true
     }
 
     /** Clears the persisted checklist or terminal goal for a scope cleanly. */

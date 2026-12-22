@@ -1,5 +1,11 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.glassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.GlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoLensShader
+import io.github.zhh_lgtm.nexo.ui.foundation.computeScaledLensUniforms
+
 import android.graphics.RuntimeShader
 import android.os.Looper
 import android.view.View

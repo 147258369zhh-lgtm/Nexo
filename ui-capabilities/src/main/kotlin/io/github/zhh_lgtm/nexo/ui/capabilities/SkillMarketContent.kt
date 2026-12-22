@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -164,7 +164,7 @@ fun LazyListScope.skillMarketSearchItem(
                     enabled = !state.searching,
                     onClick = onShowFilters,
                 )
-                if (state.searching) InfiniteProgressIndicator(size = 18.dp)
+                if (state.searching) NexoPageLoadingIndicator(size = 18.dp)
                 chrome.Button(
                     text = when {
                         state.searching -> "搜索中"

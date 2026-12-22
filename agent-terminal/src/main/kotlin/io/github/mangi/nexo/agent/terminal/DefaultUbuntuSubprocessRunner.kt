@@ -51,6 +51,7 @@ class DefaultUbuntuSubprocessRunner internal constructor(
         val writableMounts: Map<String, String> = emptyMap(),
         val isolateFromHostStorage: Boolean = false,
         val restrictDirectNetwork: Boolean = false,
+        val bridgeEnv: Map<String, String> = emptyMap(),
     )
 
     override fun isAvailable(requireRootless: Boolean): Boolean {
@@ -99,6 +100,13 @@ class DefaultUbuntuSubprocessRunner internal constructor(
         val sanitizedEnv = filterEnv(request.env)
         val shellCommand = buildGuestCommand(request.workDir, request.command)
         val timeoutSeconds = ceil(request.timeoutMs / 1000.0).toLong().coerceAtLeast(1L)
+        val bridgeEnv = if (request.isolateFromHostStorage || request.restrictDirectNetwork) {
+            emptyMap()
+        } else if (!sanitizedEnv["NEXO_PLUGIN_ID"].isNullOrBlank()) {
+            emptyMap()
+        } else {
+            TerminalRuntime.host?.defaultCliBridgeEnv().orEmpty()
+        }
         val dispatch = SubprocessDispatch(
             identity = if (backend == LinuxExecutionBackend.PROOT) "user" else "root",
             backend = backend,
@@ -111,6 +119,7 @@ class DefaultUbuntuSubprocessRunner internal constructor(
             writableMounts = request.extraWritableMounts,
             isolateFromHostStorage = request.isolateFromHostStorage,
             restrictDirectNetwork = request.restrictDirectNetwork,
+            bridgeEnv = bridgeEnv,
         )
         val raw = runInterruptible { shellExecutor(dispatch) }
         val durationMs = (clockMs() - startedMs).coerceAtLeast(0L)
@@ -183,7 +192,7 @@ class DefaultUbuntuSubprocessRunner internal constructor(
                         TerminalRuntime.host?.pluginCliBridgeEnv(dispatch.env.getValue("NEXO_PLUGIN_ID")).orEmpty()
                     }
                 } else {
-                    { emptyMap() }
+                    { dispatch.bridgeEnv }
                 },
             )
             return try {

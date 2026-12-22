@@ -678,7 +678,7 @@ internal fun SubagentSettingsScreen(
                 ) {
                     SwitchPreference(
                         title = "会话子智能体",
-                        summary = "长会话与复杂任务自动新建子智能体分担（默认开启，也可在「模型策略与推理 → 默认推理与运行」中切换）",
+                        summary = "长会话自动分担",
                         checked = subagentEnabled,
                         enabled = agentPrefs != null,
                         onCheckedChange = { checked ->
@@ -711,7 +711,7 @@ internal fun SubagentSettingsScreen(
                     )
                     SwitchPreference(
                         title = "优先从模型备用池选模",
-                        summary = "未指定专属模型时自动从「模型策略与推理 → 模型备用池」选取合适模型",
+                        summary = "从备用池选模",
                         checked = subagentSettings.candidateRoutingEnabled,
                         enabled = subagentEnabled,
                         onCheckedChange = { enabled ->

@@ -30,7 +30,7 @@ class ModelGatewayTest {
         val sent = mutableSetOf<String>()
         return gateway.execute(
             ProviderRequest(config, history, JSONArray(), onModelSwitch = { notices.add(it) }),
-            group, false, pool, {}, { it.takeIf { sent.add(it.config.model) } }, {}, {}, {},
+            group, false, pool, {}, { it.takeIf { sent.add(it.config.model) } }, { _, _ -> }, {}, {},
         ) { request, emit ->
             calls.add(request.config.model)
             emit(ProviderEvent.RequestStarted)
@@ -56,7 +56,7 @@ class ModelGatewayTest {
         assertEquals("outside", calls.last())
     }
 
-    @Test fun backgroundAndSubagentsSwitchSilentlyAndAllFailureTypesTrip() {
+    @Test fun backgroundAndSubagentsSwitchSilentlyOnAllFallbackFailures() {
         for (code in listOf("HTTP_403", "HTTP_429", "HTTP_502", "STREAM_INCOMPLETE", "MODEL_TIMEOUT", "empty")) {
             time += 180000
             run(group = if (code == "empty") ModelPool.SUBAGENT else ModelPool.BACKGROUND) { req, _ ->
@@ -127,5 +127,84 @@ class ModelGatewayTest {
         assertTrue(settings.pool(ModelPool.CHAT)!!.isEmpty())
         assertEquals("one", settings.pool(ModelPool.BACKGROUND)!!.single().modelId)
         assertEquals("two", settings.pool(ModelPool.SUBAGENT)!!.single().modelId)
+    }
+
+    @Test fun serverHintAppliesAcrossRequestsButOtherFailuresDoNotCool() {
+        for (code in listOf(403, 408, 500, 529, 429)) {
+            run { req, _ ->
+                if (req.config == primary) throw AgentModelFailure.http(code, "", retryAfter = "7")
+                ok
+            }
+            time += 6999
+            run { _, _ -> ok }
+            assertEquals(if (code == 403 || code == 408) "outside" else "backup", calls.last())
+            time++
+            run { _, _ -> ok }
+            assertEquals("outside", calls.last())
+        }
+    }
+
+    @Test fun aLateSuccessDoesNotClearAnActiveRetryAfter() {
+        val circuit = PassiveCooldown<String>(45_000L)
+        assertTrue(circuit.acquire("a", time))
+        assertTrue(circuit.acquire("a", time))
+        circuit.failed("a", AgentModelFailure.http(429, "", retryAfter = "100"), time)
+        circuit.succeeded("a", time + 1)
+        assertEquals(99_999L, circuit.remaining("a", time + 1))
+    }
+
+    @Test fun onlyTheInternalGatewayCanMarkASyntheticFailure() {
+        val magpie = primary.copy(openAiEndpointMode = io.github.mangi.nexo.data.model.OpenAiEndpointMode.MAGPIE_GATEWAY)
+        for (config in listOf(magpie, primary)) {
+            run(config) { req, emit ->
+                if (req.config == config) {
+                    emit(ProviderEvent.ResponseHeaders(503, localGatewayError = true))
+                    throw AgentModelFailure.http(503, "")
+                }
+                ok
+            }
+            assertEquals("backup", calls.last())
+            run(config) { _, _ -> ok }
+            assertEquals(if (config == magpie) "outside" else "backup", calls.last())
+        }
+    }
+
+    @Test fun passiveCircuitUsesOneHalfOpenCallerAndReleasesCancellation() {
+        val circuit = PassiveCooldown<String>(45_000L)
+        repeat(3) {
+            assertTrue(circuit.acquire("a", time))
+            circuit.failed("a", AgentModelFailure.http(500, ""), time)
+            circuit.release("a")
+            assertEquals(if (it == 2) 30_000L else 45_000L, circuit.remaining("a", time))
+            time += circuit.remaining("a", time)
+        }
+        assertTrue(circuit.acquire("a", time))
+        assertFalse(circuit.acquire("a", time))
+        assertTrue(circuit.acquire("b", time))
+        circuit.release("a")
+        assertTrue(circuit.acquire("a", time))
+        circuit.succeeded("a", time)
+        assertTrue(circuit.acquire("a", time))
+        assertTrue(circuit.acquire("a", time))
+        circuit.failed("a", AgentModelFailure.http(429, "", retryAfter = "999999999999999999999"), time)
+        assertTrue(circuit.remaining("a", time) > 0L)
+    }
+
+    @Test fun reasoningOnlyStopReachesTurnOwnerWithoutRoutingAnotherRequest() {
+        val empty = ProviderResponse(JSONObject().put("content", "").put("finish_reason", "stop"))
+        val result = run(pool = { error("must not select fallback") }) { _, emit ->
+            emit(ProviderEvent.Usage(io.github.mangi.nexo.agent.runtime.AgentTokenUsage(reasoningTokens = 17)))
+            empty
+        }
+        assertSame(empty, result)
+        assertEquals(listOf("outside"), calls)
+    }
+
+    @Test fun publicChannelsCannotBecomeAutomaticAlternates() {
+        run(pool = { listOf(backup.copy(providerId = "public-opencode", model = "public"), backup) }) { req, _ ->
+            if (req.config == primary) throw AgentModelFailure.http(500, "")
+            ok
+        }
+        assertEquals(listOf("outside", "backup"), calls)
     }
 }

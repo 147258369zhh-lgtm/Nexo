@@ -49,6 +49,20 @@ class AgentRunStoreTest {
     }
 
     @Test
+    fun firstNonEmptyDeltaIsImmediateAndLaterDeltasAreBatched() {
+        store.register("a", "conversation-a")
+        val start = AgentEvent.AssistantBlockStart(1, AgentEvent.AssistantBlockKind.TEXT, 0)
+        store.enqueue("a", start)
+        store.enqueue("a", delta(""))
+        store.enqueue("a", delta("甲"))
+        store.enqueue("a", delta("乙"))
+        store.enqueue("a", delta("丙"))
+        assertEquals(listOf(start, delta("甲")), delivered.map { it.second })
+        store.flush("a")
+        assertEquals(delta("乙丙"), delivered.last().second)
+    }
+
+    @Test
     fun interleavedDeltasAndTerminalBoundariesFlushOnlyTheirOwnRun() {
         store.register("a", "conversation-a")
         store.register("b", "conversation-b")

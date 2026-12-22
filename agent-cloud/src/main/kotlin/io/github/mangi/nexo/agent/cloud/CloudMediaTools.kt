@@ -36,6 +36,7 @@ object CloudMediaTools {
         val binding = context.controller.registerCancel { owner.cancel() }
         try {
         context.controller.throwIfStopped()
+        validateArguments(args)?.let { return@cancellableCloudIo it }
         val operation = args.getString("operation")
         require(operation in operations) { "不支持的媒体操作" }
         if (operation == OnlineMusicGeneration.OPERATION) {
@@ -116,9 +117,57 @@ object CloudMediaTools {
         }
         } catch (failure: CancellationException) { throw failure }
         catch (failure: CloudApiException) { failure.toJson() }
-        catch (_: IllegalArgumentException) { JSONObject().put("ok", false).put("error", "invalid_cloud_arguments") }
+        catch (_: IllegalArgumentException) {
+            val operation = args.optString("operation")
+            val hint = when (operation) {
+                "speech_transcribe" -> "请检查 audio_path 或 path，音频须为 16 位 PCM WAV 或 Ogg Opus，最长 120 秒"
+                "image_generate", "image_edit" -> "请检查 prompt、图片引用、size 和模型支持的参数格式。示例：{\"operation\":\"image_generate\",\"prompt\":\"一只猫\",\"request_id\":\"image-001\"}"
+                else -> "请检查所选媒体操作的参数和文件格式"
+            }
+            JSONObject().put("ok", false).put("error", "invalid_cloud_arguments").put("message", hint)
+        }
         finally { binding.close() }
     }
+
+    internal fun validateArguments(args: JSONObject): JSONObject? {
+        val operation = args.opt("operation") as? String
+        val example: String
+        val message: String
+        when (operation) {
+            null, "" -> {
+                example = "{\"operation\":\"speech_transcribe\",\"audio_path\":\"/workspace/speech.wav\",\"request_id\":\"speech-001\"}"
+                message = "需要 operation 字符串，例如 speech_transcribe 或 image_generate，并提供对应操作的必填字段"
+            }
+            "speech_transcribe" -> {
+                example = "{\"operation\":\"speech_transcribe\",\"audio_path\":\"/workspace/speech.wav\",\"request_id\":\"speech-001\"}"
+                val audio = (args.opt("audio_path") as? String)?.takeIf(String::isNotBlank) ?: args.opt("path")
+                message = "speech_transcribe 需要 audio_path 或 path 字符串，指向已授权的 16 位 PCM WAV 或 Ogg Opus 音频；还需要 8–128 位 request_id"
+                if (audio is String && audio.isNotBlank() && validRequestId(args)) return null
+            }
+            "image_generate", "image_edit" -> {
+                example = if (operation == "image_edit")
+                    "{\"operation\":\"image_edit\",\"prompt\":\"移除背景\",\"image_path\":\"/workspace/input.png\",\"request_id\":\"image-001\"}"
+                else "{\"operation\":\"image_generate\",\"prompt\":\"一只猫\",\"request_id\":\"image-001\"}"
+                message = "图片操作需要非空字符串 prompt 和 8–128 位 request_id；image_edit 还需要 image_path、path 或 image_paths。可选 size 的格式取决于所选模型，例如 1024*1024、1024x1024 或 1K"
+                val prompt = args.opt("prompt") as? String
+                val reference = (args.opt("image_path") as? String)?.takeIf(String::isNotBlank) ?: args.opt("path")
+                val references = args.optJSONArray("image_paths") ?: args.optJSONArray("paths")
+                val validReferences = reference is String && reference.isNotBlank() ||
+                    references != null && references.length() in 1..4 &&
+                    (0 until references.length()).all { references.opt(it) is String && (references.opt(it) as String).isNotBlank() }
+                val size = args.opt("size")
+                val validSizeType = size == null || size is String
+                if (!prompt.isNullOrBlank() && validRequestId(args) && validSizeType &&
+                    (operation != "image_edit" || validReferences)) return null
+            }
+            else -> return null
+        }
+        return JSONObject().put("ok", false).put("error", "invalid_cloud_arguments")
+            .put("message", message).put("example", JSONObject(example))
+    }
+
+    private fun validRequestId(args: JSONObject): Boolean =
+        (args.opt("request_id") as? String)?.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{7,127}")) == true
 
     private suspend fun providerGeminiImage(context: CloudToolContext, args: JSONObject, config: CloudToolsRuntimeConfig,
         selected: io.github.mangi.nexo.data.model.ProviderModel, transport: CloudApiTransport,

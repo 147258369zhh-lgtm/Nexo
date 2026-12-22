@@ -37,7 +37,7 @@ import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle as SmallTitle
 import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoThemeTokens
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -196,7 +196,7 @@ internal fun CharacterLibraryScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        InfiniteProgressIndicator(size = 28.dp)
+                        NexoPageLoadingIndicator(size = 28.dp)
                     }
                 }
             }

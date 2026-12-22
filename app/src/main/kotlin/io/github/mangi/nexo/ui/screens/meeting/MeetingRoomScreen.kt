@@ -2,6 +2,7 @@ package io.github.mangi.nexo.ui.screens.meeting
 
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoNotice
+import io.github.zhh_lgtm.nexo.ui.chat.rememberUserScrollMotionActive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +65,7 @@ import io.github.mangi.nexo.ui.components.hasActiveChatWallpaper
 import io.github.mangi.nexo.ui.components.ConversationStage
 import io.github.mangi.nexo.ui.components.ListEmptyState
 import io.github.mangi.nexo.ui.components.LocalMeetingSummaryActions
-import io.github.mangi.nexo.ui.components.LocalNexoBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
 import io.github.mangi.nexo.ui.components.MeetingSummaryActions
 import io.github.mangi.nexo.ui.components.MiuixScaffold
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -74,7 +75,7 @@ import io.github.mangi.nexo.ui.components.nexoFieldSurface
 import io.github.mangi.nexo.ui.components.nexoPageAtmosphere
 import io.github.mangi.nexo.ui.components.rememberConversationAttachments
 import io.github.mangi.nexo.ui.components.rememberConversationEditor
-import io.github.mangi.nexo.ui.components.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
 import io.github.mangi.nexo.ui.components.toTimelineEntries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -409,10 +410,10 @@ private fun MeetingRoomContent(
     val appearance = LocalAppearanceSettings.current
     val hasWallpaper = hasActiveChatWallpaper(appearance)
     val wallpaperInShell = LocalHomeWallpaperHostedInShell.current
-    io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock(listState.isScrollInProgress || showParticipantDetails || managementOpen)
+    io.github.zhh_lgtm.nexo.ui.foundation.ReportNexoMotionBlock(rememberUserScrollMotionActive(listState).value || showParticipantDetails || managementOpen)
     val isGlassSkin = LocalNexoDesignTokens.current.skin.isGlass
     val meetingGlassBackdrop = isGlassSkin && !hasWallpaper && !wallpaperInShell
-    val sampleMessages = isGlassSkin && rememberGlassRenderPolicy().sampleBackdrop
+    val sampleMessages = isGlassSkin && !isRunning && rememberGlassRenderPolicy().sampleBackdrop
     val messageBackdrop: LayerBackdrop? = if (sampleMessages) rememberLayerBackdrop() else null
     val density = LocalDensity.current
     var composerOverlayHeightPx by remember { mutableIntStateOf(0) }

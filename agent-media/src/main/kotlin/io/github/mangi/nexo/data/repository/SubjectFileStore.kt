@@ -21,6 +21,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -40,15 +43,26 @@ abstract class SubjectFileStore(
     private val conversationDao: (Context) -> ConversationDao,
     private val meetingAttachments: (Context, String) -> Flow<Map<String, ConversationAttachments>>,
 ) {
-    fun observeFiles(context: Context, type: String, id: String): Flow<List<SubjectInsightFile>> {
+    fun observeFiles(
+        context: Context,
+        type: String,
+        id: String,
+        refreshes: Flow<Unit> = flowOf(Unit),
+    ): Flow<List<SubjectInsightFile>> {
         require(type in setOf("conversation", "meeting") && id.isNotBlank())
         val changes = WorkspaceArtifactStore(context).observeChanges()
-        // Watch user attachments independently of the artifact ledger. A new input does not
-        // otherwise write to that ledger until the file panel is opened or refreshed.
+        // Outputs change independently of attachments. Reuse the last directory list when
+        // the index changes instead of restoring the entire conversation on each delivery.
         val inputs = if (type == "meeting") {
-            meetingAttachments(context, id)
-        } else conversationDao(context).userMessageChanges(id)
-        return combine(changes, inputs) { _, _ -> Unit }.map { files(context, type, id) }
+            meetingAttachments(context, id).conflate().map { scanInputs(context, type, id, it) }
+        } else {
+            // Edits can replace attachments without changing the row count.
+            conversationDao(context).userMessageChanges(id).conflate().map { scanInputs(context, type, id) }
+        }
+        return combine(changes, inputs, refreshes) { _, directories, _ -> directories }
+            .conflate()
+            .map { readLedger(context, type, id, it) }
+            .flowOn(Dispatchers.IO)
     }
 
     suspend fun importDocuments(context: Context, type: String, id: String, uris: List<Uri>): Int = withContext(Dispatchers.IO) {
@@ -73,6 +87,15 @@ abstract class SubjectFileStore(
 
     suspend fun files(context: Context, type: String, id: String): List<SubjectInsightFile> = withContext(Dispatchers.IO) {
         require(type in setOf("conversation", "meeting") && id.isNotBlank())
+        readLedger(context, type, id, scanInputs(context, type, id))
+    }
+
+    private suspend fun scanInputs(
+        context: Context,
+        type: String,
+        id: String,
+        meeting: Map<String, ConversationAttachments>? = null,
+    ): List<SubjectInsightFile> {
         val directories = mutableListOf<SubjectInsightFile>()
         suspend fun collectReferences(references: List<AgentFileReference>) {
             references.filter { it.kind == AgentFileReferenceKind.File }.forEach { reference ->
@@ -93,7 +116,7 @@ abstract class SubjectFileStore(
             }
         }
         if (type == "meeting") {
-            meetingAttachments(context, id).first().values.forEach { attachments ->
+            (meeting ?: meetingAttachments(context, id).first()).values.forEach { attachments ->
                 collectReferences(attachments.files.map { it.reference })
                 attachments.images.forEachIndexed { index, image -> admitImageSafely(context, type, id, image.dataUrl.ifBlank { image.uri }, index) }
             }
@@ -103,12 +126,12 @@ abstract class SubjectFileStore(
             var offset = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val messages = dao.messageRowsPage(id, 100, offset)
-                messages.filter { it.type == "user" }.forEach { rawMessage ->
-                    val message = dao.restoreMessage(rawMessage)
+                val messages = dao.userAttachmentPage(id, 100, offset)
+                messages.forEach { message ->
+                    currentCoroutineContext().ensureActive()
                     collectReferences(AgentFileReferencePromptCodec.parse(message.content).references)
                     val images = try {
-                        JSONArray(message.imagesJson)
+                        JSONArray(message.images)
                     } catch (_: org.json.JSONException) {
                         JSONArray()
                     }
@@ -118,8 +141,18 @@ abstract class SubjectFileStore(
                 offset += messages.size
             }
         }
+        return directories
+    }
+
+    private suspend fun readLedger(
+        context: Context,
+        type: String,
+        id: String,
+        directories: List<SubjectInsightFile>,
+    ): List<SubjectInsightFile> {
         val ledger = NexoArtifactLedger(context)
-        ledger.forSubject(type, id).map {
+        return ledger.forSubject(type, id).map {
+            currentCoroutineContext().ensureActive()
             val owner = if (type == "meeting") "当前会议室" else "当前会话"
             SubjectInsightFile(it, isInput(it), if (isInput(it)) "$owner 导入 / 输入栏附件" else "$owner 输出文件记录")
         }

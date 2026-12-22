@@ -23,7 +23,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -86,7 +86,7 @@ fun AgentStatusCard(
 @Composable
 private fun StatusIndicator(status: RunStatusUi) {
     when (status) {
-        RunStatusUi.Running -> InfiniteProgressIndicator(
+        RunStatusUi.Running -> NexoPageLoadingIndicator(
             modifier = Modifier.size(18.dp),
             color = MiuixTheme.colorScheme.primary,
         )

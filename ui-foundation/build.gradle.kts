@@ -19,6 +19,7 @@ android {
 dependencies {
     api(project(":application-api"))
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.blur)
     implementation(libs.miuix.material)
     implementation(libs.miuix.symbol)
     implementation(libs.androidx.lifecycle.runtime.compose)

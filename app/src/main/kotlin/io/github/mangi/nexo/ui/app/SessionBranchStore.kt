@@ -366,6 +366,13 @@ internal class SessionBranchStore(
         persistConversations()
     }
 
+    internal suspend fun persistForProject(id: String) {
+        check(selectedConversationId == id) { "会话已切换" }
+        publishDraft(id)
+        check(persistConversations().await()) { "无法保存会话" }
+        check(selectedConversationId == id) { "会话已切换" }
+    }
+
     suspend fun createProjectConversation(context: android.content.Context, projectId: String): String {
         val id = withContext(ioDispatcher) {
             io.github.mangi.nexo.fork.projects.ProjectRepository.createBoundConversation(context, projectId, defaultThinkingEnabled)

@@ -518,6 +518,12 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 						continue
 					}
 					release, inFlightNow := cnPoolAcquire(rec)
+					if release == nil {
+						return cnErrorResponse(http.StatusTooManyRequests, "account cooling down", "rate_limit_exceeded"), nil
+					}
+					stopRelease := context.AfterFunc(req.Context(), release)
+					originalRelease := release
+					release = func() { stopRelease(); originalRelease() }
 					upReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
 					if err != nil {
 						release()
@@ -536,12 +542,13 @@ func buildNexoZCodeProvider(records []nexoCNRecord) Provider {
 						if res.StatusCode == http.StatusUnauthorized && a.Key == "" {
 							updateNexoCNAuth(NexoZCodeID, a.UID, rec.User, a, "ZCode session expired")
 						}
-						if cnShouldCoolDown(res.StatusCode) || res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusMethodNotAllowed {
+						if cnShouldCoolDown(res.StatusCode) && res.Header.Get("X-Nexo-Local-Error") == "" {
 							cnPoolMarkCooldown(rec, res.StatusCode, res.Header.Get("Retry-After"))
 						}
 						release()
 						return cnWrapResponseWithPool(res, nil, NexoZCodeID, rec, reqModel, fallbackReason, inFlightNow), nil
 					}
+					cnPoolMarkSuccess(rec)
 					cnPoolRememberSticky(req.Context(), NexoZCodeID, rec)
 					return cnWrapResponseWithPool(res, release, NexoZCodeID, rec, reqModel, fallbackReason, inFlightNow), nil
 				}

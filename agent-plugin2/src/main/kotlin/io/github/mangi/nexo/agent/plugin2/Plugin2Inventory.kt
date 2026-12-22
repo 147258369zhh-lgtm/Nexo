@@ -21,11 +21,18 @@ data class Plugin2ScreenEntry(
 
 data class Plugin2SettingsTakeover(
     val appContext: Context,
-    private val candidate: Plugin2ScreenEntry?,
     private val slotEntries: Map<String, List<Plugin2SlotEntry>>,
-    private val safeMode: Boolean,
+    val safeMode: Boolean,
+    val records: List<Plugin2Record>,
+    private val commands: List<Plugin2CommandEntry>,
+    private val screens: Map<String, Plugin2ScreenEntry>,
+    private val style: Plugin2StyleTokens?,
 ) {
-    val entry: Plugin2ScreenEntry? get() = candidate.takeUnless { safeMode }
+    val activeStyleTokens get() = style.takeUnless { safeMode }
+    val activeCommands get() = if (safeMode) emptyList() else commands
+    fun activeScreen(target: String) = screens[target].takeUnless { safeMode }
+
+    val entry: Plugin2ScreenEntry? get() = activeScreen(Plugin2ScreenTargets.SETTINGS)
 
     fun activeSlots(slot: String): List<Plugin2SlotEntry> = if (safeMode) emptyList() else slotEntries[slot].orEmpty()
 

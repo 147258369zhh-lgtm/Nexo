@@ -97,7 +97,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Switch
@@ -829,7 +829,7 @@ private fun WorkshopDetail(state: CapabilitySkillWorkshopState, skill: WorkshopS
             Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 NexoSettingsSmallTitle("Skill 正文", modifier = Modifier.weight(1f).semantics { heading() })
                 if (!editing) {
-                    if (translating) InfiniteProgressIndicator(size = 16.dp)
+                    if (translating) NexoPageLoadingIndicator(size = 16.dp)
                     NexoIconButton(onClick = {
                         if (translationFailed && showChinese) {
                             translationFailed = false

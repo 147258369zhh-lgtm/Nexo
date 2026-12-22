@@ -45,6 +45,7 @@ internal val settingsJson = Json {
 }
 
 abstract class SettingsStorage : LinuxSettingsStorage {
+    private val appearanceJsonCache = AppearanceJsonCache()
     private val cliFirstKey = booleanPreferencesKey("agent_cli_first_v1")
 
     suspend fun cliFirstEnabled(): Boolean {
@@ -567,7 +568,7 @@ abstract class SettingsStorage : LinuxSettingsStorage {
         ensureInitialized()
         return dataStore.data
             .catch { cause -> if (cause is IOException) emit(emptyPreferences()) else throw cause }
-            .map { it.toAppearanceSettings() }
+            .map { it.toAppearanceSettings(appearanceJsonCache) }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
     }
@@ -663,7 +664,7 @@ abstract class SettingsStorage : LinuxSettingsStorage {
         selectedProviderId = this[SELECTED_PROVIDER_ID],
         selectedModelId = this[SELECTED_MODEL_ID],
         memoryEnabled = this[MEMORY_ENABLED] ?: true,
-        appearance = toAppearanceSettings(),
+        appearance = toAppearanceSettings(appearanceJsonCache),
     )
 }
 

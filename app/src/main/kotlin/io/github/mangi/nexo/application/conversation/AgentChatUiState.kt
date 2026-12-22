@@ -90,24 +90,15 @@ data class AgentMessageUi(
     val modelName: String? = null,
     /** Upstream gateway route label (e.g. WorkBuddy(主号) or TRAE CN) when routed through Magpie. */
     val upstreamRoute: String? = null,
-) : AgentChatMessageUi {
-    /** Average output speed (tokens/sec), preferring decode duration when valid. */
-    val tokensPerSec: Double?
-        get() {
-            val out = usage?.outputTokens?.takeIf { it > 0 } ?: return null
-            val total = durationMs?.takeIf { it > 0L } ?: return null
-            val decodeMs = firstTextMs
-                ?.takeIf { it in 1L until total && (total - it) >= 200L }
-                ?.let { total - it }
-                ?: total
-            return (out * 1000.0) / decodeMs.toDouble()
-        }
-}
+    /** Live measurement; historical timing cannot reliably reconstruct generation speed. */
+    val tokensPerSec: Double? = null,
+) : AgentChatMessageUi
 
 enum class SystemNoticeCode(val wireValue: String) {
     Stopped("stopped"),
     EmptyResult("empty_result"),
     RuntimeFailed("runtime_failed"),
+    ApprovalWaiting("waiting_for_approval"),
     ModelRetry("model_retry"),
     ContextCompaction("context_compaction"),
     AccessibilityWaiting("accessibility_wait"),
@@ -130,6 +121,7 @@ data class SystemNoticeMessageUi(
     /** 仅运行期存在的进行中标记，不随消息持久化；恢复的历史通知始终视为已结束。 */
     val running: Boolean = false,
     val compactionSummary: String? = null,
+    val approvalId: String? = null,
 ) : AgentChatMessageUi
 
 @Immutable

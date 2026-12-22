@@ -20,6 +20,7 @@ import io.github.mangi.nexo.data.model.usesEmbeddedMagpie
 import io.github.mangi.nexo.data.model.usesMagpieGateway
 import io.github.mangi.nexo.data.provider.OfficialModelCatalog
 import io.github.mangi.nexo.data.provider.ProviderConnectionProfile
+import io.github.mangi.nexo.data.provider.PublicModelChannels
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,9 @@ class RemoteCatalogReader<C : ModelCallControl>(
             continuation.invokeOnCancellation { controller.cancel() }
             try {
                 controller.throwIfCancelled()
+                if (PublicModelChannels.isPublic(provider.id)) {
+                    require(provider.isEnabled) { "公共渠道已停用" }
+                }
                 if (provider.id.startsWith("plugin2_")) {
                     approvePlugin(provider)
                 }
@@ -173,7 +177,11 @@ class RemoteCatalogReader<C : ModelCallControl>(
                     logger.info("Provider catalog skipped unsupported protocols: count=$count")
                 },
             )
-            else -> OfficialModelCatalog.enrich(provider, RemoteModelCatalogParser.parseOpenAiModels(body))
+            else -> if (provider.id == PublicModelChannels.KILO) {
+                KiloFreeCatalog.parse(body).also { models ->
+                    PublicModelChannels.updateFreeModels(models.map { it.modelId }.toSet())
+                }
+            } else OfficialModelCatalog.enrich(provider, RemoteModelCatalogParser.parseOpenAiModels(body))
         }
     }
 

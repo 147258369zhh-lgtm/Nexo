@@ -9,6 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import io.github.mangi.nexo.agent.plugin2.Plugin2SettingsTakeover
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,7 +23,8 @@ import io.github.mangi.nexo.ui.navigation.AppRoute
 import io.github.zhh_lgtm.nexo.kernel.api.PluginThemeTokens
 import kotlin.math.roundToInt
 
-internal val LocalPlugin2UiStyle = staticCompositionLocalOf<Plugin2StyleTokens?> { null }
+internal val LocalPlugin2UiSnapshot = compositionLocalOf<Plugin2SettingsTakeover?> { null }
+internal val LocalPlugin2UiStyle = compositionLocalOf<Plugin2StyleTokens?> { null }
 internal val LocalPlugin2Navigator = staticCompositionLocalOf<((AppRoute) -> Unit)?> { null }
 
 /**
@@ -98,8 +102,12 @@ internal fun ProvidePlugin2UiStyle(
     content: @Composable () -> Unit,
 ) {
     val context: Context = LocalContext.current.applicationContext
-    val store = remember(context) { Plugin2Store(context) }
-    val rev by store.revisionFlow().collectAsStateWithLifecycle()
-    val tokens = remember(store, rev) { store.activeStyleTokens() }
-    CompositionLocalProvider(LocalPlugin2UiStyle provides tokens, content = content)
+    LaunchedEffect(context) { Plugin2Store.awaitSettingsTakeover(context) }
+    val inventory by remember { Plugin2Store.settingsTakeoverFlow() }.collectAsStateWithLifecycle()
+    val current = inventory?.takeIf { it.appContext === context }
+    CompositionLocalProvider(
+        LocalPlugin2UiSnapshot provides current,
+        LocalPlugin2UiStyle provides current?.activeStyleTokens,
+        content = content,
+    )
 }

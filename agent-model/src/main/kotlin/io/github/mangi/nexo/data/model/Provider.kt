@@ -179,6 +179,10 @@ fun ProviderSetting.withApiKey(apiKey: String): ProviderSetting =
 /** Usable credentials are a transport property, not a display heuristic. */
 fun ProviderSetting.hasUsableConnection(): Boolean {
     if (!isEnabled) return false
+    if (id == io.github.mangi.nexo.data.provider.PublicModelChannels.KILO) {
+        return authMode == ProviderAuthModes.API_KEY && apiKey.isBlank() &&
+            baseUrl == io.github.mangi.nexo.data.provider.PublicModelChannels.preset(id).baseUrl
+    }
     if (usesMagpieGateway) return true
     if (usesEmbeddedMagpie) return authMode == ProviderAuthModes.API_KEY &&
         EmbeddedMagpieConnection.validEndpoint(baseUrl) && EmbeddedMagpieConnection.validKey(apiKey.trim()) &&

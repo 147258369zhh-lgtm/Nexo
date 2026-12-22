@@ -58,7 +58,7 @@ import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsSliderPreference as SliderPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsSmallTitle
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference
-import io.github.mangi.nexo.ui.layout.WidePageContent
+import io.github.zhh_lgtm.nexo.ui.foundation.WidePageContent
 import io.github.mangi.nexo.ui.markdown.MarkdownTone
 import io.github.mangi.nexo.ui.markdown.StaticMarkdown
 import io.github.mangi.nexo.ui.markdown.messageBodyTextStyle

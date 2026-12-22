@@ -25,7 +25,6 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.control.NexoAppControlEvent
 import io.github.mangi.nexo.agent.control.NexoAppControlEvents
 import io.github.mangi.nexo.agent.device.RootAccess
-import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.runtime.AgentRuntimeService
 import io.github.mangi.nexo.data.repository.RuntimeConfigRepository
 import io.github.mangi.nexo.fork.meeting.MeetingMarkdownExporter
@@ -56,9 +55,6 @@ internal fun AgentRootStartupEffects(
     onProactiveAssistantOpened: () -> Unit,
     onTerminalOpened: () -> Unit,
 ) {
-    LaunchedEffect(appContext) {
-        Plugin2Store.awaitSettingsTakeover(appContext)
-    }
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
@@ -194,7 +190,6 @@ internal fun rememberAgentRootExportLaunchers(
 internal fun AgentRootLifecycleEffects(
     controller: AgentRootController,
     agentState: AgentAppState,
-    permissionHealth: PermissionHealthStore,
     activeMeetingRoom: MeetingRoomEntity?,
     chatStreaming: Boolean,
     assistantConversationKey: String?,
@@ -227,7 +222,6 @@ internal fun AgentRootLifecycleEffects(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 RootAccess.refresh(context)
-                permissionHealth.refreshPermissionHealth()
                 agentState.refreshRuntimeResults()
             }
         }

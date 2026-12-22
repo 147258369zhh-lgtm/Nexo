@@ -25,6 +25,7 @@ class AgentModelRetry(
         return ModelRequestRetry.complete(
             initialRound = initialRound,
             purpose = request.purpose,
+            thinkingRecovery = request.thinkingRecovery,
             useRelayEmptyCompletionHandling = { isRelayRequest(request, provider) },
             throwIfCancelled = controller::throwIfCancelled,
             waitBeforeRetry = { waitBeforeRetry(controller, it) },

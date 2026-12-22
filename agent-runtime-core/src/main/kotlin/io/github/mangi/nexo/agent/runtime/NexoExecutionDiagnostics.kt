@@ -21,6 +21,7 @@ object NexoExecutionDiagnostics {
         val rows = store.recent(limit).map { run -> inspect(store, run, byRun[run.request.runId]) }
         return JSONObject()
             .put("sampledRuns", rows.size)
+            .put("ledgerStorage", JSONObject(store.storageUsage()))
             .put("matchingMetricsRuns", rows.count { it.optString("metricsComparison") == "match" })
             .put("verifiedCheckpoints", rows.count { it.optString("checkpointVerification") == "valid" })
             .put("matchedUiProjections", rows.count { it.optJSONObject("uiProjection")?.optString("status") == "match" })
@@ -88,7 +89,7 @@ object NexoExecutionDiagnostics {
         val changed = store.find(run.request.runId)?.lastSequence != run.lastSequence
         if (changed) issues += "RUN_CHANGED_DURING_INSPECTION"
         else if (gap || last != run.lastSequence) issues += "EVENT_SEQUENCE_MISMATCH"
-        if (checkpointStatus !in setOf("valid", "missing")) issues += "CHECKPOINT_INVALID"
+        if (checkpointStatus !in setOf("valid", "missing", "archived")) issues += "CHECKPOINT_INVALID"
         when (uiStatus) {
             "mismatch" -> issues += "UI_PROJECTION_MISMATCH"
             "missing" -> issues += "UI_PROJECTION_MISSING"
@@ -154,6 +155,19 @@ object NexoExecutionDiagnostics {
             .put("modelBudget", modelBudgetJson ?: JSONObject.NULL)
     }
 
+    private fun validArchive(summary: String, run: ExecutionRunSnapshot): Boolean {
+        if (run.state !in setOf(RunState.SUCCEEDED, RunState.FAILED, RunState.CANCELLED)) return false
+        val value = try {
+            JSONObject(summary)
+        } catch (_: org.json.JSONException) {
+            return false
+        }
+        return value.optString("format") == "nexo-checkpoint-summary" &&
+            value.optInt("schema_version") == 1 && value.optString("run_id") == run.request.runId.value &&
+            value.optJSONArray("references") != null && value.optJSONObject("retained_fields") != null &&
+            value.optJSONArray("ledger_payload_refs") != null
+    }
+
     private fun inspectCheckpoint(store: ExecutionLedger, run: ExecutionRunSnapshot): JSONObject {
         val loaded = runCatching { store.checkpoint(run.request.runId) }
         if (loaded.isFailure) {
@@ -164,12 +178,22 @@ object NexoExecutionDiagnostics {
                 .put("issues", JSONArray(listOf("CHECKPOINT_UNREADABLE")))
         }
         val checkpoint = loaded.getOrNull() ?: run {
-            val archived = store.checkpointSummary(run.request.runId) != null
+            val summary = store.checkpointSummary(run.request.runId)
+            val status = when {
+                summary == null -> "missing"
+                validArchive(summary, run) -> "archived"
+                else -> "invalid_content"
+            }
+            val issues = when (status) {
+                "archived" -> emptyList()
+                "missing" -> listOf("CHECKPOINT_MISSING")
+                else -> listOf("CHECKPOINT_ARCHIVE_INVALID")
+            }
             return JSONObject()
-                .put("status", if (archived) "archived" else "missing")
+                .put("status", status)
                 .put("digestVerified", false)
                 .put("omittedInputImages", 0)
-                .put("issues", if (archived) JSONArray() else JSONArray(listOf("CHECKPOINT_MISSING")))
+                .put("issues", JSONArray(issues))
         }
 
         val parsed = runCatching { JSONObject(checkpoint.payload) }.getOrNull()

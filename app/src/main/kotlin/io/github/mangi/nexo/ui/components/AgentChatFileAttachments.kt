@@ -116,6 +116,7 @@ internal fun AgentAttachmentPickerButton(
     onRemoveReference: (String, String) -> Unit = { _, _ -> },
     onOpenMcp: (() -> Unit)? = null,
     onOpenTools: (() -> Unit)? = null,
+    onOpenPromptPresets: (() -> Unit)? = null,
     availableSkills: List<SkillChoiceUi> = emptyList(),
     selectedSkillIds: List<String> = emptyList(),
     onSelectedSkillIdsChange: (List<String>) -> Unit = {},
@@ -207,6 +208,7 @@ internal fun AgentAttachmentPickerButton(
                     onTools = onOpenTools?.let { open -> { showPopup = false; open() } },
                     onSkills = if (showSkillPicker) ({ popupSection = AttachmentPopupSection.SKILLS }) else null,
                     onKnowledgeBase = { popupSection = AttachmentPopupSection.KNOWLEDGE_BASE },
+                    onPromptPresets = onOpenPromptPresets?.let { open -> { showPopup = false; open() } },
                     onDirectMedia = if (directMediaContent != null) ({ popupSection = AttachmentPopupSection.DIRECT_MEDIA }) else null,
                 )
                 AttachmentPopupSection.KNOWLEDGE_BASE -> {
@@ -356,6 +358,7 @@ private fun AttachmentPopupMain(
     onTools: (() -> Unit)?,
     onSkills: (() -> Unit)?,
     onKnowledgeBase: (() -> Unit)?,
+    onPromptPresets: (() -> Unit)? = null,
     onDirectMedia: (() -> Unit)?,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -393,7 +396,7 @@ private fun AttachmentPopupMain(
                 AttachmentQuickTile("粘贴剪贴板", NexoIcons.ContentPaste, NexoIconTone.AUTOMATION.accent, onPasteClipboard, Modifier.fillMaxWidth())
             }
         }
-        val hasExtensions = onDirectMedia != null || onKnowledgeBase != null || onMcp != null || onSkills != null
+        val hasExtensions = onDirectMedia != null || onKnowledgeBase != null || onPromptPresets != null || onMcp != null || onSkills != null
         if (hasExtensions) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -401,6 +404,7 @@ private fun AttachmentPopupMain(
                 color = colors.onSurface.copy(alpha = 0.08f),
             )
             Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                if (onPromptPresets != null) AttachmentPopupOption("会话模板", NexoIcons.AutoAwesome, NexoIconTone.MODEL.accent, false, onPromptPresets)
                 if (onDirectMedia != null) AttachmentPopupOption("直接媒体", NexoIcons.Image, NexoIconTone.DATA.accent, true, onDirectMedia)
                 if (onKnowledgeBase != null) AttachmentPopupOption("知识库", NexoIcons.LibraryBooks, NexoIconTone.MEMORY.accent, true, onKnowledgeBase)
                 if (onMcp != null) AttachmentPopupOption("MCP", NexoIcons.Hub, NexoIconTone.AUTOMATION.accent, true, onMcp)

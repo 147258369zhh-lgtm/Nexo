@@ -17,10 +17,10 @@
     <string name="settings_virtual_display_failed">The last canvas session stopped unexpectedly</string>
     <string name="overlay_virtual_canvas_auto">Background canvas</string>
     <string name="overlay_virtual_canvas_takeover">Manual control</string>
-    <string name="overlay_virtual_takeover">Take over</string>
+    <string name="overlay_virtual_takeover">Full screen</string>
     <string name="overlay_virtual_continue">Continue</string>
     <string name="overlay_virtual_fullscreen">Fullscreen</string>
-    <string name="overlay_virtual_collapse">Collapse stage</string>
+    <string name="overlay_virtual_collapse">Minimize</string>
     <string name="overlay_virtual_focus_unverified">Focus requested by display flags; device focus is unverified</string>
     <string name="overlay_virtual_focus_not_requested">Compatibility mode; focus was not requested</string>
     <string name="overlay_virtual_capture_only">Capture-only mode; interactive focus was not requested</string>
@@ -131,6 +131,8 @@
     <string name="meeting_rooms_empty_summary">Create a room, assign a host, then invite one or more agents.</string>
     <string name="meeting_room_settings_summary">Moderated multi-agent workspaces</string>
     <string name="meeting_room_create">Create meeting room</string>
+    <string name="meeting_room_create_confirm">Create</string>
+    <string name="meeting_room_options_failed">Couldn’t load meeting options</string>
     <string name="meeting_room_creating">Creating…</string>
     <string name="meeting_room_loading">Loading meeting rooms…</string>
     <string name="meeting_room_name">Meeting room name</string>
@@ -143,7 +145,7 @@
     <string name="meeting_room_model_auto_summary">Use the agent’s configured model with automatic fallback.</string>
     <string name="meeting_room_change_model">Change</string>
     <string name="meeting_room_choose_model">Model for @%1$s</string>
-    <string name="meeting_room_no_models">No enabled provider model is configured. A room can be created, but it cannot run until a model is available.</string>
+    <string name="meeting_room_no_models">Configure an available model before creating a room with local participants.</string>
     <string name="meeting_room_invalid_draft">Enter a room name, select a host, and select at least one participant.</string>
     <string name="meeting_room_create_failed">Unable to create the meeting room.</string>
     <string name="meeting_room_row_summary">Host: %1$s · %2$d participants · %3$s</string>
@@ -445,6 +447,9 @@
   <string name="tool_list_directory">List directory</string>
   <string name="system_notice_stopped">Stopped</string>
   <string name="system_notice_empty_result">The run completed without a text response.</string>
+  <string name="system_notice_approval_waiting">Waiting for your confirmation · Paused</string>
+  <string name="system_notice_approval_review">Review</string>
+  <string name="system_notice_approval_inactive">No longer pending</string>
   <string name="system_notice_runtime_failed">Task could not be completed</string>
   <string name="system_notice_model_retry">Retrying model request</string>
   <string name="conversation_persistence_failed">Couldn’t save the conversation. Please try again.</string>
@@ -1401,7 +1406,7 @@
   <string name="project_untitled_meeting">Untitled meeting</string>
   <string name="project_untitled_conversation">Untitled conversation</string>
   <string name="project_add_conversation">Add to project</string>
-  <string name="project_no_active_projects">No active projects. Create one in Settings.</string>
+  <string name="project_no_active_projects">No active projects.</string>
   <string name="project_current">Current project</string>
   <string name="project_move_confirmation">Move this conversation from %1$s to %2$s?</string>
   <string name="project_bind_confirmation">Add this conversation to %1$s?</string>

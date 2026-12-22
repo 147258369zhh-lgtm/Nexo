@@ -1,6 +1,7 @@
 package io.github.mangi.nexo.ui.app
 
 import android.content.Context
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,15 +54,18 @@ internal fun NavEntryBuilder.registerCoreDestinations(
     skills: AgentSkillsStore,
     memory: AgentMemoryStore,
     characterStore: CharacterLibraryStore,
-    activeMeetingRoom: MeetingRoomEntity?,
-    chatCharacter: RoleplayChatUi?,
+    activeMeetingRoom: State<MeetingRoomEntity?>,
+    chatCharacter: State<RoleplayChatUi?>,
     exportLaunchers: AgentRootExportLaunchers,
     requestExecutionNotifications: () -> Unit,
     uiScope: CoroutineScope,
     swipeDismiss: NavSwipeDirection?,
     transition: NavTransition,
 ) {
-    entry<AppRoute.Browser> { route ->
+    nexoPageEntry<AppRoute.ProjectWorkbench>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+        ProjectWorkbenchDestination(route, agentState.modelPickerState.selectedModel?.id, controller::popRoute)
+    }
+    nexoPageEntry<AppRoute.Browser> { route ->
         // 保留已保存路由的恢复入口；新打开操作直接进入原生浏览器窗口。
         LaunchedEffect(route) {
             context.startActivity(AgentBrowserActivity.createIntent(context, route.sessionKey))
@@ -69,14 +73,14 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             if (controller.backStack.isEmpty()) controller.backStack.add(AppRoute.Home)
         }
     }
-    entry<AppRoute.Terminal>(swipeDismiss = swipeDismiss) {
+    nexoPageEntry<AppRoute.Terminal>(swipeDismiss = swipeDismiss) {
         LaunchedEffect(Unit) { requestExecutionNotifications() }
         AgentRootRoutedShell(
             route = AppRoute.Terminal,
             controller = controller,
             agentState = agentState,
-            activeMeetingRoom = activeMeetingRoom,
-            chatCharacter = chatCharacter,
+            activeMeetingRoom = activeMeetingRoom.value?.takeIf { it.id == controller.activeMeetingRoomId },
+            chatCharacter = chatCharacter.value,
             exportLaunchers = exportLaunchers,
             uiScope = uiScope,
         ) {
@@ -88,7 +92,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Tools>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Tools>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             val toolsState = remember(context, LocalConfiguration.current) {
                 buildToolsState(context)
@@ -107,10 +111,10 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.SettingsHistory>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.SettingsHistory>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme { SettingsHistoryDialog(onDismiss = controller::popRoute) }
     }
-    entry<AppRoute.TaskCenter>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.TaskCenter>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             val requestedTask = controller.taskToOpen
             AgentTaskCenterScreen(
@@ -120,7 +124,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Skills>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Skills>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LaunchedEffect(Unit) {
                 skills.refreshSkills()
@@ -153,7 +157,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.CapabilityCenter>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.CapabilityCenter>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             val forgeScope = rememberCoroutineScope()
             CapabilityCenterScreen(
@@ -175,7 +179,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Plugin2Center>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Plugin2Center>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             val forgeScope = rememberCoroutineScope()
             Plugin2CenterScreen(
@@ -189,7 +193,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Plugin2Approval>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.Plugin2Approval>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             val forgeScope = rememberCoroutineScope()
             Plugin2CenterScreen(
@@ -206,7 +210,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Plugin2Page>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.Plugin2Page>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             Plugin2PageHost(
                 pluginId = route.pluginId,
@@ -223,7 +227,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Plugin2Preferences>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.Plugin2Preferences>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         NexoSettingsTheme {
             Plugin2PreferencesScreen(
                 pluginId = route.pluginId,
@@ -231,7 +235,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Characters>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Characters>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LaunchedEffect(controller.backStack.lastOrNull() == AppRoute.Characters) {
                 if (controller.backStack.lastOrNull() == AppRoute.Characters) characterStore.loadLibrary()
@@ -248,7 +252,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.CharacterDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.CharacterDetail>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         LaunchedEffect(route.characterId, controller.backStack.lastOrNull() == route) {
             if (controller.backStack.lastOrNull() == route) characterStore.loadDetail(route.characterId)
         }
@@ -271,7 +275,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             }
         }
     }
-    entry<AppRoute.CharacterEditor>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.CharacterEditor>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         LaunchedEffect(route.characterId, controller.backStack.lastOrNull() == route) {
             if (controller.backStack.lastOrNull() == route) characterStore.loadEditor(route.characterId)
         }
@@ -279,7 +283,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             if (controller.navigator.current() == route) controller.navigator.replace(AppRoute.CharacterDetail(id))
         }
     }
-    entry<AppRoute.CharacterPersona>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.CharacterPersona>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LaunchedEffect(controller.backStack.lastOrNull() == AppRoute.CharacterPersona) {
                 if (controller.backStack.lastOrNull() == AppRoute.CharacterPersona) characterStore.loadPersona()
@@ -289,20 +293,20 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             }
         }
     }
-    entry<AppRoute.CharacterMemory>(swipeDismiss = swipeDismiss, transition = transition) { route ->
+    nexoPageEntry<AppRoute.CharacterMemory>(swipeDismiss = swipeDismiss, transition = transition) { route ->
         LaunchedEffect(route.characterId, controller.backStack.lastOrNull() == route) {
             if (controller.backStack.lastOrNull() == route) characterStore.loadMemory(route.characterId)
         }
         CharacterMemoryScreen(route.characterId, characterStore, controller::popRoute)
     }
-    entry<AppRoute.MeetingRooms>(swipeDismiss = swipeDismiss) { route ->
+    nexoPageEntry<AppRoute.MeetingRooms>(swipeDismiss = swipeDismiss) { route ->
         MeetingRoomsScreen(
             onOpenRoom = controller::openMeetingRoomFromList,
             onBack = controller::popRoute,
             openCreateOnStart = route.openCreateOnStart,
         )
     }
-    entry<AppRoute.MeetingRoom>(swipeDismiss = swipeDismiss) { route ->
+    nexoPageEntry<AppRoute.MeetingRoom>(swipeDismiss = swipeDismiss) { route ->
         MeetingRoomScreen(
             roomId = route.roomId,
             onBack = controller::popRoute,
@@ -312,12 +316,12 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             },
         )
     }
-    entry<AppRoute.About>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.About>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             AboutRouteScreen(onBack = controller::popRoute)
         }
     }
-    entry<AppRoute.DataBackup>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.DataBackup>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             DataBackupScreen(
                 context = context,
@@ -328,7 +332,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.Memory>(swipeDismiss = swipeDismiss, transition = transition) {
+    nexoPageEntry<AppRoute.Memory>(swipeDismiss = swipeDismiss, transition = transition) {
         NexoSettingsTheme {
             LaunchedEffect(Unit) {
                 memory.refreshMemory()
@@ -350,7 +354,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             )
         }
     }
-    entry<AppRoute.ConversationBranches>(swipeDismiss = swipeDismiss) { route ->
+    nexoPageEntry<AppRoute.ConversationBranches>(swipeDismiss = swipeDismiss) { route ->
         ConversationBranchesScreen(
             conversationId = route.conversationId,
             onBack = controller::popRoute,
@@ -364,7 +368,7 @@ internal fun NavEntryBuilder.registerCoreDestinations(
             onOpenRun = { controller.pushRoute(AppRoute.AgentMetricDetail(it)) },
         )
     }
-    entry<AppRoute.ConversationInsights>(swipeDismiss = swipeDismiss) { route ->
+    nexoPageEntry<AppRoute.ConversationInsights>(swipeDismiss = swipeDismiss) { route ->
         var insightArtifactPreview by remember(route.conversationId, route.meetingRoomId) {
             mutableStateOf<String?>(null)
         }

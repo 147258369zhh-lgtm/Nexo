@@ -1,5 +1,7 @@
 package io.github.mangi.nexo.agent.model
 
+import io.github.mangi.nexo.data.provider.PublicModelChannels
+
 /** Validation facts adapted from the settings/provider domain without carrying credentials elsewhere. */
 interface ModelConfigurationInput {
     val baseUrl: String
@@ -21,7 +23,9 @@ object ModelConfigurationValidator {
         require(input.baseUrl.isNotBlank()) { "请先配置 API 地址" }
         when {
             input.apiKeyAuthentication -> require(
-                input.apiKey.isNotBlank() || input.gatewayAuthentication || input.localOrPrivateEndpoint,
+                input.apiKey.isNotBlank() || input.gatewayAuthentication || input.localOrPrivateEndpoint ||
+                    (input.providerId == PublicModelChannels.KILO && input.apiKey.isEmpty() &&
+                        input.baseUrl == PublicModelChannels.preset(PublicModelChannels.KILO).baseUrl),
             ) { "请先配置 API Key" }
             input.accountAuthentication -> {
                 require(input.providerId.isNotBlank()) { "账号登录缺少服务商标识，请重新选择服务商" }

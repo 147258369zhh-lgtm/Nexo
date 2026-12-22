@@ -121,6 +121,62 @@ class CheckpointRetentionTest {
         }
     }
 
+    @Test fun maintenanceArchivesAtMostOneCheckpointPerPass() {
+        addRun("old-a", old, body = snapshot("old-a"))
+        addRun("old-b", old + 1, body = snapshot("old-b"))
+        newerRuns()
+        assertEquals(1, store.pruneExpiredCheckpoints(now))
+        assertEquals(1, store.pruneExpiredCheckpoints(now))
+        assertEquals(0, store.pruneExpiredCheckpoints(now))
+    }
+
+    @Test fun capacityPressureArchivesEligibleCheckpointBeforeAgeLimit() {
+        val twoDaysAgo = now - 2L * 24 * 60 * 60 * 1000
+        addRun("eligible", twoDaysAgo, body = snapshot("eligible"))
+        addRun("recent", now - 60_000, body = snapshot("recent"))
+        addRun("interrupted", old, "INTERRUPTED", snapshot("interrupted"))
+        addRun("invalid", old, body = "not-json")
+        newerRuns()
+
+        assertEquals(1, store.pruneExpiredCheckpoints(now, maxDatabaseBytes = 1))
+        assertNull(store.checkpoint(RunId("eligible")))
+        assertNotNull(store.checkpointSummary(RunId("eligible")))
+        assertEquals(0, store.pruneExpiredCheckpoints(now, maxDatabaseBytes = 1))
+        listOf("recent", "interrupted", "invalid").forEach {
+            assertNotNull(store.checkpoint(RunId(it)))
+        }
+    }
+
+    @Test fun belowCapacityPreservesCheckpointUntilAgeLimit() {
+        val twoDaysAgo = now - 2L * 24 * 60 * 60 * 1000
+        addRun("eligible", twoDaysAgo, body = snapshot("eligible"))
+        newerRuns()
+        assertEquals(0, store.pruneExpiredCheckpoints(now, maxDatabaseBytes = Long.MAX_VALUE))
+        assertNotNull(store.checkpoint(RunId("eligible")))
+    }
+
+    @Test fun walCheckpointDefersWhileRunIsActive() {
+        addRun("active", now, "RUNNING")
+        assertFalse(store.checkpointWalIfIdle())
+        store.writableDatabase.execSQL("UPDATE execution_runs SET state='SUCCEEDED' WHERE run_id='active'")
+        assertTrue(store.checkpointWalIfIdle())
+    }
+
+    @Test fun suspendedRunKeepsItsCheckpointWithoutBlockingOtherArchives() {
+        addRun("done", old, body = snapshot("done"))
+        addRun("approval", old, "WAITING_FOR_APPROVAL", snapshot("approval"))
+        newerRuns()
+        val usage = store.storageUsage()
+        assertEquals(2L, usage["checkpoints"])
+        assertTrue(usage.getValue("allocatedBytes") > usage.getValue("freeBytes"))
+        assertEquals(1, store.pruneExpiredCheckpoints(now))
+        assertTrue(store.checkpointWalIfIdle())
+        assertNotNull(store.checkpointSummary(RunId("done")))
+        assertNotNull(store.checkpoint(RunId("approval")))
+        assertEquals(1L, store.storageUsage()["checkpoints"])
+        assertTrue(store.storageUsage().getValue("checkpointChars") < usage.getValue("checkpointChars"))
+    }
+
     @Test fun activeRunDefersMaintenance() {
         addRun("old", old, body = snapshot("old"))
         newerRuns()

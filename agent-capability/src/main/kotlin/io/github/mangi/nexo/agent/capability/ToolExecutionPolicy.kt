@@ -109,7 +109,7 @@ class ToolExecutionPolicy(val effects: ToolEffectResolver) {
         if (toolName !in PLAN_MODE_CONTROL_TOOLS) return false
         val action = args.optString("action", "status").trim().lowercase()
         return when (toolName) {
-            "plan_manage" -> action in setOf("", "status", "revision", "set", "replace")
+            "plan_manage" -> action in setOf("", "status", "revision", "set", "replace", "propose")
             "goal_manage" -> action in setOf("", "status", "revision")
             else -> false
         }

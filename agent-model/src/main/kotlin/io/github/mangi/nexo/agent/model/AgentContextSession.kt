@@ -1,6 +1,5 @@
 package io.github.mangi.nexo.agent.model
 
-import io.github.zhh_lgtm.nexo.run.RunStopSignal
 import io.github.mangi.nexo.agent.prompt.PROMPT_INJECTION_MARKER
 import io.github.mangi.nexo.agent.prompt.PromptModel
 import org.json.JSONArray
@@ -81,7 +80,7 @@ class AgentContextSession(
         try {
             commitCompactedCandidate(micro.messages, micro.foldedToolResults, operation, micro.tokensBefore, "MICRO_COMPACTED")
         } catch (failure: Exception) {
-            if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+            if (AgentContextCompactor.isAbortFailure(failure)) throw failure
             host.checkActive()
             host.emit(ContextCompactionUpdate(operation, "failed", micro.tokensBefore, reasonCode = "CONTEXT_CHECKPOINT_FAILED"))
             throw failure
@@ -103,12 +102,13 @@ class AgentContextSession(
             return
         }
         val toolTokens = AgentModelContextBudgetPolicy.estimateTextTokens(tools.toString())
-        val localEstimate = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(messages)) + toolTokens
+        val budgetMessages = if (force || final) messages else historicalToolProjection(messages)
+        val localEstimate = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(budgetMessages)) + toolTokens
         val providerEstimate = if (before == null && !force && config.autoCompactionEnabled && config.knownContextWindow != null) {
             try {
-                host.estimateProviderInputTokens(messages, tools)
+                host.estimateProviderInputTokens(budgetMessages, tools)
             } catch (failure: Exception) {
-                if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                if (AgentContextCompactor.isAbortFailure(failure)) throw failure
                 host.checkActive()
                 null
             }
@@ -160,7 +160,7 @@ class AgentContextSession(
             try {
                 publishSnapshot()
             } catch (failure: Exception) {
-                if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+                if (AgentContextCompactor.isAbortFailure(failure)) throw failure
                 host.checkActive()
                 if (!final) throw failure
                 committedSnapshot = createSnapshot(messages)
@@ -196,6 +196,7 @@ class AgentContextSession(
             }
             var demotedCount = compactor.lastDemotedToolResults
             var reasonCode = if (compactor.lastUsedDeterministicFallback) "DETERMINISTIC_FALLBACK" else ""
+            var diagnosticCode = compactor.lastFallbackDiagnostic
             var candidateTokens = AgentModelContextBudgetPolicy.estimateMessages(AssistantScreenContextProjection.project(candidate))
             if (candidateTokens + toolTokens > budget.usableInputTokens) {
                 // 二次抢救：对摘要后残余的旧工具结果再做一次 L1 微压缩，避免因工具目录占比大白白丢弃有效摘要。
@@ -221,7 +222,10 @@ class AgentContextSession(
                         candidate = trimmed.messages
                         demotedCount += trimmed.foldedToolResults
                         candidateTokens = trimmed.tokensAfter
-                        if (reasonCode.isBlank()) reasonCode = "DETERMINISTIC_FALLBACK"
+                        if (reasonCode.isBlank()) {
+                            reasonCode = "DETERMINISTIC_FALLBACK"
+                            diagnosticCode = "CONTEXT_COMPACTION_INSUFFICIENT"
+                        }
                     }
                 }
                 val stillOverBudget = candidateTokens + toolTokens > budget.usableInputTokens
@@ -231,14 +235,11 @@ class AgentContextSession(
                         "系统提示、工具目录和保留请求仍超出安全输入窗口，原始上下文已保留。")
                 }
             }
-            commitCompactedCandidate(candidate, demotedCount, operation, reportedBefore, reasonCode)
+            commitCompactedCandidate(candidate, demotedCount, operation, reportedBefore, reasonCode, diagnosticCode)
         } catch (failure: Exception) {
-            if (failure is RunStopSignal || failure is kotlinx.coroutines.CancellationException || failure is InterruptedException) throw failure
+            if (AgentContextCompactor.isAbortFailure(failure)) throw failure
             host.checkActive()
             val failureCode = (failure as? AgentModelFailure)?.code
-            if (failureCode?.startsWith("RUN_") == true || failureCode?.startsWith("MODEL_BUDGET_") == true ||
-                failureCode?.startsWith("MODEL_COST_") == true || failure.javaClass.simpleName == "ModelBudgetDenied"
-            ) throw failure
             val canTryLocalRescue = failureCode != "ANTHROPIC_THINKING_CONTEXT_LOCKED" &&
                 failureCode != "PRIVATE_HISTORY_REQUIRES_LOCAL_MODEL" &&
                 selection == null && selections.isEmpty()
@@ -261,7 +262,7 @@ class AgentContextSession(
                     operationId = host.operationId,
                 )
                 if (fallback.reduced) {
-                    commitCompactedCandidate(fallback.messages, fallback.foldedToolResults, operation, reportedBefore, "DETERMINISTIC_FALLBACK")
+                    commitCompactedCandidate(fallback.messages, fallback.foldedToolResults, operation, reportedBefore, "DETERMINISTIC_FALLBACK", failureCode ?: "CONTEXT_SUMMARY_FAILED")
                     return
                 }
             }
@@ -278,6 +279,7 @@ class AgentContextSession(
         operation: String,
         reportedBefore: Int,
         reasonCode: String,
+        diagnosticCode: String = "",
     ) {
         lastDemotedToolResults = demotedToolResults
         host.checkActive()
@@ -293,7 +295,7 @@ class AgentContextSession(
         while (messages.length() > 0) messages.remove(messages.length() - 1)
         for (index in 0 until candidate.length()) messages.put(candidate.getJSONObject(index))
         inputTokens = null
-        host.emit(ContextCompactionUpdate(operation, ContextCompactionUpdate.PHASE_COMPLETED, reportedBefore, reasonCode = reasonCode, summary = receipt))
+        host.emit(ContextCompactionUpdate(operation, ContextCompactionUpdate.PHASE_COMPLETED, reportedBefore, reasonCode = reasonCode, summary = receipt, diagnosticCode = diagnosticCode))
     }
 
     private fun hasCompactableHistory(): Boolean {

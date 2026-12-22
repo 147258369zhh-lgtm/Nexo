@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
@@ -250,7 +250,7 @@ internal fun ApiConnectorsScreen(onBack: () -> Unit) {
         if (loading) {
             item(key = "api_loading") {
                 Row(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalArrangement = Arrangement.Center) {
-                    InfiniteProgressIndicator(size = 22.dp)
+                    NexoPageLoadingIndicator(size = 22.dp)
                 }
             }
         }
@@ -512,7 +512,7 @@ private fun TestApiActionDialog(
             )
             if (running) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator(size = 18.dp)
+                    NexoPageLoadingIndicator(size = 18.dp)
                     Spacer(Modifier.width(8.dp))
                     Text("正在发起测试请求…", style = MiuixTheme.textStyles.footnote1)
                 }
@@ -841,7 +841,7 @@ private fun AddApiConnectorDialog(
             error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error) }
             if (working) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator(size = 18.dp)
+                    NexoPageLoadingIndicator(size = 18.dp)
                     Spacer(Modifier.width(8.dp))
                     Text("正在处理 API 连接…", style = MiuixTheme.textStyles.footnote1)
                 }

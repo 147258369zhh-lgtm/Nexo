@@ -191,7 +191,13 @@ open class ProactiveProposalStore(
             }
         }
 
-    fun observeDigestHistory(): Flow<List<ProactiveProposalEntity>> = proposalDao().observeDigestHistory()
+    fun observeDigestHistory(limit: Int = 100, offset: Int = 0): Flow<List<ProactiveProposalEntity>> =
+        proposalDao().observeDigestHistory(limit.coerceIn(1, 100), offset.coerceAtLeast(0))
+
+    fun digestHistoryRows(active: List<String>, limit: Int, offset: Int) =
+        proposalDao().digestHistoryRows(active, limit.coerceIn(1, 30), offset.coerceAtLeast(0))
+
+    fun digestHistoryCount(active: List<String>) = proposalDao().digestHistoryCount(active)
 
     /** Only an actually posted, unanswered reminder counts as ignored. Keep the card in history. */
     protected suspend fun expireAndLearn(now: Long): Int = expiryMutex.withLock {

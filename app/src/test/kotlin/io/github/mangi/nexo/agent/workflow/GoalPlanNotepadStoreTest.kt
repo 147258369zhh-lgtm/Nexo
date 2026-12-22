@@ -40,6 +40,21 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class GoalPlanNotepadStoreTest {
+    @Test fun workflowSnapshotRemainsObservableAfterComposerModeReturnsToSimple() = runBlocking {
+        val store = GoalPlanNotepadStore.get(context)
+        val id = "$scope-simple-mode-${System.nanoTime()}"
+        store.setMode(id, io.github.zhh_lgtm.nexo.application.api.WorkflowMode.PLAN)
+        val owner = policy(store, RunMode.PLAN, "simple-mode-plan", scopeId = id)
+        assertTrue(store.checklistManage(id, JSONObject().put("action", "set").put("expected_revision", 0L)
+            .put("review_only", true).put("steps", JSONArray().put(step("inspect", "READ"))), owner).getBoolean("ok"))
+        store.setMode(id, io.github.zhh_lgtm.nexo.application.api.WorkflowMode.SIMPLE)
+        val snapshot = store.observeSnapshot(id).first()
+        assertEquals(io.github.zhh_lgtm.nexo.application.api.WorkflowMode.SIMPLE, snapshot.mode)
+        assertTrue(snapshot.checklist?.reviewOnly == true)
+        assertEquals(1L, snapshot.checklist?.revision)
+        store.deleteScope(id)
+    }
+
     @Test fun newGoalUsesConfiguredBudgetAndKeepsUnlimitedDuration() {
         val budgets = io.github.zhh_lgtm.nexo.run.AgentRunBudgets
         val configured = io.github.mangi.nexo.agent.runtime.RunBudgetPolicy.goal(
@@ -126,10 +141,13 @@ class GoalPlanNotepadStoreTest {
             return true
         }
         assertFalse(dispatch())
-        assertTrue(checklist(store, owner, "replace") {
-            put("steps", JSONArray().put(step("read", "READ")).put(step("write", "REVERSIBLE_WRITE")
+        val args = JSONObject().put("action", "replace").put("expected_revision", 0L)
+            .put("steps", JSONArray().put(step("read", "READ")).put(step("write", "REVERSIBLE_WRITE")
                 .put("depends_on", JSONArray().put("read"))))
-        }.getBoolean("ok"))
+        assertEquals("PLAN_STRUCTURED_PROPOSAL_REQUIRED", store.checklistManage(scope, args, owner).getString("code"))
+        assertNull(store.executionSnapshot(scope).checklist)
+        val review = ReviewedProposal("## 可执行计划\n1. read\n核验：Check result\n2. write\n核验：Check result", "Read then write")
+        assertTrue(store.checklistManage(scope, args, owner, review).getBoolean("ok"))
         assertFalse(dispatch())
         val draft = requireNotNull(store.executionSnapshot(scope).checklist)
         assertTrue(draft.reviewOnly)
@@ -180,8 +198,12 @@ class GoalPlanNotepadStoreTest {
         val initial = requireNotNull(store.executionSnapshot(scope).goal)
         fun transition(name: String, receipt: String? = null): JSONObject {
             val args = JSONObject().put("action", "transition").put("transition", name).put("goal_id", initial.goalId.value)
-            receipt?.let { args.put("completion", JSONObject().put("core_criteria_verified", true)
-                .put("evidence", JSONArray().put(it))) }
+            receipt?.let {
+                val criterion = requireNotNull(store.executionSnapshot(scope).goal).completionCriteria.single()
+                args.put("completion", JSONObject().put("core_criteria_verified", true).put("evidence", JSONArray().put(it)))
+                args.put("criteria_evidence", JSONArray().put(JSONObject().put("criterion", criterion)
+                    .put("evidence", JSONArray().put(it))))
+            }
             val approval = WorkflowLocalApproval(scope, store.fingerprint(store.executionSnapshot(scope)))
             return store.goalManage(scope, args, approval, owner)
         }
@@ -219,7 +241,7 @@ class GoalPlanNotepadStoreTest {
         val completed = requireNotNull(store.executionSnapshot(scope).goal)
         assertEquals(GoalState.COMPLETED, completed.state)
         assertEquals(listOf("New report exists"), completed.completionCriteria)
-        assertEquals(listOf(io.github.mangi.nexo.agent.runtime.NexoExecutionIds.tool(owner.runId, 2, "new-check")),
+        assertEquals(listOf("New report exists: " + io.github.mangi.nexo.agent.runtime.NexoExecutionIds.tool(owner.runId, 2, "new-check")),
             completed.completionNote?.evidence)
     }
 

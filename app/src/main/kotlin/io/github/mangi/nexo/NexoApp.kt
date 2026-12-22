@@ -188,7 +188,10 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         AppProcessPolicy.requireMainProcess(this)
         applicationScope.launch(Dispatchers.IO) {
             runStartupStep("Preference migration unavailable", errorLevel = true) {
-                io.github.mangi.nexo.storage.MigratedPreferences.migrateAll(this@NexoApp)
+                // First access still migrates individual stores on demand.
+                StartupFirstFrame.optional("Nexo/preference migration") {
+                    io.github.mangi.nexo.storage.MigratedPreferences.migrateAll(this@NexoApp)
+                }
             }
         }
         applicationScope.launch(Dispatchers.IO) {
@@ -198,6 +201,16 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
         }
         io.github.mangi.nexo.agent.model.EmbeddedMagpieDaemon.initialize(this)
         SettingsDataStore.init(this)
+        applicationScope.launch {
+            val predictiveBackEnabled = runCatching {
+                AppearanceSettingsRepository.settings().predictiveBackEnabled
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                AndroidAgentLogger.warn("Startup appearance read unavailable: type=${error.safeLogType()}")
+                true
+            }
+            PredictiveBackController.apply(applicationInfo, predictiveBackEnabled)
+        }
         io.github.mangi.nexo.agent.runtime.LocalInferenceScheduling.initialize(this)
         AgentRunMetricsStore.init(this)
         applicationScope.launch {
@@ -208,21 +221,25 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                 }
             }
             runStartupStep("Retired database cleanup unavailable") {
-                val removed = io.github.mangi.nexo.storage.DatabaseRegistry.cleanupRetiredDatabases(this@NexoApp)
-                if (removed > 0) AndroidAgentLogger.info("Retired pre-consolidation databases cleaned up: count=$removed")
+                StartupFirstFrame.optional("Nexo/retired database cleanup") {
+                    val removed = io.github.mangi.nexo.storage.DatabaseRegistry.cleanupRetiredDatabases(this@NexoApp)
+                    if (removed > 0) AndroidAgentLogger.info("Retired pre-consolidation databases cleaned up: count=$removed")
+                }
             }
         }
         applicationScope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(60_000L)
             while (true) {
-                var removed = 0
+                var retrySoon = false
                 runStartupStep("Checkpoint maintenance unavailable") {
-                    if (getDatabasePath(io.github.mangi.nexo.storage.DatabaseRegistry.RUN_DB_NAME).isFile) {
-                        removed = io.github.mangi.nexo.data.repository.NexoExecutionStore.get(this@NexoApp)
-                            .pruneExpiredCheckpoints()
+                    StartupFirstFrame.optional("Nexo/checkpoint maintenance") {
+                        if (getDatabasePath(io.github.mangi.nexo.storage.DatabaseRegistry.RUN_DB_NAME).isFile) {
+                            val store = io.github.mangi.nexo.data.repository.NexoExecutionStore.get(this@NexoApp)
+                            retrySoon = store.pruneExpiredCheckpoints() > 0 || !store.checkpointWalIfIdle()
+                        }
                     }
                 }
-                kotlinx.coroutines.delay(if (removed > 0) 60_000L else 6 * 60 * 60_000L)
+                kotlinx.coroutines.delay(if (retrySoon) 60_000L else 6 * 60 * 60_000L)
             }
         }
         applicationScope.launch {
@@ -244,16 +261,6 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
                     "Nexo conversation archive scheduler unavailable: type=${error.safeLogType()}"
                 )
             }
-        }
-        applicationScope.launch {
-            val predictiveBackEnabled = runCatching {
-                AppearanceSettingsRepository.settings().predictiveBackEnabled
-            }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                AndroidAgentLogger.warn("Startup appearance read unavailable: type=${error.safeLogType()}")
-                true
-            }
-            PredictiveBackController.apply(applicationInfo, predictiveBackEnabled)
         }
         AgentMemoryRepository.init(this)
         io.github.mangi.nexo.agent.memory.MemoryReviewRepository.bindContext(this)
@@ -320,13 +327,17 @@ class NexoApp : Application(), XposedServiceHelper.OnServiceListener, androidx.w
             }
         }
         applicationScope.launch {
-            StartupFirstFrame.optional("Nexo/local model managers") {
+            StartupFirstFrame.optional("Nexo/LiteRT manager") {
                 runStartupStep("LiteRT local model manager initialization unavailable") {
                     LiteRtLmRuntimeManager.initialize(this@NexoApp)
                 }
+            }
+            StartupFirstFrame.optional("Nexo/GGUF manager") {
                 runStartupStep("GGUF local model manager initialization unavailable") {
                     LlamaCppRuntimeManager.initialize(this@NexoApp)
                 }
+            }
+            StartupFirstFrame.optional("Nexo/MNN manager") {
                 runStartupStep("MNN local model manager initialization unavailable") {
                     MnnRuntimeManager.initialize(this@NexoApp)
                 }

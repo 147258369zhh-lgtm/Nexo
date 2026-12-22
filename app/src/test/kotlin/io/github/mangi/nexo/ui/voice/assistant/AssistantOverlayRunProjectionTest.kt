@@ -16,6 +16,17 @@ import org.junit.Test
 
 class AssistantOverlayRunProjectionTest {
     @Test
+    fun approvalSuspensionDoesNotLeaveAFailureOrDuplicateNotice() {
+        val projection = AssistantOverlayRunProjection()
+        val result = AgentRuntimeWire.RunResult("voice", false, "", "internal",
+            failureCode = "WAITING_FOR_APPROVAL")
+        val first = projection.finishRun("voice", result, emptyList())
+        val notice = projection.finishRun("voice", result, first).single() as SystemNoticeMessageUi
+        assertEquals(SystemNoticeCode.ApprovalWaiting, notice.code)
+        assertNull(notice.detail)
+    }
+
+    @Test
     fun adjacentDeltasAreCoalescedAndStoppedTextRemainsVisible() {
         val projection = ComposeAssistantOverlayViewFactory.createProjection()
         val anotherWindow = ComposeAssistantOverlayViewFactory.createProjection()

@@ -55,7 +55,7 @@ import io.github.zhh_lgtm.nexo.ui.foundation.NexoHairlineDivider
 import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogKind as LocalModelTypeFilter
 import java.net.URI
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -94,7 +94,7 @@ internal fun LocalModelDownloadCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (active) {
-                    InfiniteProgressIndicator(size = 18.dp)
+                    NexoPageLoadingIndicator(size = 18.dp)
                     LocalCompactAction(
                         icon = NexoIcons.Stop,
                         description = stringResource(R.string.local_models_cancel_download),
@@ -374,7 +374,7 @@ internal fun LocalAddModelsSection(
             summary = if (importing) stringResource(R.string.local_models_importing) else "LiteRT-LM · GGUF · MNN",
             enabled = !importing,
             startAction = {
-                if (importing) InfiniteProgressIndicator(size = 20.dp)
+                if (importing) NexoPageLoadingIndicator(size = 20.dp)
                 else PreferenceIcon(NexoIcons.FileOpen)
             },
             onClick = onImport,
@@ -385,7 +385,7 @@ internal fun LocalAddModelsSection(
             summary = if (importingMnnFolder) stringResource(R.string.local_models_importing_mnn) else "MNN · ONNX 语音包",
             enabled = !importingMnnFolder,
             startAction = {
-                if (importingMnnFolder) InfiniteProgressIndicator(size = 20.dp)
+                if (importingMnnFolder) NexoPageLoadingIndicator(size = 20.dp)
                 else PreferenceIcon(NexoIcons.Folder)
             },
             onClick = onImportMnnFolder,

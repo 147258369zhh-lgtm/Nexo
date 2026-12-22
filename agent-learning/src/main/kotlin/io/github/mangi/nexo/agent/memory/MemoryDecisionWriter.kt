@@ -88,7 +88,9 @@ object MemoryDecisionWriter {
         val item = decision.item
         if (item.evidence.isBlank() || item.content.isBlank()) return false
         return job.text.split("\n---\n【后续用户原话】\n").any { turn ->
-            MemoryJobQueue.isTrustedUserStatement(turn) && item.evidence in turn && item.content in turn &&
+            MemoryJobQueue.isTrustedUserStatement(turn) &&
+                MemoryAutomaticExtractor.matchesEvidence(item.evidence, turn) &&
+                MemoryAutomaticExtractor.groundedSummary(item.content, turn) &&
                 (decision.action != MemoryExtractionAction.INVALIDATE ||
                     MemoryAutomationPolicy.looksLikeCorrection(turn))
         }

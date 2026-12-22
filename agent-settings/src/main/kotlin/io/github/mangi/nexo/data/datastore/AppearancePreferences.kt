@@ -58,23 +58,52 @@ private val APPEARANCE_DIY_SNAPSHOT_JSON = stringPreferencesKey("appearance_diy_
 private val MESSAGE_TYPOGRAPHY = stringPreferencesKey("message_typography_v1")
 private val APPEARANCE_DEFAULT_SKIN_VERSION = intPreferencesKey("appearance_default_skin_version")
 
-internal fun Preferences.toAppearanceSettings(): AppearanceSettings {
-    val base = this[APPEARANCE_DIY_SNAPSHOT_JSON]?.let { raw ->
-        val migratedRaw = raw
-            .replace("\"iconStyle\":\"GLASS_BADGE\"", "\"iconStyle\":\"DUOTONE\"")
-            .replace("\"iconStyle\":\"SOLID_BADGE\"", "\"iconStyle\":\"DUOTONE\"")
-            .replace("\"iconStyle\":\"MINIMAL\"", "\"iconStyle\":\"DUOTONE\"")
-            .replace("\"iconStyle\":\"DOPAMINE_CLASH\"", "\"iconStyle\":\"CLASSIC_WARM_HARMONY\"")
-            .replace("\"iconStyle\":\"NEON_PRISM\"", "\"iconStyle\":\"CLASSIC_CRYSTAL_RELIEF\"")
-            .replace("\"iconStyle\":\"CANDY_POP\"", "\"iconStyle\":\"CLASSIC_CRYSTAL_RELIEF\"")
-            .replace("\"NOTO_SERIF_SC\"", "\"OPPO_SANS\"")
-            .replace("\"FANGSONG_GB2312\"", "\"OPPO_SANS\"")
-            .replace("\"KAITI_GB2312\"", "\"OPPO_SANS\"")
-            .replace("\"YOUYUAN\"", "\"OPPO_SANS\"")
-            .replace("\"HUMANIST\"", "\"HARMONYOS_SANS\"")
-            .replace("\"EDITORIAL\"", "\"OPPO_SANS\"")
-        runCatching { settingsJson.decodeFromString<AppearanceSettings>(migratedRaw) }.getOrNull()
-    } ?: AppearanceSettings()
+internal class AppearanceJsonCache {
+    private var appearanceRaw: String? = null
+    private var appearanceDecoded: AppearanceSettings? = null
+    private var typographyRaw: String? = null
+    private var typographyDecoded: MessageTypographySettings? = null
+
+    @Synchronized
+    fun appearance(raw: String): AppearanceSettings? {
+        if (appearanceRaw != raw) {
+            appearanceRaw = raw
+            appearanceDecoded = decodeAppearance(raw)
+        }
+        return appearanceDecoded
+    }
+
+    @Synchronized
+    fun typography(raw: String): MessageTypographySettings? {
+        if (typographyRaw != raw) {
+            typographyRaw = raw
+            typographyDecoded = runCatching {
+                settingsJson.decodeFromString<MessageTypographySettings>(raw).normalized()
+            }.getOrNull()
+        }
+        return typographyDecoded
+    }
+}
+
+private fun decodeAppearance(raw: String): AppearanceSettings? {
+    val migratedRaw = raw
+        .replace("\"iconStyle\":\"GLASS_BADGE\"", "\"iconStyle\":\"DUOTONE\"")
+        .replace("\"iconStyle\":\"SOLID_BADGE\"", "\"iconStyle\":\"DUOTONE\"")
+        .replace("\"iconStyle\":\"MINIMAL\"", "\"iconStyle\":\"DUOTONE\"")
+        .replace("\"iconStyle\":\"DOPAMINE_CLASH\"", "\"iconStyle\":\"CLASSIC_WARM_HARMONY\"")
+        .replace("\"iconStyle\":\"NEON_PRISM\"", "\"iconStyle\":\"CLASSIC_CRYSTAL_RELIEF\"")
+        .replace("\"iconStyle\":\"CANDY_POP\"", "\"iconStyle\":\"CLASSIC_CRYSTAL_RELIEF\"")
+        .replace("\"NOTO_SERIF_SC\"", "\"OPPO_SANS\"")
+        .replace("\"FANGSONG_GB2312\"", "\"OPPO_SANS\"")
+        .replace("\"KAITI_GB2312\"", "\"OPPO_SANS\"")
+        .replace("\"YOUYUAN\"", "\"OPPO_SANS\"")
+        .replace("\"HUMANIST\"", "\"HARMONYOS_SANS\"")
+        .replace("\"EDITORIAL\"", "\"OPPO_SANS\"")
+    return runCatching { settingsJson.decodeFromString<AppearanceSettings>(migratedRaw) }.getOrNull()
+}
+
+internal fun Preferences.toAppearanceSettings(cache: AppearanceJsonCache): AppearanceSettings {
+    val base = this[APPEARANCE_DIY_SNAPSHOT_JSON]?.let(cache::appearance) ?: AppearanceSettings()
     return base.copy(
         skin = if (this[APPEARANCE_SKIN] == null && (this[APPEARANCE_DEFAULT_SKIN_VERSION] ?: 0) < CURRENT_APPEARANCE_DEFAULT_SKIN_VERSION) {
             AppearanceSkin.CLASSIC
@@ -114,9 +143,7 @@ internal fun Preferences.toAppearanceSettings(): AppearanceSettings {
         dividerAlphaScale = this[APPEARANCE_DIVIDER_ALPHA_SCALE] ?: base.dividerAlphaScale,
         fontWeightOffset = this[APPEARANCE_FONT_WEIGHT_OFFSET] ?: base.fontWeightOffset,
         bounceIntensity = this[APPEARANCE_BOUNCE_INTENSITY] ?: base.bounceIntensity,
-        messageTypography = this[MESSAGE_TYPOGRAPHY]?.let { raw ->
-            runCatching { settingsJson.decodeFromString<MessageTypographySettings>(raw).normalized() }.getOrNull()
-        } ?: base.messageTypography,
+        messageTypography = this[MESSAGE_TYPOGRAPHY]?.let(cache::typography) ?: base.messageTypography,
     ).normalized()
 }
 

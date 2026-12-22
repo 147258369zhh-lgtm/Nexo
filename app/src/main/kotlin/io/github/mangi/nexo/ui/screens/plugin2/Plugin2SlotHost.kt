@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.nexo.agent.plugin2.Plugin2CommandEntry
 import io.github.mangi.nexo.agent.plugin2.Plugin2RuntimeManager
 import io.github.mangi.nexo.agent.plugin2.Plugin2SlotEntry
-import io.github.mangi.nexo.agent.plugin2.Plugin2Store
 import io.github.mangi.nexo.agent.plugin2.Plugin2UiSlots
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.NexoCompactAction
@@ -42,8 +40,7 @@ internal fun Plugin2SettingsSlotRows(
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    val settingsTakeover by remember { Plugin2Store.settingsTakeoverFlow() }.collectAsStateWithLifecycle()
-    val entries = settingsTakeover?.takeIf { it.appContext === appContext }?.activeSlots(slot).orEmpty()
+    val entries = LocalPlugin2UiSnapshot.current?.activeSlots(slot).orEmpty()
     if (entries.isEmpty()) return
 
     var pendingConfirm by remember { mutableStateOf<Plugin2SlotEntry?>(null) }
@@ -113,10 +110,9 @@ internal fun Plugin2ComposerQuickBar(
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    val store = remember(appContext) { Plugin2Store(appContext) }
-    val rev by store.revisionFlow().collectAsStateWithLifecycle()
-    val entries = remember(store, rev) {
-        store.activeSlots(Plugin2UiSlots.CHAT_COMPOSER_BAR) + store.activeSlots(Plugin2UiSlots.HOME_CARD)
+    val snapshot = LocalPlugin2UiSnapshot.current ?: return
+    val entries = remember(snapshot) {
+        snapshot.activeSlots(Plugin2UiSlots.CHAT_COMPOSER_BAR) + snapshot.activeSlots(Plugin2UiSlots.HOME_CARD)
     }
     if (entries.isEmpty()) return
 
@@ -162,12 +158,10 @@ internal fun Plugin2SlashCommandBar(
 ) {
     val trimmed = inputText.trimStart()
     if (!trimmed.startsWith("/")) return
-    val appContext = LocalContext.current.applicationContext
-    val store = remember(appContext) { Plugin2Store(appContext) }
-    val rev by store.revisionFlow().collectAsStateWithLifecycle()
+    val snapshot = LocalPlugin2UiSnapshot.current ?: return
     val query = trimmed.removePrefix("/").substringBefore(' ').lowercase()
-    val matches = remember(store, rev, query) {
-        store.activeCommands().filter {
+    val matches = remember(snapshot, query) {
+        snapshot.activeCommands.filter {
             query.isEmpty() || it.command.name.lowercase().startsWith(query) ||
                 it.command.title.resolve().lowercase().contains(query)
         }.take(6)
@@ -192,10 +186,7 @@ internal fun Plugin2SlashCommandBar(
 internal fun rememberPlugin2TakeoverScreen(
     target: String,
 ): io.github.mangi.nexo.agent.plugin2.Plugin2ScreenEntry? {
-    val appContext = LocalContext.current.applicationContext
-    val store = remember(appContext) { Plugin2Store(appContext) }
-    val rev by store.revisionFlow().collectAsStateWithLifecycle()
-    return remember(store, target, rev) { store.activeScreen(target) }
+    return LocalPlugin2UiSnapshot.current?.activeScreen(target)
 }
 
 /**
@@ -214,9 +205,8 @@ internal fun Plugin2MessageFooterActions(
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    val store = remember(appContext) { Plugin2Store(appContext) }
-    val rev by store.revisionFlow().collectAsStateWithLifecycle()
-    val entries = remember(store, rev) { store.activeSlots(Plugin2UiSlots.CHAT_MESSAGE_FOOTER) }
+    val snapshot = LocalPlugin2UiSnapshot.current ?: return
+    val entries = remember(snapshot) { snapshot.activeSlots(Plugin2UiSlots.CHAT_MESSAGE_FOOTER) }
     if (entries.isEmpty()) return
 
     FlowRow(

@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.ui.app
 
+import io.github.mangi.nexo.application.conversation.waitingForApproval
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.ConversationMessage
@@ -349,6 +350,9 @@ internal class ConversationStreamStore(
             )
         }
         when {
+            result.waitingForApproval -> updateMessages(runId) { messages ->
+                AgentRunMessageProjector.applyApproval(runId, messages, result)
+            }
             result.operation == AgentRuntimeWire.OP_COMPACT ||
                 readConversationsById()[conversationIdForRun(runId)]?.isCompacting == true -> updateMessages(runId) { messages ->
                 AgentRunMessageProjector.mergeCompactionResultNotice(
@@ -418,7 +422,7 @@ internal class ConversationStreamStore(
                 autoTitleRequested = autoTitle != null,
                 chatOperation = result.operation == AgentRuntimeWire.OP_CHAT,
                 resultOk = result.ok,
-                resultPaused = result.pause != null,
+                resultPaused = result.pause != null || result.waitingForApproval,
                 resultContentNonBlank = result.content.isNotBlank(),
                 explicitlyStoppedByUser = explicitlyStoppedByUser,
                 stoppedDuringSettlement = stoppedDuringSettlement,

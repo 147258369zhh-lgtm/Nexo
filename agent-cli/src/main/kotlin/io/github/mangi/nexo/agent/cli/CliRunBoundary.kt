@@ -76,7 +76,7 @@ internal object CliCommandBoundary {
             "automation" -> "automation_manage"
             "control" -> "nexo_control"
             "workflow" -> if (action == "goal") "goal_manage" else "plan_manage"
-            "notify" -> "notify"
+            "notify" -> if (action == "list") "search_notification_history" else "notify"
             "speech" -> if (action == "tts") "voice_synthesize" else "speech_asr"
             "embed" -> "local_embed"
             else -> null

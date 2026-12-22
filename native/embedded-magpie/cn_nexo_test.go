@@ -136,12 +136,16 @@ func TestNexoMiMoPlanUsesOnePostAndRespectsCooldown(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 	t.Setenv("XDG_CACHE_HOME", tmp)
 	var hits atomic.Int32
+	var status atomic.Int32
+	status.Store(http.StatusPaymentRequired)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		if r.URL.Path != "/chat/completions" || r.Header.Get("Cookie") != "" {
 			t.Error("plan request reused the original route or session headers")
 		}
-		w.WriteHeader(http.StatusPaymentRequired)
+		w.Header().Set("Retry-After", "3600")
+		w.Header().Set("X-Nexo-Local-Error", "1") // Upstream cannot forge a local response.
+		w.WriteHeader(int(status.Load()))
 	}))
 	defer server.Close()
 	uid := "plan-fixture"
@@ -159,10 +163,12 @@ func TestNexoMiMoPlanUsesOnePostAndRespectsCooldown(t *testing.T) {
 		nexoMiMoTPMu.Unlock()
 		nexoCNPool.mu.Lock()
 		delete(nexoCNPool.cooldown, rec.stableKey())
+		delete(nexoCNPool.failures, rec.stableKey())
 		nexoCNPool.mu.Unlock()
 	}()
 	provider := buildNexoMiMoProvider([]nexoCNRecord{rec})
-	for _, want := range []int{402, 429} {
+	send := func(want int) {
+		t.Helper()
 		ctx := WithNexoRequestHint(WithNexoAttempt(context.Background()), rec.pinID(), "")
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, strings.NewReader("{}"))
 		if err != nil {
@@ -173,7 +179,18 @@ func TestNexoMiMoPlanUsesOnePostAndRespectsCooldown(t *testing.T) {
 			t.Fatalf("expected %d, got %+v %v", want, res, err)
 		}
 		res.Body.Close()
+		if local := res.Header.Get("X-Nexo-Local-Error") == "1"; local != (want == 429) {
+			t.Fatalf("wrong local marker for status %d", want)
+		}
 	}
+	send(402)
+	send(402)
+	if hits.Swap(0) != 2 {
+		t.Fatal("402 must not suppress the next real request")
+	}
+	status.Store(http.StatusServiceUnavailable)
+	send(503)
+	send(429)
 	inFlight, until := NexoCNAccountRuntimeStatus(rec.Agent, uid, uid)
 	if hits.Load() != 1 || inFlight != 0 || until < time.Now().Add(59*time.Minute).UnixMilli() {
 		t.Fatalf("hits=%d active=%d until=%d", hits.Load(), inFlight, until)
@@ -676,5 +693,66 @@ func TestNexoCheckinsRunAccountsConcurrently(t *testing.T) {
 	close(unblock)
 	if results := <-done; len(results) != 2 {
 		t.Fatalf("expected two results, got %d", len(results))
+	}
+}
+
+func TestNexoPassiveAccountCircuit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	rec := nexoCNRecord{Agent: NexoMiMoID, UID: "circuit-test", On: true}
+	key := rec.stableKey()
+	defer func() {
+		nexoCNPool.mu.Lock()
+		delete(nexoCNPool.cooldown, key)
+		delete(nexoCNPool.failures, key)
+		nexoCNPool.mu.Unlock()
+	}()
+	cnPoolMarkCooldown(rec, http.StatusPaymentRequired, "60")
+	cnPoolMarkCooldown(rec, http.StatusForbidden, "60")
+	if nexoCNPool.failures[key] != 0 {
+		t.Fatal("non-transient response affected circuit")
+	}
+	for i := 0; i < 3; i++ {
+		cnPoolMarkCooldown(rec, http.StatusInternalServerError, "")
+		if i < 2 {
+			nexoCNPool.mu.Lock()
+			nexoCNPool.cooldown[key] = time.Now().Add(-time.Second)
+			nexoCNPool.mu.Unlock()
+		}
+	}
+	nexoCNPool.mu.Lock()
+	until := nexoCNPool.cooldown[key]
+	nexoCNPool.cooldown[key] = time.Now().Add(-time.Second)
+	nexoCNPool.mu.Unlock()
+	if remaining := time.Until(until); remaining < 29*time.Second || remaining > 31*time.Second {
+		t.Fatalf("unexpected circuit duration: %v", remaining)
+	}
+	release, _ := cnPoolAcquire(rec)
+	if release == nil {
+		t.Fatal("half-open request was rejected")
+	}
+	if concurrent, _ := cnPoolAcquire(rec); concurrent != nil {
+		concurrent()
+		t.Fatal("multiple half-open requests were admitted")
+	}
+	release()
+	release, _ = cnPoolAcquire(rec)
+	if release == nil {
+		t.Fatal("released half-open slot was not reusable")
+	}
+	cnPoolMarkSuccess(rec)
+	release()
+	if normal, _ := cnPoolAcquire(rec); normal == nil {
+		t.Fatal("success did not reset circuit")
+	} else {
+		normal()
+	}
+	cnPoolMarkCooldown(rec, http.StatusTooManyRequests, "90")
+	cnPoolMarkSuccess(rec) // Late success cannot erase Retry-After.
+	nexoCNPool.mu.Lock()
+	until = nexoCNPool.cooldown[key]
+	nexoCNPool.mu.Unlock()
+	if remaining := time.Until(until); remaining < 89*time.Second || remaining > 91*time.Second {
+		t.Fatalf("Retry-After was not honored: %v", remaining)
 	}
 }

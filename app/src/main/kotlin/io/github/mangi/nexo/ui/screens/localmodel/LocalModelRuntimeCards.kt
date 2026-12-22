@@ -21,6 +21,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.agent.model.NpuModelTargeting
 import io.github.mangi.nexo.agent.model.QualcommNpuRuntimeManager
 import io.github.mangi.nexo.agent.model.QualcommNpuRuntimeState
+import io.github.mangi.nexo.agent.model.generationOutputBudget
 import io.github.mangi.nexo.agent.voice.localSpeechKind
 import io.github.mangi.nexo.data.repository.LocalModelFormat
 import io.github.mangi.nexo.data.repository.LocalModelRecord
@@ -133,11 +134,9 @@ internal fun LocalRuntimeParametersCard(
     val npuModel = record.format == LocalModelFormat.LITERT_LM && npuTarget != null
     val npuCompatible = npuModel && NpuModelTargeting.matches(npuTarget, Build.SOC_MODEL)
     val embeddedContext = NpuModelTargeting.historyBudget(record.fileName)
-    val npuState by QualcommNpuRuntimeManager.state.collectAsStateWithLifecycle()
+    val outputBudget = (if (npuModel) settings.copy(contextWindow = embeddedContext) else settings)
+        .generationOutputBudget()
     var npuError by remember(record.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(record.id) {
-        QualcommNpuRuntimeManager.initialize(context)
-    }
     val threadChoices = (1..8).toList()
     val contextChoices = if (npuModel) {
         listOf(embeddedContext)
@@ -164,6 +163,8 @@ internal fun LocalRuntimeParametersCard(
                 )
             }
             if (npuModel) {
+                val npuState by QualcommNpuRuntimeManager.state.collectAsStateWithLifecycle()
+                LaunchedEffect(record.id) { QualcommNpuRuntimeManager.initialize(context) }
                 BasicComponent(
                     title = stringResource(R.string.local_models_npu_runtime_title),
                     summary = when (val state = npuState) {
@@ -244,6 +245,9 @@ internal fun LocalRuntimeParametersCard(
             NexoHairlineDivider(startInset = 16.dp, endInset = 16.dp)
             OverlayDropdownPreference(
                 title = stringResource(R.string.local_models_runtime_max_output),
+                summary = if (outputBudget < settings.maxOutputTokens) {
+                    stringResource(R.string.local_models_runtime_output_context_limit, outputBudget)
+                } else null,
                 items = outputChoices.map(Int::toString),
                 selectedIndex = outputChoices.indexOf(settings.maxOutputTokens).coerceAtLeast(0),
                 onSelectedIndexChange = { index ->

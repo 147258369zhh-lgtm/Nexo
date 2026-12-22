@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -34,6 +36,7 @@ class RunInputCoordinator<C>(
     private val committedQuestion: (JSONObject, String) -> Unit,
 ) where C : RunLifecycle, C : AgentLoopHost {
     private val lock = Any()
+    private val recoveryMutex = Mutex()
     private var recoveryVersion = 0L
     private val requests = linkedMapOf<String, Pending>()
     private val recoveredRequests = linkedMapOf<String, RunInputRequest>()
@@ -60,27 +63,31 @@ class RunInputCoordinator<C>(
 
     /** Rebuilds questions that were committed before the process was reclaimed. */
     suspend fun restore(context: Context): List<Pair<RunInputRequest, String>> = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        var snapshot: RecoveredInputs
-        do {
-            currentCoroutineContext().ensureActive()
-            val version = synchronized(lock) { recoveryVersion }
-            snapshot = readRecoveredInputs(appContext, ledger(appContext), openOutbox, additionalPending)
-            currentCoroutineContext().ensureActive()
-            val applied = synchronized(lock) {
-                // A terminal update may have committed while the ledger was being read.
-                if (version != recoveryVersion) return@synchronized false
-                snapshot.dispatch.forEach { recoveredRequests.remove(it.first.part.requestId) }
-                snapshot.questions.forEach { request ->
-                    if (request.part.requestId !in requests) {
-                        recoveredRequests.putIfAbsent(request.part.requestId, request)
+        recoveryMutex.withLock {
+            val appContext = context.applicationContext
+            var snapshot: RecoveredInputs
+            do {
+                currentCoroutineContext().ensureActive()
+                val version = synchronized(lock) { recoveryVersion }
+                snapshot = readRecoveredInputs(appContext, ledger(appContext), openOutbox, additionalPending)
+                currentCoroutineContext().ensureActive()
+                val applied = synchronized(lock) {
+                    // A terminal update may have committed while the ledger was being read.
+                    if (version != recoveryVersion) return@synchronized false
+                    val validIds = snapshot.questions.mapTo(hashSetOf()) { it.part.requestId }
+                    recoveredRequests.keys.retainAll(validIds)
+                    mutableMinimized.value = mutableMinimized.value.filterTo(hashSetOf()) { it in requests || it in validIds }
+                    snapshot.questions.forEach { request ->
+                        if (request.part.requestId !in requests) {
+                            recoveredRequests[request.part.requestId] = request
+                        }
                     }
+                    publish()
+                    true
                 }
-                publish()
-                true
-            }
-        } while (!applied)
-        snapshot.dispatch
+            } while (!applied)
+            snapshot.dispatch
+        }
     }
 
     fun answer(id: String, answer: String): Boolean = synchronized(lock) { requests[id] }?.let {
@@ -223,7 +230,7 @@ class RunInputCoordinator<C>(
                 openOutbox(context).use { it.requireLocalProcessing(owner.runId.value) }
             },
         )
-        synchronized(lock) { requests[id] = entry; publish() }
+        synchronized(lock) { recoveryVersion++; recoveredRequests.remove(id); requests[id] = entry; publish() }
         return id to entry
     }
 

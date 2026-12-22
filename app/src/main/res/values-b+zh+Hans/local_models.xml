@@ -183,6 +183,7 @@
     <string name="local_models_runtime_context">上下文长度</string>
     <string name="local_models_runtime_context_summary">限制引擎可使用的 token 预算。</string>
     <string name="local_models_runtime_max_output">最大输出 token</string>
+    <string name="local_models_runtime_output_context_limit">当前上下文长度下，单次最多生成 %1$d 个 token。</string>
     <string name="local_models_runtime_max_output_summary">限制单次生成的最大长度。</string>
     <string name="local_models_runtime_temperature">温度</string>
     <string name="local_models_runtime_temperature_summary">数值越低越专注，越高表达越发散。</string>

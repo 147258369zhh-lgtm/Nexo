@@ -6,9 +6,33 @@ import io.github.mangi.nexo.data.model.ProviderAuthModes
 import io.github.mangi.nexo.data.model.ProviderSetting
 import io.github.mangi.nexo.data.model.ProviderSourceTypes
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.mangi.nexo.data.model.OpenAiCompatibleProviderSetting
 
 /** Effective keys only, never copies into settings. New implicit bindings are limited to known HTTPS endpoints. */
 object SharedProviderCredentials {
+    fun realtimeSource(provider: ProviderSetting): String? {
+        // The display catalog deliberately strips credentials. Validate the actual key only at call time.
+        if (!provider.isEnabled || provider.authMode != ProviderAuthModes.API_KEY) return null
+        val source = ProviderSourceRegistry.resolve(provider)
+        val (host, paths) = when (source) {
+            ProviderSourceTypes.OPENAI -> {
+                if (provider !is OpenAiCompatibleProviderSetting) return null
+                "api.openai.com" to setOf("/", "/v1")
+            }
+            ProviderSourceTypes.GEMINI -> {
+                if (provider !is GeminiProviderSetting || provider.geminiEndpointMode != GeminiEndpointMode.AI_STUDIO) return null
+                "generativelanguage.googleapis.com" to setOf("/", "/v1beta")
+            }
+            else -> return null
+        }
+        return source.takeIf { matches(provider.baseUrl, host, paths) }
+    }
+
+    fun realtimeKey(provider: ProviderSetting, expectedSource: String): String? {
+        if (realtimeSource(provider) != expectedSource || provider.apiKey.any(Char::isISOControl)) return null
+        return provider.apiKey.trim().takeIf { it.isNotEmpty() && '*' !in it && it.none(Char::isWhitespace) }
+    }
+
     fun accountScope(providers: List<ProviderSetting>, accountId: String?): List<ProviderSetting> =
         if (accountId == null) providers else providers.filter { it.id == accountId }
 

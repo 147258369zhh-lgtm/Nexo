@@ -120,16 +120,22 @@ class Plugin2Store(
 
     private fun settingsTakeoverFor(records: List<Plugin2Record>): Plugin2SettingsTakeover {
         val eligible = records.filter { it.isOperational(safeMode = false) }
-        val settingsSlots = eligible.asSequence().flatMap { plugin ->
+        val slots = eligible.asSequence().flatMap { plugin ->
             plugin.manifest.contributes.uiEntries.asSequence()
-                .filter { it.slot.startsWith("settings.") }
                 .map { Plugin2SlotEntry(plugin, it) }
         }.groupBy { it.entry.slot }
         return Plugin2SettingsTakeover(
             appContext,
-            firstScreen(eligible, Plugin2ScreenTargets.SETTINGS),
-            settingsSlots,
-            isSafeMode(),
+            slotEntries = slots,
+            safeMode = isSafeMode(),
+            records = records.toList(),
+            commands = eligible.flatMap { p ->
+                p.manifest.contributes.commands.map { Plugin2CommandEntry(p, it) }
+            },
+            screens = Plugin2ScreenTargets.ALL.mapNotNull { target ->
+                firstScreen(eligible, target)?.let { target to it }
+            }.toMap(),
+            style = mergePlugin2StyleTokens(eligible.mapNotNull { it.manifest.contributes.styleTokens }),
         )
     }
 

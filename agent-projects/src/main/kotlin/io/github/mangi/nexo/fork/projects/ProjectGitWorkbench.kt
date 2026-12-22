@@ -38,6 +38,8 @@ class ProjectGitWorkbench(
     private val authorization: ProjectGitAuthorization,
     private val askpassPath: String,
     private val token: suspend () -> String?,
+    private val identity: suspend () -> Pair<String, String>? = { null },
+    private val pullRequestFallback: suspend (String, String, String, String, String) -> ProjectCommandResult = { _, _, _, _, _ -> ProjectCommandResult(127, "", "GitHub API unavailable") },
 ) {
     private val mutex = Mutex()
 
@@ -46,7 +48,7 @@ class ProjectGitWorkbench(
         require(askpassPath.startsWith('/') && '\u0000' !in askpassPath)
     }
 
-    suspend fun status(): ProjectCommandResult = git(listOf("status", "--short", "--branch"))
+    suspend fun status(): ProjectCommandResult = git(listOf("status", "--short", "--branch", "--untracked-files=all"))
     suspend fun diff(): ProjectCommandResult = changes(statOnly = false)
     suspend fun stat(): ProjectCommandResult = changes(statOnly = true)
 
@@ -61,6 +63,7 @@ class ProjectGitWorkbench(
         return git(buildList {
             add("diff")
             add("--no-ext-diff")
+            add("--no-textconv")
             if (statOnly) add("--stat")
             add(base)
         })
@@ -81,9 +84,33 @@ class ProjectGitWorkbench(
         git(listOf("switch", "--", branch))
     }
 
+    suspend fun createBranch(branch: String): ProjectCommandResult = write("create_branch") {
+        requireBranch(branch)
+        git(listOf("switch", "-c", branch))
+    }
+
     suspend fun commit(message: String): ProjectCommandResult = write("commit") {
         require(message.isNotBlank() && message.length <= 16384 && '\u0000' !in message)
-        git(listOf("-c", "user.name=Nexo", "-c", "user.email=agent@nexo.invalid", "commit", "-m", message))
+        val account = identity()?.takeIf { validIdentity(it) } ?: configuredIdentity()
+        val (name, email) = account ?: ("Nexo" to "agent@nexo.invalid")
+        git(listOf("-c", "user.name=$name", "-c", "user.email=$email", "commit", "-m", message))
+    }
+
+    private suspend fun configuredIdentity(): Pair<String, String>? {
+        suspend fun read(key: String): String? {
+            val result = git(listOf("config", "--local", "--no-includes", "--get", key))
+            if (result.exitCode == 1) return null
+            return checked(result).stdout.removeSuffix("\n").removeSuffix("\r")
+        }
+        val name = read("user.name")
+        val email = read("user.email")
+        return if (name != null && email != null) (name to email).takeIf { validIdentity(it) } else null
+    }
+
+    private fun validIdentity(identity: Pair<String, String>): Boolean {
+        val (name, email) = identity
+        return name.isNotBlank() && name.none(Char::isISOControl) &&
+            email.none(Char::isISOControl) && email.matches(Regex("[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+"))
     }
 
     suspend fun pull(): ProjectCommandResult = write("pull") {
@@ -98,8 +125,15 @@ class ProjectGitWorkbench(
 
     suspend fun createPullRequest(title: String, body: String): ProjectCommandResult = remote("create_pull_request") {
         require(title.isNotBlank() && title.length <= 1024 && body.length <= 65536 && '\u0000' !in title && '\u0000' !in body)
-        requireGithubOrigin()
-        authenticated(requireToken = true) { env -> command("gh", listOf("pr", "create", "--title", title, "--body", body), env) }
+        val origin = requireGithubOrigin()
+        authenticated(requireToken = true) { env ->
+            val result = command("gh", listOf("pr", "create", "--title", title, "--body", body), env)
+            if (result.exitCode != 127) result else {
+                val branch = checked(git(listOf("branch", "--show-current"))).stdout.trim()
+                requireBranch(branch)
+                pullRequestFallback(origin, branch, title, body, env.getValue("NEXO_GIT_TOKEN"))
+            }
+        }
     }
 
     /** Captures tracked and non-ignored untracked files without changing the real index. */
@@ -241,7 +275,7 @@ class ProjectGitWorkbench(
     }
 
     private suspend fun git(args: List<String>, env: Map<String, String> = emptyMap()) =
-        command("git", listOf("-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never",
+        command("git", listOf("-c", "core.quotePath=false", "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never",
             "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
             "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false") + args, env)
 
@@ -262,11 +296,12 @@ class ProjectGitWorkbench(
         require(value.isNotBlank() && value.length <= 255 && !value.startsWith('-') && value.none { it.isISOControl() })
     }
 
-    private suspend fun requireGithubOrigin() {
+    private suspend fun requireGithubOrigin(): String {
         val remote = checked(git(listOf("remote", "get-url", "origin"))).stdout.trim()
         requireGithubUrl(remote)
         val push = checked(git(listOf("remote", "get-url", "--push", "--all", "origin"))).stdout.trim()
         require(push == remote) { "Git push URL must match the GitHub origin" }
+        return remote
     }
 
     private fun requireGithubUrl(value: String) {

@@ -1,5 +1,9 @@
 package io.github.mangi.nexo.ui.components
 
+import io.github.zhh_lgtm.nexo.ui.foundation.rememberGlassRenderPolicy
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoGlassBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.LocalNexoBackdrop
+import io.github.zhh_lgtm.nexo.ui.foundation.ApplyDialogWindowGlassBlur
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoActionButton
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.activity.compose.BackHandler
@@ -764,7 +768,8 @@ private fun NexoGlassDialogCard(
                 modifier = Modifier.matchParentSize(),
                 backdrop = backdrop,
                 cornerRadius = cornerRadius,
-                selected = true,
+                selected = false,
+                frostedDialog = true,
                 refract = true,
                 intensity = (0.94f * dialogOp).coerceIn(0.18f, 1.45f),
                 scaleCorner = false,
@@ -1269,7 +1274,8 @@ private fun NexoGlassOverlayBottomSheetContent(
                             modifier = Modifier.matchParentSize(),
                             backdrop = backdrop,
                             cornerRadius = cornerRadius,
-                            selected = true,
+                            selected = false,
+                            frostedDialog = true,
                             refract = true,
                             intensity = (0.94f * sheetDialogOp).coerceIn(0.18f, 1.45f),
                             scaleCorner = false,
@@ -1366,7 +1372,11 @@ private fun NexoGlassOverlayBottomSheetContent(
                                 .padding(horizontal = maxOf(insideMargin.width, 18.dp))
                                 .padding(bottom = resolvedContentBottomPad),
                         ) {
-                            CompositionLocalProvider(LocalDismissState provides requestDismiss) {
+                            CompositionLocalProvider(
+                                LocalDismissState provides requestDismiss,
+                                LocalNexoBackdrop provides null,
+                                LocalNexoRootBackdrop provides null,
+                            ) {
                                 content()
                             }
                         }

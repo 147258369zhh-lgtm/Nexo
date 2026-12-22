@@ -57,7 +57,7 @@ import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffold
 import io.github.mangi.nexo.ui.components.DialogChoicePreference
-import io.github.mangi.nexo.ui.layout.horizontalCutoutPadding
+import io.github.zhh_lgtm.nexo.ui.foundation.horizontalCutoutPadding
 import io.github.mangi.nexo.ui.markdown.MarkdownTone
 import io.github.mangi.nexo.ui.markdown.StaticMarkdown
 import io.github.mangi.nexo.ui.model.AgentMemoryAction
@@ -69,7 +69,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import io.github.mangi.nexo.ui.components.NexoSettingsCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.mangi.nexo.ui.components.NexoIconButton as IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.nexo.ui.components.NexoTextButton as TextButton
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference as SwitchPreference
@@ -475,7 +475,7 @@ private fun MemoryDocumentCard(
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    InfiniteProgressIndicator(size = 24.dp)
+                    NexoPageLoadingIndicator(size = 24.dp)
                 }
                 else -> Crossfade(targetState = mode, label = "memory_mode") { current ->
                     when (current) {

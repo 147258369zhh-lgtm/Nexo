@@ -52,7 +52,7 @@ import io.github.mangi.nexo.ui.components.NexoSettingsTabs
 import io.github.mangi.nexo.ui.components.nexoGlassSurface
 import io.github.mangi.nexo.ui.components.scaledNexoCorner
 import io.github.mangi.nexo.ui.components.smoothShape
-import io.github.mangi.nexo.ui.layout.horizontalCutoutPadding
+import io.github.zhh_lgtm.nexo.ui.foundation.horizontalCutoutPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text

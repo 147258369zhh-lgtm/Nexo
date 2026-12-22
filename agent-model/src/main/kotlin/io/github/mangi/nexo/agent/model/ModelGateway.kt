@@ -2,7 +2,7 @@ package io.github.mangi.nexo.agent.model
 
 import io.github.mangi.nexo.data.model.ModelPool
 import io.github.zhh_lgtm.nexo.run.RunStopSignal
-import java.util.concurrent.ConcurrentHashMap
+import io.github.mangi.nexo.data.provider.PublicModelChannels
 import java.util.concurrent.CancellationException
 
 data class ModelSwitch(
@@ -17,29 +17,34 @@ class ModelCircuit(
     private val now: () -> Long = { System.nanoTime() / 1_000_000L },
     private val cooldownMs: Long = 180_000L,
 ) {
-    private val until = ConcurrentHashMap<Triple<String, String, String>, Long>()
+    private val states = PassiveCooldown<Triple<String, String, String>>(cooldownMs)
     fun key(config: ModelConfig) = Triple(config.providerId, config.baseUrl, config.model)
-    fun remaining(config: ModelConfig): Long {
-        val key = key(config)
-        val deadline = until[key] ?: return 0
-        val left = deadline - now()
-        if (left <= 0) until.remove(key, deadline)
-        return left.coerceAtLeast(0)
-    }
-
-    fun trip(config: ModelConfig) {
-        val time = now()
-        until.entries.removeIf { it.value <= time }
-        until[key(config)] = time + cooldownMs
-    }
+    fun remaining(config: ModelConfig) = states.remaining(key(config), now())
+    fun acquire(config: ModelConfig) = states.acquire(key(config), now())
+    fun release(config: ModelConfig) = states.release(key(config))
+    fun succeeded(config: ModelConfig) = states.succeeded(key(config), now())
+    fun failed(config: ModelConfig, failure: AgentModelFailure) = states.failed(key(config), failure, now())
 }
 
 /** One logical request. Never restarts a run or replays tools from earlier rounds. */
-class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
+class ModelGateway(@PublishedApi internal val circuit: ModelCircuit = ModelCircuit()) {
     class Attempt {
+        var observedThinking = false
+            private set
+        var localGatewayError = false
+            private set
         private var replayBlocked = false
         private var callbackFailed = false
         fun emit(event: ProviderEvent, forward: (ProviderEvent) -> Unit) {
+            if (event == ProviderEvent.RequestStarted) {
+                observedThinking = false
+                localGatewayError = false
+            }
+            if (event is ProviderEvent.ResponseHeaders) localGatewayError = event.localGatewayError
+            if (event is ProviderEvent.Usage && (event.usage.reasoningTokens ?: 0) > 0 ||
+                event is ProviderEvent.BlockDelta && event.kind == AssistantBlockKind.THINKING && event.delta.isNotBlank() ||
+                event is ProviderEvent.BlockEnd && event.kind == AssistantBlockKind.THINKING && event.content.isNotBlank()
+            ) observedThinking = true
             if (event is ProviderEvent.HostedToolStarted || event is ProviderEvent.HostedToolFinished ||
                 event is ProviderEvent.Completed && AssistantStopReason.fromWireValue(event.reason) == AssistantStopReason.CONTENT_FILTER
             ) replayBlocked = true
@@ -56,7 +61,7 @@ class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
                 replayBlocked || callbackFailed
             ) throw error
             val failure = AgentModelFailure.transport(error) ?: throw error
-            if (failure.code !in codes) throw error
+            if (failure.code !in codes && !failure.isPassiveFailure) throw error
             return failure
         }
 
@@ -70,10 +75,9 @@ class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
     }
 
     @PublishedApi internal fun cooling(config: ModelConfig) = circuit.remaining(config)
-    @PublishedApi internal fun trip(config: ModelConfig) = circuit.trip(config)
     @PublishedApi internal fun candidates(primary: ModelConfig, pool: List<ModelConfig>, tools: Boolean) =
         pool.distinctBy(circuit::key).filter {
-            circuit.key(it) != circuit.key(primary) && !it.isEmbeddedLocalTextModel() &&
+            circuit.key(it) != circuit.key(primary) && !it.isEmbeddedLocalTextModel() && !PublicModelChannels.isPublic(it.providerId) &&
                 (!tools || it.supportsTools) && circuit.remaining(it) == 0L
         }
 
@@ -94,9 +98,11 @@ class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
         pool: () -> List<ModelConfig>,
         checkStop: () -> Unit,
         selectAccount: (ProviderRequest) -> ProviderRequest?,
-        failedAccount: (ProviderRequest) -> Unit,
+        failedAccount: (ProviderRequest, AgentModelFailure) -> Unit,
         onAttempt: (ModelConfig) -> Unit,
         noinline onEvent: (ProviderEvent) -> Unit,
+        releaseAccount: () -> Unit = {},
+        succeededAccount: (ProviderRequest) -> Unit = {},
         send: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): ProviderResponse {
         val primary = request.config
@@ -113,56 +119,72 @@ class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
         var started = false
         while (true) {
             checkStop()
-            if (fixed || cooling(model) == 0L) {
-                val candidate = if (index == 0) request else ModelRequestProjection.alternate(request, model)
-                val tried = mutableSetOf<ModelConfig>()
-                while (true) {
-                    checkStop()
-                    if (tried.isEmpty()) {
+            if (fixed || circuit.acquire(model)) {
+                try {
+                    val candidate = if (index == 0) request else ModelRequestProjection.alternate(request, model)
+                    val tried = mutableSetOf<ModelConfig>()
+                    while (true) {
+                        checkStop()
+                        if (tried.isEmpty()) {
+                            try {
+                                validate(candidate.config)
+                            } catch (failure: AgentModelFailure) {
+                                checkStop()
+                                last = Attempt().classify(failure)
+                                if (fixed) throw failure
+                                break
+                            }
+                        }
+                        val actual = selectAccount(candidate) ?: break
                         try {
-                            validate(candidate.config)
-                        } catch (failure: AgentModelFailure) {
+                            if (!tried.add(actual.config)) break
                             checkStop()
-                            last = Attempt().classify(failure)
-                            if (fixed) throw failure
-                            break
+                            if (started) {
+                                request.onGatewayRetry?.invoke()
+                                started = false
+                            }
+                            if (index > 0 && previous !== model && group == ModelPool.CHAT && request.purpose == ProviderRequestPurpose.CHAT) {
+                                request.onModelSwitch?.invoke(ModelSwitch(
+                                    previous.providerId, previous.model, model.providerId, model.model,
+                                    last?.code ?: "MODEL_COOLING", cooling(previous), index, alternatives.orEmpty().size,
+                                ))
+                            }
+                            previous = model
+                            onAttempt(model)
+                            val attempt = Attempt()
+                            try {
+                                val response = send(actual.copy(gatewayManaged = true)) { event ->
+                                    if (event == ProviderEvent.RequestStarted) started = true
+                                    attempt.emit(event, onEvent)
+                                }
+                                checkStop()
+                                if (ModelRequestProjection.isEmpty(response) &&
+                                    !RelayEmptyCompletion.deferToThinkingRecovery(
+                                        actual.purpose, response, actual.thinkingRecovery, attempt.observedThinking,
+                                    )
+                                ) {
+                                    throw AgentModelFailure("MODEL_EMPTY_RESPONSE", false, "模型返回了空回复。")
+                                }
+                                succeededAccount(actual)
+                                if (!fixed) circuit.succeeded(model)
+                                return response
+                            } catch (failure: Exception) {
+                                checkStop()
+                                last = attempt.classify(failure)
+                                if (fixed) throw last
+                                if (!actual.config.gatewayAuthentication || !attempt.localGatewayError) {
+                                    failedAccount(actual, last)
+                                    if (!actual.config.hasPinnedAccount()) circuit.failed(model, last)
+                                }
+                                if (last.code == "MODEL_CONFIGURATION_INVALID") break
+                            }
+                        } finally {
+                            releaseAccount()
                         }
                     }
-                    val actual = selectAccount(candidate) ?: break
-                    if (!tried.add(actual.config)) break
-                    checkStop()
-                    if (started) {
-                        request.onGatewayRetry?.invoke()
-                        started = false
-                    }
-                    if (index > 0 && previous !== model && group == ModelPool.CHAT && request.purpose == ProviderRequestPurpose.CHAT) {
-                        request.onModelSwitch?.invoke(ModelSwitch(
-                            previous.providerId, previous.model, model.providerId, model.model,
-                            last?.code ?: "MODEL_COOLING", cooling(previous), index, alternatives.orEmpty().size,
-                        ))
-                    }
-                    previous = model
-                    onAttempt(model)
-                    val attempt = Attempt()
-                    try {
-                        val response = send(actual.copy(gatewayManaged = true)) { event ->
-                            if (event == ProviderEvent.RequestStarted) started = true
-                            attempt.emit(event, onEvent)
-                        }
-                        checkStop()
-                        if (ModelRequestProjection.isEmpty(response)) {
-                            throw AgentModelFailure("MODEL_EMPTY_RESPONSE", false, "模型返回了空回复。")
-                        }
-                        return response
-                    } catch (failure: Exception) {
-                        checkStop()
-                        last = attempt.classify(failure)
-                        if (fixed) throw last
-                        failedAccount(actual)
-                        if (last.code == "MODEL_CONFIGURATION_INVALID") break
-                    }
+                } finally {
+                    if (!fixed) circuit.release(model)
                 }
-                trip(model)
             }
             checkStop()
             val options = alternatives ?: candidates(primary, pool(), request.effectiveTools.length() > 0)
@@ -172,10 +194,17 @@ class ModelGateway(private val circuit: ModelCircuit = ModelCircuit()) {
                 throw AgentModelFailure(
                     error?.code ?: "MODEL_COOLING", false,
                     error?.message ?: "模型正在冷却，暂时没有可用的备用模型。请稍后重试。", error,
-                    retryAfterMs = cooling(primary),
+                    retryAfterMs = error?.retryAfterMs ?: cooling(primary),
                 )
             }
             model = options[index++]
         }
     }
 }
+
+@PublishedApi
+internal fun ModelConfig.hasPinnedAccount(): Boolean = gatewayAuthentication && (
+    '@' in model.substringBefore('/', "") || customHeaders.any {
+        (it.name.equals("X-Magpie-Account", true) || it.name.equals("X-Nexo-Account", true)) && it.value.isNotBlank()
+    }
+)

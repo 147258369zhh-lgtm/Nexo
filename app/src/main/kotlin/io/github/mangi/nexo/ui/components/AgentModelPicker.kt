@@ -5,8 +5,6 @@ import io.github.zhh_lgtm.nexo.ui.foundation.NexoFloatingDialog
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoSingleLineText
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import io.github.zhh_lgtm.nexo.ui.foundation.NexoIcons
 import androidx.compose.runtime.Composable
@@ -35,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -43,10 +39,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.mangi.nexo.R
 import io.github.mangi.nexo.ui.model.AgentModelOptionUi
 import io.github.mangi.nexo.ui.model.AgentModelPickerUiState
@@ -93,68 +87,25 @@ internal fun AgentModelPickerButton(
     } ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
     val compactLogo = remember(selected) { selected?.compactWorkBuddyLogo() }
-    val upstreamTag = selected?.let { currentModel }
     Box(modifier = modifier) {
-        if (upstreamTag != null) {
-            val pillInteraction = rememberNexoInteractionSource()
-            val themeTokens = io.github.mangi.nexo.ui.app.LocalNexoThemeTokens.current
-            val dark = MiuixTheme.colorScheme.surface.luminance() < 0.42f
-            val pillShape = smoothShape(ComposerActionButtonSize / 2)
-            Row(
-                modifier = Modifier
-                    .height(ComposerActionButtonSize)
-                    .clip(pillShape)
-                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.09f else 0.055f), pillShape)
-                    .border(themeTokens.border.hairlineWidth, themeTokens.border.hairlineColor, pillShape)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = pillInteraction,
-                        indication = nexoRippleIndication(),
-                        onClick = {
-                            sheetSession += 1
-                            showSheet = true
-                        },
-                    )
-                    .padding(start = 7.dp, end = 9.dp)
-                    .semantics { contentDescription = switchModelDescription },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                ModelBrandMark(
-                    modelId = selected?.modelId,
-                    sourceType = selected?.providerSourceType,
-                    size = ComposerActionGlyphSize - 2.dp,
-                    logoOverride = compactLogo,
-                )
-                NexoSingleLineText(
-                    text = upstreamTag,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    active = true,
-                    modifier = Modifier.widthIn(max = 160.dp),
-                )
-            }
-        } else {
-            NexoGlassIconButton(
-                onClick = {
-                    sheetSession += 1
-                    showSheet = true
-                },
-                enabled = enabled,
-                size = ComposerActionButtonSize,
-                elevated = false,
-                modifier = Modifier.semantics {
-                    contentDescription = switchModelDescription
-                },
-            ) {
-                ModelBrandMark(
-                    modelId = selected?.modelId,
-                    sourceType = selected?.providerSourceType,
-                    size = ComposerActionGlyphSize,
-                    logoOverride = compactLogo,
-                )
-            }
+        NexoGlassIconButton(
+            onClick = {
+                sheetSession += 1
+                showSheet = true
+            },
+            enabled = enabled,
+            size = ComposerActionButtonSize,
+            elevated = false,
+            modifier = Modifier.semantics {
+                contentDescription = switchModelDescription
+            },
+        ) {
+            ModelBrandMark(
+                modelId = selected?.modelId,
+                sourceType = selected?.providerSourceType,
+                size = ComposerActionGlyphSize,
+                logoOverride = compactLogo,
+            )
         }
 
         if (showSheet) NexoFloatingDialog(

@@ -48,7 +48,7 @@ import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogKind as LocalModelTypeFi
 import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogLabels
 import io.github.zhh_lgtm.nexo.ui.providers.LocalCatalogTier
 import io.github.zhh_lgtm.nexo.ui.providers.LocalModelCatalogContent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.zhh_lgtm.nexo.ui.foundation.NexoPageLoadingIndicator
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CatalogFilterOrder = listOf(
@@ -260,7 +260,7 @@ private object AppLocalCatalogChrome : LocalCatalogChrome {
                 .border(0.75.dp, colors.primary.copy(alpha = 0.28f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            InfiniteProgressIndicator(size = 16.dp)
+            NexoPageLoadingIndicator(size = 16.dp)
         }
     }
 

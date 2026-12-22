@@ -14,16 +14,22 @@ object MemoryJobQueue {
         !MemoryAutomationPolicy.sensitive(text) && !MemoryAutomationPolicy.attemptsContextOverride(text)
 
     private val externalOrQuoted = Regex(
-        "(?i)https?://|www\\.|网页|网站|文档|文件|邮件|邮箱|引用|引文|原文|摘录|复制|粘贴|转述|据报道|子代理|其他代理|助手说|模型说|角色扮演|剧情|小说|故事|```|[\"“”‘’《》]|\\n",
+        """(?im)(?:网页|网站|文档|文件|邮件|[他她]|助手|模型|子代理|其他代理)(?:内容|里面|中)?(?:说|写道|显示|是|推测|提到|指出|如下|[：:])|角色扮演|据报道|^(?:转述|引用|原文|摘录|转发|用户|助手|system|assistant)\s*[：:]|^>\s|【后续用户原话】""",
     )
+    private val onlyLinks = Regex("""(?i)(?:(?:https?://|www\.)\S+\s*)+""")
+    private val logLine = Regex("""(?im)^\s*(?:at [\w.$]+\(.+:\d+\)|Caused by:|(?:\d\d[-/:. ]){2,}.*\b[VDIWEF]/|(?:\[[^\]]+]\s*)?(?:ERROR|WARN|DEBUG|INFO)\b|> Task :)""")
 
-    fun isTrustedUserStatement(text: String): Boolean =
-        text.length in 8..500 && !externalOrQuoted.containsMatchIn(text)
+    fun isTrustedUserStatement(text: String): Boolean {
+        val body = text.trim()
+        return body.length in 4..1500 && safe(body) &&
+            !externalOrQuoted.containsMatchIn(body) && !onlyLinks.matches(body) &&
+            !body.startsWith("```") && !body.startsWith("~~~") && !logLine.containsMatchIn(body)
+    }
 
     /** Apply the storage rules before clipping. An opt-out or a secret can appear at the tail. */
     fun prepare(humanTurn: String, recentContext: String?): Turn? {
         val raw = humanTurn.trim()
-        if (!isTrustedUserStatement(raw) || trivialTurn.matches(raw) || !safe(raw)) return null
+        if (!isTrustedUserStatement(raw) || trivialTurn.matches(raw)) return null
         return Turn(raw, raw)
     }
 

@@ -10,6 +10,12 @@ fun interface WebPageRenderer {
     suspend fun render(bundle: WebPageBundle): String?
 }
 
+internal fun isUnresolvedWebShell(document: WebPageDocument, html: String): Boolean {
+    if (document.format != "html" || !html.contains("<script", ignoreCase = true)) return false
+    val content = document.content.trim().lowercase().trimEnd('.', '…', ' ', '。')
+    return content in setOf("", "loading", "please wait", "加载中", "正在加载", "请稍候")
+}
+
 internal fun isPublicWebAddress(address: InetAddress): Boolean {
     if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress ||
         address.isAnyLocalAddress || address.isMulticastAddress) return false

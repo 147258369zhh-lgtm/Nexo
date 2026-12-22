@@ -29,6 +29,7 @@ class ProviderSettingsService(
 ) {
     suspend fun save(value: ProviderSetting, expected: ProviderSetting? = null): ProviderSetting {
         val draft = if (value.id.isBlank()) value.withId(providers.newId()) else value
+        io.github.mangi.nexo.data.provider.PublicModelChannels.validateSetting(draft)
         val before = providers.providerById(draft.id)
         val control = controlProvider()
         val privateChange = before != null && (control.privateHash(before) != control.privateHash(draft))
@@ -85,7 +86,8 @@ class ProviderSettingsService(
     }
 
     private fun shouldDiscover(before: ProviderSetting?, after: ProviderSetting): Boolean =
-        after.isEnabled && after.authMode == ProviderAuthModes.API_KEY && after.apiKey.isNotBlank() &&
+        !io.github.mangi.nexo.data.provider.PublicModelChannels.isPublic(after.id) &&
+            after.isEnabled && after.authMode == ProviderAuthModes.API_KEY && after.apiKey.isNotBlank() &&
             (after !is GeminiProviderSetting || after.geminiEndpointMode == GeminiEndpointMode.AI_STUDIO) &&
             (before == null || !RemoteModelCatalog(emptyList(), before, null).matches(after))
 }

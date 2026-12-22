@@ -42,7 +42,8 @@ object EtaBackupReader {
                 legacySource = true,
                 encrypted = snapshot.encrypted,
                 fullArchive = snapshot.archiveMetadata != null,
-                sourceApplicationId = "fuck.andes",
+                // This export format identifies the schema, not a verified source package.
+                sourceApplicationId = null,
                 sourceVersionName = "Eta",
                 migrationSchemaVersion = version,
                 privateFileCount = snapshot.archiveMetadata?.privateFileCount ?: 0,

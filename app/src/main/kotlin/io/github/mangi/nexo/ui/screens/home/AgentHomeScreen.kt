@@ -19,7 +19,6 @@ import io.github.mangi.nexo.agent.browser.BrowserSessionRegistry
 import io.github.mangi.nexo.appBrowserSessions
 import io.github.mangi.nexo.agent.skill.SkillCompatibilityChecker
 import io.github.mangi.nexo.agent.skill.SkillRuntime
-import io.github.mangi.nexo.agent.workflow.GoalPlanNotepadStore
 import io.github.mangi.nexo.ui.components.ConversationStage
 import io.github.mangi.nexo.agent.runtime.RuntimeDirectMediaActions.Action
 import io.github.mangi.nexo.data.model.ConversationSubject
@@ -30,7 +29,6 @@ import io.github.mangi.nexo.ui.model.AgentModelPickerUiState
 import io.github.mangi.nexo.ui.model.SkillChoiceUi
 import io.github.mangi.nexo.ui.model.TailOverlayList
 import io.github.mangi.nexo.ui.model.roleplayChatUi
-import io.github.zhh_lgtm.nexo.application.api.WorkflowSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -109,12 +107,7 @@ internal fun AgentHomeScreen(
             .filterNot { selectedId -> availableSkills.any { it.id == selectedId } }
             .map { id -> SkillChoiceUi(id, "$id · $unavailableLabel") }
     }
-    val tracksWorkflow = state.workflowMode != io.github.zhh_lgtm.nexo.application.api.WorkflowMode.SIMPLE
-    val workflowSnapshot by produceState<WorkflowSnapshot?>(null, conversationKey, tracksWorkflow) {
-        value = null
-        val id = conversationKey?.takeIf { tracksWorkflow && it.isNotBlank() } ?: return@produceState
-        GoalPlanNotepadStore.get(context).observeSnapshot(id).collect { value = it }
-    }
+    val workflowSnapshot = io.github.mangi.nexo.ui.components.LocalConversationDecisions.current?.snapshot
     val conversationContextWindowOverride by produceState<Int?>(null, conversationKey) {
         value = null
         val id = conversationKey?.takeIf { it.isNotBlank() } ?: return@produceState

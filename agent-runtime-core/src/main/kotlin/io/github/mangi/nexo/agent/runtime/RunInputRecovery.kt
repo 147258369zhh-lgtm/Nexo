@@ -3,6 +3,7 @@ package io.github.mangi.nexo.agent.runtime
 import android.content.Context
 import io.github.mangi.nexo.agent.workflow.WorkflowRevisionStore
 import io.github.mangi.nexo.data.repository.ExecutionLedger
+import io.github.mangi.nexo.data.repository.UnresolvedUserInput
 import io.github.zhh_lgtm.nexo.kernel.api.UserInputPart
 import io.github.zhh_lgtm.nexo.run.input.RunInputForms
 import kotlinx.coroutines.currentCoroutineContext
@@ -66,57 +67,65 @@ internal suspend fun readRecoveredInputs(
     additionalPending: (Context) -> List<RunInputRequest>,
 ): RecoveredInputs {
     val markers = RecoveryMarkers(appContext)
-    val rows = ledger.unresolvedUserInputs(32)
     val revisions = WorkflowRevisionStore(appContext)
     val pendingDispatch = mutableListOf<Pair<RunInputRequest, String>>()
-    val restored = rows.mapNotNull { row ->
+    val restored = mutableListOf<RunInputRequest>()
+    var cursor: UnresolvedUserInput? = null
+    while (true) {
         currentCoroutineContext().ensureActive()
-        recoverRow {
-            val body = revisions.readCommitted("input", row.payloadRef)
-            val requestId = body.optString("request_id").takeIf { it.isNotBlank() }
-                ?: return@recoverRow null
-            if (body.optString("run_id") != row.runId) return@recoverRow null
-            val (submitted, savedAnswer) = openOutbox(appContext).use { store ->
-                store.consumed(requestId) to store.pendingAnswer(appContext, requestId, row.runId)
+        val rows = ledger.unresolvedUserInputs(32, cursor)
+        if (rows.isEmpty()) break
+        restored += rows.mapNotNull { row ->
+            currentCoroutineContext().ensureActive()
+            if (row.runId.isBlank() || row.itemId.isBlank() || row.payloadRef.isBlank()) return@mapNotNull null
+            recoverRow {
+                val body = revisions.readCommitted("input", row.payloadRef)
+                val requestId = body.optString("request_id").takeIf { it.isNotBlank() }
+                    ?: return@recoverRow null
+                if (body.optString("run_id") != row.runId) return@recoverRow null
+                val (submitted, savedAnswer) = openOutbox(appContext).use { store ->
+                    store.consumed(requestId) to store.pendingAnswer(appContext, requestId, row.runId)
+                }
+                if (savedAnswer == null && (submitted || markers.isConsumed(requestId))) return@recoverRow null
+                val deadline = body.optLong("deadline_at", 0L)
+                if (savedAnswer == null && deadline > 0L && System.currentTimeMillis() > deadline) {
+                    markers.markConsumed(requestId, RunInputPhase.TIMED_OUT)
+                    return@recoverRow null
+                }
+                val conversationId = body.optString("conversation_id").takeIf(String::isNotBlank)
+                val question = body.optString("question").trim().takeIf { it.length in 1..2000 }
+                    ?: return@recoverRow null
+                val optionsJson = body.optJSONArray("options") ?: JSONArray()
+                val options = (0 until optionsJson.length()).mapNotNull { index ->
+                    optionsJson.optString(index).trim().takeIf { it.length in 1..200 }
+                }
+                val source = recoverySource(body) ?: return@recoverRow null
+                val targetId = body.optString("target_id").takeIf(String::isNotBlank)
+                if (source !in setOf(RunSource.CHAT, RunSource.GOAL, RunSource.MEETING_HOST, RunSource.MEETING_PARTICIPANT)) {
+                    return@recoverRow null
+                }
+                if (source in setOf(RunSource.MEETING_HOST, RunSource.MEETING_PARTICIPANT) && targetId == null) {
+                    return@recoverRow null
+                }
+                if (source in setOf(RunSource.CHAT, RunSource.GOAL) && conversationId == null) return@recoverRow null
+                val request = RunInputRequest(
+                    runId = row.runId,
+                    source = source,
+                    part = UserInputPart(requestId, requestId, question, options,
+                        body.optBoolean("allow_free_text", true), RunInputForms.parse(body), deadline.takeIf { it > 0L }),
+                    conversationId = conversationId,
+                    targetId = targetId,
+                    actorId = body.optString("actor_id").takeIf(String::isNotBlank),
+                    recovered = true,
+                    payloadRef = row.payloadRef,
+                )
+                if (savedAnswer == null) request else if (source in setOf(RunSource.CHAT, RunSource.GOAL)) {
+                    pendingDispatch += request to savedAnswer
+                    null
+                } else null
             }
-            if (savedAnswer == null && (submitted || markers.isConsumed(requestId))) return@recoverRow null
-            val deadline = body.optLong("deadline_at", 0L)
-            if (savedAnswer == null && deadline > 0L && System.currentTimeMillis() > deadline) {
-                markers.markConsumed(requestId, RunInputPhase.TIMED_OUT)
-                return@recoverRow null
-            }
-            val conversationId = body.optString("conversation_id").takeIf(String::isNotBlank)
-            val question = body.optString("question").trim().takeIf { it.length in 1..2000 }
-                ?: return@recoverRow null
-            val optionsJson = body.optJSONArray("options") ?: JSONArray()
-            val options = (0 until optionsJson.length()).mapNotNull { index ->
-                optionsJson.optString(index).trim().takeIf { it.length in 1..200 }
-            }
-            val source = recoverySource(body) ?: return@recoverRow null
-            val targetId = body.optString("target_id").takeIf(String::isNotBlank)
-            if (source !in setOf(RunSource.CHAT, RunSource.GOAL, RunSource.MEETING_HOST, RunSource.MEETING_PARTICIPANT)) {
-                return@recoverRow null
-            }
-            if (source in setOf(RunSource.MEETING_HOST, RunSource.MEETING_PARTICIPANT) && targetId == null) {
-                return@recoverRow null
-            }
-            if (source in setOf(RunSource.CHAT, RunSource.GOAL) && conversationId == null) return@recoverRow null
-            val request = RunInputRequest(
-                runId = row.runId,
-                source = source,
-                part = UserInputPart(requestId, requestId, question, options,
-                    body.optBoolean("allow_free_text", true), RunInputForms.parse(body), deadline.takeIf { it > 0L }),
-                conversationId = conversationId,
-                targetId = targetId,
-                actorId = body.optString("actor_id").takeIf(String::isNotBlank),
-                recovered = true,
-                payloadRef = row.payloadRef,
-            )
-            if (savedAnswer == null) request else if (source in setOf(RunSource.CHAT, RunSource.GOAL)) {
-                pendingDispatch += request to savedAnswer
-                null
-            } else null
         }
+        cursor = rows.last()
     }
     val knownIds = (restored.map { it.part.requestId } + pendingDispatch.map { it.first.part.requestId }).toMutableSet()
     val additional = openOutbox(appContext).use { outbox ->

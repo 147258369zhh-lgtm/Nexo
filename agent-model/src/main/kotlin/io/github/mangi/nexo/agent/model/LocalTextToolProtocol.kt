@@ -23,35 +23,54 @@ object LocalTextToolProtocol {
         "<tool>" to "</tool>",
         "<|tool_call|>" to "</|tool_call|>",
     )
+    private val markerStarts = markers.map { it.first } + "```"
+    private val fenceOnly = listOf("```")
+    private val reasoningStart = Regex("<think>|<thought>")
     private val callName = Regex("[A-Za-z0-9_.-]{1,128}")
 
     data class Decoded(
         val visibleText: String,
         val calls: List<AgentToolProtocol.ToolCall>,
         val exposedToolNames: Set<String>,
+        val reasoningText: String = "",
     )
 
     /** Buffers only the few characters that could be the beginning of a marker. */
     class StreamingFilter {
         private val pending = StringBuilder()
         private var markerSeen = false
+        private var insideFence = false
 
         fun accept(delta: String): String {
             if (delta.isEmpty() || markerSeen) return ""
+            if (pending.isEmpty() && '<' !in delta && '`' !in delta) return delta
             pending.append(delta)
-            val earliest = markers.map { pending.indexOf(it.first) }.filter { it >= 0 }.minOrNull()
-            if (earliest != null) {
-                val visible = pending.substring(0, earliest)
-                pending.clear()
-                markerSeen = true
-                return visible
+            val visible = StringBuilder()
+            while (pending.isNotEmpty()) {
+                val candidates = if (insideFence) fenceOnly else markerStarts
+                val next = candidates.mapNotNull { tag ->
+                    pending.indexOf(tag).takeIf { it >= 0 }?.let { it to tag }
+                }.minByOrNull { it.first }
+                if (next != null) {
+                    visible.append(pending.substring(0, next.first))
+                    pending.delete(0, next.first + next.second.length)
+                    if (next.second == "```") {
+                        visible.append(next.second)
+                        insideFence = !insideFence
+                    } else {
+                        markerSeen = true
+                        pending.clear()
+                        break
+                    }
+                    continue
+                }
+                val keep = candidates.maxOfOrNull { pending.heldSuffixLength(it) } ?: 0
+                val emitCount = pending.length - keep
+                visible.append(pending.substring(0, emitCount))
+                pending.delete(0, emitCount)
+                break
             }
-            val keep = markers.map { pending.heldSuffixLength(it.first) }.maxOrNull() ?: 0
-            val emitCount = pending.length - keep
-            if (emitCount <= 0) return ""
-            val visible = pending.substring(0, emitCount)
-            pending.delete(0, emitCount)
-            return visible
+            return visible.toString()
         }
 
         fun finish(): String {
@@ -115,8 +134,8 @@ object LocalTextToolProtocol {
         val systems = mutableListOf<JSONObject>()
         val turns = mutableListOf<JSONObject>()
         for (index in 0 until source.length()) {
-            val original = source.optJSONObject(index) ?: continue
-            val message = JSONObject(original.toString())
+            // projectMessages already owns this deep copy, including any nested tool arguments.
+            val message = source.optJSONObject(index) ?: continue
             val role = message.optString("role").lowercase().ifBlank { "user" }
             message.put("role", role)
             if (role == "system") {
@@ -196,6 +215,29 @@ object LocalTextToolProtocol {
     private fun JSONArray?.isNullOrEmpty(): Boolean = this == null || length() == 0
 
     fun decode(raw: String, exposedToolNames: Set<String>): Decoded {
+        var opening = reasoningStart.find(raw) ?: return decodeAnswer(raw, exposedToolNames)
+        val answer = StringBuilder()
+        val reasoning = StringBuilder()
+        var cursor = 0
+        while (true) {
+            answer.append(raw, cursor, opening.range.first)
+            val start = opening.range.last + 1
+            val close = if (opening.value == "<think>") "</think>" else "</thought>"
+            val end = raw.indexOf(close, start)
+            reasoning.append(raw, start, if (end < 0) raw.length else end)
+            if (end < 0) break
+            cursor = end + close.length
+            val next = reasoningStart.find(raw, cursor)
+            if (next == null) {
+                answer.append(raw, cursor, raw.length)
+                break
+            }
+            opening = next
+        }
+        return decodeAnswer(answer.toString(), exposedToolNames).copy(reasoningText = reasoning.toString())
+    }
+
+    private fun decodeAnswer(raw: String, exposedToolNames: Set<String>): Decoded {
         if (raw.contains("<eta_tool_call>", ignoreCase = true) || raw.contains("</eta_tool_call>", ignoreCase = true)) {
             throw protocolFailure(
                 "LOCAL_TOOL_PROTOCOL_UNSUPPORTED_LEGACY_FORMAT",
@@ -205,15 +247,21 @@ object LocalTextToolProtocol {
         if (exposedToolNames.isEmpty()) {
             return Decoded(LocalRuntimePromptBudget.visibleOutput(raw), emptyList(), emptySet())
         }
-        val firstMarker = markers.mapNotNull { (open, _) -> raw.indexOf(open).takeIf { it >= 0 } }.minOrNull()
-            ?: return decodeFencedCall(raw, exposedToolNames)
+        val markerText = if ("```" in raw) {
+            val searchable = raw.toCharArray()
+            FENCED_BLOCK.findAll(raw).forEach { match -> searchable.fill(' ', match.range.first, match.range.last + 1) }
+            String(searchable)
+        } else raw
+        if (markers.none { markerText.contains(it.first) }) {
+            return Decoded(LocalRuntimePromptBudget.visibleOutput(raw), emptyList(), exposedToolNames)
+        }
 
         val calls = mutableListOf<AgentToolProtocol.ToolCall>()
         val visible = StringBuilder()
         var cursor = 0
         while (cursor < raw.length) {
             val next = markers.mapNotNull { marker ->
-                raw.indexOf(marker.first, cursor).takeIf { it >= 0 }?.let { it to marker }
+                markerText.indexOf(marker.first, cursor).takeIf { it >= 0 }?.let { it to marker }
             }.minByOrNull { it.first }
             if (next == null) {
                 visible.append(raw, cursor, raw.length)
@@ -230,62 +278,11 @@ object LocalTextToolProtocol {
             calls += parsePayload(payload, exposedToolNames)
             cursor = bodyEnd + close.length
         }
-        if (calls.isEmpty()) {
-            // The marker was found only after firstMarker, so this branch is defensive for a
-            // future parser change and must never silently swallow user-visible text.
-            visible.setLength(0)
-            visible.append(raw)
-        }
         return Decoded(
             visibleText = LocalRuntimePromptBudget.visibleOutput(visible.toString()),
             calls = calls,
             exposedToolNames = exposedToolNames,
         )
-    }
-
-    /**
-     * Smaller chat templates often wrap a JSON request in a code fence even when asked for the
-     * marker protocol. Only treat a fence as executable when every element names a tool that was
-     * published in this round; ordinary JSON and code examples remain visible text.
-     */
-    private fun decodeFencedCall(raw: String, exposedToolNames: Set<String>): Decoded {
-        val visible = StringBuilder()
-        val calls = mutableListOf<AgentToolProtocol.ToolCall>()
-        var cursor = 0
-        for (match in FENCED_JSON.findAll(raw)) {
-            val payload = match.groupValues[1].trim()
-            val parsed = runCatching {
-                when (val node = org.json.JSONTokener(payload).nextValue()) {
-                    is JSONObject -> listOf(node)
-                    is JSONArray -> buildList {
-                        for (index in 0 until node.length()) add(node.getJSONObject(index))
-                    }
-                    else -> emptyList()
-                }
-            }.getOrDefault(emptyList())
-            val names = parsed.mapNotNull(::payloadName)
-            if (parsed.isEmpty() || names.size != parsed.size || names.any { it !in exposedToolNames }) {
-                continue
-            }
-            visible.append(raw, cursor, match.range.first)
-            calls += parsed.map { callFromObject(it, exposedToolNames) }
-            cursor = match.range.last + 1
-        }
-        if (calls.isEmpty()) {
-            return Decoded(LocalRuntimePromptBudget.visibleOutput(raw), emptyList(), exposedToolNames)
-        }
-        visible.append(raw, cursor, raw.length)
-        return Decoded(
-            visibleText = LocalRuntimePromptBudget.visibleOutput(visible.toString()),
-            calls = calls,
-            exposedToolNames = exposedToolNames,
-        )
-    }
-
-    private fun payloadName(value: JSONObject): String? {
-        val function = value.optJSONObject("function")
-        return value.optString("name").ifBlank { function?.optString("name").orEmpty() }
-            .trim().takeIf(callName::matches)
     }
 
     fun assistantMessage(decoded: Decoded, engineFinishReason: String): JSONObject {
@@ -294,7 +291,7 @@ object LocalTextToolProtocol {
         return JSONObject()
             .put("role", "assistant")
             .put("content", decoded.visibleText)
-            .put("reasoning_content", "")
+            .put("reasoning_content", decoded.reasoningText)
             .put("finish_reason", finishReason)
             .also { message ->
                 if (calls.isNotEmpty()) {
@@ -335,19 +332,19 @@ object LocalTextToolProtocol {
         val intent = contentText(latest.opt("content")).trim()
         if (intent.isBlank() || NEGATED_ACTION.containsMatchIn(intent)) return null
 
-        if ("get_current_context" in available && TIME_INTENT.containsMatchIn(intent)) {
+        if ("get_current_context" in available && TIME_INTENT.matches(intent)) {
             return bootstrap("get_current_context", JSONObject())
         }
 
         if ("launch_app" in available && !NON_APP_OPEN_TARGET.containsMatchIn(intent)) {
-            LAUNCH_INTENT.find(intent)?.groupValues?.getOrNull(1)
+            LAUNCH_INTENT.matchEntire(intent)?.groupValues?.getOrNull(1)
                 ?.trim()?.trimEnd('。', '！', '!', '？', '?')
                 ?.takeIf { it.length in 1..80 }
                 ?.let { return bootstrap("launch_app", JSONObject().put("app_name", it)) }
         }
 
         if ("web_search" in available) {
-            SEARCH_INTENT.find(intent)?.groupValues?.getOrNull(1)
+            SEARCH_INTENT.matchEntire(intent)?.groupValues?.getOrNull(1)
                 ?.trim()?.trimEnd('。', '！', '!', '？', '?')
                 ?.takeIf { it.length in 2..300 }
                 ?.let { return bootstrap("web_search", JSONObject().put("query", it)) }
@@ -532,10 +529,10 @@ object LocalTextToolProtocol {
     private fun protocolFailure(code: String, message: String, cause: Throwable? = null) =
         AgentModelFailure(code = code, retryable = false, message = message, cause = cause)
 
-    private val FENCED_JSON = Regex("(?s)```(?:json|JSON)?\\s*(\\{.*?\\}|\\[.*?\\])\\s*```")
-    private val NEGATED_ACTION = Regex("(?:不要|不用|无需|别|禁止|取消)(?:帮我|给我)?(?:打开|启动|搜索|查询|查一下)")
-    private val TIME_INTENT = Regex("(?:现在|当前)(?:几点|时间|日期)|今天(?:几号|日期|星期几)")
-    private val NON_APP_OPEN_TARGET = Regex("(?:打开|启动).{0,12}(?:文件|图片|网页|链接|文件夹|设置项|终端)")
-    private val LAUNCH_INTENT = Regex("(?:请|帮我|给我)?(?:打开|启动)(?:一下)?\\s*([^，。！？,!?\\n]{1,80})")
-    private val SEARCH_INTENT = Regex("(?:请|帮我|给我)?(?:搜索|搜一下|查询|查一下|查找|找一下)(?:关于)?\\s*([^，。！？,!?\\n]{2,300})")
+    private val FENCED_BLOCK = Regex("(?s)```.*?(?:```|$)")
+    private val NEGATED_ACTION = Regex("(?:不要|不用|无需|不需要|别|禁止|取消)(?:帮我|给我)?(?:打开|启动|搜索|查询|查一下|联网)")
+    private val TIME_INTENT = Regex("(?:(?:请问|请告诉我|告诉我)?(?:现在|当前)(?:是)?(?:几点(?:钟)?|时间|日期)|(?:请问)?今天(?:是)?(?:几号|日期|星期几))[？?。！!]*")
+    private val NON_APP_OPEN_TARGET = Regex("(?:打开|启动).{0,12}(?:文件|图片|网页|链接|文件夹|设置项|终端|权限|通知)")
+    private val LAUNCH_INTENT = Regex("(?:请|帮我|给我)?(?:打开|启动)(?:一下)?\\s*([^，。！？,!?\\n]{1,80})[。！？!?]*")
+    private val SEARCH_INTENT = Regex("(?:请|帮我|给我)?(?:搜索|搜一下|查询|查一下|查找|找一下)(?:关于)?\\s*([^，。！？,!?\\n]{2,300})[。！？!?]*")
 }

@@ -62,7 +62,7 @@ object LinuxCapabilityCatalog {
                 ),
                 check(
                     "/opt/nexo/scientific/bin/python",
-                    "/opt/nexo/scientific/bin/python -c 'import json, pathlib, sys; spec=json.loads(pathlib.Path(sys.prefix, \"share/jupyter/kernels/nexo-scientific/kernel.json\").read_text()); assert spec[\"argv\"][0] == sys.executable'",
+                    "/opt/nexo/scientific/bin/python -c 'import json, pathlib, sys; spec=json.loads(pathlib.Path(sys.prefix, \"share/jupyter/kernels/nexo-scientific/kernel.json\").read_text()); assert spec[\"argv\"][0] == sys.executable; print(\"kernel spec valid\")'",
                 ),
             ),
         ),
