@@ -304,7 +304,12 @@ internal object RuntimeServiceApprovalAndPrep {
         controller.bindLocalA2AApproval(request.a2aLocalApproval, request.runId, request.a2aContinuationCount)
         controller.bindA2ASettledCalls(request.a2aSettledCalls)
         val parentConversationId = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
-        val parentTargetId = request.handoff?.payload
+        val scheduledHandoff = request.handoff?.takeIf { it.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE }
+        val parentTargetId = if (scheduledHandoff != null) {
+            io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(scheduledHandoff.payload)
+        } else {
+            request.handoff?.payload
+        }
         controller.bindConversationId(parentConversationId)
         controller.bindExecutionTargetId(parentTargetId)
         controller.bindRecoverySurface(durableExecution.request.source)

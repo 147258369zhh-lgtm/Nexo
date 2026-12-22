@@ -208,6 +208,14 @@ internal abstract class NexoAutomationDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `agent_task_definitions` ADD COLUMN `memo` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_task_runs` ADD COLUMN `delivery_state` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `agent_task_runs` ADD COLUMN `notified` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: NexoAutomationDatabase? = null
         @Volatile
@@ -231,7 +239,7 @@ internal abstract class NexoAutomationDatabase : RoomDatabase() {
                     NexoAutomationDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also {
                         instance = it

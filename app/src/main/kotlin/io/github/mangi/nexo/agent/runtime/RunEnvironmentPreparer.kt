@@ -217,7 +217,9 @@ internal object RunEnvironmentPreparer {
         onMemoryConversationResolved(conversationId)
         val meetingId = request.handoff?.takeIf { it.source == AgentRuntimeWire.MEETING_HANDOFF_SOURCE }
             ?.payload?.trim()?.takeIf { it.isNotBlank() }
-        val taskId = request.handoff?.takeIf { it.source == "scheduled_task" }?.payload?.trim()?.takeIf { it.isNotBlank() }
+        val taskId = request.handoff?.takeIf { it.source == "scheduled_task" }
+            ?.let { io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(it.payload) }
+            ?.trim()?.takeIf { it.isNotBlank() }
         val workflowScopeId = conversationId ?: meetingId ?: taskId
 
         val exactWorkflowInput = recoveredInput?.takeIf { it.exact && it.uncertainTools.isEmpty() && it.workflowMode != null }

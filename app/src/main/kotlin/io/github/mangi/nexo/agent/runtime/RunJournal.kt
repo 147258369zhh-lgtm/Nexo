@@ -320,7 +320,14 @@ internal class RunJournal(context: Context) {
     suspend fun readOwnedResult(runId: String, owner: String): AgentRuntimeWire.CompletedRun? = withContext(Dispatchers.IO) {
         val staged = stagedResult(runId, owner)
         try {
-            runtimeDao().ownedResult(runId, owner)?.toDomain() ?: staged
+            val dao = runtimeDao()
+            val direct = dao.ownedResult(runId, owner)?.toDomain()
+            val archiveOwned = direct ?: dao.scheduledResultRows(runId)
+                .firstOrNull { row ->
+                    io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(row.handoffPayload) == owner
+                }
+                ?.let { row -> dao.restoreResult(row).toDomain() }
+            archiveOwned ?: staged
         } catch (failure: Exception) {
             staged ?: throw failure
         }
@@ -370,7 +377,9 @@ internal class RunJournal(context: Context) {
 
     private fun stagedResult(runId: String, owner: String): AgentRuntimeWire.CompletedRun? = runCatching {
         AgentPendingTerminalReceipt.read(appContext, runId)?.takeIf {
-            it.owner == owner && AgentPendingTerminalReceipt.isCommitted(appContext, it)
+            (it.owner == owner ||
+                io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(it.owner) == owner) &&
+                AgentPendingTerminalReceipt.isCommitted(appContext, it)
         }?.completed()
     }.onFailure(::logRecoveryFailure).getOrNull()
 

@@ -119,6 +119,7 @@ internal class AgentLocalTools(
     private val guiControl: GuiControlCoordinator.RunControl? = null,
     browserSession: AgentBrowserSession? = null,
     private val automationWritesAllowed: () -> Boolean = { true },
+    private val scheduledTaskToolScope: io.github.mangi.nexo.agent.runtime.ScheduledTaskToolScope? = null,
     private val projectWorkspace: io.github.mangi.nexo.fork.projects.ProjectWorkspace? = null,
     attachedAndroidPaths: Set<String> = emptySet(),
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
@@ -566,9 +567,9 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            if (!OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)) {
-                return@runCatching textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
-            }
+            if (toolCall.name !in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES &&
+                !OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)
+            ) return@runCatching textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context, args))
                 "search_apps" -> textResult(searchApps(args))
@@ -649,6 +650,8 @@ internal class AgentLocalTools(
                     textResult(create())
                 }
                 "automation_manage" -> textResult(io.github.mangi.nexo.fork.tasks.AgentAutomationTools.execute(context, args, automationWritesAllowed()))
+                in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES ->
+                    textResult(scheduledTaskToolScope?.execute(toolCall.name, args) ?: errorResult("TOOL_NOT_AVAILABLE", "该工具仅在自动任务运行期间可用"))
                 "nexo_control" -> textResult(io.github.mangi.nexo.agent.control.NexoAppControlTool.execute(context, args))
                 "plugin" -> io.github.mangi.nexo.agent.plugin2.Plugin2AgentTool.executeResult(context, args, preparedGitHubPlugins)
                 "connector_call" -> textResult(io.github.mangi.nexo.agent.connector.ConnectorTool.execute(context, args).toString())
@@ -1188,11 +1191,7 @@ internal class AgentLocalTools(
     }
 
     private fun errorResult(code: String, message: String): String =
-        JSONObject()
-            .put("ok", false)
-            .put("code", code)
-            .put("message", message)
-            .toString()
+        JSONObject().put("ok", false).put("code", code).put("message", message).toString()
 
     private fun textResult(content: String): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(content)

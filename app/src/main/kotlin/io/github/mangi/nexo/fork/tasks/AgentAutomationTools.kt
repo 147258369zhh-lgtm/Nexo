@@ -16,7 +16,11 @@ internal object AgentAutomationTools {
         val action = args.getString("action")
         if (action == "list") {
             return JSONObject().put("ok", true).put("tasks", JSONArray(dao.definitionsNow().map {
+                val spec = runCatching { AutomationSpec.parse(it.policyJson) }.getOrNull()
                 JSONObject().put("id", it.id).put("title", it.title).put("enabled", it.enabled).put("workflow", JSONObject(it.policyJson))
+                    .put("delivery_mode", (spec?.deliveryMode ?: AutomationDeliveryMode.ALWAYS).wire)
+                    .put("session_mode", (spec?.sessionMode ?: AutomationSessionMode.ISOLATED).wire)
+                    .put("memo", it.memo)
             })).toString()
         }
         if (action == "dry_run") {
@@ -116,9 +120,27 @@ internal object AgentAutomationTools {
         id: String,
     ): Triple<String, AutomationSpec, String> {
         val existing = if (id.isBlank()) null else checkNotNull(dao.definition(id)) { "任务不存在" }
+        val existingSpec = existing?.let { runCatching { AutomationSpec.parse(it.policyJson) }.getOrNull() }
         val rawWorkflow = args.optJSONObject("workflow")?.let { JSONObject(it.toString()) } ?: JSONObject()
-        val spec = AutomationSpec.parse(rawWorkflow.put("automationVersion", 1).toString())
-            .copy(quietProgress = existing?.let { AutomationSpec.parse(it.policyJson).quietProgress } ?: false)
+        val workflowJson = rawWorkflow.put("automationVersion", 1)
+        val parsedSpec = AutomationSpec.parse(workflowJson.toString())
+        val deliveryArg = args.optString("delivery_mode").trim().takeIf { it.isNotEmpty() && it != "null" }
+        val sessionArg = args.optString("session_mode").trim().takeIf { it.isNotEmpty() && it != "null" }
+        val deliveryMode = when {
+            deliveryArg != null -> requireNotNull(AutomationDeliveryMode.fromWire(deliveryArg)) { "不支持的通知方式：$deliveryArg" }
+            workflowJson.has("deliveryMode") && !workflowJson.isNull("deliveryMode") -> parsedSpec.deliveryMode
+            else -> existingSpec?.deliveryMode ?: AutomationDeliveryMode.ALWAYS
+        }
+        val sessionMode = when {
+            sessionArg != null -> requireNotNull(AutomationSessionMode.fromWire(sessionArg)) { "不支持的输出位置：$sessionArg" }
+            workflowJson.has("sessionMode") && !workflowJson.isNull("sessionMode") -> parsedSpec.sessionMode
+            else -> existingSpec?.sessionMode ?: AutomationSessionMode.ISOLATED
+        }
+        val spec = parsedSpec.copy(
+            quietProgress = existingSpec?.quietProgress ?: false,
+            deliveryMode = deliveryMode,
+            sessionMode = sessionMode,
+        )
         val event = args.optJSONObject("trigger")
         val trigger = event?.let { j ->
             val type = AutomationTrigger.valueOf(j.getString("type"))
@@ -172,7 +194,10 @@ internal object AgentAutomationTools {
             "workflow 为 {steps:[],condition:{},timeoutSeconds:540,allowedTools:null}；steps 支持 AGENT/SKILL/WAIT/CONDITION/NOTIFY/CLI/CAPABILITY/PLUGIN2（后 6 种为 0 Token 确定性步骤，CLI 填 cliNamespace+cliAction，CAPABILITY 填 capabilityId+cliAction，PLUGIN2 填 pluginId+cliAction，参数放 actionArgsJson）。" +
             "condition 支持 charging/network/unlocked/headset/airplaneMode/minimumBattery/maximumBattery/location/wifiSsid/timeWindowStart/timeWindowEnd/weekdaysMask/payloadContains/skipOnUnmet/any/groups。" +
             "trigger 支持所有设备/文件/位置/任务链事件以及 NOTIFICATION_RECEIVED（source 为包名、* 或 JSON {packageName,titleContains,textContains}）与 HOOK_EVENT（source 为 moduleId 或 moduleId:eventType）。" +
-            "schedule 为 {kind:ONCE/INTERVAL/DAILY/WEEKLY/MONTHLY,startAt,intervalMinutes,hour,minute,weekdaysMask,timeZoneId,monthDay}。",
+            "schedule 为 {kind:ONCE/INTERVAL/DAILY/WEEKLY/MONTHLY,startAt,intervalMinutes,hour,minute,weekdaysMask,timeZoneId,monthDay}。" +
+            "delivery_mode 控制纯 AI 任务跑完后的通知方式：always=每次都通知（默认）、on_change=仅在变化时通知、silent=静默归档不通知；" +
+            "session_mode 控制结果保存位置：isolated=每次独立归档（默认）、dedicated=写入任务专属对话。只修改其中一项时另一项保持原值。" +
+            "创建或修改完成后，用通俗中文告诉用户排期（下次执行时间）、通知方式和输出位置。",
         JSONObject().put(
             "type",
             "object",
@@ -197,6 +222,18 @@ internal object AgentAutomationTools {
                 .put("trigger", JSONObject().put("type", "object"))
                 .put("triggerPayload", JSONObject().put("type", "object"))
                 .put("schedule", JSONObject().put("type", "object"))
+                .put(
+                    "delivery_mode",
+                    JSONObject().put("type", "string")
+                        .put("enum", JSONArray(AutomationDeliveryMode.entries.map { it.wire }))
+                        .put("description", "纯 AI 任务结果通知方式：always 每次通知；on_change 仅在变化时通知；silent 静默归档不通知。"),
+                )
+                .put(
+                    "session_mode",
+                    JSONObject().put("type", "string")
+                        .put("enum", JSONArray(AutomationSessionMode.entries.map { it.wire }))
+                        .put("description", "纯 AI 任务结果保存位置：isolated 每次独立归档；dedicated 写入任务专属对话。"),
+                )
                 .put("confirmed", JSONObject().put("type", "boolean")),
         ).put("required", JSONArray().put("action")),
     )

@@ -37,7 +37,7 @@ internal class AutomationRepository(private val db: AgentTaskDatabase) {
         require(dao.activeCount(id) == 0) { "请先结束该任务的运行再修改" }
         if (existing != null) require(dao.definition(id)?.updatedAt == existing.updatedAt) { "任务已变化，请重新打开" }
         val definition = AgentTaskDefinitionEntity(id, title.trim(), kind, target, prompt.trim(), existing?.participantConfigJson ?: "{}", spec.json(), existing?.enabled ?: true,
-            existing?.createdAt ?: now, now)
+            existing?.createdAt ?: now, now, existing?.memo.orEmpty())
         if (existing == null) dao.insertDefinition(definition) else dao.updateDefinition(definition)
         val oldSchedule = dao.schedulesNow().firstOrNull { it.definitionId == id }
         if (schedule == null) dao.deleteSchedules(id)

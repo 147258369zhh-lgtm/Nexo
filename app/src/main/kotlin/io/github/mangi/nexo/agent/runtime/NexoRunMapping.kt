@@ -37,7 +37,9 @@ internal object NexoRunMapper {
                 ?: AgentConversationIdentity.fromHandoff(legacy.handoff, legacy.runId)
         } else AgentConversationIdentity.fromHandoff(legacy.handoff, legacy.runId)
         val taskId = legacy.handoff?.payload
-            ?.takeIf { source == RunSource.AUTOMATION && it.isNotBlank() }
+            ?.takeIf { source == RunSource.AUTOMATION }
+            ?.let { io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(it) }
+            ?.takeIf { it.isNotBlank() }
             ?.let { TaskId(stableId("task", it)) }
         val goalBudget = context.goalBudget
         val sourceBudget = budget ?: context.interactiveBudget ?: when (source) {
