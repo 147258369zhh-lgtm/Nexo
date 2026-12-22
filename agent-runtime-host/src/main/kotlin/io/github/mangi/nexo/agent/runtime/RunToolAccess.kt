@@ -23,17 +23,18 @@ class RunToolAccess(
     private val effectiveMode: suspend (AgentRunController) -> AgentPermissionMode,
     private val visibleToRun: (String) -> Boolean,
     private val activeController: () -> AgentRunController?,
+    private val adjustPolicy: (AgentToolPolicy, AgentRunController) -> AgentToolPolicy = { policy, _ -> policy },
 ) {
     private val authorizedModes = ConcurrentHashMap<String, AgentPermissionMode>()
 
     fun groupEnabled(name: String): Boolean = RuntimeToolGroups.allowed(name, request.config, currentPermissions)
 
     fun currentRunToolPolicy(controller: AgentRunController = activeController() ?: runController): AgentToolPolicy =
-        OnDeviceToolBoundary.restrict(
+        adjustPolicy(OnDeviceToolBoundary.restrict(
             request.toolPolicy.intersect(approvalPolicy.toolPolicy).intersect(learningIsolation)
                 .intersect(loadBoundary()).intersect(selectedSkillPolicy),
             controller,
-        )
+        ), controller)
 
     fun modelToolAvailable(name: String): Boolean =
         groupEnabled(name) && visibleToRun(name)

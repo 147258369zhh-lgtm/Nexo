@@ -13,8 +13,10 @@ internal val AgentTaskBackgroundExecutor = TaskResumption(
     logger = AndroidAgentLogger,
     coordinatorFor = { appContext ->
         val client = AgentRuntimeClient(appContext, AndroidAgentLogger)
+        val dao = AgentTaskDatabase.get(appContext).agentTaskDao()
         AgentTaskCoordinator(
-            dao = AgentTaskDatabase.get(appContext).agentTaskDao(),
+            dao = dao,
+            delivery = AutomationDelivery(dao, AutomationResultNotificationManager(appContext)),
             runner = DefaultAgentTaskRunner(appContext),
             runtimeCanceller = AgentTaskRuntimeCanceller { id -> runInterruptible(Dispatchers.IO) { client.cancelRun(id) } },
             remoteCanceller = AgentTaskRemoteCanceller { agentId, remoteTaskId ->

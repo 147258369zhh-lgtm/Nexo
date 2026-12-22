@@ -1,5 +1,6 @@
 package io.github.mangi.nexo.agent.runtime
 
+import io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload
 import io.github.mangi.nexo.data.db.RuntimeRunDao
 import io.github.mangi.nexo.data.repository.ExecutionLedger
 import android.content.Context
@@ -294,6 +295,11 @@ open class RuntimeJournalStore(
             val dao = runtimeDao()
             val row = dao.ownedResult(runId, owner)
             if (row != null) return@withLock row.toDomain()
+            if (owner.isNotBlank()) {
+                dao.scheduledResultRows(runId).firstOrNull {
+                    scheduledTaskIdFromHandoffPayload(it.handoffPayload) == owner
+                }?.let { return@withLock dao.restoreResult(it).toDomain() }
+            }
             if (dao.resultSource(runId) != null) return@withLock null
             stagedResult(runId, owner)
         }
@@ -333,7 +339,9 @@ open class RuntimeJournalStore(
 
     private fun stagedResult(runId: String, owner: String): AgentRuntimeWire.CompletedRun? = runCatching {
         AgentPendingTerminalReceipt.read(appContext, runId)?.takeIf {
-            it.owner == owner && isCommitted(it)
+            val scheduledOwner = owner.isNotBlank() && it.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE &&
+                scheduledTaskIdFromHandoffPayload(it.owner) == owner
+            (it.owner == owner || scheduledOwner) && isCommitted(it)
         }?.completed()
     }.onFailure(::logRecoveryFailure).getOrNull()
 

@@ -75,6 +75,11 @@ class AgentRuntimeCallerPolicyTest {
         assertFalse(AgentRuntimeCallerPolicy.mayStartRun("breeno", "xiaoai", AgentRuntimeWire.OP_CHAT))
         assertFalse(AgentRuntimeCallerPolicy.mayStartRun("breeno", "breeno", AgentRuntimeWire.OP_COMPACT))
         assertFalse(AgentRuntimeCallerPolicy.mayStartRun("breeno", null, AgentRuntimeWire.OP_CHAT))
+        for (source in listOf("breeno", "xiaoai")) {
+            val scheduled = AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE
+            assertFalse(AgentRuntimeCallerPolicy.mayStartRun(source, scheduled, AgentRuntimeWire.OP_CHAT))
+            assertFalse(AgentRuntimeCallerPolicy.mayAccessRun(source, scheduled))
+        }
         assertTrue(AgentRuntimeCallerPolicy.mayStartRun(null, null, AgentRuntimeWire.OP_COMPACT))
     }
 

@@ -105,6 +105,9 @@ data class AgentTaskExecutionRequest(
     val runStartedAt: Long? = null,
     val workflowCheckpoint: WorkflowCheckpoint = WorkflowCheckpoint(),
     val conditionMatchDeadline: Long? = null,
+    val definitionTitle: String = "",
+    val idempotencyKey: String = "",
+    val memo: String = "",
 )
 
 /** Identity of the definition revision that produced a workflow cursor. */

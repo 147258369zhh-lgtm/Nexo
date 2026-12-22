@@ -61,6 +61,7 @@ class AgentLoop<C>(
     private val currentSystemCount: () -> Int = { systemCount },
     private val promptInjection: io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection = io.github.mangi.nexo.agent.prompt.ResolvedPromptInjection(),
     private val localChatSelection: ((JSONArray, String) -> JSONArray)? = null,
+    private val onDeviceAdditionalTools: Set<String> = emptySet(),
 ) where C : RunLifecycle, C : AgentLoopHost {
     data class Result(
         val content: String,
@@ -290,7 +291,7 @@ class AgentLoop<C>(
             initialTools = tools,
             precedingTools = precedingTools,
             refreshTools = { checkNotNull(refreshedTools) },
-            filterPublished = { io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary.filterPublished(it, runController) },
+            filterPublished = { io.github.mangi.nexo.agent.runtime.OnDeviceToolBoundary.filterPublished(it, runController, onDeviceAdditionalTools) },
             localChatSelection = localChatSelection.takeIf { workflow == null || workflow.mode == RunMode.CHAT },
         )
         availableToolNames = turn.toolNames

@@ -34,7 +34,11 @@ class RuntimeSessionFactory<R : RuntimeRunHandle<AgentRuntimeSession>>(
         controller.bindLocalA2AApproval(request.a2aLocalApproval, request.runId, request.a2aContinuationCount)
         controller.bindA2ASettledCalls(request.a2aSettledCalls)
         val parentConversationId = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
-        val parentTargetId = request.handoff?.payload
+        val parentTargetId = request.handoff?.let { handoff ->
+            if (handoff.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE)
+                io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(handoff.payload)
+            else handoff.payload
+        }
         controller.bindConversationId(parentConversationId)
         controller.bindExecutionTargetId(parentTargetId)
         controller.bindRecoverySurface(durableExecution.request.source)

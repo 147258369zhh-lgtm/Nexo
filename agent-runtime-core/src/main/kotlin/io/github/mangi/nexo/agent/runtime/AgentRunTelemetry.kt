@@ -36,7 +36,9 @@ class AgentRunTelemetry(
     }.orEmpty()
     private val roomId = mediaSubject?.takeIf { it.kind == io.github.mangi.nexo.data.model.ConversationSubject.Kind.MEETING }
         ?.let { identifier(it.id) } ?: if (source == AgentRuntimeWire.MEETING_HANDOFF_SOURCE) identifier(request.handoff?.payload.orEmpty()) else ""
-    private val taskId = if (source == "scheduled_task") identifier(request.handoff?.payload.orEmpty()) else ""
+    private val taskId = if (source == "scheduled_task") {
+        identifier(io.github.mangi.nexo.fork.tasks.scheduledTaskIdFromHandoffPayload(request.handoff?.payload))
+    } else ""
     private val lock = Any()
     private val startedAt = wallClock()
     private val startedMonotonic = monotonicClock()

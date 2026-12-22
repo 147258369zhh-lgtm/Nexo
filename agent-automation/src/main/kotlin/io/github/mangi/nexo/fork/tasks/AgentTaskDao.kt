@@ -12,6 +12,24 @@ private const val ACTIVE_RUNTIME_OWNER = "active-runtime-recovery"
 
 @Dao
 interface AgentTaskDao : AgentTaskDispatchDao {
+    /** 只更新任务小记事本，不改 updated_at，也不触发排期重算。 */
+    @Query("UPDATE agent_task_definitions SET memo = :memo WHERE id = :id")
+    suspend fun updateDefinitionMemo(id: String, memo: String): Int
+
+    /** 只有尚未结算交付状态的运行才能抢占，用于恢复/对账路径的交付去重。 */
+    @Query("UPDATE agent_task_runs SET delivery_state = :state WHERE id = :runId AND (delivery_state IS NULL OR delivery_state IN ('NONE','PENDING'))")
+    suspend fun claimDeliveryState(runId: String, state: String): Int
+
+    @Query("UPDATE agent_task_runs SET notified = :notified WHERE id = :runId")
+    suspend fun setNotified(runId: String, notified: Boolean): Int
+
+    /** 租约恢复等后台路径把运行直接落为 FAILED 时标记待告警，由交付层统一提醒。 */
+    @Query("UPDATE agent_task_runs SET delivery_state = 'PENDING' WHERE id = :runId AND (delivery_state IS NULL OR delivery_state = 'NONE')")
+    suspend fun markDeliveryPending(runId: String): Int
+
+    @Query("SELECT * FROM agent_task_runs WHERE delivery_state = 'PENDING' ORDER BY updated_at, id LIMIT :limit")
+    suspend fun pendingDeliveryRuns(limit: Int = 20): List<AgentTaskRunEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertRunIfAbsent(run: AgentTaskRunEntity): Long
 
@@ -548,6 +566,7 @@ interface AgentTaskDao : AgentTaskDispatchDao {
                     }
                 } else if (markFailedRow(expired.runId, "LEASE_MISSING", message, now) == 1) {
                     failed++
+                    markDeliveryPending(expired.runId)
                     resolveRunAttentionRows(expired.runId, now)
                     appendEvent(expired.runId, "LEASE_MISSING_FAILED", "{}", now)
                 }
@@ -596,6 +615,7 @@ interface AgentTaskDao : AgentTaskDispatchDao {
                                     ) == 1
                                 ) {
                                     failed++
+                                    markDeliveryPending(expired.runId)
                                     appendEvent(expired.runId, "WORKFLOW_CHECKPOINT_INVALID", "{}", now)
                                 }
                             }
@@ -608,6 +628,7 @@ interface AgentTaskDao : AgentTaskDispatchDao {
                                     ) == 1
                                 ) {
                                     failed++
+                                    markDeliveryPending(expired.runId)
                                     appendEvent(expired.runId, "WORKFLOW_STEP_UNCONFIRMED", "{}", now)
                                 }
                             }
@@ -629,6 +650,7 @@ interface AgentTaskDao : AgentTaskDispatchDao {
                                 ) == 1
                             ) {
                                 failed++
+                                markDeliveryPending(expired.runId)
                                 appendEvent(expired.runId, "LEASE_EXPIRED_FAILED", "{}", now)
                             }
                         }

@@ -14,6 +14,7 @@ class RunToolAuthorization(
     private val memoryToolAvailable: (String) -> Boolean,
     private val blockedSkill: (String) -> AgentToolProtocol.ToolResult?,
     private val hostAvailable: (String, JSONObject?) -> Boolean,
+    private val selfScopedTool: (String, AgentRunController) -> Boolean = { _, _ -> false },
     private val authorizeExecution: suspend (AgentToolProtocol.ToolCall, JSONObject, AgentRunController) -> CapabilityAuthorization,
 ) {
     suspend fun authorizeToolCall(
@@ -61,7 +62,7 @@ class RunToolAuthorization(
         )
         controller.throwIfCancelled()
         if (controller.instructionsPending) return deferredForSteering(call)
-        if (!access.selectedSkillPolicy.isAllowed(call.name)) return AgentToolProtocol.ToolResult(
+        if (!selfScopedTool(call.name, controller) && !access.selectedSkillPolicy.isAllowed(call.name)) return AgentToolProtocol.ToolResult(
             JSONObject().put("ok", false).put("code", "SKILL_POLICY_REVOKED").toString(),
         )
         if (!access.modelToolAvailable(call.name)) return AgentToolProtocol.ToolResult(

@@ -25,6 +25,7 @@ import io.github.mangi.nexo.agent.terminal.TerminalEnvironment
 import io.github.mangi.nexo.agent.terminal.TerminalExecutionContext
 import io.github.mangi.nexo.data.datastore.SettingsDataStore
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object AgentModelClient {
     private val traceFormatter = AgentTraceFormatter()
@@ -188,6 +189,22 @@ internal object AgentModelClient {
                 AndroidAgentLogger.warn("CLI 偏好读取失败，保留常规工具（${failure.javaClass.simpleName}）")
                 false
             }
+        val selfToolNames = io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES.filter { name ->
+            (0 until additionalTools.length()).any { index ->
+                additionalTools.optJSONObject(index)?.optJSONObject("function")?.optString("name") == name
+            }
+        }.toSet()
+        fun appendSelfTools(schemas: JSONArray): JSONArray {
+            val existing = (0 until schemas.length()).mapNotNull { index ->
+                schemas.optJSONObject(index)?.optJSONObject("function")?.optString("name")
+            }.toSet()
+            for (index in 0 until additionalTools.length()) {
+                val schema = additionalTools.optJSONObject(index) ?: continue
+                val name = schema.optJSONObject("function")?.optString("name").orEmpty()
+                if (name in selfToolNames && name !in existing) schemas.put(JSONObject(schema.toString()))
+            }
+            return schemas
+        }
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (simpleChat || rewriteReply || textOnlyFallback || !config.supportsTools) return JSONArray()
             val fullTools = AgentToolCatalog.build(
@@ -261,12 +278,12 @@ internal object AgentModelClient {
                 },
             )
             if (cliFirst && lazyToolCatalog != null) {
-                return FreeHandTools.select(candidates, lazyToolCatalog.activeToolIds(capabilities))
+                return appendSelfTools(FreeHandTools.select(candidates, lazyToolCatalog.activeToolIds(capabilities)))
             }
-            if (discover || !ordinaryLocal || runController.isOnDeviceOnly || lazyToolCatalog == null) return candidates
-            return io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().filterSchemas(
+            if (discover || !ordinaryLocal || runController.isOnDeviceOnly || lazyToolCatalog == null) return appendSelfTools(candidates)
+            return appendSelfTools(io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().filterSchemas(
                 lazyToolCatalog.appendDiscoverySchemas(candidates), discoveryNames,
-            )
+            ))
         }
         val tools = if (simpleChat || compactOnly || rewriteReply || textOnlyFallback) toolsFor(initialCapabilities)
             else extensions.prepare(messages, systemCount, toolsFor(initialCapabilities))
@@ -347,17 +364,18 @@ internal object AgentModelClient {
             prepare = extensions::prepare,
             extensionTools = extensions::tools,
             revalidatePublished = { schemas ->
-                io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load()
-                    .filterSchemas(toolFilter?.invoke(schemas) ?: schemas)
+                appendSelfTools(io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load()
+                    .filterSchemas(toolFilter?.invoke(schemas) ?: schemas))
             },
         )
         val loop = AgentLoop(
+            onDeviceAdditionalTools = selfToolNames,
             localChatSelection = if (!localChat) null else { schemas, userText ->
                 val recentUsed = LocalChatToolSchemaSelection.recentlyUsed(messages, transcript)
-                LocalChatToolSchemaSelection.select(
+                appendSelfTools(LocalChatToolSchemaSelection.select(
                     schemas, userText.ifBlank { prompt }, promptInjection.recommendedTools,
                     lazyToolCatalog?.activeToolIds().orEmpty() + recentUsed, skillContext.selectedSkillIds.isNotEmpty(),
-                )
+                ))
             },
             embeddedModel = embedded,
             transcript = transcript,
@@ -374,7 +392,7 @@ internal object AgentModelClient {
             toolExecutor = requestPublication.guardedExecutor(
                 executor = toolExecutor,
                 boundaryDenial = { name ->
-                    if (io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().allowsPublished(name, discoveryNames)) null
+                    if (name in selfToolNames || io.github.mangi.nexo.agent.runtime.AgentBoundaryStore.load().allowsPublished(name, discoveryNames)) null
                     else io.github.mangi.nexo.agent.tool.ToolCapabilityDenial.from("GLOBAL_TOOL_BOUNDARY_DENIED").toJson()
                 },
                 capabilityDenial = { name ->

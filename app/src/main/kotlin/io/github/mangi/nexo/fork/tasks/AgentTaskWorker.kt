@@ -53,6 +53,7 @@ internal open class AgentTaskWorker(
         maxConcurrentRuns: Int,
     ) = AgentTaskCoordinator(
         dao = dao,
+        delivery = AutomationDelivery(dao, AutomationResultNotificationManager(applicationContext)),
         runner = foregroundRunner,
         runtimeCanceller = runtimeCanceller,
         remoteCanceller = AgentTaskRemoteCanceller { agentId, remoteTaskId ->

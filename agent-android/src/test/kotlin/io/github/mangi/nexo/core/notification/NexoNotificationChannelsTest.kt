@@ -15,7 +15,7 @@ class NexoNotificationChannelsTest {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     @Test
-    fun createsFourChannelsAndPreservesExistingSettings() {
+    fun createsChannelsAndPreservesExistingSettings() {
         manager.createNotificationChannel(
             NotificationChannel(NexoNotificationChannels.PROGRESS, "Existing", NotificationManager.IMPORTANCE_NONE),
         )
@@ -30,6 +30,8 @@ class NexoNotificationChannelsTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NexoNotificationChannels.ALERT).importance)
         assertEquals(NotificationManager.IMPORTANCE_DEFAULT, manager.getNotificationChannel(NexoNotificationChannels.BACKGROUND).importance)
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(NexoNotificationChannels.TRANSFER).importance)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, manager.getNotificationChannel(NexoNotificationChannels.AUTOMATION_RESULTS).importance)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NexoNotificationChannels.AUTOMATION_ALERTS).importance)
         assertNotNull(manager.getNotificationChannel("old_channel"))
     }
 }

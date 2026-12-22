@@ -22,8 +22,11 @@ object OnDeviceToolBoundary {
     fun allows(name: String, controller: RunLifecycle?): Boolean =
         controller?.isOnDeviceOnly != true || allowed.isAllowed(name)
 
-    fun filterPublished(tools: JSONArray, controller: RunLifecycle): JSONArray =
-        if (controller.isOnDeviceOnly) allowed.filterSchemas(tools) else tools
+    fun filterPublished(tools: JSONArray, controller: RunLifecycle, additionalTools: Set<String> = emptySet()): JSONArray =
+        if (controller.isOnDeviceOnly) {
+            val policy = AgentToolPolicy(allowedTools = allowed.allowedTools.orEmpty() + additionalTools.toList(), disallowedTools = allowed.disallowedTools)
+            policy.filterSchemas(tools)
+        } else tools
 
     fun restrict(policy: AgentToolPolicy, controller: RunLifecycle): AgentToolPolicy =
         if (controller.isOnDeviceOnly) policy.intersect(allowed) else policy

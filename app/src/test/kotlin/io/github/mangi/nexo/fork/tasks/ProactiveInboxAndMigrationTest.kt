@@ -102,12 +102,13 @@ class ProactiveInboxAndMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, NexoAutomationDatabase::class.java, migrationDbName)
-            .addMigrations(NexoAutomationDatabase.MIGRATION_1_2, NexoAutomationDatabase.MIGRATION_2_3)
+            .addMigrations(NexoAutomationDatabase.MIGRATION_1_2, NexoAutomationDatabase.MIGRATION_2_3, NexoAutomationDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
             assertEquals(DatabaseRegistry.AUTOMATION_DB_VERSION, migrated.openHelper.writableDatabase.version)
             assertEquals("Legacy Task", migrated.agentTaskDao().definition("def-v2")?.title)
+            assertEquals("", migrated.agentTaskDao().definition("def-v2")?.memo)
 
             val indices = migrated.openHelper.readableDatabase
                 .query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'proactive_proposals'")

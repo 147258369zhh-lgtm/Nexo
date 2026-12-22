@@ -56,7 +56,7 @@ class AutomationRepository(
         val definition = AgentTaskDefinitionEntity(id, title.trim(), kind, target,
             if (spec.meetingSource != null || prompt == existing?.promptTemplate) prompt else prompt.trim(),
             existing?.participantConfigJson ?: "{}", policy, existing?.enabled ?: true,
-            existing?.createdAt ?: now, maxOf(now, (existing?.updatedAt ?: 0L) + 1))
+            existing?.createdAt ?: now, maxOf(now, (existing?.updatedAt ?: 0L) + 1), existing?.memo.orEmpty())
         if (existing == null) dao.insertDefinition(definition) else dao.updateDefinition(definition)
         val oldSchedule = dao.schedulesNow().firstOrNull { it.definitionId == id }
         if (schedule == null) dao.deleteSchedules(id)

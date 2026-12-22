@@ -101,6 +101,7 @@ internal class AgentLocalTools(
     private val guiControl: GuiControlCoordinator.RunControl? = null,
     browserSession: AgentBrowserSession? = null,
     private val automationWritesAllowed: () -> Boolean = { true },
+    private val scheduledTaskToolScope: io.github.mangi.nexo.agent.runtime.ScheduledTaskToolScope? = null,
     private val projectWorkspace: io.github.mangi.nexo.fork.projects.ProjectWorkspace? = null,
     attachedAndroidPaths: Set<String> = emptySet(),
 ) : AgentToolProtocol.ToolExecutor, AutoCloseable {
@@ -231,7 +232,8 @@ internal class AgentLocalTools(
     private suspend fun executeChecked(toolCall: AgentToolProtocol.ToolCall): AgentToolProtocol.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
         val controller = RuntimeInvocationScope.controller
-        if (!OnDeviceToolBoundary.allows(toolCall.name, controller)) {
+        if (!(scheduledTaskToolScope != null && toolCall.name in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES) &&
+            !OnDeviceToolBoundary.allows(toolCall.name, controller)) {
             return textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
         }
         val control = guiControl
@@ -332,9 +334,9 @@ internal class AgentLocalTools(
                     )
                 }
             }
-            if (!OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)) {
-                return@runCatching textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
-            }
+            if (toolCall.name !in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES &&
+                !OnDeviceToolBoundary.allows(toolCall.name, RuntimeInvocationScope.controller)
+            ) return@runCatching textResult(errorResult("TOOL_NOT_ALLOWED_BY_RUNTIME_POLICY", "工具不在本次运行权限范围内"))
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context, args))
                 "search_apps" -> textResult(displayTools.searchApps(args))
@@ -402,6 +404,8 @@ internal class AgentLocalTools(
                 }
                 "automation_manage" -> textResult(io.github.mangi.nexo.fork.tasks.AgentAutomationTools.execute(context, args, automationWritesAllowed()))
                 "nexo_control" -> textResult(io.github.mangi.nexo.agent.control.NexoAppControlRegistry.tool.execute(context, args))
+                in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES ->
+                    textResult(scheduledTaskToolScope?.execute(toolCall.name, args) ?: errorResult("TOOL_NOT_AVAILABLE", "该工具仅在自动任务运行期间可用"))
                 "plugin" -> io.github.mangi.nexo.agent.plugin2.Plugin2AgentTool.executeResult(context, args, preparedGitHubPlugins)
                 "connector_call" -> textResult(io.github.mangi.nexo.agent.connector.connectorTool(context).execute(args).toString())
                 "schedule_list" -> textResult(scheduleTools.list())

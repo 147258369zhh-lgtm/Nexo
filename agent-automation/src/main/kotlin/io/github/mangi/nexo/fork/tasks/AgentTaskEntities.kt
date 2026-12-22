@@ -20,6 +20,8 @@ data class AgentTaskDefinitionEntity(
     val enabled: Boolean = true,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** 任务小记事本：模型在无人值守运行中用 scheduled_task_update_memo 读写，不参与排期与定义指纹。 */
+    @ColumnInfo(name = "memo", defaultValue = "''") val memo: String = "",
 )
 
 @Entity(
@@ -127,6 +129,10 @@ data class AgentTaskRunEntity(
     /** Bounded step cursor, variables and absolute WAIT deadline; never transcript/tool arguments. */
     @ColumnInfo(name = "workflow_checkpoint_json", defaultValue = "'{}'")
     val workflowCheckpointJson: String = "{}",
+    /** 结果交付状态：NONE 未结算 / DELIVERED 已通知 / NO_CHANGE 无变化 / SILENT 静默 / NOT_REQUIRED 无需通知 / NOTIFIED_OFF 通知关闭 / RETRIED 等待重试。 */
+    @ColumnInfo(name = "delivery_state", defaultValue = "'NONE'") val deliveryState: String = "NONE",
+    /** 本运行是否已经发出过结果通知或失败告警，用于防止恢复路径重复提醒。 */
+    @ColumnInfo(name = "notified", defaultValue = "0") val notified: Boolean = false,
 )
 
 @Entity(

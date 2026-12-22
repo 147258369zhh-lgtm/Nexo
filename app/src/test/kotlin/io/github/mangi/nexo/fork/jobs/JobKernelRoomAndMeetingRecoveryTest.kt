@@ -94,7 +94,7 @@ class JobKernelRoomAndMeetingRecoveryTest {
         }
 
         val migrated = Room.databaseBuilder(context, NexoAutomationDatabase::class.java, migrationDbName)
-            .addMigrations(NexoAutomationDatabase.MIGRATION_1_2, NexoAutomationDatabase.MIGRATION_2_3)
+            .addMigrations(NexoAutomationDatabase.MIGRATION_1_2, NexoAutomationDatabase.MIGRATION_2_3, NexoAutomationDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {

@@ -21,7 +21,7 @@ object DatabaseRegistry {
     const val RUN_DB_VERSION: Int = 1
 
     const val AUTOMATION_DB_NAME: String = ProcessOwnership.AUTOMATION_DB_NAME
-    const val AUTOMATION_DB_VERSION: Int = 3
+    const val AUTOMATION_DB_VERSION: Int = 4
 
     const val METRICS_DB_NAME: String = ProcessOwnership.METRICS_DB_NAME
     const val METRICS_DB_VERSION: Int = 2

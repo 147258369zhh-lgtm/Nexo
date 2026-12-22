@@ -370,7 +370,10 @@ internal fun AgentTaskCenterScreen(
                         prompt = definition.promptTemplate,
                         detail = trigger?.detail?.takeIf(String::isNotBlank),
                         nextRunTime = schedule?.takeIf { definition.enabled && !it.paused }?.nextRunAt?.let(::automationTime),
-                        latestRunSummary = latestRun?.let { "${taskStateLabel(it.state)} · ${automationTime(it.createdAt)}" },
+                        latestRunSummary = latestRun?.let {
+                            "${taskStateLabel(it.state)}" + (taskDeliveryLabel(it)?.let { label -> " · $label" }.orEmpty()) +
+                                " · ${automationTime(it.createdAt)}"
+                        },
                         needsAttention = needsAttention,
                         icon = taskIcon,
                     ),
@@ -405,7 +408,9 @@ internal fun AgentTaskCenterScreen(
                     NexoPreferenceGroupItem(isFirst = index == 0, isLast = index == recentList.lastIndex) {
                         DetailListRow(
                             title = definitions.firstOrNull { it.id == run.definitionId }?.title ?: "任务记录",
-                            subtitle = "${taskStateLabel(run.state)} · ${automationRunTimeSummary(run)}",
+                            subtitle = "${taskStateLabel(run.state)}" +
+                                (taskDeliveryLabel(run)?.let { label -> " · $label" }.orEmpty()) +
+                                " · ${automationRunTimeSummary(run)}",
                             icon = NexoIcons.History,
                             tone = NexoIconTone.AUTOMATION,
                             preview = run.errorMessage,

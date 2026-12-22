@@ -35,6 +35,7 @@ import io.github.mangi.nexo.ui.components.MiuixDialogActions
 import io.github.mangi.nexo.ui.components.MiuixScaffoldPage
 import io.github.mangi.nexo.ui.components.NexoCompactAction
 import io.github.mangi.nexo.ui.components.NexoSettingsSwitchPreference as SwitchPreference
+import io.github.mangi.nexo.ui.components.NexoSettingsDropdownPreference
 import io.github.mangi.nexo.ui.components.NexoSettingsTabs
 import io.github.mangi.nexo.ui.components.NexoWindowDialog as WindowDialog
 import io.github.mangi.nexo.ui.components.StatusWarning
@@ -487,6 +488,38 @@ internal fun AutomationEditorScreen(
             onMoreSettings = { quickMode = false },
             onCheckSetup = ::checkCurrentSetup,
         )
+        if (editorCategory == 0) item(key = "editor_delivery_settings") {
+            AutomationSectionCard("结果与通知", NexoIcons.Notifications) {
+                val pureAi = spec.steps.isEmpty()
+                val deliverySummary = if (pureAi) {
+                    "任务完成后是否通知以及何时通知；旧任务默认每次都通知。"
+                } else {
+                    "仅对纯 AI 任务（无工作流步骤）生效；当前任务包含工作流步骤，通知由步骤中的通知动作决定。"
+                }
+                NexoSettingsDropdownPreference(
+                    items = AutomationDeliveryMode.entries.map { it.label },
+                    selectedIndex = AutomationDeliveryMode.entries.indexOf(spec.deliveryMode).coerceAtLeast(0),
+                    title = "通知方式",
+                    summary = deliverySummary,
+                    onSelectedIndexChange = { index ->
+                        AutomationDeliveryMode.entries.getOrNull(index)?.let { spec = spec.copy(deliveryMode = it) }
+                    },
+                )
+                NexoSettingsDropdownPreference(
+                    items = AutomationSessionMode.entries.map { it.label },
+                    selectedIndex = AutomationSessionMode.entries.indexOf(spec.sessionMode).coerceAtLeast(0),
+                    title = "结果保存位置",
+                    summary = if (pureAi) {
+                        "独立归档不会打断当前对话；专属对话会把该任务的历次结果汇总到同一个对话中。"
+                    } else {
+                        "仅对纯 AI 任务（无工作流步骤）生效。"
+                    },
+                    onSelectedIndexChange = { index ->
+                        AutomationSessionMode.entries.getOrNull(index)?.let { spec = spec.copy(sessionMode = it) }
+                    },
+                )
+            }
+        }
         if (editorCategory == 0) item(key = "editor_quiet_progress") {
             AutomationSectionCard("运行提示", NexoIcons.Schedule) {
                 SwitchPreference(

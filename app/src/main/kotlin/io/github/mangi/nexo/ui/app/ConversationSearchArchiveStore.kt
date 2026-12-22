@@ -194,6 +194,8 @@ internal class ConversationSearchArchiveStore(
 
         for (archivedRun in archivedRuns) {
             val payload = AgentExternalArchivePayload.from(archivedRun.handoff.payload) ?: continue
+            // 每次独立归档的自动任务结果只在用户点开通知/手动查看时按需导入，不自动进入会话列表。
+            if (isIsolatedScheduledArchive(archivedRun, payload)) continue
             val candidateIds = storedArchiveConversationIds(archivedRun.handoff.source, payload.conversationKey)
             val saved = withLoadedConversations(candidateIds.toSet()) {
                 val importedRunId = withContext(mainDispatcher) {
@@ -213,12 +215,43 @@ internal class ConversationSearchArchiveStore(
     /** 打开外部入口按 [source] 与 [conversationKey] 归档的会话；先导入尚未入库的归档结果。 */
     suspend fun openArchivedConversation(source: String, conversationKey: String): Boolean {
         if (source.isBlank() || conversationKey.isBlank()) return false
+        importArchivedExternalRunByKey(source, conversationKey)
         importArchivedExternalRuns()
         return withContext(mainImmediateDispatcher) {
             val conversations = readConversationsById()
             val conversationId = storedArchiveConversationIds(source, conversationKey)
                 .firstOrNull(conversations::containsKey) ?: return@withContext false
             selectConversation(conversationId)
+            true
+        }
+    }
+
+    private fun isIsolatedScheduledArchive(
+        archivedRun: AgentRunArchiveStore.ArchivedRun,
+        payload: AgentExternalArchivePayload,
+    ): Boolean {
+        if (archivedRun.handoff.source != AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE) return false
+        val context = io.github.mangi.nexo.fork.tasks.ScheduledTaskRunContext.fromAdapterPayload(payload.adapterPayload)
+        val mode = context?.sessionMode ?: io.github.mangi.nexo.fork.tasks.AutomationSessionMode.ISOLATED
+        return mode == io.github.mangi.nexo.fork.tasks.AutomationSessionMode.ISOLATED
+    }
+
+    /** 按归档键精确导入一条外部归档（用于隔离归档的按需打开）。 */
+    private suspend fun importArchivedExternalRunByKey(source: String, conversationKey: String) {
+        val archivedRuns = withContext(ioDispatcher) { gateway.listArchivedExternalRuns() }
+        if (archivedRuns.isEmpty()) return
+        val archivedRun = archivedRuns.firstOrNull { archivedRun ->
+            archivedRun.handoff.source == source &&
+                AgentExternalArchivePayload.from(archivedRun.handoff.payload)?.conversationKey == conversationKey
+        } ?: return
+        val payload = AgentExternalArchivePayload.from(archivedRun.handoff.payload) ?: return
+        val candidateIds = storedArchiveConversationIds(source, conversationKey)
+        withLoadedConversations(candidateIds.toSet()) {
+            val importedRunId = withContext(mainDispatcher) {
+                importExternalRun(archivedRun, payload, candidateIds).also { refreshConversationSummaries() }
+            } ?: return@withLoadedConversations true
+            if (!withContext(mainDispatcher) { persistConversations() }.await()) return@withLoadedConversations false
+            gateway.removeArchivedExternalRun(importedRunId)
             true
         }
     }

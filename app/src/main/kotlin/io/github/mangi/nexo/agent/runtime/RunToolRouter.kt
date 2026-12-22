@@ -94,6 +94,11 @@ internal class RunToolRouter(
         env.skillContext,
         request.preloadedWorkflowSkill?.id?.takeIf { request.handoff?.source == AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE },
     )
+    private val scheduledSelfContext = scheduledTaskRunContextFromHandoff(request.handoff)
+    private fun selfScopedTool(name: String, controller: AgentRunController?): Boolean =
+        controller === runController && scheduledSelfContext != null &&
+            name in io.github.mangi.nexo.fork.tasks.ScheduledTaskSelfTools.NAMES
+
     val access = RunToolAccess(
         request, runController, env.approvalPolicy, env.learningIsolation, selectedSkillPolicy,
         env.simpleChatMode, currentPermissions, grantExpiresAt,
@@ -101,6 +106,9 @@ internal class RunToolRouter(
         effectiveMode = AgentPermissionPolicy::effectiveMode,
         visibleToRun = ::visibleToRun,
         activeController = RuntimeInvocationScope::controller,
+        adjustPolicy = { policy, controller ->
+            if (controller === runController) scheduledTaskSelfToolPolicy(policy, scheduledSelfContext) else policy
+        },
     )
     private val executionAudit = AgentToolExecutionAudit(
         env.approvalStore,
@@ -179,7 +187,6 @@ internal class RunToolRouter(
         }
         return if (edits) git.beforeEdit(dispatch) else dispatch()
     }
-
     val localExecutor = AgentLocalTools(
         context = appContext,
         logger = AndroidAgentLogger,
@@ -189,6 +196,7 @@ internal class RunToolRouter(
         browserSession = appBrowserSessions.get(browserKey),
         guiControl = guiRun,
         automationWritesAllowed = { request.handoff?.source != "scheduled_task" },
+        scheduledTaskToolScope = scheduledTaskToolScope(appContext, scheduledSelfContext, request.runId),
         browserToolsEnabled = { request.config.browserTools && currentPermissions().browserTools },
         terminalToolsEnabled = { request.config.terminalTools && currentPermissions().terminalTools },
         deviceDirectToolsEnabled = { request.config.deviceDirectTools && currentPermissions().deviceDirectTools },
@@ -306,6 +314,7 @@ internal class RunToolRouter(
                 ),
             )
         }
+        appendScheduledTaskSelfToolSchemas(tools, scheduledSelfContext)
     }
 
     private val additionalToolSchemas: Map<String, JSONObject> = buildMap {
@@ -379,6 +388,7 @@ internal class RunToolRouter(
     )
     private val authorization = RunToolAuthorization(
         access, replay, env.approvalSession, env::memoryToolAvailable,
+        selfScopedTool = ::selfScopedTool,
         blockedSkill = { identifier ->
             env.skillCoordination.blockFor(identifier)?.let { blocked ->
                 AgentToolProtocol.ToolResult(
@@ -390,7 +400,9 @@ internal class RunToolRouter(
             if (args == null) runHosts.isAvailable(name) else runHosts.isAvailable(name, args)
         },
         authorizeExecution = { call, arguments, controller ->
-            NexoExecutionGate.authorize(
+            if (selfScopedTool(call.name, controller) && System.currentTimeMillis() < grantExpiresAt()) {
+                io.github.zhh_lgtm.nexo.application.api.CapabilityAuthorization.Allowed
+            } else NexoExecutionGate.authorize(
                 context = appContext, request = request, toolName = call.name, arguments = arguments,
                 controller = controller, grantExpiresAt = grantExpiresAt(),
                 inputSchema = runHosts.schema(call.name) ?: additionalToolSchemas[call.name],

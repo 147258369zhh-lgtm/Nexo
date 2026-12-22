@@ -67,11 +67,13 @@ internal class DefaultAgentTaskRunner(
         },
     )
 
-    override suspend fun executeLocal(request: AgentTaskExecutionRequest) = executeRuntime(request)
+    override suspend fun executeLocal(request: AgentTaskExecutionRequest) =
+        executeRuntime(request, scheduledSelfRun = true)
 
     private suspend fun executeRuntime(
         request: AgentTaskExecutionRequest,
         preloadedSkill: AgentRuntimeWire.PreloadedWorkflowSkill? = null,
+        scheduledSelfRun: Boolean = false,
     ): AgentTaskExecutionResult {
         val spec = AutomationSpec.parse(request.policyJson)
         val dispatch = runtime.prepare(
@@ -83,7 +85,10 @@ internal class DefaultAgentTaskRunner(
                 AgentTaskExecutionResult.Failed("AUTOMATION_MODEL_UNAVAILABLE", dispatch.message)
             is ScheduledRuntimeDispatch.Ready -> {
                 val client = AgentRuntimeClient(appContext, AndroidAgentLogger)
-                val delivered = runInterruptible(Dispatchers.IO) { client.run(dispatch.request, onEvent = {}) }
+                val prepared = if (scheduledSelfRun) {
+                    dispatch.request.withScheduledArchive(request, spec)
+                } else dispatch.request
+                val delivered = runInterruptible(Dispatchers.IO) { client.run(prepared, onEvent = {}) }
                 settleRuntime(request, delivered)
             }
         }
